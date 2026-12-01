@@ -92,8 +92,8 @@ export const PanelConfiguracionCorreo: React.FC<PanelConfiguracionCorreoProps> =
       setHost('smtp.gmail.com');
       setPort('587');
     } else {
-      setHost('smtp-relay.brevo.com');
-      setPort('587');
+      setHost('api.brevo.com');
+      setPort('443');
     }
   };
 
@@ -266,9 +266,15 @@ export const PanelConfiguracionCorreo: React.FC<PanelConfiguracionCorreoProps> =
               onClick={() => aplicarPreset('brevo')}
               className="min-h-[36px] px-3 py-1.5 rounded-lg border border-rule bg-paper-2 hover:bg-paper-3 text-ink font-semibold cursor-pointer transition-colors"
             >
-              Brevo (smtp-relay.brevo.com:587)
+              Brevo API HTTPS (api.brevo.com)
             </button>
           </div>
+
+          {(host.trim().toLowerCase() === 'api.brevo.com' || pass.trim().startsWith('xkeysib-')) && (
+            <p className="text-[13px] text-ink-muted bg-paper-2 border border-rule rounded-xl px-3.5 py-2.5">
+              Modo <strong>Brevo API (HTTPS)</strong>: pegá tu <strong>API Key</strong> (<code>xkeysib-...</code>) en Contraseña y completá tu <strong>Remitente (from)</strong> verificado en Brevo. El campo Usuario es opcional.
+            </p>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="sm:col-span-2">

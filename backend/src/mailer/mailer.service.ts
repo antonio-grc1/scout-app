@@ -127,6 +127,35 @@ function descifrarSecreto(payload?: string | null): string | undefined {
   }
 }
 
+const BREVO_API_URL = 'https://api.brevo.com/v3/smtp/email';
+
+function esModoBrevoApi(config: Pick<ConfiguracionCorreoInterna, 'host' | 'pass'>): boolean {
+  const host = config.host?.trim().toLowerCase();
+  const pass = config.pass?.trim();
+  return Boolean(pass && (host === 'api.brevo.com' || pass.startsWith('xkeysib-')));
+}
+
+function parsearRemitenteBrevo(rawFrom: string): { name?: string; email: string } {
+  const trimmed = rawFrom.trim();
+  const match = /^(?:"?([^"<]+?)"?\s*)?<([^<>@\s]+@[^<>@\s]+)>$/.exec(trimmed);
+  if (match) {
+    const name = match[1]?.trim();
+    const email = match[2].trim();
+    return name ? { name, email } : { email };
+  }
+  return { email: trimmed };
+}
+
+function tieneCredencialesEnvio(
+  config: Pick<ConfiguracionCorreoInterna, 'host' | 'user' | 'pass' | 'from'>,
+): boolean {
+  if (esModoBrevoApi(config)) {
+    const remitente = parsearRemitenteBrevo(config.from?.trim() || config.user?.trim() || '');
+    return Boolean(config.pass?.trim() && remitente.email.includes('@'));
+  }
+  return Boolean(config.host?.trim() && config.user?.trim() && config.pass);
+}
+
 @Injectable()
 export class MailerService {
   private readonly logger = new Logger(MailerService.name);
@@ -142,7 +171,7 @@ export class MailerService {
     const pass = env.SMTP_PASS ?? process.env.SMTP_PASS ?? undefined;
     const from = (env.SMTP_FROM ?? process.env.SMTP_FROM)?.trim() || undefined;
     const appUrl = validarHttpUrl(process.env.APP_URL ?? env.APP_URL);
-    const configurada = Boolean(host && user && pass);
+    const configurada = tieneCredencialesEnvio({ host, user, pass, from });
     return {
       habilitado: true,
       host,
@@ -172,7 +201,14 @@ export class MailerService {
       const dbFrom = db.from?.trim() || undefined;
       const dbAppUrl = db.appUrl?.trim() ? validarHttpUrl(db.appUrl) : fallbackEnv.appUrl;
 
-      if (dbHost && dbUser && dbPass) {
+      if (
+        tieneCredencialesEnvio({
+          host: dbHost,
+          user: dbUser,
+          pass: dbPass,
+          from: dbFrom || fallbackEnv.from,
+        })
+      ) {
         return {
           habilitado: db.habilitado,
           host: dbHost,
@@ -231,9 +267,91 @@ export class MailerService {
     return this.cachedTransporter;
   }
 
+  private async enviarViaBrevoApi(
+    config: ConfiguracionCorreoInterna,
+    params: {
+      from: string;
+      to: string;
+      subject: string;
+      html: string;
+      adjuntos?: { filename: string; content: Buffer; contentType: string }[];
+    },
+  ): Promise<void> {
+    const sender = parsearRemitenteBrevo(params.from);
+    if (!sender.email || !sender.email.includes('@')) {
+      throw new Error('Falta configurar un Remitente (From) con email verificado en Brevo.');
+    }
+
+    const body: Record<string, unknown> = {
+      sender,
+      to: [{ email: params.to }],
+      subject: params.subject,
+      htmlContent: params.html,
+    };
+    if (params.adjuntos?.length) {
+      body.attachment = params.adjuntos.map((adj) => ({
+        name: adj.filename,
+        content: adj.content.toString('base64'),
+      }));
+    }
+
+    const response = await fetch(BREVO_API_URL, {
+      method: 'POST',
+      headers: {
+        'api-key': config.pass!.trim(),
+        'content-type': 'application/json',
+        accept: 'application/json',
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(10000),
+    });
+
+    if (!response.ok) {
+      let detalle = `HTTP ${response.status}`;
+      try {
+        const data = (await response.json()) as { message?: string; code?: string };
+        if (data?.message) {
+          detalle = data.code ? `${data.code}: ${data.message}` : data.message;
+        }
+      } catch {
+        // Ignorar si el cuerpo no es JSON válido
+      }
+      throw new Error(`Brevo API rechazó el envío (${detalle})`);
+    }
+  }
+
+  private async despacharCorreo(
+    config: ConfiguracionCorreoInterna,
+    params: {
+      from: string;
+      to: string;
+      subject: string;
+      html: string;
+      adjuntos?: { filename: string; content: Buffer; contentType: string }[];
+    },
+  ): Promise<void> {
+    if (esModoBrevoApi(config)) {
+      await this.enviarViaBrevoApi(config, params);
+      return;
+    }
+
+    const transporter = this.obtenerTransporter(config);
+    if (!transporter) {
+      throw new Error('Configuración SMTP incompleta.');
+    }
+
+    await transporter.sendMail({
+      from: params.from,
+      to: params.to,
+      subject: params.subject,
+      html: params.html,
+      ...(params.adjuntos?.length ? { attachments: params.adjuntos } : {}),
+    });
+  }
+
   async estaDisponibleParaEnvio(): Promise<boolean> {
     const config = await this.resolverConfiguracionActiva();
-    return Boolean(config.habilitado && config.host && config.user && config.pass);
+    return Boolean(config.habilitado && tieneCredencialesEnvio(config));
   }
 
   async obtenerConfiguracionPublica(): Promise<ConfiguracionCorreoPublica> {
@@ -298,11 +416,12 @@ export class MailerService {
       throw new BadRequestException('El envío automático de correos está deshabilitado.');
     }
 
-    const transporter = this.obtenerTransporter({ ...config, habilitado: true });
-    if (!transporter) {
-      throw new BadRequestException(
-        'Falta configurar Servidor SMTP (host), Usuario o Contraseña SMTP antes de enviar un correo de prueba.',
-      );
+    const configActiva = { ...config, habilitado: true };
+    if (!tieneCredencialesEnvio(configActiva)) {
+      const msg = esModoBrevoApi(configActiva)
+        ? 'Falta configurar la API Key de Brevo (xkeysib-...) y un Remitente (From) con email verificado antes de enviar un correo de prueba.'
+        : 'Falta configurar Servidor SMTP (host), Usuario o Contraseña SMTP antes de enviar un correo de prueba.';
+      throw new BadRequestException(msg);
     }
 
     const remitente =
@@ -310,15 +429,15 @@ export class MailerService {
       `"Grupo Scout Juan XXIII" <${config.user ?? 'no-reply@scoutjuanxxiii.org'}>`;
     const html = this.renderizarPlantillaHtml(`
       <p style="margin-top: 0;">Este es un <strong>correo de prueba</strong> enviado desde la configuración de Scout App.</p>
-      <p>Si recibiste este mensaje, el servidor SMTP está configurado correctamente para enviar contraseñas temporales y avisos de bienvenida.</p>
+      <p>Si recibiste este mensaje, el servicio de correo está configurado correctamente para enviar contraseñas temporales y avisos de bienvenida.</p>
       <p style="font-size: 12px; color: #475569;">URL configurada: <code>${escapeHtml(config.appUrl)}</code></p>
     `);
 
     try {
-      await transporter.sendMail({
+      await this.despacharCorreo(configActiva, {
         from: remitente,
         to: destino,
-        subject: 'Grupo Scout Juan XXIII - Correo de prueba SMTP',
+        subject: 'Grupo Scout Juan XXIII - Correo de prueba',
         html,
       });
       this.logger.log(`Correo de prueba enviado correctamente a ${destino}`);
@@ -329,7 +448,7 @@ export class MailerService {
     } catch (err: any) {
       this.logger.warn(`Error enviando correo de prueba a ${destino}: ${err?.message || err}`);
       throw new BadRequestException(
-        `No se pudo enviar el correo de prueba: ${err?.message || 'Error de conexión SMTP'}`,
+        `No se pudo enviar el correo de prueba: ${err?.message || 'Error de conexión con el servidor de correo'}`,
       );
     }
   }
@@ -368,10 +487,9 @@ export class MailerService {
       return false;
     }
 
-    const transporter = this.obtenerTransporter(config);
-    if (!transporter) {
+    if (!tieneCredencialesEnvio(config)) {
       this.logger.log(
-        `[SMTP no configurado] ${params.contextoLog} preparado para ${destinatario}. Configure SMTP en Panel de Gestión o en variables de entorno.`,
+        `[Correo no configurado] ${params.contextoLog} preparado para ${destinatario}. Configure el correo en Panel de Gestión o en variables de entorno.`,
       );
       return false;
     }
@@ -382,12 +500,12 @@ export class MailerService {
     const html = params.buildHtml(escapeHtml(config.appUrl));
 
     try {
-      await transporter.sendMail({
+      await this.despacharCorreo(config, {
         from: remitente,
         to: destinatario,
         subject: params.asunto,
         html,
-        ...(params.adjuntos?.length ? { attachments: params.adjuntos } : {}),
+        adjuntos: params.adjuntos,
       });
       this.logger.log(`${params.contextoLog} enviado a ${destinatario}`);
       return true;
@@ -524,9 +642,8 @@ export class MailerService {
       return { enviados: 0, fallidos: 0, destinatariosUnicos: unicos.length };
     }
 
-    const transporter = this.obtenerTransporter(config);
-    if (!transporter) {
-      this.logger.log('[SMTP no configurado] Se omitió envío masivo de aviso.');
+    if (!tieneCredencialesEnvio(config)) {
+      this.logger.log('[Correo no configurado] Se omitió envío masivo de aviso.');
       return { enviados: 0, fallidos: 0, destinatariosUnicos: unicos.length };
     }
 
@@ -581,7 +698,7 @@ export class MailerService {
       const bloque = unicos.slice(i, i + LOTE);
       const resultados = await Promise.allSettled(
         bloque.map((to) =>
-          transporter.sendMail({
+          this.despacharCorreo(config, {
             from: remitente,
             to,
             subject: asunto,
