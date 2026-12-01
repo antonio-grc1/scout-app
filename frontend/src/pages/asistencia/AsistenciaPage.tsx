@@ -1,93 +1,193 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CalendarCheck, Check, ClipboardCheck, Trash2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, Check, ClipboardCheck, Minus, Plus, X } from 'lucide-react';
 import { useCapabilities } from '../../core/capabilities';
-import { formatearFecha, traducirErrorAmigable } from '../../lib/formatters';
+import { hoyArgentinaIso } from '../../lib/cuotas';
+import { traducirErrorAmigable } from '../../lib/formatters';
+import { pedirConfirmacionDescarte, useCambiosSinGuardarStore } from '../../store/cambiosSinGuardarStore';
 import { useToastStore } from '../../store/toastStore';
 import {
-  eliminarReunionAsistencia,
-  guardarAsistencia,
-  obtenerPlanillaAsistencia,
-  obtenerResumenAsistencia,
+  guardarGrillaAsistencia,
+  obtenerGrillaAsistencia,
   obtenerUnidadesAsistencia,
+  type PersonaGrilla,
 } from '../../services/asistencia.service';
-import { Badge, Button, ConfirmImpactDialog, Input, Select } from '../../components/ui';
+import { Badge, Button, Input, Select } from '../../components/ui';
 
-/** Fecha de hoy (AAAA-MM-DD) en la hora local del dispositivo. */
-function hoyLocalIso(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+// ---------- Fechas (AAAA-MM-DD, sin depender de la zona horaria del dispositivo) ----------
+const DIA_MS = 86_400_000;
+const aMs = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
+const aIso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const diaSemana = (iso: string) => new Date(aMs(iso)).getUTCDay();
+const esSabado = (iso: string) => diaSemana(iso) === 6;
+const sabadoAnteriorOIgual = (iso: string) => aIso(aMs(iso) - ((diaSemana(iso) + 1) % 7) * DIA_MS);
+const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+const etiquetaCorta = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+const etiquetaLarga = (iso: string) => `${DIAS[diaSemana(iso)]} ${etiquetaCorta(iso)}/${iso.slice(0, 4)}`;
+
+function sabadosEntre(desde: string, hasta: string): string[] {
+  const res: string[] = [];
+  for (let ms = aMs(sabadoAnteriorOIgual(hasta)); ms >= aMs(desde); ms -= 7 * DIA_MS) res.unshift(aIso(ms));
+  return res;
 }
+
+/** Marca de una celda: true presente, false ausente, null sin dato (no cuenta). */
+type Marca = boolean | null;
+type Columna = Record<number, Marca>;
 
 const varianteporcentaje = (p: number | null) =>
   p === null ? 'neutral' : p >= 75 ? 'success' : p >= 50 ? 'warning' : 'danger';
 
+const columnasIguales = (a: Columna, b: Columna) => {
+  const claves = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const k of claves) if ((a[Number(k)] ?? null) !== (b[Number(k)] ?? null)) return false;
+  return true;
+};
+
 export const AsistenciaPage: React.FC = () => {
   const caps = useCapabilities();
+  const editable = caps.canTomarAsistencia;
   const mostrarToast = useToastStore((s) => s.mostrarToast);
+  const setPendiente = useCambiosSinGuardarStore((s) => s.setPendiente);
   const queryClient = useQueryClient();
-  const hoy = hoyLocalIso();
+
+  const hoy = hoyArgentinaIso();
+  const ultimoSabado = sabadoAnteriorOIgual(hoy);
+  // Opciones de sábados: el último año y las próximas 8 semanas.
+  const opcionesSabados = useMemo(
+    () => sabadosEntre(aIso(aMs(ultimoSabado) - 52 * 7 * DIA_MS), aIso(aMs(ultimoSabado) + 8 * 7 * DIA_MS)).reverse(),
+    [ultimoSabado],
+  );
+
+  const [unidadId, setUnidadId] = useState<number | null>(null);
+  const [desde, setDesde] = useState(() => aIso(aMs(ultimoSabado) - 7 * 7 * DIA_MS));
+  const [hasta, setHasta] = useState(ultimoSabado);
+  const [editado, setEditado] = useState<Record<string, Columna>>({});
+  const [extras, setExtras] = useState<string[]>([]);
+  const [agregandoExtra, setAgregandoExtra] = useState(false);
+  const [fechaExtra, setFechaExtra] = useState('');
 
   const unidadesQ = useQuery({ queryKey: ['asistencia-unidades'], queryFn: obtenerUnidadesAsistencia });
-  const [unidadId, setUnidadId] = useState<number | null>(null);
-  const [fecha, setFecha] = useState(hoy);
-  const [presentes, setPresentes] = useState<Record<number, boolean>>({});
-  const [confirmarEliminar, setConfirmarEliminar] = useState(false);
-
+  const tablaRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (unidadId === null && unidadesQ.data?.length) setUnidadId(unidadesQ.data[0].id);
   }, [unidadesQ.data, unidadId]);
 
-  const planillaQ = useQuery({
-    queryKey: ['asistencia-planilla', unidadId, fecha],
-    enabled: caps.canTomarAsistencia && unidadId !== null && Boolean(fecha),
-    queryFn: () => obtenerPlanillaAsistencia(unidadId!, fecha),
-  });
-  const resumenQ = useQuery({
-    queryKey: ['asistencia-resumen', unidadId],
-    enabled: unidadId !== null,
-    queryFn: () => obtenerResumenAsistencia(unidadId!),
+  const grillaQ = useQuery({
+    queryKey: ['asistencia-grilla', unidadId, desde, hasta],
+    enabled: unidadId !== null && desde <= hasta,
+    placeholderData: keepPreviousData,
+    queryFn: () => obtenerGrillaAsistencia(unidadId!, desde, hasta),
   });
 
-  // Al cargar la lista de una fecha se parte de lo guardado (sin dato = ausente).
+  // Base guardada: fecha -> (usuarioId -> presente).
+  const base = useMemo(() => {
+    const m: Record<string, Columna> = {};
+    for (const r of grillaQ.data?.reuniones ?? []) {
+      m[r.fecha] = Object.fromEntries(Object.entries(r.registros).map(([id, v]) => [Number(id), v]));
+    }
+    return m;
+  }, [grillaQ.data]);
+
+  const columnas = useMemo(() => {
+    const set = new Set([...sabadosEntre(desde, hasta), ...Object.keys(base), ...extras]);
+    return [...set].filter((f) => f >= desde && f <= hasta).sort();
+  }, [desde, hasta, base, extras]);
+
+  const valor = (fecha: string, usuarioId: number): Marca =>
+    (editado[fecha] ? editado[fecha][usuarioId] : base[fecha]?.[usuarioId]) ?? null;
+
+  const fechasModificadas = useMemo(
+    () => Object.keys(editado).filter((f) => !columnasIguales(editado[f], base[f] ?? {})),
+    [editado, base],
+  );
+  const hayCambios = fechasModificadas.length > 0;
   useEffect(() => {
-    if (!planillaQ.data) return;
-    setPresentes(Object.fromEntries(planillaQ.data.miembros.map((m) => [m.id, m.presente === true])));
-  }, [planillaQ.data]);
+    setPendiente(hayCambios);
+  }, [hayCambios, setPendiente]);
+  useEffect(() => () => setPendiente(false), [setPendiente]);
 
-  const invalidar = () => {
-    void queryClient.invalidateQueries({ queryKey: ['asistencia-planilla', unidadId] });
-    void queryClient.invalidateQueries({ queryKey: ['asistencia-resumen', unidadId] });
+  // En pantallas angostas la planilla arranca mostrando los sábados más recientes (a la derecha).
+  useEffect(() => {
+    const el = tablaRef.current;
+    if (el) el.scrollLeft = el.scrollWidth;
+  }, [grillaQ.data?.unidad.id, desde, hasta]);
+
+  const personas = grillaQ.data?.personas ?? [];
+  const grupos: Array<{ titulo: string; lista: PersonaGrilla[] }> = [
+    { titulo: 'Protagonistas', lista: personas.filter((p) => p.tipo === 'PROTAGONISTA') },
+    { titulo: 'Educadores', lista: personas.filter((p) => p.tipo === 'EDUCADOR') },
+  ].filter((g) => g.lista.length > 0);
+
+  const editarColumna = (fecha: string, cambiar: (col: Columna) => Columna) =>
+    setEditado((prev) => ({ ...prev, [fecha]: cambiar({ ...(prev[fecha] ?? base[fecha] ?? {}) }) }));
+
+  const alternar = (fecha: string, usuarioId: number) =>
+    editarColumna(fecha, (col) => {
+      const actual = col[usuarioId] ?? null;
+      col[usuarioId] = actual === null ? true : actual === true ? false : null;
+      return col;
+    });
+
+  const marcarTodos = (fecha: string, presente: boolean) =>
+    editarColumna(fecha, (col) => {
+      for (const p of personas) col[p.id] = presente;
+      return col;
+    });
+
+  const descartar = () => {
+    setEditado({});
+    setExtras([]);
+  };
+
+  /** Cambiar de sección o de rango con cambios sin guardar pide confirmación. */
+  const conConfirmacion = async (accion: () => void) => {
+    if (hayCambios && !(await pedirConfirmacionDescarte())) return;
+    descartar();
+    accion();
   };
 
   const guardarM = useMutation({
     mutationFn: () =>
-      guardarAsistencia(
+      guardarGrillaAsistencia(
         unidadId!,
-        fecha,
-        (planillaQ.data?.miembros ?? []).map((m) => ({ usuarioId: m.id, presente: Boolean(presentes[m.id]) })),
+        fechasModificadas.map((fecha) => ({
+          fecha,
+          registros: Object.entries(editado[fecha])
+            .filter(([, v]) => v !== null && v !== undefined)
+            .map(([id, v]) => ({ usuarioId: Number(id), presente: v as boolean })),
+        })),
       ),
-    onSuccess: (r: { presentes: number; total: number }) => {
-      mostrarToast(`Asistencia guardada: ${r.presentes} de ${r.total} presentes.`, 'exito');
-      invalidar();
+    onSuccess: async (r) => {
+      await queryClient.invalidateQueries({ queryKey: ['asistencia-grilla', unidadId] });
+      descartar();
+      const partes = [`${r.guardados} día(s) guardado(s)`];
+      if (r.borrados) partes.push(`${r.borrados} día(s) vaciado(s)`);
+      mostrarToast(`Asistencia actualizada: ${partes.join(', ')}.`, 'exito');
     },
     onError: (e) => mostrarToast(traducirErrorAmigable(e, 'No se pudo guardar la asistencia.'), 'error'),
   });
 
-  const eliminarM = useMutation({
-    mutationFn: () => eliminarReunionAsistencia(planillaQ.data!.reunionId!),
-    onSuccess: () => {
-      mostrarToast('Se eliminó la asistencia de esa fecha.', 'exito');
-      setConfirmarEliminar(false);
-      invalidar();
-    },
-    onError: (e) => mostrarToast(traducirErrorAmigable(e, 'No se pudo eliminar.'), 'error'),
-  });
+  const agregarExtra = () => {
+    if (!fechaExtra) return;
+    if (!columnas.includes(fechaExtra)) setExtras((prev) => [...prev, fechaExtra]);
+    setFechaExtra('');
+    setAgregandoExtra(false);
+  };
 
-  const miembros = planillaQ.data?.miembros ?? [];
-  const cantPresentes = useMemo(() => miembros.filter((m) => presentes[m.id]).length, [miembros, presentes]);
+  const totalFila = (p: PersonaGrilla) => {
+    let presentes = 0;
+    let total = 0;
+    for (const f of columnas) {
+      const v = valor(f, p.id);
+      if (v === null) continue;
+      total += 1;
+      if (v) presentes += 1;
+    }
+    return { presentes, total, porcentaje: total > 0 ? Math.round((presentes / total) * 100) : null };
+  };
+
   const unidades = unidadesQ.data ?? [];
-
   if (unidadesQ.isPending) {
     return <div className="s-card rounded-2xl p-8 text-center text-sm text-ink-muted">Cargando…</div>;
   }
@@ -95,7 +195,7 @@ export const AsistenciaPage: React.FC = () => {
     return (
       <div role="alert" className="s-badge-warn rounded-2xl p-4 text-sm font-semibold flex items-center gap-2">
         <AlertTriangle className="w-4 h-4 shrink-0" />
-        {traducirErrorAmigable(unidadesQ.error, 'No se pudieron cargar las unidades.')}
+        {traducirErrorAmigable(unidadesQ.error, 'No se pudieron cargar las secciones.')}
       </div>
     );
   }
@@ -108,217 +208,255 @@ export const AsistenciaPage: React.FC = () => {
   }
 
   return (
-    <div className="space-y-4 sm:space-y-5 s-anim-view">
+    <div className="space-y-4 sm:space-y-5 s-anim-view pb-24">
       <section className="s-card rounded-2xl p-4 sm:p-6 space-y-4">
         <div className="space-y-1">
           <h1 className="text-xl sm:text-2xl font-extrabold text-ink tracking-tight flex items-center gap-2">
             <ClipboardCheck className="w-6 h-6 text-brand shrink-0" />
             Asistencia
           </h1>
-          <p className="text-sm text-ink-muted">Tomá lista en cada reunión y seguí el porcentaje de asistencia de tu sección.</p>
+          <p className="text-sm text-ink-muted">
+            {editable
+              ? 'Tocá cada casillero para marcar presente, ausente o dejarlo vacío. Los días vacíos no cuentan en el porcentaje.'
+              : 'Asistencia de los sábados y días extra de la sección.'}
+          </p>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <Select
             label="Sección"
             value={unidadId ?? ''}
-            onChange={(e) => setUnidadId(Number(e.target.value))}
             disabled={unidades.length === 1}
+            onChange={(e) => {
+              const id = Number(e.target.value);
+              void conConfirmacion(() => setUnidadId(id));
+            }}
           >
             {unidades.map((u) => (
               <option key={u.id} value={u.id}>
                 {u.nombre}
+                {u.propia && unidades.some((x) => !x.propia) ? ' (mi sección)' : ''}
               </option>
             ))}
           </Select>
-          {caps.canTomarAsistencia && (
-            <Input
-              label="Fecha de la reunión"
-              type="date"
-              value={fecha}
-              max={hoy}
-              onChange={(e) => e.target.value && setFecha(e.target.value)}
-            />
-          )}
+          <Select
+            label="Desde el sábado"
+            value={desde}
+            onChange={(e) => {
+              const v = e.target.value;
+              void conConfirmacion(() => {
+                setDesde(v);
+                if (v > hasta) setHasta(v);
+              });
+            }}
+          >
+            {opcionesSabados.map((s) => (
+              <option key={s} value={s}>
+                {etiquetaLarga(s)}
+              </option>
+            ))}
+          </Select>
+          <Select
+            label="Hasta el sábado"
+            value={hasta}
+            onChange={(e) => {
+              const v = e.target.value;
+              void conConfirmacion(() => {
+                setHasta(v);
+                if (v < desde) setDesde(v);
+              });
+            }}
+          >
+            {opcionesSabados.map((s) => (
+              <option key={s} value={s}>
+                {etiquetaLarga(s)}
+              </option>
+            ))}
+          </Select>
         </div>
-      </section>
-
-      {caps.canTomarAsistencia && (
-        <section className="s-card rounded-2xl p-4 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-lg font-extrabold text-ink flex items-center gap-2">
-              <CalendarCheck className="w-5 h-5 text-brand shrink-0" />
-              Lista del {formatearFecha(fecha)}
-            </h2>
-            {miembros.length > 0 && (
-              <span className="text-sm font-semibold text-ink-muted s-tabular">
-                {cantPresentes} de {miembros.length} presentes
-              </span>
+        {editable && (
+          <div className="flex flex-wrap items-end gap-2">
+            {agregandoExtra ? (
+              <>
+                <Input
+                  label="Día extra (salida, campamento…)"
+                  type="date"
+                  min={desde}
+                  max={hasta < hoy ? hasta : hoy}
+                  value={fechaExtra}
+                  onChange={(e) => setFechaExtra(e.target.value)}
+                  containerClassName="w-full sm:w-64"
+                />
+                <Button type="button" variant="primary" size="sm" disabled={!fechaExtra} onClick={agregarExtra}>
+                  Agregar
+                </Button>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setAgregandoExtra(false)}>
+                  Cancelar
+                </Button>
+              </>
+            ) : (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                leftIcon={<Plus className="w-4 h-4" />}
+                onClick={() => setAgregandoExtra(true)}
+              >
+                Agregar día extra
+              </Button>
             )}
-          </div>
-
-          {planillaQ.data?.reunionId && (
-            <p className="s-badge-ok rounded-xl p-3 text-sm font-medium">
-              Ya se tomó lista esta fecha
-              {planillaQ.data.tomadaPor ? ` (${planillaQ.data.tomadaPor.nombre} ${planillaQ.data.tomadaPor.apellido})` : ''}.
-              Podés corregirla y volver a guardar.
-            </p>
-          )}
-
-          {planillaQ.isPending ? (
-            <p className="text-sm text-ink-muted py-4 text-center">Cargando la lista…</p>
-          ) : planillaQ.isError ? (
-            <p role="alert" className="s-badge-warn rounded-xl p-3 text-sm font-semibold">
-              {traducirErrorAmigable(planillaQ.error, 'No se pudo cargar la lista.')}
-            </p>
-          ) : miembros.length === 0 ? (
-            <p className="text-sm text-ink-muted py-4 text-center">Esta sección no tiene protagonistas activos.</p>
-          ) : (
-            <>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setPresentes(Object.fromEntries(miembros.map((m) => [m.id, true])))}
-                >
-                  Todos presentes
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setPresentes(Object.fromEntries(miembros.map((m) => [m.id, false])))}
-                >
-                  Todos ausentes
-                </Button>
-              </div>
-              <ul className="divide-y divide-rule border border-rule rounded-xl overflow-hidden">
-                {miembros.map((m) => {
-                  const presente = Boolean(presentes[m.id]);
-                  return (
-                    <li key={m.id}>
-                      <button
-                        type="button"
-                        aria-pressed={presente}
-                        onClick={() => setPresentes((prev) => ({ ...prev, [m.id]: !prev[m.id] }))}
-                        className="w-full min-h-[52px] px-3.5 py-2 flex items-center justify-between gap-3 bg-surface hover:bg-paper-2 cursor-pointer text-left"
-                      >
-                        <span className="font-semibold text-ink">
-                          {m.apellido}, {m.nombre}
-                        </span>
-                        <span
-                          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-bold ${
-                            presente ? 's-badge-ok' : 'bg-paper-2 text-ink-muted border border-rule'
-                          }`}
-                        >
-                          {presente ? <Check className="w-4 h-4" /> : <X className="w-4 h-4" />}
-                          {presente ? 'Presente' : 'Ausente'}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-              <div className="flex flex-col-reverse sm:flex-row sm:justify-between gap-2.5">
-                {planillaQ.data?.reunionId ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => setConfirmarEliminar(true)}
-                    leftIcon={<Trash2 className="w-4 h-4" />}
-                  >
-                    Eliminar esta fecha
-                  </Button>
-                ) : (
-                  <span />
-                )}
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="lg"
-                  loading={guardarM.isPending}
-                  disabled={guardarM.isPending}
-                  onClick={() => guardarM.mutate()}
-                >
-                  Guardar asistencia
-                </Button>
-              </div>
-            </>
-          )}
-        </section>
-      )}
-
-      <section className="s-card rounded-2xl p-4 sm:p-6 space-y-4">
-        <h2 className="text-lg font-extrabold text-ink">Asistencia del año</h2>
-        {resumenQ.isPending ? (
-          <p className="text-sm text-ink-muted py-4 text-center">Cargando…</p>
-        ) : resumenQ.isError ? (
-          <p role="alert" className="s-badge-warn rounded-xl p-3 text-sm font-semibold">
-            {traducirErrorAmigable(resumenQ.error, 'No se pudo cargar el resumen.')}
-          </p>
-        ) : resumenQ.data.reuniones.length === 0 ? (
-          <p className="text-sm text-ink-muted py-4 text-center">Todavía no se tomó asistencia este año.</p>
-        ) : (
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div className="space-y-2">
-              <h3 className="text-sm font-bold text-ink-muted">Por protagonista</h3>
-              <ul className="divide-y divide-rule border border-rule rounded-xl overflow-hidden">
-                {resumenQ.data.miembros.map((m) => (
-                  <li key={m.id} className="px-3.5 py-2.5 flex items-center justify-between gap-3 bg-surface text-sm">
-                    <span className="font-semibold text-ink">
-                      {m.apellido}, {m.nombre}
-                    </span>
-                    <span className="flex items-center gap-2 s-tabular text-ink-muted">
-                      {m.presentes}/{m.total}
-                      <Badge variant={varianteporcentaje(m.porcentaje)} size="sm">
-                        {m.porcentaje ?? 0}%
-                      </Badge>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div className="space-y-2">
-              <h3 className="text-sm font-bold text-ink-muted">Reuniones ({resumenQ.data.reuniones.length})</h3>
-              <ul className="divide-y divide-rule border border-rule rounded-xl overflow-hidden">
-                {resumenQ.data.reuniones.map((r) => (
-                  <li key={r.id} className="px-3.5 py-1.5 flex items-center justify-between gap-3 bg-surface text-sm">
-                    <span className="font-semibold text-ink">{formatearFecha(r.fecha)}</span>
-                    <span className="flex items-center gap-2">
-                      <span className="s-tabular text-ink-muted">
-                        {r.presentes}/{r.total} presentes
-                      </span>
-                      {caps.canTomarAsistencia && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setFecha(r.fecha);
-                            window.scrollTo({ top: 0, behavior: 'smooth' });
-                          }}
-                          className="min-h-[44px] px-1 font-semibold text-brand hover:underline cursor-pointer"
-                        >
-                          Ver lista
-                        </button>
-                      )}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
           </div>
         )}
       </section>
 
-      <ConfirmImpactDialog
-        abierto={confirmarEliminar}
-        onCerrar={() => setConfirmarEliminar(false)}
-        onConfirmar={() => eliminarM.mutate()}
-        titulo="Eliminar la asistencia de esta fecha"
-        mensaje={`Se borrará la lista del ${formatearFecha(fecha)} y dejará de contar en los porcentajes.`}
-        textoConfirmar="Eliminar"
-        peligroso
-        cargando={eliminarM.isPending}
-      />
+      <section className="s-card rounded-2xl p-2 sm:p-4">
+        {grillaQ.isError ? (
+          <p role="alert" className="s-badge-warn rounded-xl p-3 m-2 text-sm font-semibold">
+            {traducirErrorAmigable(grillaQ.error, 'No se pudo cargar la planilla.')}
+          </p>
+        ) : grillaQ.isPending ? (
+          <p className="text-sm text-ink-muted py-8 text-center">Cargando la planilla…</p>
+        ) : personas.length === 0 ? (
+          <p className="text-sm text-ink-muted py-8 text-center">Esta sección no tiene integrantes activos.</p>
+        ) : (
+          <div ref={tablaRef} className="overflow-x-auto">
+            <table className="border-separate border-spacing-0 text-sm">
+              <thead>
+                <tr>
+                  <th className="sticky left-0 z-10 bg-surface text-left px-2 py-2 min-w-[120px] sm:min-w-[200px] align-bottom">
+                    <span className="text-xs font-bold text-ink-muted">{columnas.length} día(s)</span>
+                  </th>
+                  {columnas.map((f) => {
+                    const futura = f > hoy;
+                    return (
+                      <th key={f} className="px-1 py-2 text-center align-bottom min-w-[52px]">
+                        <div className={`text-[11px] font-bold ${esSabado(f) ? 'text-ink-muted' : 'text-brand'}`}>
+                          {esSabado(f) ? DIAS[6] : `${DIAS[diaSemana(f)]} · extra`}
+                        </div>
+                        <div className={`font-extrabold s-tabular ${futura ? 'text-ink-muted' : 'text-ink'}`}>
+                          {etiquetaCorta(f)}
+                        </div>
+                        {editable && !futura && (
+                          <button
+                            type="button"
+                            onClick={() => marcarTodos(f, true)}
+                            className="mt-1 min-h-[32px] px-1.5 rounded-md text-[11px] font-bold text-brand hover:bg-paper-2 cursor-pointer whitespace-nowrap"
+                            title={`Marcar a todos presentes el ${etiquetaCorta(f)}`}
+                          >
+                            Todos ✓
+                          </button>
+                        )}
+                      </th>
+                    );
+                  })}
+                  <th className="px-2 py-2 text-right align-bottom text-xs font-bold text-ink-muted whitespace-nowrap">
+                    Total
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {grupos.map((g) => (
+                  <React.Fragment key={g.titulo}>
+                    <tr>
+                      {/* El título va en su propia celda fija: con colSpan, al desplazar la tabla se cortaba. */}
+                      <td className="sticky left-0 z-10 bg-paper-2 px-2 py-1.5 text-xs font-extrabold uppercase tracking-wide text-ink-muted whitespace-nowrap">
+                        {g.titulo} ({g.lista.length})
+                      </td>
+                      <td colSpan={columnas.length + 1} className="bg-paper-2" />
+                    </tr>
+                    {g.lista.map((p) => {
+                      const t = totalFila(p);
+                      return (
+                        <tr key={p.id} className="group">
+                          <td className="sticky left-0 z-10 bg-surface group-hover:bg-paper-2 px-2 py-1 border-b border-rule">
+                            <span className={`font-semibold ${p.actual ? 'text-ink' : 'text-ink-muted'}`}>
+                              {p.apellido}, {p.nombre}
+                            </span>
+                            {!p.actual && <span className="block text-[11px] text-ink-muted">Ya no está en la sección</span>}
+                          </td>
+                          {columnas.map((f) => {
+                            const v = valor(f, p.id);
+                            const habilitada = editable && f <= hoy;
+                            const etiqueta = v === true ? 'Presente' : v === false ? 'Ausente' : 'Sin marcar';
+                            return (
+                              <td key={f} className="px-1 py-1 text-center border-b border-rule">
+                                <button
+                                  type="button"
+                                  disabled={!habilitada}
+                                  onClick={() => alternar(f, p.id)}
+                                  aria-label={`${p.nombre} ${p.apellido}, ${etiquetaLarga(f)}: ${etiqueta}`}
+                                  title={etiqueta}
+                                  className={`w-11 h-11 rounded-lg inline-flex items-center justify-center border transition-colors ${
+                                    v === true
+                                      ? 's-badge-ok border-transparent'
+                                      : v === false
+                                        ? 's-badge-err border-transparent'
+                                        : 'border-rule text-ink-muted/50'
+                                  } ${habilitada ? 'cursor-pointer hover:brightness-95' : 'cursor-default opacity-60'}`}
+                                >
+                                  {v === true ? (
+                                    <Check className="w-5 h-5" />
+                                  ) : v === false ? (
+                                    <X className="w-5 h-5" />
+                                  ) : (
+                                    <Minus className="w-4 h-4" />
+                                  )}
+                                </button>
+                              </td>
+                            );
+                          })}
+                          <td className="px-2 py-1 text-right border-b border-rule whitespace-nowrap">
+                            <span className="s-tabular text-ink-muted mr-1.5">
+                              {t.presentes}/{t.total}
+                            </span>
+                            <Badge variant={varianteporcentaje(t.porcentaje)} size="sm">
+                              {t.porcentaje === null ? '—' : `${t.porcentaje}%`}
+                            </Badge>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </React.Fragment>
+                ))}
+                <tr>
+                  <td className="sticky left-0 z-10 bg-surface px-2 py-2 text-xs font-bold text-ink-muted">Presentes</td>
+                  {columnas.map((f) => {
+                    const marcados = personas.filter((p) => valor(f, p.id) !== null);
+                    return (
+                      <td key={f} className="px-1 py-2 text-center text-xs font-bold s-tabular text-ink-muted">
+                        {marcados.length > 0 ? `${marcados.filter((p) => valor(f, p.id)).length}/${marcados.length}` : '—'}
+                      </td>
+                    );
+                  })}
+                  <td />
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {editable && hayCambios && (
+        <div className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-6 inset-x-3 md:inset-x-auto md:right-6 z-30 s-card rounded-2xl shadow-lg p-3 flex items-center justify-between gap-3">
+          <span className="text-sm font-semibold text-ink">
+            {fechasModificadas.length} día(s) con cambios sin guardar
+          </span>
+          <span className="flex gap-2">
+            <Button type="button" variant="ghost" size="sm" onClick={descartar} disabled={guardarM.isPending}>
+              Descartar
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              loading={guardarM.isPending}
+              disabled={guardarM.isPending}
+              onClick={() => guardarM.mutate()}
+            >
+              Guardar
+            </Button>
+          </span>
+        </div>
+      )}
     </div>
   );
 };
