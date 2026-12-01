@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import {
+  AlcanceRol,
   EstadoCargo,
   EstadoEvento,
   MetodoPago,
@@ -69,7 +70,16 @@ describe('Integración Real PostgreSQL - Concurrencia, Constraints, SQL y Búsqu
       sub: admin.id,
       dni: admin.dni,
       requiereCambioClave: false,
-      asignaciones: [],
+      // Algunas operaciones (p. ej. registrar ventas de eventos) exigen además el permiso en el actor.
+      asignaciones: [
+        {
+          unidadId: unidad.id,
+          unidadNombre: unidad.nombre,
+          rol: 'Tesorería (test)',
+          alcance: AlcanceRol.GLOBAL,
+          permisos: ['eventos.editar', 'caja.editar'],
+        },
+      ],
     };
   });
 
