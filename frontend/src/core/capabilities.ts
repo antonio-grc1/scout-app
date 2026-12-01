@@ -79,6 +79,8 @@ export interface Capabilities {
   canViewRoles: boolean;
   canEditRoles: boolean;
   canEditCorreo: boolean;
+  /** Historial de cambios (auditoría): solo alcance global. */
+  canViewAuditoria: boolean;
 
   // Avisos y Comunicados
   canViewAvisos: boolean;
@@ -88,6 +90,10 @@ export interface Capabilities {
 
   // Campamentos y Salidas
   canViewCampamentos: boolean;
+
+  // Asistencia a reuniones
+  canTomarAsistencia: boolean;
+  canVerAsistenciaUnidad: boolean;
   canManageCampamentos: boolean;
   canEditCampamentos: boolean;
   canCreateGlobalCampamentos: boolean;
@@ -258,6 +264,7 @@ export function computeCapabilities(asignaciones: readonly AsignacionUsuario[]):
   const canViewRoles = panelGlobal.puedeVerRoles;
   const canEditRoles = tienePermisoConAlcance(asignaciones, ['roles.editar'], 'GLOBAL');
   const canEditCorreo = panelGlobal.puedeVerCorreo;
+  const canViewAuditoria = tienePermisoConAlcance(asignaciones, ['auditoria.ver'], 'GLOBAL');
 
   // 11. Panel Avisos y Comunicados
   const canViewAvisos = asignaciones.length > 0;
@@ -275,6 +282,8 @@ export function computeCapabilities(asignaciones: readonly AsignacionUsuario[]):
 
   // 12. Panel Campamentos y Salidas
   const canViewCampamentos = asignaciones.length > 0;
+  const canTomarAsistencia = tienePermisoConAlcance(asignaciones, ['asistencia.editar'], 'UNIDAD');
+  const canVerAsistenciaUnidad = tienePermisoConAlcance(asignaciones, ['asistencia.ver', 'asistencia.editar'], 'UNIDAD');
   const canManageCampamentos = tienePermisoConAlcance(
     asignaciones,
     ['campamentos.ver', 'campamentos.editar'],
@@ -339,11 +348,14 @@ export function computeCapabilities(asignaciones: readonly AsignacionUsuario[]):
     canViewRoles,
     canEditRoles,
     canEditCorreo,
+    canViewAuditoria,
     canViewAvisos,
     canViewAvisosEnviados,
     canSendAvisos,
     canSendAvisosGlobales,
     canViewCampamentos,
+    canTomarAsistencia,
+    canVerAsistenciaUnidad,
     canManageCampamentos,
     canEditCampamentos,
     canCreateGlobalCampamentos,

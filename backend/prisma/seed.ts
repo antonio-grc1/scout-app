@@ -66,7 +66,7 @@ const ROLES: {
     requiereRama: true,
     tipoUnidad: TipoUnidad.SECCION_RAMA,
     esSistema: true,
-    permisos: ['padron.ver', 'padron.editar', 'legajos.ver', 'legajos.editar', 'cobranzas.ver', 'eventos.ver', 'avisos.ver', 'campamentos.ver'],
+    permisos: ['padron.ver', 'padron.editar', 'legajos.ver', 'legajos.editar', 'cobranzas.ver', 'eventos.ver', 'avisos.ver', 'campamentos.ver', 'asistencia.ver'],
   },
   {
     nombre: 'Educador de Rama',
@@ -96,6 +96,8 @@ const ROLES: {
       'avisos.editar',
       'campamentos.ver',
       'campamentos.editar',
+      'asistencia.ver',
+      'asistencia.editar',
     ],
   },
   {
@@ -125,6 +127,7 @@ const ROLES: {
       'eventos.ver',
       'avisos.ver',
       'campamentos.ver',
+      'asistencia.ver',
     ],
   },
   {
@@ -150,6 +153,7 @@ const ROLES: {
       'avisos.editar',
       'campamentos.ver',
       'campamentos.editar',
+      'asistencia.ver',
     ],
   },
   {
@@ -175,6 +179,7 @@ const ROLES: {
       'avisos.editar',
       'campamentos.ver',
       'campamentos.editar',
+      'asistencia.ver',
     ],
   },
   {
@@ -196,6 +201,7 @@ const ROLES: {
       'avisos.editar',
       'campamentos.ver',
       'campamentos.editar',
+      'asistencia.ver',
     ],
   },
 ];

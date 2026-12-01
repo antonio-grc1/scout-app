@@ -203,6 +203,31 @@ export const CATALOGO_PERMISOS = [
     alcanceMinimo: AlcanceRol.UNIDAD,
     requiere: ['campamentos.ver'],
   },
+  {
+    clave: 'asistencia.ver',
+    modulo: 'Asistencia',
+    nombre: 'Asistencia: Solo lectura',
+    descripcion: 'Asistencia: Ver la asistencia propia y el resumen de las unidades de su alcance',
+    alcanceMinimo: AlcanceRol.PROPIO,
+    requiere: [],
+  },
+  {
+    clave: 'asistencia.editar',
+    modulo: 'Asistencia',
+    nombre: 'Asistencia: Tomar lista',
+    descripcion: 'Asistencia: Tomar lista en las reuniones de su unidad y corregirla',
+    alcanceMinimo: AlcanceRol.UNIDAD,
+    requiere: ['asistencia.ver'],
+  },
+  {
+    clave: 'auditoria.ver',
+    modulo: 'Historial de cambios',
+    nombre: 'Historial: Solo lectura',
+    descripcion:
+      'Historial de cambios: Consultar quién creó, editó o eliminó cobros, cargos, movimientos de caja y roles',
+    alcanceMinimo: AlcanceRol.GLOBAL,
+    requiere: [],
+  },
 ] as const satisfies readonly PermisoCatalogoItem[];
 
 export type PermisoSistema = (typeof CATALOGO_PERMISOS)[number]['clave'];

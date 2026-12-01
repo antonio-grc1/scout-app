@@ -88,6 +88,7 @@ model UnidadOrganizativa {
   avisos                 Aviso[]
   campamentos            Campamento[]
   campamentosUnidades    CampamentoUnidad[]
+  reunionesAsistencia    ReunionAsistencia[]
 
   @@map("unidades_organizativas")
 }
@@ -149,6 +150,11 @@ model Usuario {
   campamentosCreados                 Campamento[]            @relation("CampamentosCreados")
   inscripcionesCampamento            CampamentoInscripcion[] @relation("CampamentoInscripcionesMiembro")
   inscripcionesCampamentoConfirmadas CampamentoInscripcion[] @relation("CampamentoInscripcionesConfirmador")
+  registrosAuditoria                 RegistroAuditoria[]     @relation("RegistrosAuditoria")
+  reunionesAsistenciaCreadas         ReunionAsistencia[]     @relation("ReunionesAsistenciaCreadas")
+  asistencias                        AsistenciaRegistro[]
+  recordatoriosRecibidos             RecordatorioEnviado[]
+  configuracionesRecordatorios       ConfiguracionRecordatorios[]
 
   @@index([grupoFamiliarId])
   @@map("usuarios")
@@ -827,4 +833,101 @@ model CampamentoInscripcion {
   @@index([usuarioId, estado])
   @@index([campamentoId, estado])
   @@map("campamento_inscripciones")
+}
+
+// -------------------------------------------------------------
+// HISTORIAL DE CAMBIOS (AUDITORÍA)
+// -------------------------------------------------------------
+
+/// Quién hizo qué cambio sensible (cobros, cargos, caja, roles...). Solo se agrega, nunca se edita.
+model RegistroAuditoria {
+  id          Int      @id @default(autoincrement())
+  fecha       DateTime @default(now())
+  usuarioId   Int?     @map("usuario_id")
+  accion      String   @db.VarChar(30)
+  entidad     String   @db.VarChar(40)
+  entidadId   Int?     @map("entidad_id")
+  ruta        String   @db.VarChar(200)
+  detalleJson Json     @default("{}") @map("detalle_json")
+
+  usuario Usuario? @relation("RegistrosAuditoria", fields: [usuarioId], references: [id], onDelete: SetNull)
+
+  @@index([fecha])
+  @@index([entidad, entidadId])
+  @@index([usuarioId, fecha])
+  @@map("registros_auditoria")
+}
+
+// -------------------------------------------------------------
+// ASISTENCIA A REUNIONES
+// -------------------------------------------------------------
+
+/// Una reunión por unidad y fecha: si dos educadores toman lista el mismo día, editan la misma.
+model ReunionAsistencia {
+  id                 Int      @id @default(autoincrement())
+  unidadId           Int      @map("unidad_id")
+  fecha              DateTime @db.Date
+  creadoPorUsuarioId Int      @map("creado_por_usuario_id")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  unidad    UnidadOrganizativa   @relation(fields: [unidadId], references: [id], onDelete: Cascade)
+  creadoPor Usuario              @relation("ReunionesAsistenciaCreadas", fields: [creadoPorUsuarioId], references: [id])
+  registros AsistenciaRegistro[]
+
+  @@unique([unidadId, fecha])
+  @@map("reuniones_asistencia")
+}
+
+model AsistenciaRegistro {
+  id        Int     @id @default(autoincrement())
+  reunionId Int     @map("reunion_id")
+  usuarioId Int     @map("usuario_id")
+  presente  Boolean
+
+  reunion ReunionAsistencia @relation(fields: [reunionId], references: [id], onDelete: Cascade)
+  usuario Usuario           @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@unique([reunionId, usuarioId])
+  @@index([usuarioId])
+  @@map("asistencia_registros")
+}
+
+// -------------------------------------------------------------
+// RECORDATORIOS AUTOMÁTICOS
+// -------------------------------------------------------------
+
+/// Configuración única (id = 1) de los recordatorios diarios. Arranca todo apagado.
+model ConfiguracionRecordatorios {
+  id                  Int       @id @default(1)
+  cuotasActivo        Boolean   @default(false) @map("cuotas_activo")
+  cuotasDiasAntes     Int       @default(3) @map("cuotas_dias_antes")
+  legajosActivo       Boolean   @default(false) @map("legajos_activo")
+  legajosCadaDias     Int       @default(7) @map("legajos_cada_dias")
+  enviarPush          Boolean   @default(true) @map("enviar_push")
+  enviarEmail         Boolean   @default(false) @map("enviar_email")
+  /// Quién figura como remitente de los avisos automáticos (quien guardó la configuración).
+  remitenteUsuarioId  Int?      @map("remitente_usuario_id")
+  ultimaEjecucion     DateTime? @map("ultima_ejecucion")
+  ultimoResultadoJson Json      @default("{}") @map("ultimo_resultado_json")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  remitente Usuario? @relation(fields: [remitenteUsuarioId], references: [id], onDelete: SetNull)
+
+  @@map("configuracion_recordatorios")
+}
+
+/// Registro de recordatorios enviados, para no repetirlos (cuotas) o espaciarlos (legajos).
+model RecordatorioEnviado {
+  id        Int      @id @default(autoincrement())
+  tipo      String   @db.VarChar(30)
+  clave     String   @db.VarChar(60)
+  usuarioId Int      @map("usuario_id")
+  enviadoAt DateTime @default(now()) @map("enviado_at")
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@unique([tipo, clave, usuarioId])
+  @@index([usuarioId])
+  @@map("recordatorios_enviados")
 }

@@ -24,6 +24,7 @@ import {
 } from './auth.dto.js';
 import { AuthService, type SesionResponse } from './auth.service.js';
 import { LoginRateLimitGuard } from './login-rate-limit.guard.js';
+import { Auditar } from '../auditoria/auditoria.interceptor.js';
 
 const AUTH_COOKIE_OPTIONS: CookieOptions = {
   httpOnly: true,
@@ -153,6 +154,7 @@ export class AuthController {
   }
 
   @RequirePermission('padron.editar')
+  @Auditar({ entidad: 'Usuario', accion: 'RESETEAR_CLAVE' })
   @Post('usuarios/:id/resetear-clave')
   @HttpCode(200)
   resetearClave(

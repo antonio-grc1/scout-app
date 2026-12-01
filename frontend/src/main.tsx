@@ -6,6 +6,7 @@ import './index.css';
 import App from './App';
 import { useToastStore } from './store/toastStore';
 import { iniciarAccesibilidadAutomatica } from './lib/accesibilidadAuto';
+import { iniciarMonitoreo } from './lib/monitoreo';
 
 // Registra el Service Worker de la PWA solicitando confirmación al usuario antes de recargar
 const updateSW = registerSW({
@@ -20,6 +21,8 @@ const updateSW = registerSW({
       );
   },
 });
+
+void iniciarMonitoreo();
 
 // Asocia etiquetas huérfanas y nombra campos/botones de solo ícono (ver lib/accesibilidadAuto.ts)
 iniciarAccesibilidadAutomatica();
