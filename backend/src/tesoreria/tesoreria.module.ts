@@ -1,4 +1,7 @@
 import { Module } from '@nestjs/common';
+import { AvisosModule } from '../avisos/avisos.module.js';
+import { TesoreriaComprobantesController } from './tesoreria-comprobantes.controller.js';
+import { TesoreriaComprobantesService } from './tesoreria-comprobantes.service.js';
 import { TesoreriaController } from './tesoreria.controller.js';
 import { TesoreriaCajaService } from './tesoreria-caja.service.js';
 import { TesoreriaCuotasService } from './tesoreria-cuotas.service.js';
@@ -6,11 +9,13 @@ import { TesoreriaEventosService } from './tesoreria-eventos.service.js';
 import { TesoreriaService } from './tesoreria.service.js';
 
 @Module({
-  controllers: [TesoreriaController],
+  imports: [AvisosModule],
+  controllers: [TesoreriaController, TesoreriaComprobantesController],
   providers: [
     TesoreriaCuotasService,
     TesoreriaCajaService,
     TesoreriaEventosService,
+    TesoreriaComprobantesService,
     TesoreriaService,
   ],
   exports: [
@@ -18,6 +23,7 @@ import { TesoreriaService } from './tesoreria.service.js';
     TesoreriaCuotasService,
     TesoreriaCajaService,
     TesoreriaEventosService,
+    TesoreriaComprobantesService,
   ],
 })
 export class TesoreriaModule {}

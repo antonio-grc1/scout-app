@@ -41,10 +41,44 @@ import {
   type CrearMiembroDto,
   type CrearNotaMiembroDto,
   type EditarMiembroDto,
+  type ExportarAfiliacionDto,
   type ListarMiembrosDto,
 } from './miembros.dto.js';
 
 const BCRYPT_ROUNDS = 10;
+
+const PRIORIDAD_ESTADO_ENTREGA: Record<EstadoEntrega, number> = {
+  [EstadoEntrega.VALIDADO_FISICAMENTE]: 4,
+  [EstadoEntrega.PENDIENTE_FIRMA_FISICA]: 3,
+  [EstadoEntrega.DESACTUALIZADO_REQUIERE_REIMPRESION]: 2,
+  [EstadoEntrega.BORRADOR]: 1,
+};
+
+function aObjetoPlano(valor: unknown): Record<string, unknown> {
+  if (!valor || typeof valor !== 'object' || Array.isArray(valor)) return {};
+  return valor as Record<string, unknown>;
+}
+
+function leerCampoTexto(
+  fuentes: readonly Record<string, unknown>[],
+  claves: readonly string[],
+): string {
+  for (const fuente of fuentes) {
+    for (const clave of claves) {
+      const val = fuente[clave];
+      if (typeof val === 'string' && val.trim().length > 0) return val.trim();
+      if (typeof val === 'number' && Number.isFinite(val)) return String(val);
+    }
+  }
+  return '';
+}
+
+function formatearIsoFecha(valor: Date | string | null | undefined): string {
+  if (!valor) return '';
+  const fecha = valor instanceof Date ? valor : new Date(valor);
+  if (Number.isNaN(fecha.getTime())) return '';
+  return fecha.toISOString().slice(0, 10);
+}
 
 function normalizarSinTildes(valor: unknown): string {
   const texto =
@@ -453,6 +487,215 @@ export class MiembrosService {
       }),
     ]);
     return { total, pagina: q.pagina, porPagina: q.porPagina, items: proyectarLista(items) };
+  }
+
+  /**
+   * Genera los datos de afiliación (Cruz del Sur) para el ciclo pedido,
+   * combinando padrón + campos no clínicos del legajo (si el actor tiene `legajos.ver`).
+   */
+  async exportarAfiliacion(actor: AuthUser, alcance: AlcanceAcceso, q: ExportarAfiliacionDto) {
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('Solo educadores o jefatura pueden exportar la planilla de afiliación');
+    }
+    if (q.unidadId !== undefined) {
+      assertUnidadEnAlcance(alcance, q.unidadId);
+    }
+
+    const ciclo = q.cicloAnio ?? anioActual();
+    const cicloHistorico = ciclo < anioActual() ? ciclo : undefined;
+    const filtroAsigHistorico =
+      cicloHistorico !== undefined ? filtroAsignacionVigenteEnCiclo(cicloHistorico) : undefined;
+    const inicioAnioHistorico = cicloHistorico !== undefined ? new Date(Date.UTC(cicloHistorico, 0, 1)) : undefined;
+
+    const whereBase: Prisma.UsuarioWhereInput =
+      cicloHistorico !== undefined && filtroAsigHistorico && inicioAnioHistorico
+        ? {
+            AND: [
+              filtroUsuariosPorAlcance(alcance, cicloHistorico),
+              { asignaciones: { some: filtroAsigHistorico } },
+              q.incluirInactivos
+                ? {}
+                : {
+                    OR: [
+                      { activo: true },
+                      { updatedAt: { gte: inicioAnioHistorico } },
+                      { asignaciones: { some: { fechaFin: { gte: inicioAnioHistorico } } } },
+                      { entregas: { some: { cicloAnio: cicloHistorico } } },
+                    ],
+                  },
+              q.unidadId ? { asignaciones: { some: { ...filtroAsigHistorico, unidadId: q.unidadId } } } : {},
+            ],
+          }
+        : {
+            AND: [
+              filtroUsuariosPorAlcance(alcance),
+              q.incluirInactivos ? {} : { activo: true },
+              q.unidadId ? { asignaciones: { some: { activo: true, unidadId: q.unidadId } } } : {},
+            ],
+          };
+
+    const alcanceLegajos = resolverAlcance(actor, 'legajos.ver');
+    const puedeVerLegajoAlguno =
+      alcanceLegajos?.tipo === 'GLOBAL' || alcanceLegajos?.tipo === 'UNIDAD';
+
+    const usuarios = await this.prisma.usuario.findMany({
+      where: whereBase,
+      select: {
+        id: true,
+        dni: true,
+        nombre: true,
+        apellido: true,
+        fechaNacimiento: true,
+        fechaIngreso: true,
+        emailContacto: true,
+        telefonoContacto: true,
+        tipoMiembro: true,
+        activo: true,
+        datosFijosJson: true,
+        grupoFamiliar: { select: { nombreFamilia: true } },
+        asignaciones: {
+          orderBy: [{ activo: 'desc' }, { fechaInicio: 'desc' }, { id: 'desc' }],
+          select: {
+            id: true,
+            unidadId: true,
+            cicloAnio: true,
+            fechaInicio: true,
+            fechaFin: true,
+            activo: true,
+            unidad: {
+              select: {
+                id: true,
+                nombre: true,
+                tipo: true,
+                rama: { select: { id: true, nombre: true, ordenProgresion: true } },
+              },
+            },
+            rol: { select: { id: true, nombre: true, tipoMiembro: true } },
+          },
+        },
+        ...(puedeVerLegajoAlguno
+          ? {
+              entregas: {
+                where: { cicloAnio: ciclo },
+                orderBy: [{ id: 'desc' }],
+                select: {
+                  id: true,
+                  estado: true,
+                  respuestasSnapshotJson: true,
+                  plantilla: { select: { esquemaCamposJson: true } },
+                },
+              },
+            }
+          : {}),
+      },
+      orderBy: [{ apellido: 'asc' }, { nombre: 'asc' }],
+    });
+
+    const items = usuarios
+      .map((raw) => {
+        const m = cicloHistorico !== undefined ? this.proyectarMiembroEnCiclo(raw, cicloHistorico) : raw;
+        const asigsActivas = m.asignaciones.filter((a) => a.activo);
+        const asigPrincipal =
+          asigsActivas.find((a) => a.unidad?.tipo === TipoUnidad.SECCION_RAMA) ??
+          asigsActivas[0] ??
+          m.asignaciones[0];
+
+        const puedeEnriquecerLegajo =
+          alcanceLegajos?.tipo === 'GLOBAL' ||
+          (alcanceLegajos?.tipo === 'UNIDAD' &&
+            asigsActivas.some((a) => alcanceLegajos.unidadIds.includes(a.unidadId)));
+
+        const entregasMiembro = (
+          puedeEnriquecerLegajo && 'entregas' in raw && Array.isArray(raw.entregas)
+            ? raw.entregas
+            : []
+        ) as Array<{
+          id: number;
+          estado: EstadoEntrega;
+          respuestasSnapshotJson: Prisma.JsonValue;
+          plantilla?: { esquemaCamposJson: Prisma.JsonValue } | null;
+        }>;
+        const entregaPrincipal = [...entregasMiembro].sort((a, b) => {
+          const esPrincipalA = aObjetoPlano(a.plantilla?.esquemaCamposJson).esPrincipal === true ? 1 : 0;
+          const esPrincipalB = aObjetoPlano(b.plantilla?.esquemaCamposJson).esPrincipal === true ? 1 : 0;
+          if (esPrincipalB !== esPrincipalA) return esPrincipalB - esPrincipalA;
+          const rankDiff =
+            (PRIORIDAD_ESTADO_ENTREGA[b.estado] ?? 0) - (PRIORIDAD_ESTADO_ENTREGA[a.estado] ?? 0);
+          if (rankDiff !== 0) return rankDiff;
+          return b.id - a.id;
+        })[0];
+
+        const datosFijos = aObjetoPlano(m.datosFijosJson);
+        const snapshot = puedeEnriquecerLegajo
+          ? aObjetoPlano(entregaPrincipal?.respuestasSnapshotJson)
+          : {};
+        const fuentesLegajo = puedeEnriquecerLegajo ? [snapshot, datosFijos] : [];
+
+        return {
+          id: m.id,
+          dni: m.dni,
+          apellido: m.apellido,
+          nombre: m.nombre,
+          fechaNacimiento: formatearIsoFecha(m.fechaNacimiento),
+          fechaIngreso: formatearIsoFecha(m.fechaIngreso),
+          tipoMiembro: m.tipoMiembro,
+          activo: m.activo,
+          rama: asigPrincipal?.unidad?.rama?.nombre ?? '',
+          ramaOrden: asigPrincipal?.unidad?.rama?.ordenProgresion ?? 999,
+          unidadId: asigPrincipal?.unidad?.id ?? null,
+          unidad: asigPrincipal?.unidad?.nombre ?? '',
+          rol: asigPrincipal?.rol?.nombre ?? '',
+          familia: m.grupoFamiliar?.nombreFamilia ?? '',
+          email: m.emailContacto?.trim() ?? '',
+          telefono:
+            m.telefonoContacto?.trim() ||
+            leerCampoTexto([snapshot, datosFijos], ['protagonista_telefono']),
+          domicilio: leerCampoTexto(
+            puedeEnriquecerLegajo ? [snapshot, datosFijos] : [datosFijos],
+            ['protagonista_domicilio', 'domicilio'],
+          ),
+          estadoLegajo: puedeEnriquecerLegajo
+            ? (entregaPrincipal?.estado ?? 'SIN_ENTREGAR')
+            : null,
+          obraSocial: leerCampoTexto(fuentesLegajo, ['obra_social']),
+          obraSocialAfiliado: leerCampoTexto(fuentesLegajo, ['obra_social_afiliado']),
+          telEmergencia1: leerCampoTexto(fuentesLegajo, ['tel_emergencia_1', 'emergencia_telefono']),
+          telEmergencia2: leerCampoTexto(fuentesLegajo, ['tel_emergencia_2']),
+          escolaridadInstitucion: leerCampoTexto(fuentesLegajo, [
+            'escolaridad_institucion',
+            'ocupacion_estudios',
+            'profesion_ocupacion',
+          ]),
+          escolaridadGrado: leerCampoTexto(fuentesLegajo, ['escolaridad_grado']),
+          religion: leerCampoTexto(fuentesLegajo, ['religion']),
+          madreNombre: leerCampoTexto(fuentesLegajo, ['madre_nombres']),
+          madreDni: leerCampoTexto(fuentesLegajo, ['madre_dni']),
+          madreTelefono: leerCampoTexto(fuentesLegajo, ['madre_telefono']),
+          madreEmail: leerCampoTexto(fuentesLegajo, ['madre_email']),
+          padreNombre: leerCampoTexto(fuentesLegajo, ['padre_nombres']),
+          padreDni: leerCampoTexto(fuentesLegajo, ['padre_dni']),
+          padreTelefono: leerCampoTexto(fuentesLegajo, ['padre_telefono']),
+          padreEmail: leerCampoTexto(fuentesLegajo, ['padre_email']),
+          tutorNombre: leerCampoTexto(fuentesLegajo, ['tutor_nombres']),
+          tutorDni: leerCampoTexto(fuentesLegajo, ['tutor_dni']),
+          tutorTelefono: leerCampoTexto(fuentesLegajo, ['tutor_telefono']),
+          tutorEmail: leerCampoTexto(fuentesLegajo, ['tutor_email']),
+        };
+      })
+      .sort(
+        (a, b) =>
+          a.ramaOrden - b.ramaOrden ||
+          a.unidad.localeCompare(b.unidad, 'es') ||
+          a.apellido.localeCompare(b.apellido, 'es') ||
+          a.nombre.localeCompare(b.nombre, 'es'),
+      );
+
+    return {
+      cicloAnio: ciclo,
+      incluyeDatosLegajo: puedeVerLegajoAlguno,
+      total: items.length,
+      items,
+    };
   }
 
   async obtener(alcance: AlcanceAcceso, id: number, cicloAnio?: number) {

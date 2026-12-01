@@ -1,0 +1,620 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
+import {
+  DestinatarioAvisoTipo,
+  EstadoCargo,
+  EstadoComprobanteTransferencia,
+  MetodoPago,
+  PrioridadAviso,
+  type Prisma,
+} from '@prisma/client';
+import { AvisosService } from '../avisos/avisos.service.js';
+import {
+  assertUnidadEnAlcance,
+  filtroUsuariosPorAlcance,
+  resolverAlcance,
+} from '../common/scope/alcance.util.js';
+import { StorageService } from '../common/storage/storage.service.js';
+import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
+import { validarFechaCalendarioIso } from '../common/utils/fechas.util.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import type {
+  AprobarComprobanteDto,
+  InformarComprobanteDto,
+  ListarComprobantesQueryDto,
+  RechazarComprobanteDto,
+} from './tesoreria-comprobantes.dto.js';
+import { TesoreriaCuotasService } from './tesoreria-cuotas.service.js';
+import { aCentavos, deCentavos } from './tesoreria-shared.js';
+
+function normalizarCargosSugeridos(json: Prisma.JsonValue): number[] {
+  if (!Array.isArray(json)) return [];
+  return json
+    .map((v) => Number(v))
+    .filter((n) => Number.isInteger(n) && n > 0);
+}
+
+@Injectable()
+export class TesoreriaComprobantesService {
+  private readonly logger = new Logger(TesoreriaComprobantesService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly storage: StorageService,
+    private readonly cuotas: TesoreriaCuotasService,
+    @Optional() private readonly avisos?: AvisosService,
+  ) {}
+
+  private assertTitularEnAlcance(
+    alcance: AlcanceAcceso,
+    unidadesTitular: readonly number[],
+  ): void {
+    if (alcance.tipo === 'GLOBAL') return;
+    if (alcance.tipo === 'UNIDAD') {
+      const coincide = unidadesTitular.some((id) => alcance.unidadIds.includes(id));
+      if (coincide) return;
+    }
+    throw new ForbiddenException('Este comprobante corresponde a un miembro fuera de su unidad');
+  }
+
+  private async notificarFamiliaMejorEsfuerzo(
+    actor: AuthUser,
+    destinatarioUsuarioId: number,
+    titulo: string,
+    mensaje: string,
+    prioridad: PrioridadAviso,
+  ): Promise<void> {
+    if (!this.avisos) return;
+    const alcanceAvisos = resolverAlcance(actor, 'avisos.editar');
+    if (!alcanceAvisos || alcanceAvisos.tipo === 'PROPIO') return;
+    try {
+      await this.avisos.crear(alcanceAvisos, actor, {
+        titulo,
+        mensaje,
+        prioridad,
+        destinatarioTipo: DestinatarioAvisoTipo.USUARIOS,
+        usuariosIds: [destinatarioUsuarioId],
+        enviarPush: true,
+        enviarEmail: false,
+      });
+    } catch (err) {
+      this.logger.warn(
+        `No se pudo enviar aviso de comprobante al usuario #${destinatarioUsuarioId}: ${(err as Error).message}`,
+      );
+    }
+  }
+
+  async informar(actor: AuthUser, dto: InformarComprobanteDto) {
+    const { anio, mes, dia } = validarFechaCalendarioIso(dto.fechaTransferencia);
+    const fechaTransferencia = new Date(Date.UTC(anio, mes - 1, dia));
+
+    const actorDb = await this.prisma.usuario.findUnique({
+      where: { id: actor.sub },
+      select: { id: true, activo: true, grupoFamiliarId: true },
+    });
+    if (!actorDb || !actorDb.activo) {
+      throw new ForbiddenException('Usuario inactivo');
+    }
+
+    const targetUsuarioId = dto.usuarioId ?? actor.sub;
+    let grupoFamiliarId = actorDb.grupoFamiliarId;
+
+    if (targetUsuarioId !== actor.sub) {
+      const target = await this.prisma.usuario.findUnique({
+        where: { id: targetUsuarioId },
+        select: { id: true, activo: true, grupoFamiliarId: true },
+      });
+      if (!target || !target.activo) {
+        throw new NotFoundException('Miembro titular no encontrado');
+      }
+      if (!actorDb.grupoFamiliarId || target.grupoFamiliarId !== actorDb.grupoFamiliarId) {
+        throw new ForbiddenException(
+          'Solo podés informar transferencias propias o de integrantes de tu grupo familiar',
+        );
+      }
+      grupoFamiliarId = target.grupoFamiliarId;
+    }
+
+    const cargosIdsUnicos = [...new Set(dto.cargosIds ?? [])];
+    if (cargosIdsUnicos.length > 0) {
+      const cargos = await this.prisma.cargoMiembro.findMany({
+        where: { id: { in: cargosIdsUnicos } },
+        select: {
+          id: true,
+          estado: true,
+          usuarioId: true,
+          usuario: { select: { grupoFamiliarId: true } },
+        },
+      });
+      if (cargos.length !== cargosIdsUnicos.length) {
+        throw new BadRequestException('Algunas de las cuotas seleccionadas no existen');
+      }
+      for (const c of cargos) {
+        const mismoTitular = c.usuarioId === targetUsuarioId;
+        const mismaFamilia =
+          Boolean(grupoFamiliarId) && c.usuario.grupoFamiliarId === grupoFamiliarId;
+        if (!mismoTitular && !mismaFamilia) {
+          throw new ForbiddenException('No podés asociar cuotas que no pertenecen a tu familia');
+        }
+        if (c.estado !== EstadoCargo.PENDIENTE && c.estado !== EstadoCargo.PARCIAL) {
+          throw new BadRequestException(
+            `La cuota #${c.id} ya no se encuentra pendiente de pago`,
+          );
+        }
+      }
+    }
+
+    const archivo = await this.storage.guardarBase64({
+      nombreOriginal: dto.archivo.nombreOriginal,
+      mimeType: dto.archivo.mimeType,
+      contenidoBase64: dto.archivo.contenidoBase64,
+      subidoPorId: actor.sub,
+    });
+
+    try {
+      const creado = await this.prisma.comprobanteTransferencia.create({
+        data: {
+          usuarioId: targetUsuarioId,
+          enviadoPorUsuarioId: actor.sub,
+          montoInformado: dto.montoInformado,
+          fechaTransferencia,
+          referencia: dto.referencia?.trim() || null,
+          observaciones: dto.observaciones?.trim() || null,
+          cargosSugeridosJson: cargosIdsUnicos,
+          archivoId: archivo.id,
+          estado: EstadoComprobanteTransferencia.PENDIENTE,
+        },
+        include: {
+          archivo: {
+            select: { id: true, nombreOriginal: true, mimeType: true, tamanoBytes: true },
+          },
+        },
+      });
+      return creado;
+    } catch (err) {
+      await this.storage.eliminar(archivo.id);
+      throw err;
+    }
+  }
+
+  async listarMios(actorId: number) {
+    const items = await this.prisma.comprobanteTransferencia.findMany({
+      where: {
+        OR: [{ usuarioId: actorId }, { enviadoPorUsuarioId: actorId }],
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 50,
+      include: {
+        archivo: {
+          select: { id: true, nombreOriginal: true, mimeType: true, tamanoBytes: true },
+        },
+        usuario: { select: { id: true, nombre: true, apellido: true } },
+        revisadoPor: { select: { id: true, nombre: true, apellido: true } },
+        pago: { select: { id: true, fechaPago: true, montoTotal: true } },
+      },
+    });
+    return items.map((c) => ({
+      ...c,
+      montoInformado: Number(c.montoInformado),
+      cargosSugeridosIds: normalizarCargosSugeridos(c.cargosSugeridosJson),
+      pago: c.pago
+        ? { ...c.pago, montoTotal: Number(c.pago.montoTotal) }
+        : null,
+    }));
+  }
+
+  async listarGestion(alcance: AlcanceAcceso, q: ListarComprobantesQueryDto) {
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('No tiene permisos para revisar comprobantes');
+    }
+    if (q.unidadId !== undefined) {
+      assertUnidadEnAlcance(alcance, q.unidadId);
+    }
+
+    const filtroUsuario: Prisma.UsuarioWhereInput = {
+      AND: [
+        filtroUsuariosPorAlcance(alcance),
+        q.unidadId !== undefined
+          ? { asignaciones: { some: { activo: true, unidadId: q.unidadId } } }
+          : {},
+      ],
+    };
+
+    const wherePendientes: Prisma.ComprobanteTransferenciaWhereInput = {
+      estado: EstadoComprobanteTransferencia.PENDIENTE,
+      usuario: filtroUsuario,
+    };
+
+    const whereLista: Prisma.ComprobanteTransferenciaWhereInput = {
+      ...(q.estado !== 'TODOS' ? { estado: q.estado } : {}),
+      usuario: filtroUsuario,
+    };
+
+    const [pendientesCount, registros] = await Promise.all([
+      this.prisma.comprobanteTransferencia.count({ where: wherePendientes }),
+      this.prisma.comprobanteTransferencia.findMany({
+        where: whereLista,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 150,
+        include: {
+          archivo: {
+            select: { id: true, nombreOriginal: true, mimeType: true, tamanoBytes: true },
+          },
+          usuario: {
+            select: {
+              id: true,
+              nombre: true,
+              apellido: true,
+              dni: true,
+              grupoFamiliarId: true,
+              saldoAFavor: true,
+              asignaciones: {
+                where: { activo: true },
+                select: {
+                  unidadId: true,
+                  unidad: { select: { id: true, nombre: true, tipo: true } },
+                },
+              },
+            },
+          },
+          enviadoPor: { select: { id: true, nombre: true, apellido: true } },
+          revisadoPor: { select: { id: true, nombre: true, apellido: true } },
+          pago: { select: { id: true, fechaPago: true, montoTotal: true } },
+        },
+      }),
+    ]);
+
+    // Para los pendientes, traemos los cargos pendientes del titular (y su familia) para que
+    // Tesorería pueda verificar o ajustar imputaciones al instante sin un segundo viaje.
+    const pendientes = registros.filter(
+      (r) => r.estado === EstadoComprobanteTransferencia.PENDIENTE,
+    );
+    const titularIdsPendientes = [...new Set(pendientes.map((r) => r.usuarioId))];
+    const familiaIdsPendientes = [
+      ...new Set(
+        pendientes
+          .map((r) => r.usuario.grupoFamiliarId)
+          .filter((id): id is number => id !== null),
+      ),
+    ];
+
+    const cargosPendientesTodos =
+      titularIdsPendientes.length > 0
+        ? await this.prisma.cargoMiembro.findMany({
+            where: {
+              estado: { in: [EstadoCargo.PENDIENTE, EstadoCargo.PARCIAL] },
+              OR: [
+                { usuarioId: { in: titularIdsPendientes } },
+                ...(familiaIdsPendientes.length > 0
+                  ? [{ usuario: { grupoFamiliarId: { in: familiaIdsPendientes } } }]
+                  : []),
+              ],
+            },
+            orderBy: [{ concepto: { fechaVencimiento: 'asc' } }, { id: 'asc' }],
+            select: {
+              id: true,
+              usuarioId: true,
+              montoFinal: true,
+              montoPagado: true,
+              estado: true,
+              usuario: { select: { id: true, nombre: true, apellido: true, grupoFamiliarId: true } },
+              concepto: { select: { id: true, nombre: true, fechaVencimiento: true } },
+            },
+          })
+        : [];
+
+    const items = registros.map((c) => {
+      const asigSeccion =
+        c.usuario.asignaciones.find((a) => a.unidad.tipo === 'SECCION_RAMA') ??
+        c.usuario.asignaciones[0];
+      const cargosSugeridosIds = normalizarCargosSugeridos(c.cargosSugeridosJson);
+      const cargosDisponibles =
+        c.estado === EstadoComprobanteTransferencia.PENDIENTE
+          ? cargosPendientesTodos
+              .filter(
+                (cg) =>
+                  cg.usuarioId === c.usuarioId ||
+                  (c.usuario.grupoFamiliarId !== null &&
+                    cg.usuario.grupoFamiliarId === c.usuario.grupoFamiliarId),
+              )
+              .map((cg) => ({
+                id: cg.id,
+                usuarioId: cg.usuarioId,
+                miembroNombre: `${cg.usuario.apellido}, ${cg.usuario.nombre}`,
+                conceptoNombre: cg.concepto.nombre,
+                fechaVencimiento: cg.concepto.fechaVencimiento
+                  ? cg.concepto.fechaVencimiento.toISOString().slice(0, 10)
+                  : null,
+                montoFinal: Number(cg.montoFinal),
+                montoPagado: Number(cg.montoPagado),
+                saldoPendiente: deCentavos(
+                  Math.max(0, aCentavos(cg.montoFinal) - aCentavos(cg.montoPagado)),
+                ),
+                sugerido: cargosSugeridosIds.includes(cg.id),
+              }))
+          : [];
+
+      return {
+        id: c.id,
+        usuarioId: c.usuarioId,
+        titular: {
+          id: c.usuario.id,
+          nombre: c.usuario.nombre,
+          apellido: c.usuario.apellido,
+          dni: c.usuario.dni,
+          unidadNombre: asigSeccion?.unidad.nombre ?? null,
+          saldoAFavor: Number(c.usuario.saldoAFavor),
+        },
+        enviadoPor: c.enviadoPor,
+        revisadoPor: c.revisadoPor,
+        montoInformado: Number(c.montoInformado),
+        fechaTransferencia: c.fechaTransferencia.toISOString().slice(0, 10),
+        referencia: c.referencia,
+        observaciones: c.observaciones,
+        cargosSugeridosIds,
+        cargosDisponibles,
+        archivo: c.archivo,
+        estado: c.estado,
+        motivoRechazo: c.motivoRechazo,
+        revisadoAt: c.revisadoAt,
+        pagoId: c.pagoId,
+        pago: c.pago ? { ...c.pago, montoTotal: Number(c.pago.montoTotal) } : null,
+        createdAt: c.createdAt,
+      };
+    });
+
+    return { pendientesCount, items };
+  }
+
+  async obtenerArchivo(actor: AuthUser, alcance: AlcanceAcceso, id: number) {
+    const comp = await this.prisma.comprobanteTransferencia.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        usuarioId: true,
+        enviadoPorUsuarioId: true,
+        archivoId: true,
+        usuario: {
+          select: {
+            asignaciones: { where: { activo: true }, select: { unidadId: true } },
+          },
+        },
+      },
+    });
+    if (!comp) {
+      throw new NotFoundException('Comprobante no encontrado');
+    }
+
+    const esPropio = comp.usuarioId === actor.sub || comp.enviadoPorUsuarioId === actor.sub;
+    if (!esPropio) {
+      const alcanceLectura =
+        alcance.tipo === 'PROPIO'
+          ? resolverAlcance(actor, ['cobranzas.ver', 'caja.ver'])
+          : alcance;
+      if (!alcanceLectura || alcanceLectura.tipo === 'PROPIO') {
+        throw new ForbiddenException('No tiene permiso para ver este comprobante');
+      }
+      this.assertTitularEnAlcance(
+        alcanceLectura,
+        comp.usuario.asignaciones.map((a) => a.unidadId),
+      );
+    }
+
+    return this.storage.obtener(comp.archivoId);
+  }
+
+  async aprobar(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    id: number,
+    dto: AprobarComprobanteDto,
+  ) {
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('No tiene permisos para aprobar comprobantes');
+    }
+
+    const comp = await this.prisma.comprobanteTransferencia.findUnique({
+      where: { id },
+      include: {
+        usuario: {
+          select: {
+            id: true,
+            nombre: true,
+            apellido: true,
+            grupoFamiliarId: true,
+            asignaciones: { where: { activo: true }, select: { unidadId: true } },
+          },
+        },
+      },
+    });
+    if (!comp) {
+      throw new NotFoundException('Comprobante no encontrado');
+    }
+
+    this.assertTitularEnAlcance(
+      alcance,
+      comp.usuario.asignaciones.map((a) => a.unidadId),
+    );
+
+    if (comp.estado !== EstadoComprobanteTransferencia.PENDIENTE) {
+      throw new ConflictException('Este comprobante ya fue procesado anteriormente');
+    }
+
+    const montoAprobado = dto.montoAprobado ?? Number(comp.montoInformado);
+    const montoAprobadoCts = aCentavos(montoAprobado);
+
+    // Si el tesorero no envía imputaciones explícitas, resolvemos automáticamente a partir
+    // de las cuotas sugeridas por la familia (el excedente va a saldo a favor).
+    let imputaciones = dto.imputaciones;
+    if (imputaciones === undefined) {
+      const sugeridos = normalizarCargosSugeridos(comp.cargosSugeridosJson);
+      imputaciones = [];
+      if (sugeridos.length > 0) {
+        const cargos = await this.prisma.cargoMiembro.findMany({
+          where: {
+            id: { in: sugeridos },
+            estado: { in: [EstadoCargo.PENDIENTE, EstadoCargo.PARCIAL] },
+          },
+          select: { id: true, montoFinal: true, montoPagado: true },
+        });
+        const porId = new Map(cargos.map((c) => [c.id, c]));
+        let restanteCts = montoAprobadoCts;
+        for (const cargoId of sugeridos) {
+          if (restanteCts <= 0) break;
+          const cargo = porId.get(cargoId);
+          if (!cargo) continue;
+          const saldoCts = Math.max(0, aCentavos(cargo.montoFinal) - aCentavos(cargo.montoPagado));
+          if (saldoCts <= 0) continue;
+          const aplicarCts = Math.min(restanteCts, saldoCts);
+          imputaciones.push({ cargoId, monto: deCentavos(aplicarCts) });
+          restanteCts -= aplicarCts;
+        }
+      }
+    }
+
+    const sumaImputacionesCts = imputaciones.reduce((acc, i) => acc + aCentavos(i.monto), 0);
+    if (sumaImputacionesCts > montoAprobadoCts) {
+      throw new BadRequestException(
+        'La suma de cuotas a imputar no puede superar el monto aprobado de la transferencia',
+      );
+    }
+
+    // Bloqueo optimista atómico: evita doble aprobación concurrente
+    const claimed = await this.prisma.comprobanteTransferencia.updateMany({
+      where: { id, estado: EstadoComprobanteTransferencia.PENDIENTE },
+      data: {
+        estado: EstadoComprobanteTransferencia.APROBADO,
+        revisadoPorId: actor.sub,
+        revisadoAt: new Date(),
+      },
+    });
+    if (claimed.count === 0) {
+      throw new ConflictException('Este comprobante ya fue procesado anteriormente');
+    }
+
+    let pagoCreado: { id: number; [key: string]: unknown };
+    try {
+      const referencia =
+        dto.referenciaComprobante?.trim() ||
+        comp.referencia?.trim() ||
+        `COMP-${comp.id}`;
+      const observaciones =
+        dto.observaciones?.trim() ||
+        comp.observaciones?.trim() ||
+        `Transferencia informada (#${comp.id})`;
+
+      pagoCreado = await this.cuotas.registrarPago(actor, alcance, {
+        usuarioId: comp.usuarioId,
+        cuentaId: dto.cuentaId,
+        montoTotal: montoAprobado,
+        metodoPago: MetodoPago.TRANSFERENCIA,
+        referenciaComprobante: referencia,
+        observaciones,
+        imputaciones,
+        claveIdempotencia: `comprobante-aprob-${String(comp.id).padStart(6, '0')}`,
+      });
+    } catch (err) {
+      await this.prisma.comprobanteTransferencia.update({
+        where: { id },
+        data: {
+          estado: EstadoComprobanteTransferencia.PENDIENTE,
+          revisadoPorId: null,
+          revisadoAt: null,
+        },
+      });
+      throw err;
+    }
+
+    const actualizado = await this.prisma.comprobanteTransferencia.update({
+      where: { id },
+      data: { pagoId: pagoCreado.id },
+      include: {
+        archivo: {
+          select: { id: true, nombreOriginal: true, mimeType: true, tamanoBytes: true },
+        },
+        pago: { select: { id: true, fechaPago: true, montoTotal: true } },
+      },
+    });
+
+    await this.notificarFamiliaMejorEsfuerzo(
+      actor,
+      comp.usuarioId,
+      'Transferencia aprobada',
+      `Tu transferencia por $${montoAprobado.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} fue aprobada y acreditada. Ya podés descargar tu recibo en Mi espacio → Mis cuotas.`,
+      PrioridadAviso.NORMAL,
+    );
+
+    return {
+      comprobante: {
+        ...actualizado,
+        montoInformado: Number(actualizado.montoInformado),
+      },
+      pago: pagoCreado,
+    };
+  }
+
+  async rechazar(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    id: number,
+    dto: RechazarComprobanteDto,
+  ) {
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('No tiene permisos para rechazar comprobantes');
+    }
+
+    const comp = await this.prisma.comprobanteTransferencia.findUnique({
+      where: { id },
+      include: {
+        usuario: {
+          select: {
+            id: true,
+            asignaciones: { where: { activo: true }, select: { unidadId: true } },
+          },
+        },
+      },
+    });
+    if (!comp) {
+      throw new NotFoundException('Comprobante no encontrado');
+    }
+
+    this.assertTitularEnAlcance(
+      alcance,
+      comp.usuario.asignaciones.map((a) => a.unidadId),
+    );
+
+    const updated = await this.prisma.comprobanteTransferencia.updateMany({
+      where: { id, estado: EstadoComprobanteTransferencia.PENDIENTE },
+      data: {
+        estado: EstadoComprobanteTransferencia.RECHAZADO,
+        motivoRechazo: dto.motivoRechazo.trim(),
+        revisadoPorId: actor.sub,
+        revisadoAt: new Date(),
+      },
+    });
+    if (updated.count === 0) {
+      throw new ConflictException('Este comprobante ya fue procesado anteriormente');
+    }
+
+    await this.notificarFamiliaMejorEsfuerzo(
+      actor,
+      comp.usuarioId,
+      'Comprobante de transferencia rechazado',
+      `No pudimos validar tu comprobante por $${Number(comp.montoInformado).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}. Motivo: ${dto.motivoRechazo.trim()}. Podés volver a enviarlo desde Mi espacio → Mis cuotas.`,
+      PrioridadAviso.IMPORTANTE,
+    );
+
+    return {
+      id,
+      estado: EstadoComprobanteTransferencia.RECHAZADO,
+      motivoRechazo: dto.motivoRechazo.trim(),
+    };
+  }
+}

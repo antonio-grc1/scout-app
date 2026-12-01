@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   Calendar,
+  CalendarPlus,
   CheckCircle2,
   Clock,
   CreditCard,
@@ -39,6 +40,7 @@ import { useAuthStore } from '../../store/authStore';
 import { useCicloActivo } from '../../store/cicloStore';
 import { useToastStore } from '../../store/toastStore';
 import { SegmentedTabs, type SegmentedTabItem } from '../../components/ui';
+import { descargarEventoIcs } from '../../utils/exportadorIcs';
 import { DrawerDetalleCampamento } from './DrawerDetalleCampamento';
 import { ModalCampamento } from './ModalCampamento';
 
@@ -382,12 +384,34 @@ export const CampamentosPage: React.FC = () => {
                             <MapPin className="w-4 h-4 text-brand shrink-0" />
                             <span>{camp.lugar}</span>
                           </div>
-                          <div className="flex items-center gap-2">
-                            <Calendar className="w-4 h-4 text-brand shrink-0" />
-                            <span>
-                              {formatearFechaLargaUTC(camp.fechaInicio)} al{' '}
-                              {formatearFechaLargaUTC(camp.fechaFin)}
-                            </span>
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <div className="flex items-center gap-2">
+                              <Calendar className="w-4 h-4 text-brand shrink-0" />
+                              <span>
+                                {formatearFechaLargaUTC(camp.fechaInicio)} al{' '}
+                                {formatearFechaLargaUTC(camp.fechaFin)}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                descargarEventoIcs({
+                                  uid: `campamento-${camp.id}`,
+                                  titulo: camp.titulo,
+                                  descripcion: camp.descripcion,
+                                  lugar: camp.lugar,
+                                  fechaInicio: camp.fechaInicio.slice(0, 10),
+                                  fechaFin: camp.fechaFin.slice(0, 10),
+                                  todoElDia: true,
+                                });
+                                mostrarToast('Campamento descargado en formato .ics.');
+                              }}
+                              className="text-xs font-bold text-brand hover:underline inline-flex items-center gap-1 cursor-pointer"
+                              title="Agregar este campamento a Google Calendar o Apple Calendar"
+                            >
+                              <CalendarPlus className="w-3.5 h-3.5" />
+                              <span>Agregar (.ics)</span>
+                            </button>
                           </div>
                           {camp.fechaLimiteConfirmacion && (
                             <div className="flex items-center gap-2 text-xs text-ink-muted">

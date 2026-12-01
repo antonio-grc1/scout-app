@@ -1139,6 +1139,202 @@ export const MiembrosPage: React.FC = () => {
     mostrarToast('Padrón exportado exitosamente a CSV.');
   };
 
+  interface FilaAfiliacionCruzDelSur {
+    id: number;
+    dni: string;
+    apellido: string;
+    nombre: string;
+    fechaNacimiento: string;
+    fechaIngreso: string;
+    tipoMiembro: string;
+    activo: boolean;
+    rama: string;
+    unidad: string;
+    rol: string;
+    familia: string;
+    email: string;
+    telefono: string;
+    domicilio: string;
+    estadoLegajo: string | null;
+    obraSocial: string;
+    obraSocialAfiliado: string;
+    telEmergencia1: string;
+    telEmergencia2: string;
+    escolaridadInstitucion: string;
+    escolaridadGrado: string;
+    religion: string;
+    madreNombre: string;
+    madreDni: string;
+    madreTelefono: string;
+    madreEmail: string;
+    padreNombre: string;
+    padreDni: string;
+    padreTelefono: string;
+    padreEmail: string;
+    tutorNombre: string;
+    tutorDni: string;
+    tutorTelefono: string;
+    tutorEmail: string;
+  }
+
+  const formatearEstadoLegajoAfiliacion = (estado: string | null): string => {
+    switch (estado) {
+      case 'VALIDADO_FISICAMENTE':
+        return 'Validado físicamente';
+      case 'PENDIENTE_FIRMA_FISICA':
+        return 'Pendiente firma física';
+      case 'DESACTUALIZADO_REQUIERE_REIMPRESION':
+        return 'Requiere reimpresión';
+      case 'BORRADOR':
+        return 'Borrador';
+      case 'SIN_ENTREGAR':
+        return 'Sin entregar';
+      default:
+        return '';
+    }
+  };
+
+  const handleExportarCruzDelSur = async (formato: 'excel' | 'csv') => {
+    if (!isOnline) {
+      mostrarToast(
+        'Sin conexión. Conectate para descargar la planilla de afiliación Cruz del Sur.',
+        'advertencia',
+      );
+      return;
+    }
+    if (miembrosFiltrados.length === 0) {
+      mostrarToast('No hay miembros para exportar con los filtros seleccionados.', 'error');
+      return;
+    }
+
+    let data: {
+      cicloAnio: number;
+      incluyeDatosLegajo: boolean;
+      items: FilaAfiliacionCruzDelSur[];
+    };
+    try {
+      const res = await api.get('/miembros/exportar-afiliacion', {
+        params: {
+          cicloAnio,
+          unidadId: seccionesFiltro.length === 1 ? seccionesFiltro[0] : undefined,
+          incluirInactivos: chipActivo === 'BAJAS' ? true : undefined,
+        },
+      });
+      data = res.data;
+    } catch (err) {
+      mostrarToast(
+        esErrorOffline(err)
+          ? 'Sin conexión. Conectate para descargar la planilla de afiliación Cruz del Sur.'
+          : traducirErrorAmigable(err),
+        'error',
+      );
+      return;
+    }
+
+    const hayFiltrosActivos =
+      busqueda.trim().length > 0 || totalFiltrosAvanzados > 0 || chipActivo !== 'TODOS';
+    const idsVisibles = hayFiltrosActivos
+      ? new Set(miembrosFiltrados.map((m) => m.id))
+      : null;
+    const filas = idsVisibles
+      ? data.items.filter((item) => idsVisibles.has(item.id))
+      : data.items;
+
+    if (filas.length === 0) {
+      mostrarToast('No hay miembros para exportar con los filtros seleccionados.', 'error');
+      return;
+    }
+
+    const columnas: ColumnaExportacion<FilaAfiliacionCruzDelSur>[] = [
+      { header: 'Rama', clave: 'rama', ancho: 14 },
+      { header: 'Sección / Unidad', clave: 'unidad', ancho: 24 },
+      { header: 'Rol', clave: 'rol', ancho: 18 },
+      {
+        header: 'Tipo',
+        formatear: (f) => (f.tipoMiembro === 'EDUCADOR' ? 'Educador / Adulto' : 'Protagonista'),
+        ancho: 18,
+      },
+      { header: 'Estado', formatear: (f) => (f.activo ? 'Activo' : 'Baja'), ancho: 10 },
+      { header: 'Apellido', clave: 'apellido', ancho: 18 },
+      { header: 'Nombre', clave: 'nombre', ancho: 18 },
+      { header: 'DNI', clave: 'dni', ancho: 14 },
+      {
+        header: 'Fecha de nacimiento',
+        formatear: (f) => (f.fechaNacimiento ? formatearFecha(f.fechaNacimiento) : ''),
+        ancho: 18,
+      },
+      {
+        header: 'Edad',
+        formatear: (f) => (f.fechaNacimiento ? (calcularEdad(f.fechaNacimiento) ?? '') : ''),
+        ancho: 8,
+      },
+      {
+        header: 'Fecha de ingreso',
+        formatear: (f) => (f.fechaIngreso ? formatearFecha(f.fechaIngreso) : ''),
+        ancho: 16,
+      },
+      {
+        header: 'Familia',
+        formatear: (f) => formatearNombreFamilia(f.familia) || '',
+        ancho: 20,
+      },
+      { header: 'Teléfono', clave: 'telefono', ancho: 18 },
+      { header: 'Email', clave: 'email', ancho: 26 },
+      { header: 'Domicilio', clave: 'domicilio', ancho: 30 },
+      ...(data.incluyeDatosLegajo
+        ? ([
+            {
+              header: 'Estado legajo',
+              formatear: (f) => formatearEstadoLegajoAfiliacion(f.estadoLegajo),
+              ancho: 22,
+            },
+            { header: 'Obra social', clave: 'obraSocial', ancho: 22 },
+            { header: 'N° afiliado obra social', clave: 'obraSocialAfiliado', ancho: 22 },
+            { header: 'Tel. emergencia 1', clave: 'telEmergencia1', ancho: 18 },
+            { header: 'Tel. emergencia 2', clave: 'telEmergencia2', ancho: 18 },
+            { header: 'Escolaridad / Ocupación', clave: 'escolaridadInstitucion', ancho: 26 },
+            { header: 'Grado / Año', clave: 'escolaridadGrado', ancho: 14 },
+            { header: 'Religión', clave: 'religion', ancho: 14 },
+            { header: 'Madre — Apellido y Nombre', clave: 'madreNombre', ancho: 26 },
+            { header: 'Madre — DNI', clave: 'madreDni', ancho: 14 },
+            { header: 'Madre — Teléfono', clave: 'madreTelefono', ancho: 18 },
+            { header: 'Madre — Email', clave: 'madreEmail', ancho: 26 },
+            { header: 'Padre — Apellido y Nombre', clave: 'padreNombre', ancho: 26 },
+            { header: 'Padre — DNI', clave: 'padreDni', ancho: 14 },
+            { header: 'Padre — Teléfono', clave: 'padreTelefono', ancho: 18 },
+            { header: 'Padre — Email', clave: 'padreEmail', ancho: 26 },
+            { header: 'Tutor — Apellido y Nombre', clave: 'tutorNombre', ancho: 26 },
+            { header: 'Tutor — DNI', clave: 'tutorDni', ancho: 14 },
+            { header: 'Tutor — Teléfono', clave: 'tutorTelefono', ancho: 18 },
+            { header: 'Tutor — Email', clave: 'tutorEmail', ancho: 26 },
+          ] as ColumnaExportacion<FilaAfiliacionCruzDelSur>[])
+        : []),
+    ];
+
+    const fechaHoy = obtenerHoyLocalISO();
+    const opciones = {
+      nombreArchivo: `Afiliacion_Cruz_del_Sur_${data.cicloAnio}_${fechaHoy}`,
+      nombreHoja: `Cruz del Sur ${data.cicloAnio}`,
+      columnas,
+      filas,
+      resumenSuperior: [
+        { etiqueta: 'Grupo', valor: 'Grupo Scout Juan XXIII' },
+        { etiqueta: 'Reporte', valor: 'Planilla de afiliación (Cruz del Sur)' },
+        { etiqueta: 'Ciclo', valor: String(data.cicloAnio) },
+        { etiqueta: 'Fecha de emisión', valor: formatearFecha(new Date().toISOString()) },
+        { etiqueta: 'Total de registros', valor: filas.length },
+      ],
+    };
+
+    if (formato === 'excel') {
+      await exportarAExcel(opciones);
+      mostrarToast('Planilla Cruz del Sur exportada a Excel.');
+    } else {
+      exportarACSV(opciones);
+      mostrarToast('Planilla Cruz del Sur exportada a CSV.');
+    }
+  };
+
   const accionesSecundarias = [
     (caps.canViewEventos || caps.canSellEventos || caps.canCobrar) && {
       key: 'eventos',
@@ -1258,9 +1454,31 @@ export const MiembrosPage: React.FC = () => {
           <BotonExportar
             size="md"
             disabled={miembrosFiltrados.length === 0}
+            tituloSeccionPrincipal="Padrón filtrado"
             onExportarExcel={handleExportarPadronExcel}
             onExportarCSV={handleExportarPadronCSV}
-            tituloTooltip="Exportar padrón filtrado como hoja de cálculo"
+            seccionesExtra={[
+              {
+                titulo: 'Afiliación Cruz del Sur',
+                items: [
+                  {
+                    id: 'cruz-del-sur-excel',
+                    etiqueta: 'Cruz del Sur (.xlsx)',
+                    descripcion: 'Padrón + datos de legajo por rama',
+                    formato: 'excel',
+                    onClick: () => handleExportarCruzDelSur('excel'),
+                  },
+                  {
+                    id: 'cruz-del-sur-csv',
+                    etiqueta: 'Cruz del Sur (.csv)',
+                    descripcion: 'Formato plano UTF-8 por rama',
+                    formato: 'csv',
+                    onClick: () => handleExportarCruzDelSur('csv'),
+                  },
+                ],
+              },
+            ]}
+            tituloTooltip="Exportar padrón o planilla de afiliación Cruz del Sur"
           />
 
           {caps.canCreateMiembros && !esHistorico && (

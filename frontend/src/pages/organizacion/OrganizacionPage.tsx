@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   AlarmClock,
   AlertTriangle,
+  Award,
   GitBranch,
   History,
   Layers,
@@ -21,6 +22,7 @@ import { PanelGestorRoles } from '../../components/PanelGestorRoles';
 import { PanelConfiguracionCorreo } from '../../components/PanelConfiguracionCorreo';
 import { PanelHistorialCambios } from '../../components/PanelHistorialCambios';
 import { PanelRecordatorios } from '../../components/PanelRecordatorios';
+import { PanelCatalogoProgresion } from '../../components/progresion/PanelCatalogoProgresion';
 import {
   Button,
   KpiCard,
@@ -28,7 +30,7 @@ import {
   type SegmentedTabItem,
 } from '../../components/ui';
 
-type TabOrganizacion = 'ramas' | 'roles' | 'correo' | 'recordatorios' | 'historial';
+type TabOrganizacion = 'ramas' | 'progresion' | 'roles' | 'correo' | 'recordatorios' | 'historial';
 
 export const OrganizacionPage: React.FC = () => {
   const caps = useCapabilities();
@@ -44,6 +46,13 @@ export const OrganizacionPage: React.FC = () => {
         id: 'ramas',
         label: 'Ramas y unidades',
         icon: <Layers className="w-3.5 h-3.5" />,
+      });
+    }
+    if (caps.canEditProgresion || caps.canEditOrganizacion) {
+      items.push({
+        id: 'progresion',
+        label: 'Progresión',
+        icon: <Award className="w-3.5 h-3.5" />,
       });
     }
     if (caps.canViewRoles) {
@@ -73,7 +82,14 @@ export const OrganizacionPage: React.FC = () => {
       });
     }
     return items;
-  }, [caps.canViewOrganizacion, caps.canViewRoles, caps.canEditCorreo, caps.canViewAuditoria]);
+  }, [
+    caps.canViewOrganizacion,
+    caps.canEditProgresion,
+    caps.canEditOrganizacion,
+    caps.canViewRoles,
+    caps.canEditCorreo,
+    caps.canViewAuditoria,
+  ]);
 
   const resolverTabUrl = useCallback(
     (rawTab: string | null): TabOrganizacion => {
@@ -207,7 +223,7 @@ export const OrganizacionPage: React.FC = () => {
             </p>
           </div>
 
-          {tab !== 'correo' && tab !== 'recordatorios' && tab !== 'historial' && (
+          {tab !== 'progresion' && tab !== 'correo' && tab !== 'recordatorios' && tab !== 'historial' && (
             <Button
               type="button"
               variant="secondary"
@@ -231,6 +247,7 @@ export const OrganizacionPage: React.FC = () => {
       </section>
 
       {/* KPIs compactos */}
+      {(caps.canViewOrganizacion || caps.canViewRoles) && (
       <section className="grid grid-cols-2 lg:grid-cols-3 gap-3">
         {caps.canViewOrganizacion && (
         <KpiCard
@@ -262,6 +279,7 @@ export const OrganizacionPage: React.FC = () => {
         />
         )}
       </section>
+      )}
 
       {error && (
         <div role="alert" className="s-badge-warn rounded-2xl p-4 flex items-center justify-between gap-3 flex-wrap">
@@ -290,6 +308,10 @@ export const OrganizacionPage: React.FC = () => {
             }}
             onToast={mostrarToast}
           />
+        )}
+
+        {tab === 'progresion' && (caps.canEditProgresion || caps.canEditOrganizacion) && (
+          <PanelCatalogoProgresion />
         )}
 
         {tab === 'roles' && caps.canViewRoles && (

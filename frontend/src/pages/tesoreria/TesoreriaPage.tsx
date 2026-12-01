@@ -52,6 +52,8 @@ import { ModalGestionRubros } from '../../components/ModalGestionRubros';
 import { PanelTesoreriaCajaBanco } from '../../components/PanelTesoreriaCajaBanco';
 import { PanelGastosTesoreria } from '../../components/PanelGastosTesoreria';
 import { PanelCuadroResultados } from '../../components/PanelCuadroResultados';
+import { PanelComprobantesTesoreria } from '../../components/tesoreria/PanelComprobantesTesoreria';
+import { listarComprobantesGestion } from '../../services/comprobantes.service';
 import {
   Button,
   ConfirmImpactDialog,
@@ -61,7 +63,7 @@ import {
   type SegmentedTabItem,
 } from '../../components/ui';
 
-type SubTabTesoreria = 'cobranzas' | 'planes' | 'caja-gastos' | 'balance';
+type SubTabTesoreria = 'cobranzas' | 'comprobantes' | 'planes' | 'caja-gastos' | 'balance';
 
 interface ImpactoDialogState {
   titulo: string;
@@ -103,6 +105,18 @@ export const TesoreriaPage: React.FC = () => {
     !esHistorico &&
     (caps.canAjustarCuotas || caps.canGestionarPlanes || caps.hasPermiso('caja.editar'));
   const puedeCobrarEnCiclo = caps.canCobrar && !esHistorico;
+  const unidadFiltroComprobantes = activeUnitId !== 'ALL' ? activeUnitId : undefined;
+  const comprobantesBadgeQuery = useQuery({
+    queryKey: ['comprobantes-gestion', 'PENDIENTE', unidadFiltroComprobantes ?? 'ALL'],
+    enabled: puedeVerCobranzas && !esHistorico,
+    staleTime: 20_000,
+    queryFn: () =>
+      listarComprobantesGestion({
+        estado: 'PENDIENTE',
+        unidadId: unidadFiltroComprobantes,
+      }),
+  });
+  const comprobantesPendientesCount = comprobantesBadgeQuery.data?.pendientesCount ?? 0;
 
   const tabsDisponibles = useMemo<SegmentedTabItem<SubTabTesoreria>[]>(() => {
     const items: SegmentedTabItem<SubTabTesoreria>[] = [];
@@ -133,6 +147,12 @@ export const TesoreriaPage: React.FC = () => {
         label: 'Cobranzas y familias',
         icon: <Users className="w-3.5 h-3.5" />,
       });
+      items.push({
+        id: 'comprobantes',
+        label: 'Comprobantes',
+        icon: <Receipt className="w-3.5 h-3.5" />,
+        badge: comprobantesPendientesCount > 0 ? comprobantesPendientesCount : undefined,
+      });
     }
     return items;
   }, [
@@ -140,6 +160,7 @@ export const TesoreriaPage: React.FC = () => {
     puedeVerPlanesYConceptos,
     puedeVerCajaOGastos,
     puedeVerBalance,
+    comprobantesPendientesCount,
   ]);
 
   const resolverSubTab = useCallback(
@@ -1393,6 +1414,17 @@ export const TesoreriaPage: React.FC = () => {
       {subTab === 'balance' && puedeVerBalance && (
         <div key="balance" className="s-card rounded-2xl p-4 sm:p-5 s-anim-tab">
           <PanelCuadroResultados onToast={mostrarToast} />
+        </div>
+      )}
+
+      {/* SUB-TAB 5: COMPROBANTES DE TRANSFERENCIA */}
+      {subTab === 'comprobantes' && puedeVerCobranzas && (
+        <div key="comprobantes" className="s-anim-tab">
+          <PanelComprobantesTesoreria
+            unidadIdFiltro={unidadFiltroComprobantes}
+            puedeCobrar={puedeCobrarEnCiclo}
+            onPagoAprobado={() => void cargarDatos()}
+          />
         </div>
       )}
 

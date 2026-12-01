@@ -220,6 +220,59 @@ export const CATALOGO_PERMISOS = [
     requiere: ['asistencia.ver'],
   },
   {
+    clave: 'calendario.ver',
+    modulo: 'Calendario',
+    nombre: 'Calendario: Solo lectura',
+    descripcion:
+      'Calendario: Consultar actividades, campamentos, eventos y vencimientos de su alcance',
+    alcanceMinimo: AlcanceRol.PROPIO,
+    requiere: [],
+  },
+  {
+    clave: 'calendario.editar',
+    modulo: 'Calendario',
+    nombre: 'Calendario: Gestión de actividades',
+    descripcion:
+      'Calendario: Crear, editar y eliminar actividades para su sección o todo el grupo',
+    alcanceMinimo: AlcanceRol.UNIDAD,
+    requiere: ['calendario.ver'],
+  },
+  {
+    clave: 'biblioteca.ver',
+    modulo: 'Biblioteca',
+    nombre: 'Biblioteca: Solo lectura',
+    descripcion:
+      'Biblioteca: Consultar y descargar documentos y recursos del grupo y de su rama',
+    alcanceMinimo: AlcanceRol.PROPIO,
+    requiere: [],
+  },
+  {
+    clave: 'biblioteca.editar',
+    modulo: 'Biblioteca',
+    nombre: 'Biblioteca: Gestión de recursos',
+    descripcion:
+      'Biblioteca: Subir, editar y eliminar documentos y enlaces para su sección o todo el grupo',
+    alcanceMinimo: AlcanceRol.UNIDAD,
+    requiere: ['biblioteca.ver'],
+  },
+  {
+    clave: 'progresion.ver',
+    modulo: 'Progresión Personal',
+    nombre: 'Progresión: Solo lectura',
+    descripcion: 'Progresión: Consultar avance personal, etapas e insignias por rama',
+    alcanceMinimo: AlcanceRol.PROPIO,
+    requiere: [],
+  },
+  {
+    clave: 'progresion.editar',
+    modulo: 'Progresión Personal',
+    nombre: 'Progresión: Seguimiento y catálogo',
+    descripcion:
+      'Progresión: Registrar logros de protagonistas y configurar etapas/hitos de su alcance',
+    alcanceMinimo: AlcanceRol.UNIDAD,
+    requiere: ['progresion.ver'],
+  },
+  {
     clave: 'auditoria.ver',
     modulo: 'Historial de cambios',
     nombre: 'Historial: Solo lectura',

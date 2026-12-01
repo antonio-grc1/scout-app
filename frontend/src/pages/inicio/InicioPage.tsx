@@ -28,6 +28,7 @@ import {
   Tent,
   MapPin,
   Calendar,
+  CalendarPlus,
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuthStore } from '../../store/authStore';
@@ -44,6 +45,8 @@ import { useConfirmar } from '../../hooks/useConfirmar';
 import { invalidarAvisosQueries } from '../../hooks/useAvisos';
 import { useMisCampamentos } from '../../hooks/useCampamentos';
 import { marcarAvisoLeido, obtenerBandejaAvisos } from '../../services/avisos.service';
+import { obtenerCalendario } from '../../services/calendario.service';
+import { descargarEventoIcs } from '../../utils/exportadorIcs';
 import { PRIORIDAD_AVISO_CONFIG } from '../../components/avisos/avisosUi';
 import { limpiarCacheApi } from '../../lib/offlineCache';
 import {
@@ -60,9 +63,11 @@ import {
   formatearFechaHora,
   formatearFechaLargaUTC,
   formatearMoneda,
+  obtenerHoyLocalISO,
   obtenerRolPrincipal,
   plantillasDelCicloMasReciente,
   seleccionarPlantillaPorMiembro,
+  sumarDiasLocalISO,
   traducirErrorAmigable,
   type OpcionTelefonoContacto,
 } from '../../lib/formatters';
@@ -243,6 +248,24 @@ export const InicioPage: React.FC = () => {
           !c.limiteVencido,
       ),
     [misCampamentosQuery.data],
+  );
+
+  const hoyCalendario = obtenerHoyLocalISO();
+  const hastaCalendario = sumarDiasLocalISO(14);
+  const calendarioInicioQuery = useQuery({
+    queryKey: ['inicio-calendario', usuarioId, hoyCalendario, activeUnitId],
+    enabled: Boolean(usuarioId) && caps.canViewCalendario && !esHistorico,
+    ...opcionesInicio,
+    queryFn: () =>
+      obtenerCalendario({
+        desde: hoyCalendario,
+        hasta: hastaCalendario,
+        unidadId: activeUnitId !== 'ALL' ? activeUnitId : undefined,
+      }),
+  });
+  const proximasActividades = useMemo(
+    () => (calendarioInicioQuery.data?.items ?? []).slice(0, 4),
+    [calendarioInicioQuery.data?.items],
   );
 
   const handleMarcarAvisoLeidoInicio = async (avisoId: number) => {
@@ -854,6 +877,86 @@ export const InicioPage: React.FC = () => {
                   <ArrowRight className="w-3.5 h-3.5" />
                 </span>
               </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Próximas actividades (próximos 14 días) */}
+      {!esHistorico && proximasActividades.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-2 px-0.5">
+            <h2 className="text-[13px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
+              <Calendar className="w-4 h-4 text-brand" />
+              <span>Próximas actividades</span>
+            </h2>
+            <Link
+              to="/calendario"
+              className="text-sm font-bold text-brand hover:underline inline-flex items-center gap-1 shrink-0"
+            >
+              <span>Ver calendario</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {proximasActividades.map((item) => (
+              <div
+                key={item.id}
+                className="s-card rounded-2xl p-3.5 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[11px] font-extrabold uppercase tracking-wide text-brand">
+                      {item.fechaInicioLocal === hoyCalendario
+                        ? 'Hoy'
+                        : formatearFechaLargaUTC(item.fechaInicioLocal)}
+                    </span>
+                    <span className="text-[11px] font-semibold text-ink-muted">
+                      · {item.unidadNombre ?? 'Todo el grupo'}
+                    </span>
+                  </div>
+                  <p className="text-sm font-extrabold text-ink truncate">{item.titulo}</p>
+                  {item.lugar && (
+                    <p className="text-xs text-ink-muted inline-flex items-center gap-1 truncate max-w-full">
+                      <MapPin className="w-3 h-3 text-brand shrink-0" />
+                      <span className="truncate">{item.lugar}</span>
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      descargarEventoIcs({
+                        uid: item.id,
+                        titulo: item.titulo,
+                        descripcion: item.descripcion,
+                        lugar: item.lugar,
+                        fechaInicio: item.todoElDia ? item.fechaInicioLocal : item.fechaInicio,
+                        fechaFin: item.todoElDia ? item.fechaFinLocal : item.fechaFin,
+                        todoElDia: item.todoElDia,
+                      });
+                      mostrarToast('Evento descargado en formato .ics.');
+                    }}
+                    title="Agregar a tu calendario (.ics)"
+                    className="s-btn-sec min-h-[36px] px-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <CalendarPlus className="w-3.5 h-3.5 text-brand" />
+                    <span className="hidden sm:inline">.ics</span>
+                  </button>
+                  {item.rutaInterna && (
+                    <Link
+                      to={item.rutaInterna}
+                      aria-label={`Abrir ${item.titulo}`}
+                      className="s-btn-sec w-9 h-9 rounded-xl inline-flex items-center justify-center text-brand"
+                    >
+                      <ArrowRight className="w-4 h-4" />
+                    </Link>
+                  )}
+                </div>
+              </div>
             ))}
           </div>
         </section>

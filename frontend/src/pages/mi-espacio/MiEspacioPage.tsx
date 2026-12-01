@@ -5,6 +5,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
+  Award,
   Calendar,
   CheckCircle2,
   Clock,
@@ -36,6 +37,14 @@ import {
   ClipboardCheck,
 } from 'lucide-react';
 import { PestanaMiAsistencia } from '../../components/PestanaMiAsistencia';
+import { VistaProgresionMiembro } from '../../components/progresion/VistaProgresionMiembro';
+import { SeccionBiometriaPerfil } from '../../components/SeccionBiometriaPerfil';
+import { ModalInformarTransferencia } from '../../components/tesoreria/ModalInformarTransferencia';
+import {
+  listarMisComprobantes,
+  obtenerBlobArchivoComprobante,
+  type ComprobanteMioItem,
+} from '../../services/comprobantes.service';
 import { api } from '../../api/client';
 import {
   eliminarBorradorLegajoLocal,
@@ -86,8 +95,15 @@ const PdfViewerModal = lazy(() =>
   import('../../components/PdfViewerModal').then((m) => ({ default: m.PdfViewerModal })),
 );
 
-export type TabMiEspacio = 'legajo' | 'cuotas' | 'pedidos' | 'asistencia' | 'perfil';
-const TABS_VALIDAS: readonly TabMiEspacio[] = ['legajo', 'cuotas', 'pedidos', 'asistencia', 'perfil'];
+export type TabMiEspacio = 'legajo' | 'cuotas' | 'pedidos' | 'asistencia' | 'progresion' | 'perfil';
+const TABS_VALIDAS: readonly TabMiEspacio[] = [
+  'legajo',
+  'cuotas',
+  'pedidos',
+  'asistencia',
+  'progresion',
+  'perfil',
+];
 
 function resolverTabDesdeParams(searchParams: URLSearchParams): TabMiEspacio {
   const tabParam = searchParams.get('tab') as TabMiEspacio | null;
@@ -113,12 +129,14 @@ export const MiEspacioPage: React.FC = () => {
   const caps = useCapabilities();
   // "Mis Pedidos y Vales" consulta /tesoreria/eventos, que exige eventos.ver: sin permiso no se muestra.
   const puedeVerPedidos = caps.canViewEventos;
-  // La asistencia se toma a protagonistas: la pestaña es para ellos y sus familias.
+  // La asistencia y progresión personal son para protagonistas y sus familias.
   const puedeVerAsistencia = usuario?.tipoMiembro !== 'EDUCADOR';
+  const puedeVerProgresion = usuario?.tipoMiembro !== 'EDUCADOR';
   const resolverTabPermitida = (sp: URLSearchParams): TabMiEspacio => {
     const t = resolverTabDesdeParams(sp);
     if (t === 'pedidos' && !puedeVerPedidos) return 'legajo';
     if (t === 'asistencia' && !puedeVerAsistencia) return 'legajo';
+    if (t === 'progresion' && !puedeVerProgresion) return 'legajo';
     return t;
   };
 
@@ -161,6 +179,47 @@ export const MiEspacioPage: React.FC = () => {
   const [estadoCuentaEstado, setEstadoCuentaEstado] = useState<'cargando' | 'ok' | 'error'>(
     'cargando',
   );
+  const [modalComprobanteAbierto, setModalComprobanteAbierto] = useState(false);
+  const [misComprobantes, setMisComprobantes] = useState<ComprobanteMioItem[]>([]);
+  const [abriendoArchivoCompId, setAbriendoArchivoCompId] = useState<number | null>(null);
+
+  const recargarMisComprobantes = useCallback(async () => {
+    if (!usuario?.id) return;
+    try {
+      const lista = await listarMisComprobantes();
+      setMisComprobantes(lista);
+    } catch {
+      // Sin conexión o error silencioso: no bloquea la vista de cuotas
+    }
+  }, [usuario?.id]);
+
+  useEffect(() => {
+    if (tabActiva === 'cuotas' && usuario?.id) {
+      void recargarMisComprobantes();
+    }
+  }, [tabActiva, usuario?.id, recargarMisComprobantes]);
+
+  const handleVerArchivoComprobanteMio = async (comp: ComprobanteMioItem) => {
+    setAbriendoArchivoCompId(comp.id);
+    try {
+      const blob = await obtenerBlobArchivoComprobante(comp.id);
+      const url = URL.createObjectURL(blob);
+      const nueva = window.open(url, '_blank', 'noopener,noreferrer');
+      if (!nueva) {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = comp.archivo.nombreOriginal;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err) {
+      mostrarToast(traducirErrorAmigable(err), 'error');
+    } finally {
+      setAbriendoArchivoCompId(null);
+    }
+  };
   const [cargandoInicial, setCargandoInicial] = useState(true);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
   const [guardandoLegajo, setGuardandoLegajo] = useState(false);
@@ -987,13 +1046,21 @@ export const MiEspacioPage: React.FC = () => {
       icon: <ClipboardCheck className="w-4 h-4" />,
     },
     {
+      id: 'progresion',
+      label: 'Mi progresión',
+      icon: <Award className="w-4 h-4" />,
+    },
+    {
       id: 'perfil',
       label: 'Mi perfil',
       icon: <User className="w-4 h-4" />,
     },
   ];
   const tabsItems = tabsItemsTodos.filter(
-    (t) => (t.id !== 'pedidos' || puedeVerPedidos) && (t.id !== 'asistencia' || puedeVerAsistencia),
+    (t) =>
+      (t.id !== 'pedidos' || puedeVerPedidos) &&
+      (t.id !== 'asistencia' || puedeVerAsistencia) &&
+      (t.id !== 'progresion' || puedeVerProgresion),
   );
 
   // Datos de perfil
@@ -1263,6 +1330,25 @@ export const MiEspacioPage: React.FC = () => {
                   </span>
                 </>
               )}
+              {!esHistorico && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!isOnline) {
+                      mostrarToast(
+                        'Sin conexión. Conectate para informar una transferencia.',
+                        'advertencia',
+                      );
+                      return;
+                    }
+                    setModalComprobanteAbierto(true);
+                  }}
+                  className="s-btn-brand min-h-[38px] px-3.5 rounded-xl text-xs sm:text-[13px] font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <UploadCloud className="w-4 h-4 shrink-0" />
+                  <span>Informar transferencia</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -1332,6 +1418,101 @@ export const MiEspacioPage: React.FC = () => {
             )}
           </div>
 
+          {misComprobantes.length > 0 && (
+            <div className="space-y-3 pt-3 border-t border-rule">
+              <div className="flex items-center gap-2">
+                <UploadCloud className="w-4 h-4 text-brand" />
+                <h2 className="text-xs sm:text-[13px] font-bold text-ink-muted uppercase tracking-wider">
+                  Comprobantes de transferencia enviados
+                </h2>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {misComprobantes.map((comp) => {
+                  const badgeCls =
+                    comp.estado === 'APROBADO'
+                      ? 's-badge-ok'
+                      : comp.estado === 'RECHAZADO'
+                        ? 's-badge-err'
+                        : 's-badge-warn';
+                  const badgeTexto =
+                    comp.estado === 'APROBADO'
+                      ? 'Aprobado'
+                      : comp.estado === 'RECHAZADO'
+                        ? 'Rechazado'
+                        : 'En revisión';
+
+                  return (
+                    <div
+                      key={comp.id}
+                      className="s-panel p-3.5 rounded-xl space-y-2 text-sm min-w-0"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="font-extrabold text-ink s-tabular block">
+                            {formatearMoneda(comp.montoInformado)}
+                          </span>
+                          <span className="text-xs text-ink-muted block">
+                            Transferencia del {formatearFecha(comp.fechaTransferencia)}
+                            {comp.referencia ? ` · Ref: ${comp.referencia}` : ''}
+                          </span>
+                        </div>
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold shrink-0 ${badgeCls}`}
+                        >
+                          {badgeTexto}
+                        </span>
+                      </div>
+
+                      {comp.estado === 'RECHAZADO' && comp.motivoRechazo && (
+                        <p className="text-xs text-rose-700 dark:text-rose-300 font-semibold">
+                          Motivo: {comp.motivoRechazo}
+                        </p>
+                      )}
+
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <button
+                          type="button"
+                          disabled={abriendoArchivoCompId === comp.id}
+                          onClick={() => void handleVerArchivoComprobanteMio(comp)}
+                          className="text-xs font-bold text-brand hover:underline inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        >
+                          {abriendoArchivoCompId === comp.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Eye className="w-3.5 h-3.5" />
+                          )}
+                          <span>Ver adjunto</span>
+                        </button>
+
+                        {comp.pagoId && (
+                          <button
+                            type="button"
+                            onClick={() => void descargarReciboPago(comp.pagoId!)}
+                            className="text-xs font-bold text-brand hover:underline inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <FileDown className="w-3.5 h-3.5" />
+                            <span>Recibo PDF</span>
+                          </button>
+                        )}
+
+                        {comp.estado === 'RECHAZADO' && !esHistorico && (
+                          <button
+                            type="button"
+                            onClick={() => setModalComprobanteAbierto(true)}
+                            className="text-xs font-bold text-brand hover:underline cursor-pointer"
+                          >
+                            Enviar nuevo
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {estadoCuenta?.pagos?.length > 0 && (
             <div className="space-y-3 pt-3 border-t border-rule">
               <div className="flex items-center gap-2">
@@ -1390,6 +1571,16 @@ export const MiEspacioPage: React.FC = () => {
       {tabActiva === 'asistencia' && puedeVerAsistencia && (
         <div className="s-anim-tab">
           <PestanaMiAsistencia />
+        </div>
+      )}
+
+      {tabActiva === 'progresion' && puedeVerProgresion && usuario && (
+        <div className="s-anim-tab">
+          <VistaProgresionMiembro
+            usuarioId={usuario.id}
+            modoSoloLectura={true}
+            esHistorico={esHistorico}
+          />
         </div>
       )}
 
@@ -2139,6 +2330,8 @@ export const MiEspacioPage: React.FC = () => {
                   </button>
                 </div>
               </form>
+
+              <SeccionBiometriaPerfil />
             </>
           )}
         </div>
@@ -2182,6 +2375,18 @@ export const MiEspacioPage: React.FC = () => {
           </Suspense>
         )}
       </Drawer>
+      <ModalInformarTransferencia
+        abierto={modalComprobanteAbierto}
+        cargosPendientes={(estadoCuenta?.cargos ?? [])
+          .filter((c: any) => c.estado === 'PENDIENTE' || c.estado === 'PARCIAL')
+          .map((c: any) => ({
+            id: c.id,
+            conceptoNombre: c.concepto?.nombre || `Cuota #${c.id}`,
+            saldoPendiente: Math.max(0, Number(c.montoFinal) - Number(c.montoPagado)),
+          }))}
+        onCerrar={() => setModalComprobanteAbierto(false)}
+        onEnviado={() => void recargarMisComprobantes()}
+      />
     </div>
   );
 };

@@ -66,7 +66,7 @@ const ROLES: {
     requiereRama: true,
     tipoUnidad: TipoUnidad.SECCION_RAMA,
     esSistema: true,
-    permisos: ['padron.ver', 'padron.editar', 'legajos.ver', 'legajos.editar', 'cobranzas.ver', 'eventos.ver', 'avisos.ver', 'campamentos.ver', 'asistencia.ver'],
+    permisos: ['padron.ver', 'padron.editar', 'legajos.ver', 'legajos.editar', 'cobranzas.ver', 'eventos.ver', 'avisos.ver', 'campamentos.ver', 'asistencia.ver', 'calendario.ver', 'biblioteca.ver', 'progresion.ver'],
   },
   {
     nombre: 'Educador de Rama',
@@ -98,6 +98,12 @@ const ROLES: {
       'campamentos.editar',
       'asistencia.ver',
       'asistencia.editar',
+      'calendario.ver',
+      'calendario.editar',
+      'biblioteca.ver',
+      'biblioteca.editar',
+      'progresion.ver',
+      'progresion.editar',
     ],
   },
   {
@@ -128,6 +134,9 @@ const ROLES: {
       'avisos.ver',
       'campamentos.ver',
       'asistencia.ver',
+      'calendario.ver',
+      'biblioteca.ver',
+      'progresion.ver',
     ],
   },
   {
@@ -154,6 +163,11 @@ const ROLES: {
       'campamentos.ver',
       'campamentos.editar',
       'asistencia.ver',
+      'calendario.ver',
+      'calendario.editar',
+      'biblioteca.ver',
+      'biblioteca.editar',
+      'progresion.ver',
     ],
   },
   {
@@ -180,6 +194,12 @@ const ROLES: {
       'campamentos.ver',
       'campamentos.editar',
       'asistencia.ver',
+      'calendario.ver',
+      'calendario.editar',
+      'biblioteca.ver',
+      'biblioteca.editar',
+      'progresion.ver',
+      'progresion.editar',
     ],
   },
   {
@@ -202,6 +222,11 @@ const ROLES: {
       'campamentos.ver',
       'campamentos.editar',
       'asistencia.ver',
+      'calendario.ver',
+      'calendario.editar',
+      'biblioteca.ver',
+      'biblioteca.editar',
+      'progresion.ver',
     ],
   },
 ];
@@ -496,6 +521,172 @@ async function seedRubrosContables(): Promise<number> {
   return creados;
 }
 
+const PROGRESION_INICIAL_POR_RAMA: Record<
+  string,
+  Array<{
+    nombre: string;
+    descripcion: string;
+    hitos: Array<{ titulo: string; areaCrecimiento: string }>;
+  }>
+> = {
+  Lobatos: [
+    {
+      nombre: 'Pata Tierna',
+      descripcion: 'Primeros pasos e integración a la Manada.',
+      hitos: [
+        { titulo: 'Conoce la Ley de la Manada y el saludo', areaCrecimiento: 'Carácter' },
+        { titulo: 'Realiza su Promesa de Lobato / Lobezna', areaCrecimiento: 'Espiritualidad' },
+        { titulo: 'Participa en juegos y rondas con su seisena', areaCrecimiento: 'Sociabilidad' },
+      ],
+    },
+    {
+      nombre: 'Saltador',
+      descripcion: 'Autonomía personal y descubrimiento en el juego.',
+      hitos: [
+        { titulo: 'Prepara su mochila y cuida sus pertenencias', areaCrecimiento: 'Corporalidad' },
+        { titulo: 'Participa de un acantonamiento o salida', areaCrecimiento: 'Creatividad' },
+        { titulo: 'Practica la Buena Acción cotidiana', areaCrecimiento: 'Afectividad' },
+      ],
+    },
+    {
+      nombre: 'Rastreador',
+      descripcion: 'Trabajo en equipo y cuidado de la naturaleza.',
+      hitos: [
+        { titulo: 'Aplica normas de cuidado del ambiente', areaCrecimiento: 'Sociabilidad' },
+        { titulo: 'Ayuda a integrar a los nuevos lobatos', areaCrecimiento: 'Afectividad' },
+        { titulo: 'Desarrolla una habilidad o especialidad personal', areaCrecimiento: 'Creatividad' },
+      ],
+    },
+    {
+      nombre: 'Cazador',
+      descripcion: 'Liderazgo en la Manada y preparación para el pase.',
+      hitos: [
+        { titulo: 'Acompaña y guía actividades en su seisena', areaCrecimiento: 'Carácter' },
+        { titulo: 'Se prepara para el pase a Unidad Scout', areaCrecimiento: 'Espiritualidad' },
+      ],
+    },
+  ],
+  Scout: [
+    {
+      nombre: 'Pista',
+      descripcion: 'Inicio en la patrulla y la aventura scout.',
+      hitos: [
+        { titulo: 'Conoce la Ley y la Promesa Scout', areaCrecimiento: 'Carácter' },
+        { titulo: 'Maneja nudos básicos y armado de carpa', areaCrecimiento: 'Corporalidad' },
+        { titulo: 'Se integra activamente en su patrulla', areaCrecimiento: 'Sociabilidad' },
+      ],
+    },
+    {
+      nombre: 'Senda',
+      descripcion: 'Vida en la naturaleza y técnica scout.',
+      hitos: [
+        { titulo: 'Colabora en cocina de patrulla y campismo', areaCrecimiento: 'Corporalidad' },
+        { titulo: 'Asume un cargo rotativo en la patrulla', areaCrecimiento: 'Carácter' },
+        { titulo: 'Participa en una acción de servicio comunitario', areaCrecimiento: 'Sociabilidad' },
+      ],
+    },
+    {
+      nombre: 'Rumbo',
+      descripcion: 'Responsabilidad, proyecto y crecimiento personal.',
+      hitos: [
+        { titulo: 'Propone y organiza una actividad de patrulla', areaCrecimiento: 'Creatividad' },
+        { titulo: 'Reflexiona sobre sus valores y fe', areaCrecimiento: 'Espiritualidad' },
+      ],
+    },
+    {
+      nombre: 'Travesía',
+      descripcion: 'Protagonismo pleno y puente hacia Caminantes.',
+      hitos: [
+        { titulo: 'Acompaña la formación de scouts más jóvenes', areaCrecimiento: 'Afectividad' },
+        { titulo: 'Prepara su pase a la Comunidad de Caminantes', areaCrecimiento: 'Carácter' },
+      ],
+    },
+  ],
+  Caminante: [
+    {
+      nombre: 'Encuentro',
+      descripcion: 'Integración a la Comunidad y primeros proyectos.',
+      hitos: [
+        { titulo: 'Construye su proyecto personal de progresión', areaCrecimiento: 'Carácter' },
+        { titulo: 'Participa en la evaluación de empresas de comunidad', areaCrecimiento: 'Sociabilidad' },
+      ],
+    },
+    {
+      nombre: 'Compromiso',
+      descripcion: 'Participación activa y compromiso comunitario.',
+      hitos: [
+        { titulo: 'Lidera una etapa o tarea en una empresa', areaCrecimiento: 'Creatividad' },
+        { titulo: 'Realiza un servicio solidario sostenido', areaCrecimiento: 'Espiritualidad' },
+      ],
+    },
+    {
+      nombre: 'Proyección',
+      descripcion: 'Autonomía y preparación para la Comunidad Rover.',
+      hitos: [
+        { titulo: 'Evalúa su recorrido y proyecta su pase a Rovers', areaCrecimiento: 'Afectividad' },
+      ],
+    },
+  ],
+  Rover: [
+    {
+      nombre: 'Encuentro',
+      descripcion: 'Bienvenida al Clan y definición del Proyecto de Vida.',
+      hitos: [
+        { titulo: 'Presenta su plan personal de crecimiento Rover', areaCrecimiento: 'Carácter' },
+        { titulo: 'Participa en la vida democrática de la Comunidad', areaCrecimiento: 'Sociabilidad' },
+      ],
+    },
+    {
+      nombre: 'Compromiso',
+      descripcion: 'Servicio activo y ciudadanía comprometida.',
+      hitos: [
+        { titulo: 'Ejecuta un proyecto de servicio comunitario', areaCrecimiento: 'Sociabilidad' },
+        { titulo: 'Profundiza su vocación y proyecto de vida', areaCrecimiento: 'Espiritualidad' },
+      ],
+    },
+    {
+      nombre: 'Proyección',
+      descripcion: 'Partida Rover y servicio hacia la sociedad.',
+      hitos: [
+        { titulo: 'Prepara su Partida Rover y testimonio', areaCrecimiento: 'Carácter' },
+      ],
+    },
+  ],
+};
+
+async function seedProgresionBase(ramaIds: Map<string, number>): Promise<number> {
+  let etapasCreadas = 0;
+  for (const [nombreRama, etapas] of Object.entries(PROGRESION_INICIAL_POR_RAMA)) {
+    const ramaId = ramaIds.get(nombreRama);
+    if (!ramaId) continue;
+    const existentes = await prisma.etapaProgresion.count({ where: { ramaId } });
+    if (existentes > 0) continue; // Respeta cualquier catálogo ya editado en BD
+
+    for (let i = 0; i < etapas.length; i++) {
+      const etapa = etapas[i];
+      await prisma.etapaProgresion.create({
+        data: {
+          ramaId,
+          nombre: etapa.nombre,
+          descripcion: etapa.descripcion,
+          orden: i + 1,
+          activa: true,
+          hitos: {
+            create: etapa.hitos.map((h, idx) => ({
+              titulo: h.titulo,
+              areaCrecimiento: h.areaCrecimiento,
+              orden: idx + 1,
+              activo: true,
+            })),
+          },
+        },
+      });
+      etapasCreadas++;
+    }
+  }
+  return etapasCreadas;
+}
+
 async function main(): Promise<void> {
   const ramaIds = await seedRamas();
   console.log(`🌿 Ramas: ${ramaIds.size}`);
@@ -511,6 +702,8 @@ async function main(): Promise<void> {
   console.log(`💰 Cuentas financieras base inicializadas (nuevas: ${cuentasCreadas})`);
   const rubrosCreados = await seedRubrosContables();
   console.log(`📑 Rubros contables base inicializados (nuevos: ${rubrosCreados})`);
+  const etapasProgresion = await seedProgresionBase(ramaIds);
+  console.log(`🧭 Etapas de progresión base inicializadas (nuevas: ${etapasProgresion})`);
   if (process.env.SEED_DEMO === 'true') {
     await seedDemo(prisma);
   }
