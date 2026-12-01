@@ -1,0 +1,387 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  DestinatarioAvisoTipo,
+  type Prisma,
+  TipoRecursoBiblioteca,
+} from '@prisma/client';
+import { assertUnidadEnAlcance, resolverAlcance } from '../common/scope/alcance.util.js';
+import { StorageService } from '../common/storage/storage.service.js';
+import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import type {
+  CrearRecursoBibliotecaDto,
+  EditarRecursoBibliotecaDto,
+  ListarRecursosBibliotecaQueryDto,
+} from './biblioteca.dto.js';
+
+function normalizarTexto(s: string | null | undefined): string {
+  return (s ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+const RECURSO_INCLUDE = {
+  archivo: {
+    select: { id: true, nombreOriginal: true, mimeType: true, tamanoBytes: true },
+  },
+  unidad: { select: { id: true, nombre: true } },
+  creadoPor: { select: { id: true, nombre: true, apellido: true } },
+} satisfies Prisma.RecursoBibliotecaInclude;
+
+@Injectable()
+export class BibliotecaService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly storage: StorageService,
+  ) {}
+
+  private destinatariosDelUsuario(user: AuthUser): DestinatarioAvisoTipo[] {
+    const res: DestinatarioAvisoTipo[] = [DestinatarioAvisoTipo.TODOS];
+    const esEducador = user.asignaciones.some(
+      (a) => a.tipoMiembro === 'EDUCADOR' || a.alcance !== 'PROPIO',
+    );
+    const esProtagonista = user.asignaciones.some(
+      (a) =>
+        a.tipoMiembro === 'PROTAGONISTA' || (!a.tipoMiembro && a.alcance === 'PROPIO'),
+    );
+    if (esEducador) res.push(DestinatarioAvisoTipo.EDUCADORES);
+    if (esProtagonista) res.push(DestinatarioAvisoTipo.PROTAGONISTAS);
+    return res;
+  }
+
+  private puedeEditarRecurso(
+    alcanceEdicion: AlcanceAcceso | null,
+    unidadId: number | null,
+  ): boolean {
+    if (!alcanceEdicion) return false;
+    if (alcanceEdicion.tipo === 'GLOBAL') return true;
+    if (alcanceEdicion.tipo === 'UNIDAD') {
+      return unidadId !== null && alcanceEdicion.unidadIds.includes(unidadId);
+    }
+    return false;
+  }
+
+  private puedeVerRecurso(
+    user: AuthUser,
+    alcance: AlcanceAcceso,
+    recurso: { unidadId: number | null; destinatarioTipo: DestinatarioAvisoTipo },
+  ): boolean {
+    if (alcance.tipo === 'GLOBAL') return true;
+
+    const unidadesUsuario = [
+      ...new Set(user.asignaciones.map((a) => a.unidadId).filter((id) => Number.isInteger(id))),
+    ];
+    const destinatarios = this.destinatariosDelUsuario(user);
+
+    if (alcance.tipo === 'UNIDAD') {
+      const unidadesVisibles = [...new Set([...alcance.unidadIds, ...unidadesUsuario])];
+      if (recurso.unidadId !== null && unidadesVisibles.includes(recurso.unidadId)) {
+        return true;
+      }
+      return recurso.unidadId === null && destinatarios.includes(recurso.destinatarioTipo);
+    }
+
+    if (!destinatarios.includes(recurso.destinatarioTipo)) return false;
+    return recurso.unidadId === null || unidadesUsuario.includes(recurso.unidadId);
+  }
+
+  async listar(
+    user: AuthUser,
+    alcance: AlcanceAcceso,
+    q: ListarRecursosBibliotecaQueryDto,
+  ) {
+    const unidadesUsuario = [
+      ...new Set(user.asignaciones.map((a) => a.unidadId).filter((id) => Number.isInteger(id))),
+    ];
+    const unidadesVisibles =
+      alcance.tipo === 'UNIDAD'
+        ? [...new Set([...alcance.unidadIds, ...unidadesUsuario])]
+        : unidadesUsuario;
+
+    if (q.unidadId !== undefined && alcance.tipo !== 'GLOBAL') {
+      if (!unidadesVisibles.includes(q.unidadId)) {
+        throw new ForbiddenException('No tiene acceso a los recursos de la unidad solicitada');
+      }
+    }
+
+    const destinatarios = this.destinatariosDelUsuario(user);
+
+    const filtroVisibilidad: Prisma.RecursoBibliotecaWhereInput =
+      alcance.tipo === 'GLOBAL'
+        ? q.unidadId !== undefined
+          ? { OR: [{ unidadId: q.unidadId }, { unidadId: null }] }
+          : {}
+        : alcance.tipo === 'UNIDAD'
+          ? q.unidadId !== undefined
+            ? {
+                OR: [
+                  { unidadId: q.unidadId },
+                  { unidadId: null, destinatarioTipo: { in: destinatarios } },
+                ],
+              }
+            : {
+                OR: [
+                  { unidadId: { in: unidadesVisibles } },
+                  { unidadId: null, destinatarioTipo: { in: destinatarios } },
+                ],
+              }
+          : {
+              destinatarioTipo: { in: destinatarios },
+              OR:
+                q.unidadId !== undefined
+                  ? [{ unidadId: q.unidadId }, { unidadId: null }]
+                  : unidadesUsuario.length > 0
+                    ? [{ unidadId: { in: unidadesUsuario } }, { unidadId: null }]
+                    : [{ unidadId: null }],
+            };
+
+    const registros = await this.prisma.recursoBiblioteca.findMany({
+      where: {
+        AND: [
+          { activo: true },
+          filtroVisibilidad,
+          q.categoria ? { categoria: q.categoria } : {},
+          q.soloOffline ? { destacadoOffline: true } : {},
+        ],
+      },
+      include: RECURSO_INCLUDE,
+      orderBy: [{ destacadoOffline: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+    });
+
+    const alcanceEdicion = resolverAlcance(user, 'biblioteca.editar');
+    const filtroTexto = normalizarTexto(q.q);
+
+    return registros
+      .filter((r) => {
+        if (!filtroTexto) return true;
+        return (
+          normalizarTexto(r.titulo).includes(filtroTexto) ||
+          normalizarTexto(r.descripcion).includes(filtroTexto) ||
+          normalizarTexto(r.archivo?.nombreOriginal).includes(filtroTexto)
+        );
+      })
+      .map((r) => ({
+        ...r,
+        puedeEditar: this.puedeEditarRecurso(alcanceEdicion, r.unidadId),
+      }));
+  }
+
+  async obtenerArchivo(user: AuthUser, alcance: AlcanceAcceso, id: number) {
+    const recurso = await this.prisma.recursoBiblioteca.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        activo: true,
+        tipo: true,
+        archivoId: true,
+        unidadId: true,
+        destinatarioTipo: true,
+      },
+    });
+    if (!recurso || !recurso.activo) {
+      throw new NotFoundException('Recurso no encontrado');
+    }
+    if (!this.puedeVerRecurso(user, alcance, recurso)) {
+      throw new ForbiddenException('No tiene permiso para acceder a este recurso');
+    }
+    if (recurso.tipo !== TipoRecursoBiblioteca.ARCHIVO || !recurso.archivoId) {
+      throw new BadRequestException('Este recurso es un enlace externo y no tiene archivo adjunto');
+    }
+    return this.storage.obtener(recurso.archivoId);
+  }
+
+  async crear(user: AuthUser, alcance: AlcanceAcceso, dto: CrearRecursoBibliotecaDto) {
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('No tiene permisos para cargar recursos en la biblioteca');
+    }
+
+    let unidadId: number | null = dto.unidadId ?? null;
+    if (alcance.tipo === 'UNIDAD') {
+      if (unidadId === null) {
+        if (alcance.unidadIds.length === 1) {
+          unidadId = alcance.unidadIds[0];
+        } else {
+          throw new ForbiddenException(
+            'Solo jefatura con alcance global puede publicar recursos para todo el grupo; elegí una de tus unidades.',
+          );
+        }
+      }
+      assertUnidadEnAlcance(alcance, unidadId);
+    }
+
+    if (unidadId !== null) {
+      const unidad = await this.prisma.unidadOrganizativa.findUnique({
+        where: { id: unidadId },
+        select: { id: true, activa: true },
+      });
+      if (!unidad || !unidad.activa) {
+        throw new BadRequestException('La unidad seleccionada no existe o está inactiva');
+      }
+    }
+
+    let archivoId: number | null = null;
+    if (dto.tipo === TipoRecursoBiblioteca.ARCHIVO) {
+      if (!dto.archivo) {
+        throw new BadRequestException('Adjuntá un archivo PDF o imagen');
+      }
+      const guardado = await this.storage.guardarBase64({
+        nombreOriginal: dto.archivo.nombreOriginal,
+        mimeType: dto.archivo.mimeType,
+        contenidoBase64: dto.archivo.contenidoBase64,
+        subidoPorId: user.sub,
+      });
+      archivoId = guardado.id;
+    }
+
+    try {
+      const creado = await this.prisma.recursoBiblioteca.create({
+        data: {
+          titulo: dto.titulo,
+          descripcion: dto.descripcion?.trim() || null,
+          categoria: dto.categoria,
+          tipo: dto.tipo,
+          archivoId,
+          urlExterna:
+            dto.tipo === TipoRecursoBiblioteca.ENLACE ? (dto.urlExterna?.trim() ?? null) : null,
+          unidadId,
+          destinatarioTipo: dto.destinatarioTipo,
+          destacadoOffline: dto.destacadoOffline,
+          creadoPorId: user.sub,
+          activo: true,
+        },
+        include: RECURSO_INCLUDE,
+      });
+      return { ...creado, puedeEditar: true };
+    } catch (err) {
+      if (archivoId !== null) {
+        await this.storage.eliminar(archivoId);
+      }
+      throw err;
+    }
+  }
+
+  async editar(
+    user: AuthUser,
+    alcance: AlcanceAcceso,
+    id: number,
+    dto: EditarRecursoBibliotecaDto,
+  ) {
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('No tiene permisos para editar recursos');
+    }
+
+    const existente = await this.prisma.recursoBiblioteca.findUnique({ where: { id } });
+    if (!existente || !existente.activo) {
+      throw new NotFoundException('Recurso no encontrado');
+    }
+
+    if (alcance.tipo === 'UNIDAD') {
+      if (existente.unidadId === null) {
+        throw new ForbiddenException('Solo alcance global puede editar recursos de todo el grupo');
+      }
+      assertUnidadEnAlcance(alcance, existente.unidadId);
+    }
+
+    let unidadId = existente.unidadId;
+    if (dto.unidadId !== undefined) {
+      if (alcance.tipo === 'UNIDAD') {
+        if (dto.unidadId === null) {
+          throw new ForbiddenException('Solo alcance global puede asignar un recurso a todo el grupo');
+        }
+        assertUnidadEnAlcance(alcance, dto.unidadId);
+      }
+      if (dto.unidadId !== null) {
+        const unidad = await this.prisma.unidadOrganizativa.findUnique({
+          where: { id: dto.unidadId },
+          select: { id: true, activa: true },
+        });
+        if (!unidad || !unidad.activa) {
+          throw new BadRequestException('La unidad seleccionada no existe o está inactiva');
+        }
+      }
+      unidadId = dto.unidadId;
+    }
+
+    let nuevoArchivoId: number | undefined;
+    if (dto.archivo) {
+      if (existente.tipo !== TipoRecursoBiblioteca.ARCHIVO) {
+        throw new BadRequestException('No se puede adjuntar un archivo a un recurso de tipo enlace');
+      }
+      const guardado = await this.storage.guardarBase64({
+        nombreOriginal: dto.archivo.nombreOriginal,
+        mimeType: dto.archivo.mimeType,
+        contenidoBase64: dto.archivo.contenidoBase64,
+        subidoPorId: user.sub,
+      });
+      nuevoArchivoId = guardado.id;
+    }
+
+    if (dto.urlExterna !== undefined && existente.tipo !== TipoRecursoBiblioteca.ENLACE) {
+      throw new BadRequestException('No se puede definir URL externa en un recurso de tipo archivo');
+    }
+    if (
+      existente.tipo === TipoRecursoBiblioteca.ENLACE &&
+      dto.urlExterna === null
+    ) {
+      throw new BadRequestException('El enlace externo es obligatorio para este recurso');
+    }
+
+    const archivoAnteriorId = existente.archivoId;
+    try {
+      const actualizado = await this.prisma.recursoBiblioteca.update({
+        where: { id },
+        data: {
+          ...(dto.titulo !== undefined ? { titulo: dto.titulo } : {}),
+          ...(dto.descripcion !== undefined ? { descripcion: dto.descripcion?.trim() || null } : {}),
+          ...(dto.categoria !== undefined ? { categoria: dto.categoria } : {}),
+          ...(dto.urlExterna !== undefined ? { urlExterna: dto.urlExterna?.trim() || null } : {}),
+          ...(nuevoArchivoId !== undefined ? { archivoId: nuevoArchivoId } : {}),
+          unidadId,
+          ...(dto.destinatarioTipo !== undefined ? { destinatarioTipo: dto.destinatarioTipo } : {}),
+          ...(dto.destacadoOffline !== undefined ? { destacadoOffline: dto.destacadoOffline } : {}),
+        },
+        include: RECURSO_INCLUDE,
+      });
+
+      if (nuevoArchivoId !== undefined && archivoAnteriorId && archivoAnteriorId !== nuevoArchivoId) {
+        await this.storage.eliminar(archivoAnteriorId);
+      }
+
+      return { ...actualizado, puedeEditar: true };
+    } catch (err) {
+      if (nuevoArchivoId !== undefined) {
+        await this.storage.eliminar(nuevoArchivoId);
+      }
+      throw err;
+    }
+  }
+
+  async eliminar(alcance: AlcanceAcceso, id: number) {
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('No tiene permisos para eliminar recursos');
+    }
+    const existente = await this.prisma.recursoBiblioteca.findUnique({ where: { id } });
+    if (!existente || !existente.activo) {
+      throw new NotFoundException('Recurso no encontrado');
+    }
+    if (alcance.tipo === 'UNIDAD') {
+      if (existente.unidadId === null) {
+        throw new ForbiddenException('Solo alcance global puede eliminar recursos de todo el grupo');
+      }
+      assertUnidadEnAlcance(alcance, existente.unidadId);
+    }
+
+    await this.prisma.recursoBiblioteca.delete({ where: { id } });
+    if (existente.archivoId) {
+      await this.storage.eliminar(existente.archivoId);
+    }
+    return { id, eliminado: true };
+  }
+}

@@ -45,6 +45,10 @@ const EnvSchema = z.object({
   VAPID_PUBLIC_KEY: optionalNonEmpty,
   VAPID_PRIVATE_KEY: optionalNonEmpty,
   VAPID_SUBJECT: optionalNonEmpty,
+  /** Overrides opcionales para Passkeys / WebAuthn (por defecto se derivan de APP_URL). */
+  WEBAUTHN_RP_ID: optionalNonEmpty,
+  WEBAUTHN_RP_NAME: optionalNonEmpty,
+  WEBAUTHN_ORIGINS: optionalNonEmpty,
 });
 
 export const env = EnvSchema.parse(process.env);

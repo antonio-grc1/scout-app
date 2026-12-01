@@ -24,7 +24,7 @@ export interface OpcionesAuditar {
 /** Deja registro en el historial cuando la operación termina bien. */
 export const Auditar = (opciones: OpcionesAuditar) => SetMetadata(AUDITAR_KEY, opciones);
 
-const CLAVES_OCULTAS = /pass|clave|token|secret|pdfBase64|p256dh|auth$/i;
+const CLAVES_OCULTAS = /pass|clave|token|secret|pdfBase64|contenidoBase64|p256dh|auth$/i;
 const MAX_TEXTO = 300;
 const MAX_ITEMS = 50;
 const CAMPOS_RESULTADO = [

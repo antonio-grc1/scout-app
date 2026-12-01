@@ -51,7 +51,7 @@ function clearAuthCookie(res: Response | undefined): void {
   }
 }
 
-function responderConCookie(res: Response | undefined, sesion: SesionResponse) {
+export function responderConCookie(res: Response | undefined, sesion: SesionResponse) {
   setAuthCookie(res, sesion.accessToken);
   return {
     requiereCambioClave: sesion.requiereCambioClave,

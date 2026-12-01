@@ -1,0 +1,771 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  DestinatarioAvisoTipo,
+  EstadoCampamento,
+  EstadoCargo,
+  EstadoEvento,
+  type Prisma,
+  TipoActividadCalendario,
+} from '@prisma/client';
+import { assertUnidadEnAlcance, resolverAlcance } from '../common/scope/alcance.util.js';
+import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
+import {
+  fechaIsoArgentinaHoy,
+  finDelDiaArgentina,
+  validarFechaCalendarioIso,
+} from '../common/utils/fechas.util.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import type {
+  ConsultarCalendarioDto,
+  CrearActividadCalendarioDto,
+  EditarActividadCalendarioDto,
+} from './calendario.dto.js';
+
+export type OrigenCalendario =
+  | 'ACTIVIDAD'
+  | 'CAMPAMENTO'
+  | 'CAMPAMENTO_LIMITE'
+  | 'EVENTO'
+  | 'VENCIMIENTO_CUOTA';
+
+export interface ItemCalendario {
+  id: string;
+  entidadId: number;
+  origen: OrigenCalendario;
+  subtipo: string;
+  titulo: string;
+  descripcion: string | null;
+  fechaInicio: string;
+  fechaFin: string | null;
+  fechaInicioLocal: string;
+  fechaFinLocal: string;
+  todoElDia: boolean;
+  lugar: string | null;
+  unidadId: number | null;
+  unidadNombre: string | null;
+  destinatarioTipo: DestinatarioAvisoTipo | null;
+  rutaInterna: string | null;
+  puedeEditar: boolean;
+}
+
+const MAX_DIAS_RANGO = 400;
+
+function inicioDelDiaArgentina(fechaIso: string): Date {
+  validarFechaCalendarioIso(fechaIso);
+  return new Date(`${fechaIso}T00:00:00.000-03:00`);
+}
+
+function rangoMesActualArgentina(): { desde: string; hasta: string } {
+  const hoy = fechaIsoArgentinaHoy();
+  const [anioStr, mesStr] = hoy.split('-');
+  const anio = Number(anioStr);
+  const mes = Number(mesStr);
+  const ultimoDia = new Date(Date.UTC(anio, mes, 0)).getUTCDate();
+  return {
+    desde: `${anioStr}-${mesStr}-01`,
+    hasta: `${anioStr}-${mesStr}-${String(ultimoDia).padStart(2, '0')}`,
+  };
+}
+
+function parsearFechaActividad(
+  valor: string,
+  todoElDia: boolean,
+  esFin: boolean,
+): Date {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(valor)) {
+    validarFechaCalendarioIso(valor);
+    if (todoElDia) {
+      return esFin
+        ? new Date(`${valor}T23:59:59.000-03:00`)
+        : new Date(`${valor}T00:00:00.000-03:00`);
+    }
+    return new Date(`${valor}T${esFin ? '23:59:00' : '09:00:00'}.000-03:00`);
+  }
+
+  // YYYY-MM-DDTHH:mm (sin zona explícita) → horario oficial de Argentina GMT-3
+  const mLocal = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::(\d{2}))?$/.exec(valor);
+  if (mLocal) {
+    validarFechaCalendarioIso(mLocal[1]);
+    const hhmm = mLocal[2];
+    const [hh, mm] = hhmm.split(':').map(Number);
+    if (hh > 23 || mm > 59) {
+      throw new BadRequestException(`Hora inválida: "${valor}"`);
+    }
+    const ss = mLocal[3] ?? '00';
+    if (todoElDia) {
+      return esFin
+        ? new Date(`${mLocal[1]}T23:59:59.000-03:00`)
+        : new Date(`${mLocal[1]}T00:00:00.000-03:00`);
+    }
+    return new Date(`${mLocal[1]}T${hhmm}:${ss}.000-03:00`);
+  }
+
+  const parsed = new Date(valor);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new BadRequestException(`Fecha inválida: "${valor}"`);
+  }
+  if (todoElDia) {
+    const isoAr = fechaIsoArgentinaHoy(parsed);
+    return esFin
+      ? new Date(`${isoAr}T23:59:59.000-03:00`)
+      : new Date(`${isoAr}T00:00:00.000-03:00`);
+  }
+  return parsed;
+}
+
+function aFechaDateUtc(fechaIso: string): Date {
+  const { anio, mes, dia } = validarFechaCalendarioIso(fechaIso);
+  return new Date(Date.UTC(anio, mes - 1, dia));
+}
+
+function isoDateColumn(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+@Injectable()
+export class CalendarioService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  private destinatariosDelUsuario(user: AuthUser): DestinatarioAvisoTipo[] {
+    const res: DestinatarioAvisoTipo[] = [DestinatarioAvisoTipo.TODOS];
+    const esEducador = user.asignaciones.some(
+      (a) => a.tipoMiembro === 'EDUCADOR' || a.alcance !== 'PROPIO',
+    );
+    const esProtagonista = user.asignaciones.some(
+      (a) =>
+        a.tipoMiembro === 'PROTAGONISTA' || (!a.tipoMiembro && a.alcance === 'PROPIO'),
+    );
+    if (esEducador) res.push(DestinatarioAvisoTipo.EDUCADORES);
+    if (esProtagonista) res.push(DestinatarioAvisoTipo.PROTAGONISTAS);
+    return res;
+  }
+
+  private puedeEditarActividad(
+    alcanceEdicion: AlcanceAcceso | null,
+    unidadId: number | null,
+  ): boolean {
+    if (!alcanceEdicion) return false;
+    if (alcanceEdicion.tipo === 'GLOBAL') return true;
+    if (alcanceEdicion.tipo === 'UNIDAD') {
+      return unidadId !== null && alcanceEdicion.unidadIds.includes(unidadId);
+    }
+    return false;
+  }
+
+  async listarUnificado(
+    user: AuthUser,
+    alcance: AlcanceAcceso,
+    q: ConsultarCalendarioDto,
+  ): Promise<{ desde: string; hasta: string; items: ItemCalendario[] }> {
+    const def = rangoMesActualArgentina();
+    const desde = q.desde ?? def.desde;
+    const hasta = q.hasta ?? def.hasta;
+
+    const desdeUtc = aFechaDateUtc(desde);
+    const hastaUtc = aFechaDateUtc(hasta);
+    if (hastaUtc.getTime() < desdeUtc.getTime()) {
+      throw new BadRequestException('La fecha "hasta" debe ser igual o posterior a "desde"');
+    }
+    const diffDias = (hastaUtc.getTime() - desdeUtc.getTime()) / (1000 * 60 * 60 * 24);
+    if (diffDias > MAX_DIAS_RANGO) {
+      throw new BadRequestException(`El rango máximo de consulta es de ${MAX_DIAS_RANGO} días`);
+    }
+
+    const inicioRangoAr = inicioDelDiaArgentina(desde);
+    const finRangoAr = finDelDiaArgentina(hasta);
+
+    const unidadesUsuario = [
+      ...new Set(user.asignaciones.map((a) => a.unidadId).filter((id) => Number.isInteger(id))),
+    ];
+    const unidadesVisibles =
+      alcance.tipo === 'UNIDAD'
+        ? [...new Set([...alcance.unidadIds, ...unidadesUsuario])]
+        : unidadesUsuario;
+
+    if (q.unidadId !== undefined && alcance.tipo !== 'GLOBAL') {
+      if (!unidadesVisibles.includes(q.unidadId)) {
+        throw new ForbiddenException('No tiene acceso al calendario de la unidad solicitada');
+      }
+    }
+
+    const destinatarios = this.destinatariosDelUsuario(user);
+    const alcanceEdicion = resolverAlcance(user, 'calendario.editar');
+    const puedeVerEventos = resolverAlcance(user, 'eventos.ver') !== null;
+    const alcanceTesoreria = resolverAlcance(user, ['cobranzas.ver', 'planes.ver']);
+    const incluirVencimientos = q.incluirVencimientos !== false;
+
+    // 1. Actividades propias del calendario
+    const filtroVisibilidadActividad: Prisma.ActividadCalendarioWhereInput =
+      alcance.tipo === 'GLOBAL'
+        ? q.unidadId !== undefined
+          ? { OR: [{ unidadId: q.unidadId }, { unidadId: null }] }
+          : {}
+        : alcance.tipo === 'UNIDAD'
+          ? q.unidadId !== undefined
+            ? {
+                OR: [
+                  { unidadId: q.unidadId },
+                  { unidadId: null, destinatarioTipo: { in: destinatarios } },
+                ],
+              }
+            : {
+                OR: [
+                  { unidadId: { in: unidadesVisibles } },
+                  { unidadId: null, destinatarioTipo: { in: destinatarios } },
+                ],
+              }
+          : {
+              destinatarioTipo: { in: destinatarios },
+              OR:
+                q.unidadId !== undefined
+                  ? [{ unidadId: q.unidadId }, { unidadId: null }]
+                  : unidadesUsuario.length > 0
+                    ? [{ unidadId: { in: unidadesUsuario } }, { unidadId: null }]
+                    : [{ unidadId: null }],
+            };
+
+    const actividadesPromise = this.prisma.actividadCalendario.findMany({
+      where: {
+        AND: [
+          filtroVisibilidadActividad,
+          { fechaInicio: { lte: finRangoAr } },
+          {
+            OR: [
+              { fechaFin: { gte: inicioRangoAr } },
+              { fechaFin: null, fechaInicio: { gte: inicioRangoAr } },
+            ],
+          },
+        ],
+      },
+      include: {
+        unidad: { select: { id: true, nombre: true } },
+      },
+      orderBy: [{ fechaInicio: 'asc' }, { id: 'asc' }],
+    });
+
+    // 2. Campamentos publicados / cerrados / finalizados
+    const filtroVisibilidadCampamento: Prisma.CampamentoWhereInput =
+      alcance.tipo === 'GLOBAL'
+        ? q.unidadId !== undefined
+          ? {
+              OR: [
+                { unidadId: q.unidadId },
+                { unidades: { some: { unidadId: q.unidadId } } },
+                { unidadId: null, unidades: { none: {} } },
+              ],
+            }
+          : {}
+        : alcance.tipo === 'UNIDAD'
+          ? q.unidadId !== undefined
+            ? {
+                OR: [
+                  { unidadId: q.unidadId },
+                  { unidades: { some: { unidadId: q.unidadId } } },
+                  {
+                    unidadId: null,
+                    unidades: { none: {} },
+                    destinatarioTipo: { in: destinatarios },
+                  },
+                ],
+              }
+            : {
+                OR: [
+                  { inscripciones: { some: { usuarioId: user.sub } } },
+                  { unidadId: { in: unidadesVisibles } },
+                  { unidades: { some: { unidadId: { in: unidadesVisibles } } } },
+                  {
+                    unidadId: null,
+                    unidades: { none: {} },
+                    destinatarioTipo: { in: destinatarios },
+                  },
+                ],
+              }
+          : {
+              OR: [
+                { inscripciones: { some: { usuarioId: user.sub } } },
+                {
+                  destinatarioTipo: { in: destinatarios },
+                  OR:
+                    q.unidadId !== undefined
+                      ? [
+                          { unidadId: q.unidadId },
+                          { unidades: { some: { unidadId: q.unidadId } } },
+                          { unidadId: null, unidades: { none: {} } },
+                        ]
+                      : [
+                          ...(unidadesUsuario.length > 0
+                            ? [
+                                { unidadId: { in: unidadesUsuario } },
+                                { unidades: { some: { unidadId: { in: unidadesUsuario } } } },
+                              ]
+                            : []),
+                          { unidadId: null, unidades: { none: {} } },
+                        ],
+                },
+              ],
+            };
+
+    const campamentosPromise = this.prisma.campamento.findMany({
+      where: {
+        AND: [
+          {
+            estado: {
+              in: [
+                EstadoCampamento.PUBLICADO,
+                EstadoCampamento.CERRADO,
+                EstadoCampamento.FINALIZADO,
+              ],
+            },
+          },
+          filtroVisibilidadCampamento,
+          {
+            OR: [
+              { fechaInicio: { lte: hastaUtc }, fechaFin: { gte: desdeUtc } },
+              {
+                estado: EstadoCampamento.PUBLICADO,
+                fechaLimiteConfirmacion: { gte: inicioRangoAr, lte: finRangoAr },
+              },
+            ],
+          },
+        ],
+      },
+      select: {
+        id: true,
+        titulo: true,
+        descripcion: true,
+        lugar: true,
+        fechaInicio: true,
+        fechaFin: true,
+        fechaLimiteConfirmacion: true,
+        estado: true,
+        destinatarioTipo: true,
+        unidadId: true,
+        unidad: { select: { id: true, nombre: true } },
+        unidades: { select: { unidad: { select: { id: true, nombre: true } } } },
+      },
+      orderBy: [{ fechaInicio: 'asc' }, { id: 'asc' }],
+    });
+
+    // 3. Eventos económicos publicados
+    const eventosPromise = puedeVerEventos
+      ? this.prisma.evento.findMany({
+          where: {
+            estado: EstadoEvento.PUBLICADO,
+            fechaEvento: { lte: finRangoAr },
+            OR: [
+              { fechaFin: { gte: inicioRangoAr } },
+              { fechaFin: null, fechaEvento: { gte: inicioRangoAr } },
+            ],
+          },
+          select: {
+            id: true,
+            titulo: true,
+            descripcion: true,
+            tipo: true,
+            fechaEvento: true,
+            fechaFin: true,
+            lugarEntrega: true,
+          },
+          orderBy: [{ fechaEvento: 'asc' }, { id: 'asc' }],
+        })
+      : Promise.resolve([]);
+
+    // 4. Vencimientos de cuotas propios y (si gestiona tesorería) conceptos del alcance
+    const cargosPropiosPromise = incluirVencimientos
+      ? this.prisma.cargoMiembro.findMany({
+          where: {
+            usuarioId: user.sub,
+            estado: { in: [EstadoCargo.PENDIENTE, EstadoCargo.PARCIAL] },
+            concepto: {
+              fechaVencimiento: { gte: desdeUtc, lte: hastaUtc },
+            },
+          },
+          select: {
+            id: true,
+            conceptoId: true,
+            montoFinal: true,
+            montoPagado: true,
+            concepto: {
+              select: {
+                id: true,
+                nombre: true,
+                fechaVencimiento: true,
+                unidadId: true,
+                unidad: { select: { id: true, nombre: true } },
+              },
+            },
+          },
+        })
+      : Promise.resolve([]);
+
+    const conceptosGestionPromise =
+      incluirVencimientos &&
+      (alcanceTesoreria?.tipo === 'GLOBAL' || alcanceTesoreria?.tipo === 'UNIDAD')
+        ? this.prisma.conceptoCuota.findMany({
+            where: {
+              fechaVencimiento: { gte: desdeUtc, lte: hastaUtc },
+              ...(alcanceTesoreria.tipo === 'GLOBAL'
+                ? q.unidadId !== undefined
+                  ? { OR: [{ unidadId: q.unidadId }, { unidadId: null }] }
+                  : {}
+                : q.unidadId !== undefined
+                  ? { unidadId: q.unidadId }
+                  : { OR: [{ unidadId: { in: alcanceTesoreria.unidadIds } }, { unidadId: null }] }),
+            },
+            select: {
+              id: true,
+              nombre: true,
+              fechaVencimiento: true,
+              unidadId: true,
+              unidad: { select: { id: true, nombre: true } },
+            },
+            orderBy: [{ fechaVencimiento: 'asc' }, { id: 'asc' }],
+          })
+        : Promise.resolve([]);
+
+    const [actividades, campamentos, eventos, cargosPropios, conceptosGestion] =
+      await Promise.all([
+        actividadesPromise,
+        campamentosPromise,
+        eventosPromise,
+        cargosPropiosPromise,
+        conceptosGestionPromise,
+      ]);
+
+    const items: ItemCalendario[] = [];
+
+    for (const act of actividades) {
+      const inicioLocal = fechaIsoArgentinaHoy(act.fechaInicio);
+      const finLocal = act.fechaFin ? fechaIsoArgentinaHoy(act.fechaFin) : inicioLocal;
+      items.push({
+        id: `actividad-${act.id}`,
+        entidadId: act.id,
+        origen: 'ACTIVIDAD',
+        subtipo: act.tipo,
+        titulo: act.titulo,
+        descripcion: act.descripcion,
+        fechaInicio: act.fechaInicio.toISOString(),
+        fechaFin: act.fechaFin ? act.fechaFin.toISOString() : null,
+        fechaInicioLocal: inicioLocal,
+        fechaFinLocal: finLocal,
+        todoElDia: act.todoElDia,
+        lugar: act.lugar,
+        unidadId: act.unidadId,
+        unidadNombre: act.unidad?.nombre ?? null,
+        destinatarioTipo: act.destinatarioTipo,
+        rutaInterna: null,
+        puedeEditar: this.puedeEditarActividad(alcanceEdicion, act.unidadId),
+      });
+    }
+
+    for (const camp of campamentos) {
+      const inicioLocal = isoDateColumn(camp.fechaInicio);
+      const finLocal = isoDateColumn(camp.fechaFin);
+      const nombresUnidades = camp.unidades.map((u) => u.unidad.nombre);
+      const unidadNombre =
+        camp.unidad?.nombre ??
+        (nombresUnidades.length > 0 ? nombresUnidades.join(', ') : null);
+
+      const solapaCampamento =
+        camp.fechaInicio.getTime() <= hastaUtc.getTime() &&
+        camp.fechaFin.getTime() >= desdeUtc.getTime();
+      if (solapaCampamento) {
+        items.push({
+          id: `campamento-${camp.id}`,
+          entidadId: camp.id,
+          origen: 'CAMPAMENTO',
+          subtipo: camp.estado,
+          titulo: camp.titulo,
+          descripcion: camp.descripcion,
+          fechaInicio: `${inicioLocal}T00:00:00.000-03:00`,
+          fechaFin: `${finLocal}T23:59:59.000-03:00`,
+          fechaInicioLocal: inicioLocal,
+          fechaFinLocal: finLocal,
+          todoElDia: true,
+          lugar: camp.lugar,
+          unidadId: camp.unidadId,
+          unidadNombre,
+          destinatarioTipo: camp.destinatarioTipo,
+          rutaInterna: '/campamentos',
+          puedeEditar: false,
+        });
+      }
+
+      if (
+        camp.estado === EstadoCampamento.PUBLICADO &&
+        camp.fechaLimiteConfirmacion &&
+        camp.fechaLimiteConfirmacion.getTime() >= inicioRangoAr.getTime() &&
+        camp.fechaLimiteConfirmacion.getTime() <= finRangoAr.getTime()
+      ) {
+        const limiteLocal = fechaIsoArgentinaHoy(camp.fechaLimiteConfirmacion);
+        items.push({
+          id: `campamento-limite-${camp.id}`,
+          entidadId: camp.id,
+          origen: 'CAMPAMENTO_LIMITE',
+          subtipo: 'LIMITE_CONFIRMACION',
+          titulo: `Límite confirmación: ${camp.titulo}`,
+          descripcion: `Último plazo para confirmar asistencia al campamento en ${camp.lugar}.`,
+          fechaInicio: camp.fechaLimiteConfirmacion.toISOString(),
+          fechaFin: null,
+          fechaInicioLocal: limiteLocal,
+          fechaFinLocal: limiteLocal,
+          todoElDia: false,
+          lugar: camp.lugar,
+          unidadId: camp.unidadId,
+          unidadNombre,
+          destinatarioTipo: camp.destinatarioTipo,
+          rutaInterna: '/campamentos',
+          puedeEditar: false,
+        });
+      }
+    }
+
+    for (const ev of eventos) {
+      const inicioLocal = fechaIsoArgentinaHoy(ev.fechaEvento);
+      const finLocal = ev.fechaFin ? fechaIsoArgentinaHoy(ev.fechaFin) : inicioLocal;
+      items.push({
+        id: `evento-${ev.id}`,
+        entidadId: ev.id,
+        origen: 'EVENTO',
+        subtipo: ev.tipo,
+        titulo: ev.titulo,
+        descripcion: ev.descripcion,
+        fechaInicio: ev.fechaEvento.toISOString(),
+        fechaFin: ev.fechaFin ? ev.fechaFin.toISOString() : null,
+        fechaInicioLocal: inicioLocal,
+        fechaFinLocal: finLocal,
+        todoElDia: false,
+        lugar: ev.lugarEntrega,
+        unidadId: null,
+        unidadNombre: null,
+        destinatarioTipo: DestinatarioAvisoTipo.TODOS,
+        rutaInterna: `/eventos/${ev.id}`,
+        puedeEditar: false,
+      });
+    }
+
+    const conceptosYaIncluidos = new Set<number>();
+    for (const cargo of cargosPropios) {
+      if (!cargo.concepto.fechaVencimiento) continue;
+      conceptosYaIncluidos.add(cargo.conceptoId);
+      const fechaLocal = isoDateColumn(cargo.concepto.fechaVencimiento);
+      const pendiente = Math.max(0, Number(cargo.montoFinal) - Number(cargo.montoPagado));
+      items.push({
+        id: `vencimiento-cargo-${cargo.id}`,
+        entidadId: cargo.conceptoId,
+        origen: 'VENCIMIENTO_CUOTA',
+        subtipo: 'CUOTA_PROPIA',
+        titulo: `Vence: ${cargo.concepto.nombre}`,
+        descripcion:
+          pendiente > 0
+            ? `Saldo pendiente: $${pendiente.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+            : null,
+        fechaInicio: `${fechaLocal}T00:00:00.000-03:00`,
+        fechaFin: null,
+        fechaInicioLocal: fechaLocal,
+        fechaFinLocal: fechaLocal,
+        todoElDia: true,
+        lugar: null,
+        unidadId: cargo.concepto.unidadId,
+        unidadNombre: cargo.concepto.unidad?.nombre ?? null,
+        destinatarioTipo: null,
+        rutaInterna: '/mi-espacio?tab=cuotas',
+        puedeEditar: false,
+      });
+    }
+
+    for (const concepto of conceptosGestion) {
+      if (!concepto.fechaVencimiento || conceptosYaIncluidos.has(concepto.id)) continue;
+      const fechaLocal = isoDateColumn(concepto.fechaVencimiento);
+      items.push({
+        id: `vencimiento-concepto-${concepto.id}`,
+        entidadId: concepto.id,
+        origen: 'VENCIMIENTO_CUOTA',
+        subtipo: 'CUOTA_GESTION',
+        titulo: `Vencimiento: ${concepto.nombre}`,
+        descripcion: 'Fecha de vencimiento configurada en Tesorería.',
+        fechaInicio: `${fechaLocal}T00:00:00.000-03:00`,
+        fechaFin: null,
+        fechaInicioLocal: fechaLocal,
+        fechaFinLocal: fechaLocal,
+        todoElDia: true,
+        lugar: null,
+        unidadId: concepto.unidadId,
+        unidadNombre: concepto.unidad?.nombre ?? null,
+        destinatarioTipo: null,
+        rutaInterna: '/tesoreria',
+        puedeEditar: false,
+      });
+    }
+
+    items.sort(
+      (a, b) =>
+        a.fechaInicioLocal.localeCompare(b.fechaInicioLocal) ||
+        a.fechaInicio.localeCompare(b.fechaInicio) ||
+        a.titulo.localeCompare(b.titulo, 'es'),
+    );
+
+    return { desde, hasta, items };
+  }
+
+  async crearActividad(
+    user: AuthUser,
+    alcance: AlcanceAcceso,
+    dto: CrearActividadCalendarioDto,
+  ) {
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('No tiene permiso para crear actividades en el calendario');
+    }
+
+    let unidadId: number | null = dto.unidadId ?? null;
+    if (alcance.tipo === 'UNIDAD') {
+      if (unidadId === null) {
+        if (alcance.unidadIds.length === 1) {
+          unidadId = alcance.unidadIds[0];
+        } else {
+          throw new ForbiddenException(
+            'Solo jefatura con alcance global puede crear actividades para todo el grupo; elegí una de tus unidades.',
+          );
+        }
+      }
+      assertUnidadEnAlcance(alcance, unidadId);
+    }
+
+    if (unidadId !== null) {
+      const unidad = await this.prisma.unidadOrganizativa.findUnique({
+        where: { id: unidadId },
+        select: { id: true, activa: true },
+      });
+      if (!unidad || !unidad.activa) {
+        throw new BadRequestException('La unidad seleccionada no existe o está inactiva');
+      }
+    }
+
+    const todoElDia = Boolean(dto.todoElDia);
+    const fechaInicio = parsearFechaActividad(dto.fechaInicio, todoElDia, false);
+    const fechaFin = dto.fechaFin
+      ? parsearFechaActividad(dto.fechaFin, todoElDia, true)
+      : null;
+
+    if (fechaFin && fechaFin.getTime() < fechaInicio.getTime()) {
+      throw new BadRequestException('La fecha de fin no puede ser anterior a la fecha de inicio');
+    }
+
+    return this.prisma.actividadCalendario.create({
+      data: {
+        titulo: dto.titulo,
+        descripcion: dto.descripcion?.trim() || null,
+        tipo: dto.tipo ?? TipoActividadCalendario.REUNION_ESPECIAL,
+        fechaInicio,
+        fechaFin,
+        todoElDia,
+        lugar: dto.lugar?.trim() || null,
+        unidadId,
+        destinatarioTipo: dto.destinatarioTipo ?? DestinatarioAvisoTipo.TODOS,
+        creadoPorUsuarioId: user.sub,
+      },
+      include: {
+        unidad: { select: { id: true, nombre: true } },
+      },
+    });
+  }
+
+  async editarActividad(
+    alcance: AlcanceAcceso,
+    id: number,
+    dto: EditarActividadCalendarioDto,
+  ) {
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('No tiene permiso para editar actividades');
+    }
+
+    const existente = await this.prisma.actividadCalendario.findUnique({ where: { id } });
+    if (!existente) {
+      throw new NotFoundException('Actividad no encontrada');
+    }
+
+    if (alcance.tipo === 'UNIDAD') {
+      if (existente.unidadId === null) {
+        throw new ForbiddenException('Solo alcance global puede editar actividades de todo el grupo');
+      }
+      assertUnidadEnAlcance(alcance, existente.unidadId);
+    }
+
+    let unidadId = existente.unidadId;
+    if (dto.unidadId !== undefined) {
+      if (alcance.tipo === 'UNIDAD') {
+        if (dto.unidadId === null) {
+          throw new ForbiddenException('Solo alcance global puede asignar una actividad a todo el grupo');
+        }
+        assertUnidadEnAlcance(alcance, dto.unidadId);
+      }
+      if (dto.unidadId !== null) {
+        const unidad = await this.prisma.unidadOrganizativa.findUnique({
+          where: { id: dto.unidadId },
+          select: { id: true, activa: true },
+        });
+        if (!unidad || !unidad.activa) {
+          throw new BadRequestException('La unidad seleccionada no existe o está inactiva');
+        }
+      }
+      unidadId = dto.unidadId;
+    }
+
+    const todoElDia = dto.todoElDia ?? existente.todoElDia;
+    const fechaInicio = dto.fechaInicio
+      ? parsearFechaActividad(dto.fechaInicio, todoElDia, false)
+      : existente.fechaInicio;
+    const fechaFin =
+      dto.fechaFin === null
+        ? null
+        : dto.fechaFin !== undefined
+          ? parsearFechaActividad(dto.fechaFin, todoElDia, true)
+          : existente.fechaFin;
+
+    if (fechaFin && fechaFin.getTime() < fechaInicio.getTime()) {
+      throw new BadRequestException('La fecha de fin no puede ser anterior a la fecha de inicio');
+    }
+
+    return this.prisma.actividadCalendario.update({
+      where: { id },
+      data: {
+        ...(dto.titulo !== undefined ? { titulo: dto.titulo } : {}),
+        ...(dto.descripcion !== undefined ? { descripcion: dto.descripcion?.trim() || null } : {}),
+        ...(dto.tipo !== undefined ? { tipo: dto.tipo } : {}),
+        fechaInicio,
+        fechaFin,
+        todoElDia,
+        ...(dto.lugar !== undefined ? { lugar: dto.lugar?.trim() || null } : {}),
+        unidadId,
+        ...(dto.destinatarioTipo !== undefined ? { destinatarioTipo: dto.destinatarioTipo } : {}),
+      },
+      include: {
+        unidad: { select: { id: true, nombre: true } },
+      },
+    });
+  }
+
+  async eliminarActividad(alcance: AlcanceAcceso, id: number) {
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('No tiene permiso para eliminar actividades');
+    }
+    const existente = await this.prisma.actividadCalendario.findUnique({ where: { id } });
+    if (!existente) {
+      throw new NotFoundException('Actividad no encontrada');
+    }
+    if (alcance.tipo === 'UNIDAD') {
+      if (existente.unidadId === null) {
+        throw new ForbiddenException('Solo alcance global puede eliminar actividades de todo el grupo');
+      }
+      assertUnidadEnAlcance(alcance, existente.unidadId);
+    }
+
+    await this.prisma.actividadCalendario.delete({ where: { id } });
+    return { id, eliminada: true };
+  }
+}

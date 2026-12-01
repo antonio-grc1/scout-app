@@ -15,6 +15,8 @@ import {
   ArrowRight,
   Users,
   Bell,
+  BookOpen,
+  Calendar,
   Plus,
   Tent,
 } from 'lucide-react';
@@ -131,6 +133,32 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         onSelect: () => {
           onCerrar();
           onAbrirQr();
+        },
+      });
+    }
+
+    if (caps.canViewCalendario) {
+      items.push({
+        id: 'calendario',
+        label: 'Ir al calendario unificado',
+        hint: 'Actividades, campamentos, eventos y vencimientos (.ics)',
+        icon: <Calendar className="w-4 h-4 text-brand shrink-0" />,
+        onSelect: () => {
+          onCerrar();
+          navigate('/calendario');
+        },
+      });
+    }
+
+    if (caps.canViewBiblioteca) {
+      items.push({
+        id: 'biblioteca',
+        label: 'Ir a la biblioteca de recursos',
+        hint: 'Listas de equipo, reglamentos, cancioneros y enlaces',
+        icon: <BookOpen className="w-4 h-4 text-brand shrink-0" />,
+        onSelect: () => {
+          onCerrar();
+          navigate('/biblioteca');
         },
       });
     }

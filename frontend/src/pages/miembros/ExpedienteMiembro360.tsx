@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRightLeft,
+  Award,
   CreditCard,
   FileCheck2,
   HeartPulse,
@@ -38,6 +39,7 @@ import {
 import { PestanaLegajosFichas } from '../../components/detalle-miembro/PestanaLegajosFichas';
 import { PestanaPaseRol } from '../../components/detalle-miembro/PestanaPaseRol';
 import { PestanaSeguridad } from '../../components/detalle-miembro/PestanaSeguridad';
+import { VistaProgresionMiembro } from '../../components/progresion/VistaProgresionMiembro';
 import { SegmentedTabs, type SegmentedTabItem } from '../../components/ui';
 import { extraerInfoMedicaMiembro } from '../../lib/alertasMedicas';
 import { obtenerConfigRama } from '../../lib/ramaColors';
@@ -82,7 +84,7 @@ const PdfViewerModal = lazy(() =>
   import('../../components/PdfViewerModal').then((m) => ({ default: m.PdfViewerModal })),
 );
 
-export type TabExpediente360 = 'datos' | 'cuotas' | 'ficha' | 'pase' | 'seguridad';
+export type TabExpediente360 = 'datos' | 'cuotas' | 'ficha' | 'progresion' | 'pase' | 'seguridad';
 
 type SubVistaExpediente =
   | null
@@ -278,6 +280,9 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
   const puedeAjustarCuotas = canEdit('cuotas', 'editarCargo');
   const puedeGestionarTesoreria = tienePermisoUnidadOGlobal(['cobranzas.editar', 'caja.editar']);
   const puedeVerFicha = canView('ficha');
+  const puedeVerProgresion =
+    !targetEsEducador &&
+    (esMismoUsuario || tienePermisoUnidadOGlobal(['progresion.ver', 'progresion.editar']));
   const puedeCompletarFicha = canEdit('ficha', 'completar');
   const puedeValidarFisico = canEdit('ficha', 'validarFisico') && !esMismoUsuario;
   const puedeEditarIdentidad =
@@ -1612,6 +1617,13 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
         icon: <FileCheck2 className="w-3.5 h-3.5" />,
       });
     }
+    if (puedeVerProgresion) {
+      items.push({
+        id: 'progresion',
+        label: 'Progresión',
+        icon: <Award className="w-3.5 h-3.5" />,
+      });
+    }
     if (puedeHacerPases) {
       items.push({
         id: 'pase',
@@ -1631,6 +1643,7 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
   }, [
     puedeVerCuotas,
     puedeVerFicha,
+    puedeVerProgresion,
     puedeHacerPases,
     puedeResetearClave,
     saldoVencido,
@@ -2146,6 +2159,10 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
                   onAbrirEditorFicha={handleAbrirEditorFicha}
                   onCerrarPdfPreview={cerrarVistaPreviaPdf}
                 />
+              )}
+
+              {tabVisible === 'progresion' && (
+                <VistaProgresionMiembro usuarioId={miembro.id} esHistorico={esHistorico} />
               )}
 
               {tabVisible === 'pase' && (

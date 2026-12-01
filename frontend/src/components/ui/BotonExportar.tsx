@@ -3,9 +3,24 @@ import { Download, ChevronDown, FileSpreadsheet, FileText, Loader2 } from 'lucid
 import { useMenuKeyboard } from '../../hooks/useMenuKeyboard';
 import { useToastStore } from '../../store/toastStore';
 
+export interface OpcionExportacionExtra {
+  id: string;
+  etiqueta: string;
+  descripcion: string;
+  formato: 'excel' | 'csv';
+  onClick: () => Promise<void> | void;
+}
+
+export interface SeccionExportacionExtra {
+  titulo: string;
+  items: OpcionExportacionExtra[];
+}
+
 export interface BotonExportarProps {
   onExportarExcel: () => Promise<void> | void;
   onExportarCSV: () => Promise<void> | void;
+  seccionesExtra?: SeccionExportacionExtra[];
+  tituloSeccionPrincipal?: string;
   texto?: string;
   tituloTooltip?: string;
   disabled?: boolean;
@@ -16,6 +31,8 @@ export interface BotonExportarProps {
 export const BotonExportar: React.FC<BotonExportarProps> = ({
   onExportarExcel,
   onExportarCSV,
+  seccionesExtra,
+  tituloSeccionPrincipal = 'Elegir formato de descarga',
   texto = 'Exportar',
   tituloTooltip = 'Exportar datos como hoja de cálculo',
   disabled = false,
@@ -23,7 +40,7 @@ export const BotonExportar: React.FC<BotonExportarProps> = ({
   size = 'sm',
 }) => {
   const [menuAbierto, setMenuAbierto] = useState(false);
-  const [procesando, setProcesando] = useState<'excel' | 'csv' | null>(null);
+  const [procesando, setProcesando] = useState<string | null>(null);
   const contenedorRef = useRef<HTMLDivElement>(null);
 
   // Cierre al presionar tecla Escape o hacer clic afuera
@@ -50,15 +67,11 @@ export const BotonExportar: React.FC<BotonExportarProps> = ({
     };
   }, [menuAbierto]);
 
-  const handleDescargar = async (tipo: 'excel' | 'csv') => {
+  const ejecutarDescarga = async (clave: string, accion: () => Promise<void> | void) => {
     try {
-      setProcesando(tipo);
+      setProcesando(clave);
       setMenuAbierto(false);
-      if (tipo === 'excel') {
-        await onExportarExcel();
-      } else {
-        await onExportarCSV();
-      }
+      await accion();
     } catch {
       // Antes fallaba en silencio (p. ej. sin conexión no se puede bajar el módulo de Excel).
       useToastStore
@@ -73,6 +86,9 @@ export const BotonExportar: React.FC<BotonExportarProps> = ({
       setProcesando(null);
     }
   };
+
+  const handleDescargar = (tipo: 'excel' | 'csv') =>
+    ejecutarDescarga(tipo, tipo === 'excel' ? onExportarExcel : onExportarCSV);
 
   const { menuRef: menuTecladoRef, onKeyDown: onKeyDownMenu } = useMenuKeyboard(menuAbierto, () =>
     setMenuAbierto(false),
@@ -113,18 +129,20 @@ export const BotonExportar: React.FC<BotonExportarProps> = ({
           ref={menuTecladoRef}
           onKeyDown={onKeyDownMenu}
           aria-orientation="vertical"
-          className="absolute right-0 top-full mt-1.5 z-40 w-64 bg-surface border border-rule rounded-2xl shadow-lg p-1.5 motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95 motion-reduce:animate-none"
+          className={`absolute right-0 top-full mt-1.5 z-40 ${
+            seccionesExtra?.length ? 'w-72 max-w-[calc(100vw-2rem)]' : 'w-64'
+          } bg-surface border border-rule rounded-2xl shadow-lg p-1.5 motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95 motion-reduce:animate-none`}
         >
           <div className="px-3 py-2 border-b border-rule/50 mb-1">
             <span className="text-xs font-bold text-ink-muted uppercase tracking-wider block">
-              Elegir formato de descarga
+              {tituloSeccionPrincipal}
             </span>
           </div>
 
           <button
             type="button"
             role="menuitem"
-            onClick={() => handleDescargar('excel')}
+            onClick={() => void handleDescargar('excel')}
             className="w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-3 text-sm font-semibold text-ink hover:bg-paper-2 text-left cursor-pointer transition-colors"
           >
             <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300 flex items-center justify-center shrink-0">
@@ -141,7 +159,7 @@ export const BotonExportar: React.FC<BotonExportarProps> = ({
           <button
             type="button"
             role="menuitem"
-            onClick={() => handleDescargar('csv')}
+            onClick={() => void handleDescargar('csv')}
             className="w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-3 text-sm font-semibold text-ink hover:bg-paper-2 text-left cursor-pointer transition-colors"
           >
             <div className="w-8 h-8 rounded-lg bg-blue-100 text-blue-800 dark:bg-blue-950/70 dark:text-blue-300 flex items-center justify-center shrink-0">
@@ -154,6 +172,45 @@ export const BotonExportar: React.FC<BotonExportarProps> = ({
               </span>
             </div>
           </button>
+
+          {seccionesExtra?.map((seccion) => (
+            <div key={seccion.titulo} className="mt-1.5 pt-1.5 border-t border-rule/60">
+              <div className="px-3 py-1.5">
+                <span className="text-xs font-bold text-ink-muted uppercase tracking-wider block">
+                  {seccion.titulo}
+                </span>
+              </div>
+              {seccion.items.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void ejecutarDescarga(item.id, item.onClick)}
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-3 text-sm font-semibold text-ink hover:bg-paper-2 text-left cursor-pointer transition-colors"
+                >
+                  <div
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                      item.formato === 'excel'
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                        : 'bg-blue-100 text-blue-800 dark:bg-blue-950/70 dark:text-blue-300'
+                    }`}
+                  >
+                    {item.formato === 'excel' ? (
+                      <FileSpreadsheet className="w-4 h-4" />
+                    ) : (
+                      <FileText className="w-4 h-4" />
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <span className="font-bold block text-ink">{item.etiqueta}</span>
+                    <span className="text-xs text-ink-muted block truncate">
+                      {item.descripcion}
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          ))}
         </div>
       )}
     </div>

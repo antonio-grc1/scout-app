@@ -65,6 +65,12 @@ const AsistenciaPage = lazy(() =>
 const CampamentosPage = lazy(() =>
   import('./pages/campamentos/CampamentosPage').then((m) => ({ default: m.CampamentosPage })),
 );
+const CalendarioPage = lazy(() =>
+  import('./pages/calendario/CalendarioPage').then((m) => ({ default: m.CalendarioPage })),
+);
+const BibliotecaPage = lazy(() =>
+  import('./pages/biblioteca/BibliotecaPage').then((m) => ({ default: m.BibliotecaPage })),
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -269,6 +275,26 @@ const RaizApp: React.FC = () => {
             }
           />
           <Route
+            path="/calendario"
+            element={
+              <RutaProtegida allow={(c) => c.canViewCalendario}>
+                <AppShell title="Calendario">
+                  <CalendarioPage />
+                </AppShell>
+              </RutaProtegida>
+            }
+          />
+          <Route
+            path="/biblioteca"
+            element={
+              <RutaProtegida allow={(c) => c.canViewBiblioteca}>
+                <AppShell title="Biblioteca">
+                  <BibliotecaPage />
+                </AppShell>
+              </RutaProtegida>
+            }
+          />
+          <Route
             path="/miembros"
             element={
               <RutaProtegida allow={(c) => c.canViewMiembros}>
@@ -353,7 +379,11 @@ const RaizApp: React.FC = () => {
             element={
               <RutaProtegida
                 allow={(c) =>
-                  c.canViewOrganizacion || c.canViewRoles || c.canEditCorreo || c.canViewAuditoria
+                  c.canViewOrganizacion ||
+                  c.canViewRoles ||
+                  c.canEditCorreo ||
+                  c.canViewAuditoria ||
+                  c.canEditProgresion
                 }
               >
                 <AppShell title="Organización">

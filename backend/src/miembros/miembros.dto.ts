@@ -93,6 +93,13 @@ export const ListarMiembrosSchema = z
   }));
 export type ListarMiembrosDto = z.infer<typeof ListarMiembrosSchema>;
 
+export const ExportarAfiliacionSchema = z.object({
+  cicloAnio: z.coerce.number().int().min(2000).max(2100).optional(),
+  unidadId: z.coerce.number().int().positive().optional(),
+  incluirInactivos: queryBooleanOptionalSchema,
+});
+export type ExportarAfiliacionDto = z.infer<typeof ExportarAfiliacionSchema>;
+
 export const CrearAsignacionSchema = z.object({
   unidadId: z.number().int().positive().optional(),
   rolId: z.number().int().positive(),

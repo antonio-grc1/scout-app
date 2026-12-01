@@ -18,6 +18,8 @@ import {
   WifiOff,
   Palette,
   Bell,
+  BookOpen,
+  Calendar,
   Tent,
   ClipboardCheck,
   History,
@@ -173,6 +175,22 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title }) => {
       badge: avisosNoLeidos > 0 ? avisosNoLeidos : undefined,
     },
     {
+      id: 'calendario',
+      to: '/calendario',
+      label: 'Calendario',
+      icon: <Calendar className="w-[18px] h-[18px] shrink-0" />,
+      group: 'Personal',
+      show: caps.canViewCalendario,
+    },
+    {
+      id: 'biblioteca',
+      to: '/biblioteca',
+      label: 'Biblioteca',
+      icon: <BookOpen className="w-[18px] h-[18px] shrink-0" />,
+      group: 'Personal',
+      show: caps.canViewBiblioteca,
+    },
+    {
       id: 'miembros',
       to: '/miembros',
       label: 'Miembros',
@@ -235,8 +253,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title }) => {
       label: 'Organización',
       icon: <Shield className="w-[18px] h-[18px] shrink-0" />,
       group: 'Administración',
-      // Misma condición que la ruta /organizacion (Ramas, Roles, Correo o Historial)
-      show: caps.canViewOrganizacion || caps.canViewRoles || caps.canEditCorreo || caps.canViewAuditoria,
+      // Misma condición que la ruta /organizacion (Ramas, Progresión, Roles, Correo o Historial)
+      show:
+        caps.canViewOrganizacion ||
+        caps.canViewRoles ||
+        caps.canEditCorreo ||
+        caps.canViewAuditoria ||
+        caps.canEditProgresion,
     },
   ];
   const navItems = allNavItems.filter((item) => item.show);
@@ -399,9 +422,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title }) => {
       {/* Columna Principal */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Topbar Desktop & Mobile */}
-        <header className="s-glass-bar sticky top-0 z-30 border-b border-rule px-4 sm:px-6 py-3 min-h-[64px] flex items-center justify-between gap-3">
+        <header className="s-glass-bar sticky top-0 z-30 border-b border-rule px-4 sm:px-6 py-3 min-h-[64px] flex items-center justify-between gap-2 sm:gap-3">
           {/* Izquierda: Mobile Branding / Desktop Ctrl+K & Selector Unidad */}
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex-1 md:flex-initial flex items-center gap-2 sm:gap-2.5 min-w-0">
             <Link
               to="/inicio"
               onClick={(e) => handleMobileNavLinkClick(e, '/inicio')}
@@ -438,7 +461,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title }) => {
                   const val = e.target.value;
                   setActiveUnitId(val === 'ALL' ? 'ALL' : Number(val));
                 }}
-                className="s-input min-h-[42px] px-2.5 sm:px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold min-w-0 max-w-[180px] sm:max-w-[240px] cursor-pointer"
+                className="s-input min-h-[42px] px-2.5 sm:px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold flex-1 md:flex-initial w-full md:w-auto min-w-0 max-w-[220px] sm:max-w-[240px] cursor-pointer"
               >
                 <option value="ALL">
                   {caps.esGlobal ? 'Todo el grupo' : 'Todas mis unidades'}
@@ -468,7 +491,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title }) => {
               onChange={(e) => {
                 void handleCambiarCiclo(Number(e.target.value));
               }}
-              className={`min-h-[42px] px-2.5 sm:px-3 py-2 rounded-xl text-xs sm:text-sm font-bold shrink-0 cursor-pointer border transition-colors ${
+              className={`hidden md:block min-h-[42px] px-2.5 sm:px-3 py-2 rounded-xl text-xs sm:text-sm font-bold shrink-0 cursor-pointer border transition-colors ${
                 esHistorico
                   ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/50'
                   : 's-input'
@@ -655,6 +678,43 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title }) => {
 
         {/* B7-09: "Instalar app" queda en la barra superior y en Mi perfil. */}
         <div className="pt-3 border-t border-rule space-y-2.5">
+          <div className="w-full bg-surface border border-rule px-4 py-2.5 rounded-xl flex items-center justify-between gap-3">
+            <label
+              htmlFor="mobile-ciclo-select"
+              className="flex items-center gap-2.5 text-sm font-bold text-ink min-w-0"
+            >
+              <History
+                className={`w-[18px] h-[18px] shrink-0 ${
+                  esHistorico ? 'text-amber-600 dark:text-amber-400' : 'text-brand'
+                }`}
+              />
+              <span className="truncate">Ciclo operativo</span>
+            </label>
+            <select
+              id="mobile-ciclo-select"
+              aria-label="Ciclo operativo"
+              value={String(cicloAnio)}
+              onChange={(e) => {
+                const nuevoAnio = Number(e.target.value);
+                if (nuevoAnio === cicloAnio) return;
+                setMobileMoreOpen(false);
+                void handleCambiarCiclo(nuevoAnio);
+              }}
+              className={`min-h-[38px] px-2.5 py-1.5 rounded-lg text-sm font-bold shrink-0 cursor-pointer border transition-colors ${
+                esHistorico
+                  ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/50'
+                  : 's-input'
+              }`}
+            >
+              {ciclosDisponibles.map((y) => (
+                <option key={y} value={String(y)}>
+                  Ciclo {y}
+                  {y < cicloActual ? ' (histórico)' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <button
             type="button"
             onClick={() => {

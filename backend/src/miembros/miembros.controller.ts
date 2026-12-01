@@ -14,12 +14,14 @@ import {
   CrearMiembroSchema,
   CrearNotaMiembroSchema,
   EditarMiembroSchema,
+  ExportarAfiliacionSchema,
   ListarMiembrosSchema,
   type ActualizarMiPerfilDto,
   type CrearAsignacionDto,
   type CrearMiembroDto,
   type CrearNotaMiembroDto,
   type EditarMiembroDto,
+  type ExportarAfiliacionDto,
   type ListarMiembrosDto,
 } from './miembros.dto.js';
 import { MiembrosService } from './miembros.service.js';
@@ -33,6 +35,17 @@ export class MiembrosController {
   @Get()
   listar(@Alcance() a: AlcanceAcceso, @Query(new ZodValidationPipe(ListarMiembrosSchema)) q: ListarMiembrosDto) {
     return this.miembros.listar(a, q);
+  }
+
+  /** Planilla de afiliación (Cruz del Sur): padrón + datos no clínicos del legajo ordenados por rama. */
+  @RequirePermission('padron.ver')
+  @Get('exportar-afiliacion')
+  exportarAfiliacion(
+    @CurrentUser() u: AuthUser,
+    @Alcance() a: AlcanceAcceso,
+    @Query(new ZodValidationPipe(ExportarAfiliacionSchema)) q: ExportarAfiliacionDto,
+  ) {
+    return this.miembros.exportarAfiliacion(u, a, q);
   }
 
   /** Perfil propio del usuario autenticado (cualquier rol). */

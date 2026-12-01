@@ -1,0 +1,133 @@
+import type { QueryClient } from '@tanstack/react-query';
+import { api } from '../api/client';
+import type { ArchivoAdjuntoPreparado } from '../utils/prepararArchivoAdjunto';
+
+export type EstadoComprobante = 'PENDIENTE' | 'APROBADO' | 'RECHAZADO';
+
+export interface ArchivoMeta {
+  id: number;
+  nombreOriginal: string;
+  mimeType: string;
+  tamanoBytes: number;
+}
+
+export interface ComprobanteMioItem {
+  id: number;
+  usuarioId: number;
+  montoInformado: number;
+  fechaTransferencia: string;
+  referencia: string | null;
+  observaciones: string | null;
+  cargosSugeridosIds: number[];
+  estado: EstadoComprobante;
+  motivoRechazo: string | null;
+  revisadoAt: string | null;
+  pagoId: number | null;
+  createdAt: string;
+  archivo: ArchivoMeta;
+  usuario: { id: number; nombre: string; apellido: string };
+  revisadoPor: { id: number; nombre: string; apellido: string } | null;
+  pago: { id: number; fechaPago: string; montoTotal: number } | null;
+}
+
+export interface CargoDisponibleComprobante {
+  id: number;
+  usuarioId: number;
+  miembroNombre: string;
+  conceptoNombre: string;
+  fechaVencimiento: string | null;
+  montoFinal: number;
+  montoPagado: number;
+  saldoPendiente: number;
+  sugerido: boolean;
+}
+
+export interface ComprobanteGestionItem {
+  id: number;
+  usuarioId: number;
+  titular: {
+    id: number;
+    nombre: string;
+    apellido: string;
+    dni: string;
+    unidadNombre: string | null;
+    saldoAFavor: number;
+  };
+  enviadoPor: { id: number; nombre: string; apellido: string };
+  revisadoPor: { id: number; nombre: string; apellido: string } | null;
+  montoInformado: number;
+  fechaTransferencia: string;
+  referencia: string | null;
+  observaciones: string | null;
+  cargosSugeridosIds: number[];
+  cargosDisponibles: CargoDisponibleComprobante[];
+  archivo: ArchivoMeta;
+  estado: EstadoComprobante;
+  motivoRechazo: string | null;
+  revisadoAt: string | null;
+  pagoId: number | null;
+  pago: { id: number; fechaPago: string; montoTotal: number } | null;
+  createdAt: string;
+}
+
+export interface RespuestaComprobantesGestion {
+  pendientesCount: number;
+  items: ComprobanteGestionItem[];
+}
+
+export async function listarMisComprobantes(): Promise<ComprobanteMioItem[]> {
+  const res = await api.get<ComprobanteMioItem[]>('/tesoreria/comprobantes/mios');
+  return Array.isArray(res.data) ? res.data : [];
+}
+
+export async function informarComprobante(payload: {
+  usuarioId?: number;
+  montoInformado: number;
+  fechaTransferencia: string;
+  referencia?: string | null;
+  observaciones?: string | null;
+  cargosIds: number[];
+  archivo: Pick<ArchivoAdjuntoPreparado, 'nombreOriginal' | 'mimeType' | 'contenidoBase64'>;
+}) {
+  const res = await api.post('/tesoreria/comprobantes', payload);
+  return res.data;
+}
+
+export async function listarComprobantesGestion(params: {
+  estado?: EstadoComprobante | 'TODOS';
+  unidadId?: number;
+}): Promise<RespuestaComprobantesGestion> {
+  const res = await api.get<RespuestaComprobantesGestion>('/tesoreria/comprobantes', { params });
+  return res.data;
+}
+
+export async function aprobarComprobante(
+  id: number,
+  payload: {
+    cuentaId?: number;
+    montoAprobado?: number;
+    referenciaComprobante?: string;
+    observaciones?: string;
+    imputaciones?: Array<{ cargoId: number; monto: number }>;
+  },
+) {
+  const res = await api.post(`/tesoreria/comprobantes/${id}/aprobar`, payload);
+  return res.data;
+}
+
+export async function rechazarComprobante(id: number, motivoRechazo: string) {
+  const res = await api.post(`/tesoreria/comprobantes/${id}/rechazar`, { motivoRechazo });
+  return res.data;
+}
+
+export async function obtenerBlobArchivoComprobante(id: number): Promise<Blob> {
+  const res = await api.get<Blob>(`/tesoreria/comprobantes/${id}/archivo`, {
+    responseType: 'blob',
+  });
+  return res.data;
+}
+
+export function invalidarComprobantesQueries(queryClient: QueryClient): void {
+  void queryClient.invalidateQueries({ queryKey: ['comprobantes-mios'] });
+  void queryClient.invalidateQueries({ queryKey: ['comprobantes-gestion'] });
+}

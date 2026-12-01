@@ -1,0 +1,48 @@
+import { DestinatarioAvisoTipo, TipoActividadCalendario } from '@prisma/client';
+import { z } from 'zod';
+import { queryBooleanOptionalSchema } from '../common/utils/plantillas.util.js';
+
+const fechaIso = z.iso.date('Fecha inválida (AAAA-MM-DD)');
+
+const fechaOFechaHora = z
+  .string()
+  .trim()
+  .refine(
+    (v) =>
+      /^\d{4}-\d{2}-\d{2}$/.test(v) ||
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})?$/.test(v),
+    'Fecha u hora inválida (usá AAAA-MM-DD o AAAA-MM-DDTHH:mm)',
+  );
+
+export const DESTINATARIOS_CALENDARIO = [
+  DestinatarioAvisoTipo.TODOS,
+  DestinatarioAvisoTipo.PROTAGONISTAS,
+  DestinatarioAvisoTipo.EDUCADORES,
+] as const;
+
+export const ConsultarCalendarioSchema = z.object({
+  desde: fechaIso.optional(),
+  hasta: fechaIso.optional(),
+  unidadId: z.coerce.number().int().positive().optional(),
+  incluirVencimientos: queryBooleanOptionalSchema,
+});
+export type ConsultarCalendarioDto = z.infer<typeof ConsultarCalendarioSchema>;
+
+export const CrearActividadCalendarioSchema = z
+  .object({
+    titulo: z.string().trim().min(1, 'El título es obligatorio').max(150),
+    descripcion: z.string().trim().max(2000).nullish(),
+    tipo: z.nativeEnum(TipoActividadCalendario).default(TipoActividadCalendario.REUNION_ESPECIAL),
+    fechaInicio: fechaOFechaHora,
+    fechaFin: fechaOFechaHora.nullish(),
+    todoElDia: z.boolean().default(false),
+    lugar: z.string().trim().max(200).nullish(),
+    /** null = actividad para todo el grupo (requiere alcance GLOBAL). */
+    unidadId: z.number().int().positive().nullish(),
+    destinatarioTipo: z.enum(DESTINATARIOS_CALENDARIO).default(DestinatarioAvisoTipo.TODOS),
+  })
+  .strict();
+export type CrearActividadCalendarioDto = z.infer<typeof CrearActividadCalendarioSchema>;
+
+export const EditarActividadCalendarioSchema = CrearActividadCalendarioSchema.partial().strict();
+export type EditarActividadCalendarioDto = z.infer<typeof EditarActividadCalendarioSchema>;

@@ -91,6 +91,20 @@ export interface Capabilities {
   // Campamentos y Salidas
   canViewCampamentos: boolean;
 
+  // Calendario unificado
+  canViewCalendario: boolean;
+  canEditCalendario: boolean;
+  canCreateGlobalCalendario: boolean;
+
+  // Biblioteca de recursos
+  canViewBiblioteca: boolean;
+  canEditBiblioteca: boolean;
+  canCreateGlobalBiblioteca: boolean;
+
+  // Progresión personal
+  canViewProgresion: boolean;
+  canEditProgresion: boolean;
+
   // Asistencia a reuniones
   canTomarAsistencia: boolean;
   canVerAsistenciaUnidad: boolean;
@@ -300,6 +314,28 @@ export function computeCapabilities(asignaciones: readonly AsignacionUsuario[]):
     'GLOBAL',
   );
 
+  // 13. Calendario unificado
+  const canViewCalendario = asignaciones.length > 0;
+  const canEditCalendario = tienePermisoConAlcance(asignaciones, ['calendario.editar'], 'UNIDAD');
+  const canCreateGlobalCalendario = tienePermisoConAlcance(
+    asignaciones,
+    ['calendario.editar'],
+    'GLOBAL',
+  );
+
+  // 14. Biblioteca de recursos por rama
+  const canViewBiblioteca = asignaciones.length > 0;
+  const canEditBiblioteca = tienePermisoConAlcance(asignaciones, ['biblioteca.editar'], 'UNIDAD');
+  const canCreateGlobalBiblioteca = tienePermisoConAlcance(
+    asignaciones,
+    ['biblioteca.editar'],
+    'GLOBAL',
+  );
+
+  // 15. Progresión personal
+  const canViewProgresion = asignaciones.length > 0;
+  const canEditProgresion = tienePermisoConAlcance(asignaciones, ['progresion.editar'], 'UNIDAD');
+
   const canUseQrScanner = canValidateQr || canSellEventos;
 
   return {
@@ -354,6 +390,14 @@ export function computeCapabilities(asignaciones: readonly AsignacionUsuario[]):
     canSendAvisos,
     canSendAvisosGlobales,
     canViewCampamentos,
+    canViewCalendario,
+    canEditCalendario,
+    canCreateGlobalCalendario,
+    canViewBiblioteca,
+    canEditBiblioteca,
+    canCreateGlobalBiblioteca,
+    canViewProgresion,
+    canEditProgresion,
     canTomarAsistencia,
     canVerAsistenciaUnidad,
     canManageCampamentos,
