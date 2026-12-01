@@ -24,10 +24,14 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import {
   ActivarSuscripcionCalendarioSchema,
+  ActualizarConfiguracionCalendarioSchema,
+  ActualizarSuscripcionCalendarioSchema,
   ConsultarCalendarioSchema,
   CrearActividadCalendarioSchema,
   EditarActividadCalendarioSchema,
   type ActivarSuscripcionCalendarioDto,
+  type ActualizarConfiguracionCalendarioDto,
+  type ActualizarSuscripcionCalendarioDto,
   type ConsultarCalendarioDto,
   type CrearActividadCalendarioDto,
   type EditarActividadCalendarioDto,
@@ -51,9 +55,27 @@ export class CalendarioController {
 
   @RequirePermission('calendario.ver')
   @PermitirAutogestionPropia()
+  @Get('configuracion')
+  obtenerConfiguracion() {
+    return this.calendario.obtenerConfiguracion();
+  }
+
+  @RequirePermission('calendario.editar')
+  @Auditar({ entidad: 'ConfiguracionCalendario', accion: 'EDITAR' })
+  @Patch('configuracion')
+  actualizarConfiguracion(
+    @Alcance() a: AlcanceAcceso,
+    @Body(new ZodValidationPipe(ActualizarConfiguracionCalendarioSchema))
+    dto: ActualizarConfiguracionCalendarioDto,
+  ) {
+    return this.calendario.actualizarConfiguracion(a, dto);
+  }
+
+  @RequirePermission('calendario.ver')
+  @PermitirAutogestionPropia()
   @Get('suscripcion')
-  obtenerSuscripcion(@CurrentUser() u: AuthUser) {
-    return this.calendario.obtenerSuscripcion(u);
+  obtenerSuscripcion(@CurrentUser() u: AuthUser, @Alcance() a: AlcanceAcceso) {
+    return this.calendario.obtenerSuscripcion(u, a);
   }
 
   @RequirePermission('calendario.ver')
@@ -62,17 +84,33 @@ export class CalendarioController {
   @HttpCode(200)
   activarSuscripcion(
     @CurrentUser() u: AuthUser,
+    @Alcance() a: AlcanceAcceso,
     @Body(new ZodValidationPipe(ActivarSuscripcionCalendarioSchema))
     dto: ActivarSuscripcionCalendarioDto,
   ) {
-    return this.calendario.activarSuscripcion(u, Boolean(dto.regenerar));
+    return this.calendario.activarSuscripcion(u, a, {
+      regenerar: Boolean(dto.regenerar),
+      categorias: dto.categorias,
+    });
+  }
+
+  @RequirePermission('calendario.ver')
+  @PermitirAutogestionPropia()
+  @Patch('suscripcion')
+  actualizarSuscripcion(
+    @CurrentUser() u: AuthUser,
+    @Alcance() a: AlcanceAcceso,
+    @Body(new ZodValidationPipe(ActualizarSuscripcionCalendarioSchema))
+    dto: ActualizarSuscripcionCalendarioDto,
+  ) {
+    return this.calendario.actualizarCategoriasSuscripcion(u, a, dto.categorias);
   }
 
   @RequirePermission('calendario.ver')
   @PermitirAutogestionPropia()
   @Delete('suscripcion')
-  revocarSuscripcion(@CurrentUser() u: AuthUser) {
-    return this.calendario.revocarSuscripcion(u);
+  revocarSuscripcion(@CurrentUser() u: AuthUser, @Alcance() a: AlcanceAcceso) {
+    return this.calendario.revocarSuscripcion(u, a);
   }
 
   @Public()

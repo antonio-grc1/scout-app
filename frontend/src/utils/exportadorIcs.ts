@@ -131,11 +131,6 @@ function dispararDescargaIcs(contenido: string, nombreBase: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-export function descargarEventoIcs(evento: EventoIcs): void {
-  const contenido = construirContenidoIcs([evento]);
-  dispararDescargaIcs(contenido, evento.titulo);
-}
-
 export function descargarCalendarioIcs(
   eventos: readonly EventoIcs[],
   nombreArchivo: string,

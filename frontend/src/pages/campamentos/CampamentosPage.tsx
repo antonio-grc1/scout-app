@@ -41,7 +41,7 @@ import { useAuthStore } from '../../store/authStore';
 import { useCicloActivo } from '../../store/cicloStore';
 import { useToastStore } from '../../store/toastStore';
 import { SegmentedTabs, type SegmentedTabItem } from '../../components/ui';
-import { construirUrlGoogleCalendar, descargarEventoIcs } from '../../utils/exportadorIcs';
+import { construirUrlGoogleCalendar } from '../../utils/exportadorIcs';
 import { DrawerDetalleCampamento } from './DrawerDetalleCampamento';
 import { ModalCampamento } from './ModalCampamento';
 
@@ -393,46 +393,25 @@ export const CampamentosPage: React.FC = () => {
                                 {formatearFechaLargaUTC(camp.fechaFin)}
                               </span>
                             </div>
-                            <div className="flex items-center gap-3">
-                              <a
-                                href={construirUrlGoogleCalendar({
-                                  uid: `campamento-${camp.id}`,
-                                  titulo: camp.titulo,
-                                  descripcion: camp.descripcion,
-                                  lugar: camp.lugar,
-                                  fechaInicio: camp.fechaInicio.slice(0, 10),
-                                  fechaFin: camp.fechaFin.slice(0, 10),
-                                  todoElDia: true,
-                                })}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-xs font-bold text-brand hover:underline inline-flex items-center gap-1"
-                                title="Agendar al instante en Google Calendar"
-                              >
-                                <CalendarPlus className="w-3.5 h-3.5" />
-                                <span>Google Calendar</span>
-                                <ExternalLink className="w-3 h-3 opacity-75" />
-                              </a>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  descargarEventoIcs({
-                                    uid: `campamento-${camp.id}`,
-                                    titulo: camp.titulo,
-                                    descripcion: camp.descripcion,
-                                    lugar: camp.lugar,
-                                    fechaInicio: camp.fechaInicio.slice(0, 10),
-                                    fechaFin: camp.fechaFin.slice(0, 10),
-                                    todoElDia: true,
-                                  });
-                                  mostrarToast('Campamento descargado en formato .ics.');
-                                }}
-                                className="text-xs font-semibold text-ink-muted hover:text-brand hover:underline cursor-pointer"
-                                title="Descargar archivo .ics para Apple Calendar / Outlook"
-                              >
-                                .ics
-                              </button>
-                            </div>
+                            <a
+                              href={construirUrlGoogleCalendar({
+                                uid: `campamento-${camp.id}`,
+                                titulo: camp.titulo,
+                                descripcion: camp.descripcion,
+                                lugar: camp.lugar,
+                                fechaInicio: camp.fechaInicio.slice(0, 10),
+                                fechaFin: camp.fechaFin.slice(0, 10),
+                                todoElDia: true,
+                              })}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-xs font-bold text-brand hover:underline inline-flex items-center gap-1"
+                              title="Agendar al instante en Google Calendar"
+                            >
+                              <CalendarPlus className="w-3.5 h-3.5" />
+                              <span>Google Calendar</span>
+                              <ExternalLink className="w-3 h-3 opacity-75" />
+                            </a>
                           </div>
                           {camp.fechaLimiteConfirmacion && (
                             <div className="flex items-center gap-2 text-xs text-ink-muted">

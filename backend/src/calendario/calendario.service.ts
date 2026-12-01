@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  AlcanceCumpleanosCalendario,
   AlcanceRol,
   DestinatarioAvisoTipo,
   EstadoCampamento,
@@ -12,6 +13,7 @@ import {
   EstadoEvento,
   type Prisma,
   TipoActividadCalendario,
+  TipoUnidad,
 } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { assertUnidadEnAlcance, resolverAlcance } from '../common/scope/alcance.util.js';
@@ -23,10 +25,13 @@ import {
 } from '../common/utils/fechas.util.js';
 import { env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import type {
-  ConsultarCalendarioDto,
-  CrearActividadCalendarioDto,
-  EditarActividadCalendarioDto,
+import {
+  CATEGORIAS_FEED_CALENDARIO,
+  type ActualizarConfiguracionCalendarioDto,
+  type CategoriaFeedCalendario,
+  type ConsultarCalendarioDto,
+  type CrearActividadCalendarioDto,
+  type EditarActividadCalendarioDto,
 } from './calendario.dto.js';
 import { construirFeedIcs } from './ics.util.js';
 
@@ -35,7 +40,8 @@ export type OrigenCalendario =
   | 'CAMPAMENTO'
   | 'CAMPAMENTO_LIMITE'
   | 'EVENTO'
-  | 'VENCIMIENTO_CUOTA';
+  | 'VENCIMIENTO_CUOTA'
+  | 'CUMPLEANOS';
 
 export interface ItemCalendario {
   id: string;
@@ -60,14 +66,67 @@ export interface ItemCalendario {
 const MAX_DIAS_RANGO = 400;
 const FEED_TOKEN_REGEX = /^[A-Za-z0-9_-]{20,80}$/;
 
+const CATEGORIAS_FEED_DEFAULT: readonly CategoriaFeedCalendario[] = [
+  'ACTIVIDAD',
+  'CAMPAMENTO',
+  'EVENTO',
+];
+
+export interface ConfiguracionCalendarioDto {
+  alcanceCumpleanosProtagonistas: AlcanceCumpleanosCalendario;
+  alcanceCumpleanosEducadores: AlcanceCumpleanosCalendario;
+  alcanceCumpleanosGlobales: AlcanceCumpleanosCalendario;
+  mostrarEdadAProtagonistas: boolean;
+}
+
+const CONFIG_CALENDARIO_DEFAULT: ConfiguracionCalendarioDto = {
+  alcanceCumpleanosProtagonistas: AlcanceCumpleanosCalendario.UNIDAD,
+  alcanceCumpleanosEducadores: AlcanceCumpleanosCalendario.UNIDAD,
+  alcanceCumpleanosGlobales: AlcanceCumpleanosCalendario.GLOBAL,
+  mostrarEdadAProtagonistas: false,
+};
+
 export interface EstadoSuscripcionCalendario {
   activo: boolean;
   url: string | null;
   urlWebcal: string | null;
   urlGoogleCalendar: string | null;
+  categorias: CategoriaFeedCalendario[];
+  puedeVerCumpleanos: boolean;
+  puedeVerEventos: boolean;
+  puedeVerVencimientos: boolean;
 }
 
-function construirUrlsSuscripcion(token: string): EstadoSuscripcionCalendario {
+function normalizarCategoriasFeed(raw: unknown): CategoriaFeedCalendario[] {
+  if (!Array.isArray(raw)) return [...CATEGORIAS_FEED_DEFAULT];
+  const validas = new Set<string>(CATEGORIAS_FEED_CALENDARIO);
+  const res = Array.from(
+    new Set(raw.filter((v): v is CategoriaFeedCalendario => typeof v === 'string' && validas.has(v))),
+  );
+  return res.length > 0 ? res : [...CATEGORIAS_FEED_DEFAULT];
+}
+
+function esAnioBisiesto(anio: number): boolean {
+  return (anio % 4 === 0 && anio % 100 !== 0) || anio % 400 === 0;
+}
+
+function origenPerteneceACategorias(
+  origen: OrigenCalendario,
+  categorias: ReadonlySet<CategoriaFeedCalendario>,
+): boolean {
+  if (origen === 'CAMPAMENTO' || origen === 'CAMPAMENTO_LIMITE') {
+    return categorias.has('CAMPAMENTO');
+  }
+  return categorias.has(origen);
+}
+
+function construirUrlsSuscripcion(
+  token: string,
+  meta: Pick<
+    EstadoSuscripcionCalendario,
+    'categorias' | 'puedeVerCumpleanos' | 'puedeVerEventos' | 'puedeVerVencimientos'
+  >,
+): EstadoSuscripcionCalendario {
   const base = env.APP_URL.trim().replace(/\/+$/, '');
   const url = `${base}/api/calendario/feed/${token}.ics`;
   const urlWebcal = url.replace(/^https?:\/\//i, 'webcal://');
@@ -77,6 +136,7 @@ function construirUrlsSuscripcion(token: string): EstadoSuscripcionCalendario {
     url,
     urlWebcal,
     urlGoogleCalendar,
+    ...meta,
   };
 }
 
@@ -176,6 +236,29 @@ export class CalendarioService {
     return res;
   }
 
+  private async obtenerConfiguracionInterna(): Promise<ConfiguracionCalendarioDto> {
+    if (!this.prisma.configuracionCalendario?.findUnique) {
+      return { ...CONFIG_CALENDARIO_DEFAULT };
+    }
+    const row = await this.prisma.configuracionCalendario.findUnique({ where: { id: 1 } });
+    if (!row) return { ...CONFIG_CALENDARIO_DEFAULT };
+    return {
+      alcanceCumpleanosProtagonistas: row.alcanceCumpleanosProtagonistas,
+      alcanceCumpleanosEducadores: row.alcanceCumpleanosEducadores,
+      alcanceCumpleanosGlobales: row.alcanceCumpleanosGlobales,
+      mostrarEdadAProtagonistas: row.mostrarEdadAProtagonistas,
+    };
+  }
+
+  private resolverAlcanceCumpleanos(
+    alcance: AlcanceAcceso,
+    config: ConfiguracionCalendarioDto,
+  ): AlcanceCumpleanosCalendario {
+    if (alcance.tipo === 'GLOBAL') return config.alcanceCumpleanosGlobales;
+    if (alcance.tipo === 'UNIDAD') return config.alcanceCumpleanosEducadores;
+    return config.alcanceCumpleanosProtagonistas;
+  }
+
   private puedeEditarActividad(
     alcanceEdicion: AlcanceAcceso | null,
     unidadId: number | null,
@@ -228,7 +311,15 @@ export class CalendarioService {
     const alcanceEdicion = resolverAlcance(user, 'calendario.editar');
     const puedeVerEventos = resolverAlcance(user, 'eventos.ver') !== null;
     const alcanceTesoreria = resolverAlcance(user, ['cobranzas.ver', 'planes.ver']);
+    const alcancePadron = resolverAlcance(user, 'padron.ver');
     const incluirVencimientos = q.incluirVencimientos !== false;
+    const incluirCumpleanos = q.incluirCumpleanos !== false;
+    const configCalendario = incluirCumpleanos
+      ? await this.obtenerConfiguracionInterna()
+      : CONFIG_CALENDARIO_DEFAULT;
+    const alcanceCumpleanos = incluirCumpleanos
+      ? this.resolverAlcanceCumpleanos(alcance, configCalendario)
+      : AlcanceCumpleanosCalendario.NADIE;
 
     // 1. Actividades propias del calendario
     const filtroVisibilidadActividad: Prisma.ActividadCalendarioWhereInput =
@@ -459,13 +550,72 @@ export class CalendarioService {
           })
         : Promise.resolve([]);
 
-    const [actividades, campamentos, eventos, cargosPropios, conceptosGestion] =
+    // 5. Cumpleaños de miembros activos según el alcance configurable del grupo
+    const cumpleanosMiembrosPromise = (() => {
+      if (
+        !incluirCumpleanos ||
+        alcanceCumpleanos === AlcanceCumpleanosCalendario.NADIE ||
+        !this.prisma.usuario?.findMany
+      ) {
+        return Promise.resolve([]);
+      }
+
+      let whereMiembros: Prisma.UsuarioWhereInput | null = null;
+      if (alcanceCumpleanos === AlcanceCumpleanosCalendario.PROPIO) {
+        whereMiembros = { id: user.sub, activo: true };
+      } else if (alcanceCumpleanos === AlcanceCumpleanosCalendario.UNIDAD) {
+        const unidadesFiltro = q.unidadId !== undefined ? [q.unidadId] : unidadesVisibles;
+        if (unidadesFiltro.length === 0) return Promise.resolve([]);
+        whereMiembros = {
+          activo: true,
+          asignaciones: {
+            some: {
+              activo: true,
+              unidadId: { in: unidadesFiltro },
+            },
+          },
+        };
+      } else {
+        // GLOBAL
+        whereMiembros = {
+          activo: true,
+          ...(q.unidadId !== undefined
+            ? {
+                asignaciones: {
+                  some: { activo: true, unidadId: q.unidadId },
+                },
+              }
+            : {}),
+        };
+      }
+
+      return this.prisma.usuario.findMany({
+        where: whereMiembros,
+        select: {
+          id: true,
+          nombre: true,
+          apellido: true,
+          fechaNacimiento: true,
+          asignaciones: {
+            where: { activo: true },
+            select: {
+              unidadId: true,
+              unidad: { select: { id: true, nombre: true, tipo: true } },
+            },
+          },
+        },
+        orderBy: [{ apellido: 'asc' }, { nombre: 'asc' }],
+      });
+    })();
+
+    const [actividades, campamentos, eventos, cargosPropios, conceptosGestion, cumpleanosMiembros] =
       await Promise.all([
         actividadesPromise,
         campamentosPromise,
         eventosPromise,
         cargosPropiosPromise,
         conceptosGestionPromise,
+        cumpleanosMiembrosPromise,
       ]);
 
     const items: ItemCalendario[] = [];
@@ -634,6 +784,65 @@ export class CalendarioService {
       });
     }
 
+    const anioDesde = Number(desde.slice(0, 4));
+    const anioHasta = Number(hasta.slice(0, 4));
+    for (const miembro of cumpleanosMiembros) {
+      if (!miembro.fechaNacimiento) continue;
+      const nacAnio = miembro.fechaNacimiento.getUTCFullYear();
+      const nacMes = miembro.fechaNacimiento.getUTCMonth() + 1;
+      const nacDia = miembro.fechaNacimiento.getUTCDate();
+
+      const asigPrincipal =
+        miembro.asignaciones.find((a) => a.unidad.tipo === TipoUnidad.SECCION_RAMA) ??
+        miembro.asignaciones[0] ??
+        null;
+      const unidadIdsMiembro = miembro.asignaciones.map((a) => a.unidadId);
+      const puedeVerExpediente =
+        alcancePadron?.tipo === 'GLOBAL' ||
+        (alcancePadron?.tipo === 'UNIDAD' &&
+          unidadIdsMiembro.some((uid) => alcancePadron.unidadIds.includes(uid)));
+      const mostrarEdad =
+        alcance.tipo !== 'PROPIO' ||
+        configCalendario.mostrarEdadAProtagonistas ||
+        miembro.id === user.sub;
+
+      for (let anio = anioDesde; anio <= anioHasta; anio++) {
+        const diaEfectivo = nacMes === 2 && nacDia === 29 && !esAnioBisiesto(anio) ? 28 : nacDia;
+        const cumpleIso = `${anio}-${String(nacMes).padStart(2, '0')}-${String(diaEfectivo).padStart(2, '0')}`;
+        if (cumpleIso < desde || cumpleIso > hasta) continue;
+
+        const edad = anio - nacAnio;
+        const unidadNombre = asigPrincipal?.unidad.nombre ?? null;
+        const partesDesc: string[] = [];
+        if (mostrarEdad && edad > 0) {
+          partesDesc.push(`Cumple ${edad} años`);
+        }
+        if (unidadNombre) {
+          partesDesc.push(unidadNombre);
+        }
+
+        items.push({
+          id: `cumpleanos-${miembro.id}-${anio}`,
+          entidadId: miembro.id,
+          origen: 'CUMPLEANOS',
+          subtipo: 'CUMPLEANOS',
+          titulo: `Cumpleaños de ${miembro.nombre} ${miembro.apellido}`.trim(),
+          descripcion: partesDesc.length > 0 ? partesDesc.join(' · ') : null,
+          fechaInicio: `${cumpleIso}T00:00:00.000-03:00`,
+          fechaFin: `${cumpleIso}T23:59:59.000-03:00`,
+          fechaInicioLocal: cumpleIso,
+          fechaFinLocal: cumpleIso,
+          todoElDia: true,
+          lugar: null,
+          unidadId: asigPrincipal?.unidadId ?? null,
+          unidadNombre,
+          destinatarioTipo: null,
+          rutaInterna: puedeVerExpediente ? `/miembros/${miembro.id}` : null,
+          puedeEditar: false,
+        });
+      }
+    }
+
     items.sort(
       (a, b) =>
         a.fechaInicioLocal.localeCompare(b.fechaInicioLocal) ||
@@ -800,25 +1009,129 @@ export class CalendarioService {
     return { id, eliminada: true };
   }
 
+  // ---------------- Configuración global de cumpleaños ----------------
+
+  async obtenerConfiguracion(): Promise<ConfiguracionCalendarioDto> {
+    return this.obtenerConfiguracionInterna();
+  }
+
+  async actualizarConfiguracion(
+    alcance: AlcanceAcceso,
+    dto: ActualizarConfiguracionCalendarioDto,
+  ): Promise<ConfiguracionCalendarioDto> {
+    if (alcance.tipo !== 'GLOBAL') {
+      throw new ForbiddenException(
+        'Solo usuarios con alcance global pueden configurar el calendario del grupo',
+      );
+    }
+
+    const actual = await this.obtenerConfiguracionInterna();
+    const datos: ConfiguracionCalendarioDto = {
+      alcanceCumpleanosProtagonistas:
+        dto.alcanceCumpleanosProtagonistas ?? actual.alcanceCumpleanosProtagonistas,
+      alcanceCumpleanosEducadores:
+        dto.alcanceCumpleanosEducadores ?? actual.alcanceCumpleanosEducadores,
+      alcanceCumpleanosGlobales:
+        dto.alcanceCumpleanosGlobales ?? actual.alcanceCumpleanosGlobales,
+      mostrarEdadAProtagonistas:
+        dto.mostrarEdadAProtagonistas ?? actual.mostrarEdadAProtagonistas,
+    };
+
+    const guardada = await this.prisma.configuracionCalendario.upsert({
+      where: { id: 1 },
+      create: { id: 1, ...datos },
+      update: datos,
+    });
+
+    return {
+      alcanceCumpleanosProtagonistas: guardada.alcanceCumpleanosProtagonistas,
+      alcanceCumpleanosEducadores: guardada.alcanceCumpleanosEducadores,
+      alcanceCumpleanosGlobales: guardada.alcanceCumpleanosGlobales,
+      mostrarEdadAProtagonistas: guardada.mostrarEdadAProtagonistas,
+    };
+  }
+
   // ---------------- Suscripción iCal / Google Calendar ----------------
 
-  async obtenerSuscripcion(user: AuthUser): Promise<EstadoSuscripcionCalendario> {
+  private async metaSuscripcionUsuario(
+    user: AuthUser,
+    alcance: AlcanceAcceso,
+    rawOrigenes: unknown,
+  ) {
+    const config = await this.obtenerConfiguracionInterna();
+    const puedeVerCumpleanos =
+      this.resolverAlcanceCumpleanos(alcance, config) !== AlcanceCumpleanosCalendario.NADIE;
+    const puedeVerEventos = resolverAlcance(user, 'eventos.ver') !== null;
+    const puedeVerVencimientos = resolverAlcance(user, ['cobranzas.ver', 'planes.ver']) !== null;
+    return {
+      categorias: normalizarCategoriasFeed(rawOrigenes),
+      puedeVerCumpleanos,
+      puedeVerEventos,
+      puedeVerVencimientos,
+    };
+  }
+
+  async obtenerSuscripcion(
+    user: AuthUser,
+    alcance: AlcanceAcceso,
+  ): Promise<EstadoSuscripcionCalendario> {
     const u = await this.prisma.usuario.findUnique({
       where: { id: user.sub },
-      select: { activo: true, calendarioFeedToken: true },
+      select: { activo: true, calendarioFeedToken: true, calendarioFeedOrigenes: true },
     });
     if (!u || !u.activo) {
       throw new NotFoundException('Usuario no encontrado');
     }
+    const meta = await this.metaSuscripcionUsuario(user, alcance, u.calendarioFeedOrigenes);
     if (!u.calendarioFeedToken) {
-      return { activo: false, url: null, urlWebcal: null, urlGoogleCalendar: null };
+      return { activo: false, url: null, urlWebcal: null, urlGoogleCalendar: null, ...meta };
     }
-    return construirUrlsSuscripcion(u.calendarioFeedToken);
+    return construirUrlsSuscripcion(u.calendarioFeedToken, meta);
   }
 
   async activarSuscripcion(
     user: AuthUser,
-    regenerar = false,
+    alcance: AlcanceAcceso,
+    opts: { regenerar?: boolean; categorias?: readonly CategoriaFeedCalendario[] } = {},
+  ): Promise<EstadoSuscripcionCalendario> {
+    const u = await this.prisma.usuario.findUnique({
+      where: { id: user.sub },
+      select: { activo: true, calendarioFeedToken: true, calendarioFeedOrigenes: true },
+    });
+    if (!u || !u.activo) {
+      throw new NotFoundException('Usuario no encontrado');
+    }
+
+    const categoriasFinales = opts.categorias
+      ? normalizarCategoriasFeed(opts.categorias)
+      : normalizarCategoriasFeed(u.calendarioFeedOrigenes);
+    const meta = await this.metaSuscripcionUsuario(user, alcance, categoriasFinales);
+
+    if (u.calendarioFeedToken && !opts.regenerar) {
+      if (opts.categorias) {
+        await this.prisma.usuario.update({
+          where: { id: user.sub },
+          data: { calendarioFeedOrigenes: categoriasFinales },
+        });
+      }
+      return construirUrlsSuscripcion(u.calendarioFeedToken, meta);
+    }
+
+    const nuevoToken = randomBytes(32).toString('base64url');
+    await this.prisma.usuario.update({
+      where: { id: user.sub },
+      data: {
+        calendarioFeedToken: nuevoToken,
+        calendarioFeedOrigenes: categoriasFinales,
+      },
+    });
+    return construirUrlsSuscripcion(nuevoToken, meta);
+  }
+
+  async actualizarCategoriasSuscripcion(
+    user: AuthUser,
+    alcance: AlcanceAcceso,
+    categorias: readonly CategoriaFeedCalendario[],
   ): Promise<EstadoSuscripcionCalendario> {
     const u = await this.prisma.usuario.findUnique({
       where: { id: user.sub },
@@ -827,24 +1140,35 @@ export class CalendarioService {
     if (!u || !u.activo) {
       throw new NotFoundException('Usuario no encontrado');
     }
-    if (u.calendarioFeedToken && !regenerar) {
-      return construirUrlsSuscripcion(u.calendarioFeedToken);
-    }
 
-    const nuevoToken = randomBytes(32).toString('base64url');
+    const categoriasFinales = normalizarCategoriasFeed(categorias);
     await this.prisma.usuario.update({
       where: { id: user.sub },
-      data: { calendarioFeedToken: nuevoToken },
+      data: { calendarioFeedOrigenes: categoriasFinales },
     });
-    return construirUrlsSuscripcion(nuevoToken);
+
+    const meta = await this.metaSuscripcionUsuario(user, alcance, categoriasFinales);
+    if (!u.calendarioFeedToken) {
+      return { activo: false, url: null, urlWebcal: null, urlGoogleCalendar: null, ...meta };
+    }
+    return construirUrlsSuscripcion(u.calendarioFeedToken, meta);
   }
 
-  async revocarSuscripcion(user: AuthUser): Promise<EstadoSuscripcionCalendario> {
-    await this.prisma.usuario.update({
+  async revocarSuscripcion(
+    user: AuthUser,
+    alcance: AlcanceAcceso,
+  ): Promise<EstadoSuscripcionCalendario> {
+    const actualizado = await this.prisma.usuario.update({
       where: { id: user.sub },
       data: { calendarioFeedToken: null },
+      select: { calendarioFeedOrigenes: true },
     });
-    return { activo: false, url: null, urlWebcal: null, urlGoogleCalendar: null };
+    const meta = await this.metaSuscripcionUsuario(
+      user,
+      alcance,
+      actualizado?.calendarioFeedOrigenes,
+    );
+    return { activo: false, url: null, urlWebcal: null, urlGoogleCalendar: null, ...meta };
   }
 
   async generarFeedIcsPorToken(rawToken: string): Promise<string> {
@@ -905,17 +1229,21 @@ export class CalendarioService {
       usuarioId: usuario.id,
     };
 
+    const categorias = new Set<CategoriaFeedCalendario>(
+      normalizarCategoriasFeed(usuario.calendarioFeedOrigenes),
+    );
     const hoy = fechaIsoArgentinaHoy();
     const desde = sumarDiasFechaIso(hoy, -30);
     const hasta = sumarDiasFechaIso(hoy, 365);
 
-    // Excluye vencimientos económicos del feed externo por privacidad.
     const { items } = await this.listarUnificado(authUser, alcance, {
       desde,
       hasta,
-      incluirVencimientos: false,
+      incluirVencimientos: categorias.has('VENCIMIENTO_CUOTA'),
+      incluirCumpleanos: categorias.has('CUMPLEANOS'),
     });
 
-    return construirFeedIcs(items, 'Grupo Scout Juan XXIII');
+    const filtrados = items.filter((item) => origenPerteneceACategorias(item.origen, categorias));
+    return construirFeedIcs(filtrados, 'Grupo Scout Juan XXIII');
   }
 }

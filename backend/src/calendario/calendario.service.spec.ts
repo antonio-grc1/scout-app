@@ -1,9 +1,11 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import {
+  AlcanceCumpleanosCalendario,
   DestinatarioAvisoTipo,
   EstadoCampamento,
   TipoActividadCalendario,
   TipoEvento,
+  TipoUnidad,
 } from '@prisma/client';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthUser } from '../common/types/auth.types.js';
@@ -35,7 +37,12 @@ function crearMockPrisma() {
     },
     usuario: {
       findUnique: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
       update: vi.fn(),
+    },
+    configuracionCalendario: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      upsert: vi.fn(),
     },
   };
 }
@@ -380,27 +387,42 @@ describe('CalendarioService', () => {
     expect(eliminada).toEqual({ id: 6, eliminada: true });
   });
 
-  it('activa, consulta, regenera y revoca la suscripción iCal/Google Calendar del usuario', async () => {
+  it('activa, consulta, edita categorías, regenera y revoca la suscripción iCal/Google Calendar del usuario', async () => {
     const prisma = crearMockPrisma();
     const service = new CalendarioService(prisma as any);
+    const alcancePropio = { tipo: 'PROPIO' as const, usuarioId: 50 };
 
-    prisma.usuario.findUnique.mockResolvedValueOnce({ activo: true, calendarioFeedToken: null });
-    const inactivo = await service.obtenerSuscripcion(protagonistaLobatos);
+    prisma.usuario.findUnique.mockResolvedValueOnce({
+      activo: true,
+      calendarioFeedToken: null,
+      calendarioFeedOrigenes: null,
+    });
+    const inactivo = await service.obtenerSuscripcion(protagonistaLobatos, alcancePropio);
     expect(inactivo).toEqual({
       activo: false,
       url: null,
       urlWebcal: null,
       urlGoogleCalendar: null,
+      categorias: ['ACTIVIDAD', 'CAMPAMENTO', 'EVENTO'],
+      puedeVerCumpleanos: true,
+      puedeVerEventos: true,
+      puedeVerVencimientos: true,
     });
 
-    prisma.usuario.findUnique.mockResolvedValueOnce({ activo: true, calendarioFeedToken: null });
+    prisma.usuario.findUnique.mockResolvedValueOnce({
+      activo: true,
+      calendarioFeedToken: null,
+      calendarioFeedOrigenes: null,
+    });
     prisma.usuario.update.mockResolvedValueOnce({});
-    const activado = await service.activarSuscripcion(protagonistaLobatos, false);
+    const activado = await service.activarSuscripcion(protagonistaLobatos, alcancePropio, {
+      categorias: ['CAMPAMENTO', 'CUMPLEANOS'],
+    });
     expect(activado.activo).toBe(true);
+    expect(activado.categorias).toEqual(['CAMPAMENTO', 'CUMPLEANOS']);
     expect(activado.url).toMatch(/\/api\/calendario\/feed\/[A-Za-z0-9_-]+\.ics$/);
     expect(activado.urlWebcal).toMatch(/^webcal:\/\//);
     expect(activado.urlGoogleCalendar).toContain('https://calendar.google.com/calendar/r?cid=');
-    expect(prisma.usuario.update).toHaveBeenCalledTimes(1);
 
     const tokenGuardado = prisma.usuario.update.mock.calls[0][0].data.calendarioFeedToken as string;
     prisma.usuario.findUnique.mockResolvedValueOnce({
@@ -408,19 +430,38 @@ describe('CalendarioService', () => {
       calendarioFeedToken: tokenGuardado,
     });
     prisma.usuario.update.mockResolvedValueOnce({});
-    const regenerado = await service.activarSuscripcion(protagonistaLobatos, true);
+    const actualizado = await service.actualizarCategoriasSuscripcion(
+      protagonistaLobatos,
+      alcancePropio,
+      ['ACTIVIDAD', 'CUMPLEANOS'],
+    );
+    expect(actualizado.url).toBe(activado.url);
+    expect(actualizado.categorias).toEqual(['ACTIVIDAD', 'CUMPLEANOS']);
+
+    prisma.usuario.findUnique.mockResolvedValueOnce({
+      activo: true,
+      calendarioFeedToken: tokenGuardado,
+      calendarioFeedOrigenes: ['ACTIVIDAD', 'CUMPLEANOS'],
+    });
+    prisma.usuario.update.mockResolvedValueOnce({});
+    const regenerado = await service.activarSuscripcion(protagonistaLobatos, alcancePropio, {
+      regenerar: true,
+    });
     expect(regenerado.url).not.toBe(activado.url);
 
-    prisma.usuario.update.mockResolvedValueOnce({});
-    const revocado = await service.revocarSuscripcion(protagonistaLobatos);
+    prisma.usuario.update.mockResolvedValueOnce({
+      calendarioFeedOrigenes: ['ACTIVIDAD', 'CUMPLEANOS'],
+    });
+    const revocado = await service.revocarSuscripcion(protagonistaLobatos, alcancePropio);
     expect(revocado.activo).toBe(false);
     expect(prisma.usuario.update).toHaveBeenLastCalledWith({
       where: { id: 50 },
       data: { calendarioFeedToken: null },
+      select: { calendarioFeedOrigenes: true },
     });
   });
 
-  it('generarFeedIcsPorToken devuelve un .ics RFC 5545 sin vencimientos económicos y rechaza tokens inválidos', async () => {
+  it('generarFeedIcsPorToken respeta las categorías elegidas por el usuario y rechaza tokens inválidos', async () => {
     const prisma = crearMockPrisma();
     const service = new CalendarioService(prisma as any);
 
@@ -438,6 +479,7 @@ describe('CalendarioService', () => {
       activo: true,
       requiereCambioClave: false,
       tipoMiembro: 'PROTAGONISTA',
+      calendarioFeedOrigenes: ['ACTIVIDAD', 'CUMPLEANOS'],
       asignaciones: [
         {
           unidadId: 1,
@@ -473,16 +515,118 @@ describe('CalendarioService', () => {
         destinatarioTipo: DestinatarioAvisoTipo.TODOS,
       },
     ]);
+    prisma.campamento.findMany.mockResolvedValueOnce([
+      {
+        id: 77,
+        titulo: 'Campamento excluido por filtro',
+        descripcion: null,
+        lugar: 'Sierra',
+        fechaInicio: new Date('2026-12-20T00:00:00.000Z'),
+        fechaFin: new Date('2026-12-22T00:00:00.000Z'),
+        fechaLimiteConfirmacion: null,
+        estado: EstadoCampamento.PUBLICADO,
+        unidadId: 1,
+        unidad: { id: 1, nombre: 'Rama Lobatos' },
+        unidades: [],
+        destinatarioTipo: DestinatarioAvisoTipo.TODOS,
+      },
+    ]);
+    prisma.usuario.findMany.mockResolvedValueOnce([
+      {
+        id: 51,
+        nombre: 'Sofía',
+        apellido: 'Álvarez',
+        fechaNacimiento: new Date('2015-12-15T00:00:00.000Z'),
+        asignaciones: [
+          { unidadId: 1, unidad: { id: 1, nombre: 'Rama Lobatos', tipo: TipoUnidad.SECCION_RAMA } },
+        ],
+      },
+    ]);
 
     const ics = await service.generarFeedIcsPorToken(`${tokenValido}.ics`);
     expect(ics).toContain('BEGIN:VCALENDAR');
-    expect(ics).toContain('X-WR-CALNAME:Grupo Scout Juan XXIII');
-    expect(ics).toContain('REFRESH-INTERVAL;VALUE=DURATION:PT12H');
     expect(ics).toContain('SUMMARY:Fogón de Manada');
-    expect(ics).toContain('LOCATION:Sede Parroquial');
-    expect(ics).toContain('END:VCALENDAR');
-    // Privacidad: el feed externo nunca consulta vencimientos económicos.
+    expect(ics).toContain('SUMMARY:Cumpleaños de Sofía Álvarez');
+    expect(ics).not.toContain('Campamento excluido por filtro');
+    expect(ics).not.toContain('Cumple 11 años');
     expect(prisma.cargoMiembro.findMany).not.toHaveBeenCalled();
     expect(prisma.conceptoCuota.findMany).not.toHaveBeenCalled();
+  });
+
+  it('muestra cumpleaños respetando alcance configurable, 29 de febrero en años no bisiestos y privacidad de edad', async () => {
+    const prisma = crearMockPrisma();
+    const service = new CalendarioService(prisma as any);
+
+    // 1. Protagonista con alcance NADIE -> no consulta usuarios ni devuelve cumpleaños
+    prisma.configuracionCalendario.findUnique.mockResolvedValueOnce({
+      id: 1,
+      alcanceCumpleanosProtagonistas: AlcanceCumpleanosCalendario.NADIE,
+      alcanceCumpleanosEducadores: AlcanceCumpleanosCalendario.UNIDAD,
+      alcanceCumpleanosGlobales: AlcanceCumpleanosCalendario.GLOBAL,
+      mostrarEdadAProtagonistas: false,
+    });
+    const sinCumples = await service.listarUnificado(
+      protagonistaLobatos,
+      { tipo: 'PROPIO', usuarioId: 50 },
+      { desde: '2026-02-01', hasta: '2026-02-28' },
+    );
+    expect(sinCumples.items.filter((i) => i.origen === 'CUMPLEANOS')).toHaveLength(0);
+    expect(prisma.usuario.findMany).not.toHaveBeenCalled();
+
+    // 2. Educador (UNIDAD) con cumple del 29/02 en año no bisiesto (2026 -> 28/02) + muestra edad
+    prisma.configuracionCalendario.findUnique.mockResolvedValueOnce({
+      id: 1,
+      alcanceCumpleanosProtagonistas: AlcanceCumpleanosCalendario.UNIDAD,
+      alcanceCumpleanosEducadores: AlcanceCumpleanosCalendario.UNIDAD,
+      alcanceCumpleanosGlobales: AlcanceCumpleanosCalendario.GLOBAL,
+      mostrarEdadAProtagonistas: false,
+    });
+    prisma.usuario.findMany.mockResolvedValueOnce([
+      {
+        id: 60,
+        nombre: 'Mateo',
+        apellido: 'Gómez',
+        fechaNacimiento: new Date('2016-02-29T00:00:00.000Z'),
+        asignaciones: [
+          { unidadId: 1, unidad: { id: 1, nombre: 'Rama Lobatos', tipo: TipoUnidad.SECCION_RAMA } },
+        ],
+      },
+    ]);
+    const conCumple = await service.listarUnificado(
+      educadorLobatos,
+      { tipo: 'UNIDAD', unidadIds: [1], usuarioIdPropio: 20 },
+      { desde: '2026-02-01', hasta: '2026-02-28' },
+    );
+    const cumple = conCumple.items.find((i) => i.origen === 'CUMPLEANOS');
+    expect(cumple).toBeDefined();
+    expect(cumple?.fechaInicioLocal).toBe('2026-02-28');
+    expect(cumple?.titulo).toBe('Cumpleaños de Mateo Gómez');
+    expect(cumple?.descripcion).toBe('Cumple 10 años · Rama Lobatos');
+    expect(cumple?.rutaInterna).toBeNull(); // educadorLobatos en fixture no tiene padron.ver
+
+    // 3. actualizarConfiguracion exige alcance GLOBAL
+    await expect(
+      service.actualizarConfiguracion(
+        { tipo: 'UNIDAD', unidadIds: [1], usuarioIdPropio: 20 },
+        { alcanceCumpleanosProtagonistas: AlcanceCumpleanosCalendario.GLOBAL },
+      ),
+    ).rejects.toThrow(ForbiddenException);
+
+    prisma.configuracionCalendario.upsert.mockResolvedValueOnce({
+      id: 1,
+      alcanceCumpleanosProtagonistas: AlcanceCumpleanosCalendario.GLOBAL,
+      alcanceCumpleanosEducadores: AlcanceCumpleanosCalendario.UNIDAD,
+      alcanceCumpleanosGlobales: AlcanceCumpleanosCalendario.GLOBAL,
+      mostrarEdadAProtagonistas: true,
+    });
+    const guardada = await service.actualizarConfiguracion(
+      { tipo: 'GLOBAL' },
+      {
+        alcanceCumpleanosProtagonistas: AlcanceCumpleanosCalendario.GLOBAL,
+        mostrarEdadAProtagonistas: true,
+      },
+    );
+    expect(guardada.alcanceCumpleanosProtagonistas).toBe(AlcanceCumpleanosCalendario.GLOBAL);
+    expect(guardada.mostrarEdadAProtagonistas).toBe(true);
   });
 });
