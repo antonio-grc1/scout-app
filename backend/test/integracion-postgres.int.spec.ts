@@ -314,6 +314,54 @@ describe('Integración Real PostgreSQL - Concurrencia, Constraints, SQL y Búsqu
     expect(itemFinal.stockDisponible).toBe(1);
   });
 
+  it('Idempotencia de cobros: reintentar (en serie o en paralelo) con la misma clave no duplica el pago ni el saldo', async () => {
+    const caja = await prisma.cuentaFinanciera.create({
+      data: { nombre: `${runTag}_CajaIdem`, tipo: TipoCuenta.CAJA_EFECTIVO, activa: true },
+    });
+    created.cuentaIds.push(caja.id);
+    const socio = await prisma.usuario.create({
+      data: {
+        dni: `98${String(Date.now()).slice(-6)}`,
+        passwordHash: 'hash',
+        nombre: 'Lola',
+        apellido: 'Idempotencia',
+        fechaNacimiento: new Date('2013-05-20'),
+      },
+    });
+    created.usuarioIds.push(socio.id);
+
+    // Pago a cuenta (sin cuotas): antes, reintentarlo tras un timeout acreditaba el saldo dos veces.
+    const dto = (clave: string) => ({
+      usuarioId: socio.id,
+      montoTotal: 5000,
+      metodoPago: MetodoPago.EFECTIVO,
+      cuentaId: caja.id,
+      imputaciones: [],
+      claveIdempotencia: clave,
+    });
+
+    const primero: any = await tesoreria.registrarPago(actor, alcanceGlobal, dto(`${runTag}-serie-0001`));
+    const reintento: any = await tesoreria.registrarPago(actor, alcanceGlobal, dto(`${runTag}-serie-0001`));
+    expect(primero.repetido).toBeUndefined();
+    expect(reintento.repetido).toBe(true);
+    expect(reintento.id).toBe(primero.id);
+
+    const paralelos = await Promise.all([
+      tesoreria.registrarPago(actor, alcanceGlobal, dto(`${runTag}-paralelo-01`)),
+      tesoreria.registrarPago(actor, alcanceGlobal, dto(`${runTag}-paralelo-01`)),
+    ]);
+    expect(paralelos[0].id).toBe(paralelos[1].id);
+
+    const [pagos, movimientos, socioDb] = await Promise.all([
+      prisma.pago.count({ where: { usuarioId: socio.id } }),
+      prisma.movimientoFinanciero.count({ where: { cuentaId: caja.id } }),
+      prisma.usuario.findUniqueOrThrow({ where: { id: socio.id } }),
+    ]);
+    expect(pagos).toBe(2); // uno por clave
+    expect(movimientos).toBe(2);
+    expect(Number(socioDb.saldoAFavor)).toBe(10000);
+  });
+
   it('Constraints SQL CHECK, índices únicos parciales y FK onDelete Restrict/Cascade se cumplen en PostgreSQL', async () => {
     const miembro = await prisma.usuario.create({
       data: {
