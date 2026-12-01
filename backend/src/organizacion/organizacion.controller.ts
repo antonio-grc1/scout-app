@@ -28,6 +28,7 @@ import {
   type EditarUnidadDto,
 } from './organizacion.dto.js';
 import { OrganizacionService } from './organizacion.service.js';
+import { Auditar } from '../auditoria/auditoria.interceptor.js';
 
 const VER = 'organizacion.ver';
 const GESTIONAR = 'organizacion.editar';
@@ -131,6 +132,7 @@ export class OrganizacionController {
   }
 
   @RequirePermission(GESTIONAR_ROLES)
+  @Auditar({ entidad: 'Rol', accion: 'CREAR' })
   @Post('roles')
   crearRol(
     @CurrentUser() actor: AuthUser,
@@ -141,6 +143,7 @@ export class OrganizacionController {
   }
 
   @RequirePermission(GESTIONAR_ROLES)
+  @Auditar({ entidad: 'Rol', accion: 'EDITAR' })
   @Patch('roles/:id')
   editarRol(
     @CurrentUser() actor: AuthUser,
@@ -152,6 +155,7 @@ export class OrganizacionController {
   }
 
   @RequirePermission(GESTIONAR_ROLES)
+  @Auditar({ entidad: 'Rol', accion: 'ELIMINAR' })
   @Delete('roles/:id')
   eliminarRol(@CurrentUser() actor: AuthUser, @Alcance() a: AlcanceAcceso, @Param('id', ParseIntPipe) id: number) {
     return this.org.eliminarRol(actor, a, id);

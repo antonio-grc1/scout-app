@@ -149,6 +149,7 @@ model Usuario {
   campamentosCreados                 Campamento[]            @relation("CampamentosCreados")
   inscripcionesCampamento            CampamentoInscripcion[] @relation("CampamentoInscripcionesMiembro")
   inscripcionesCampamentoConfirmadas CampamentoInscripcion[] @relation("CampamentoInscripcionesConfirmador")
+  registrosAuditoria                 RegistroAuditoria[]     @relation("RegistrosAuditoria")
 
   @@index([grupoFamiliarId])
   @@map("usuarios")
@@ -827,4 +828,27 @@ model CampamentoInscripcion {
   @@index([usuarioId, estado])
   @@index([campamentoId, estado])
   @@map("campamento_inscripciones")
+}
+
+// -------------------------------------------------------------
+// HISTORIAL DE CAMBIOS (AUDITORÍA)
+// -------------------------------------------------------------
+
+/// Quién hizo qué cambio sensible (cobros, cargos, caja, roles...). Solo se agrega, nunca se edita.
+model RegistroAuditoria {
+  id          Int      @id @default(autoincrement())
+  fecha       DateTime @default(now())
+  usuarioId   Int?     @map("usuario_id")
+  accion      String   @db.VarChar(30)
+  entidad     String   @db.VarChar(40)
+  entidadId   Int?     @map("entidad_id")
+  ruta        String   @db.VarChar(200)
+  detalleJson Json     @default("{}") @map("detalle_json")
+
+  usuario Usuario? @relation("RegistrosAuditoria", fields: [usuarioId], references: [id], onDelete: SetNull)
+
+  @@index([fecha])
+  @@index([entidad, entidadId])
+  @@index([usuarioId, fecha])
+  @@map("registros_auditoria")
 }

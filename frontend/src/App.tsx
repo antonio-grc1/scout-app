@@ -340,7 +340,7 @@ const RaizApp: React.FC = () => {
             element={
               <RutaProtegida
                 allow={(c) =>
-                  c.canViewOrganizacion || c.canViewRoles || c.canEditCorreo
+                  c.canViewOrganizacion || c.canViewRoles || c.canEditCorreo || c.canViewAuditoria
                 }
               >
                 <AppShell title="Organización">

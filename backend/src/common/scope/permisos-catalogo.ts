@@ -203,6 +203,15 @@ export const CATALOGO_PERMISOS = [
     alcanceMinimo: AlcanceRol.UNIDAD,
     requiere: ['campamentos.ver'],
   },
+  {
+    clave: 'auditoria.ver',
+    modulo: 'Historial de cambios',
+    nombre: 'Historial: Solo lectura',
+    descripcion:
+      'Historial de cambios: Consultar quién creó, editó o eliminó cobros, cargos, movimientos de caja y roles',
+    alcanceMinimo: AlcanceRol.GLOBAL,
+    requiere: [],
+  },
 ] as const satisfies readonly PermisoCatalogoItem[];
 
 export type PermisoSistema = (typeof CATALOGO_PERMISOS)[number]['clave'];

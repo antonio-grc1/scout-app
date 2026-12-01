@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
+import { AuditoriaModule } from './auditoria/auditoria.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { AvisosModule } from './avisos/avisos.module.js';
 import { CampamentosModule } from './campamentos/campamentos.module.js';
@@ -25,6 +26,7 @@ import { TesoreriaModule } from './tesoreria/tesoreria.module.js';
     TesoreriaModule,
     AvisosModule,
     CampamentosModule,
+    AuditoriaModule,
   ],
   providers: [
     // El orden importa: primero autenticación, luego RBAC con alcance.

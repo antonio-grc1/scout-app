@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   GitBranch,
+  History,
   Layers,
   Mail,
   RefreshCw,
@@ -17,6 +18,7 @@ import { esErrorOffline, traducirErrorAmigable } from '../../lib/formatters';
 import { PanelAdminRamas } from '../../components/PanelAdminRamas';
 import { PanelGestorRoles } from '../../components/PanelGestorRoles';
 import { PanelConfiguracionCorreo } from '../../components/PanelConfiguracionCorreo';
+import { PanelHistorialCambios } from '../../components/PanelHistorialCambios';
 import {
   Button,
   KpiCard,
@@ -24,7 +26,7 @@ import {
   type SegmentedTabItem,
 } from '../../components/ui';
 
-type TabOrganizacion = 'ramas' | 'roles' | 'correo';
+type TabOrganizacion = 'ramas' | 'roles' | 'correo' | 'historial';
 
 export const OrganizacionPage: React.FC = () => {
   const caps = useCapabilities();
@@ -56,8 +58,15 @@ export const OrganizacionPage: React.FC = () => {
         icon: <Mail className="w-3.5 h-3.5" />,
       });
     }
+    if (caps.canViewAuditoria) {
+      items.push({
+        id: 'historial',
+        label: 'Historial de cambios',
+        icon: <History className="w-3.5 h-3.5" />,
+      });
+    }
     return items;
-  }, [caps.canViewOrganizacion, caps.canViewRoles, caps.canEditCorreo]);
+  }, [caps.canViewOrganizacion, caps.canViewRoles, caps.canEditCorreo, caps.canViewAuditoria]);
 
   const resolverTabUrl = useCallback(
     (rawTab: string | null): TabOrganizacion => {
@@ -191,7 +200,7 @@ export const OrganizacionPage: React.FC = () => {
             </p>
           </div>
 
-          {tab !== 'correo' && (
+          {tab !== 'correo' && tab !== 'historial' && (
             <Button
               type="button"
               variant="secondary"
@@ -294,6 +303,8 @@ export const OrganizacionPage: React.FC = () => {
         {tab === 'correo' && caps.canEditCorreo && (
           <PanelConfiguracionCorreo onToast={mostrarToast} />
         )}
+
+        {tab === 'historial' && caps.canViewAuditoria && <PanelHistorialCambios />}
       </div>
     </div>
   );

@@ -21,6 +21,7 @@ import {
   type ListarMiembrosDto,
 } from './miembros.dto.js';
 import { MiembrosService } from './miembros.service.js';
+import { Auditar } from '../auditoria/auditoria.interceptor.js';
 
 @Controller('miembros')
 export class MiembrosController {
@@ -91,6 +92,7 @@ export class MiembrosController {
 
   /** Elimina definitivamente un miembro dado de baja sin historial asociado (solo alcance GLOBAL). */
   @RequirePermission('padron.editar')
+  @Auditar({ entidad: 'Miembro', accion: 'ELIMINAR' })
   @Delete(':id')
   eliminarDefinitivo(
     @CurrentUser() u: AuthUser,
@@ -102,6 +104,7 @@ export class MiembrosController {
   }
 
   @RequirePermission('pases.editar')
+  @Auditar({ entidad: 'AsignacionRol', accion: 'CREAR' })
   @Post(':id/asignaciones')
   agregarAsignacion(
     @CurrentUser() u: AuthUser,
@@ -114,6 +117,7 @@ export class MiembrosController {
 
   /** Cierra la asignación (activo=false, fechaFin=hoy). Nunca borra el registro. */
   @RequirePermission('pases.editar')
+  @Auditar({ entidad: 'AsignacionRol', accion: 'ELIMINAR' })
   @Delete(':id/asignaciones/:asignacionId')
   cerrarAsignacion(
     @CurrentUser() u: AuthUser,

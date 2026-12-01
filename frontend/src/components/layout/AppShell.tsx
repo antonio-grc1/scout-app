@@ -217,8 +217,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title }) => {
       label: 'Organización',
       icon: <Shield className="w-[18px] h-[18px] shrink-0" />,
       group: 'Administración',
-      // Misma condición que la ruta /organizacion (Ramas, Roles o Correo)
-      show: caps.canViewOrganizacion || caps.canViewRoles || caps.canEditCorreo,
+      // Misma condición que la ruta /organizacion (Ramas, Roles, Correo o Historial)
+      show: caps.canViewOrganizacion || caps.canViewRoles || caps.canEditCorreo || caps.canViewAuditoria,
     },
   ];
   const navItems = allNavItems.filter((item) => item.show);

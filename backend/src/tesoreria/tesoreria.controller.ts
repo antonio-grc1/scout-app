@@ -99,6 +99,7 @@ import {
   type VincularHermanoDto,
 } from './tesoreria.dto.js';
 import { TesoreriaService } from './tesoreria.service.js';
+import { Auditar } from '../auditoria/auditoria.interceptor.js';
 
 const CUOTAS_VER = 'cobranzas.ver';
 const CUOTAS_COBRAR = 'cobranzas.editar';
@@ -197,6 +198,7 @@ export class TesoreriaController {
 
   // ---------------- Cargos ----------------
   @RequireAnyPermission(TESORERIA_CONCEPTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Cargo', accion: 'GENERAR_MASIVO' })
   @Post('cargos/generar')
   generarCargos(
     @Alcance() a: AlcanceAcceso,
@@ -206,6 +208,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(CUOTAS_COBRAR, CUOTAS_AJUSTAR, TESORERIA_CONCEPTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Cargo', accion: 'CREAR' })
   @Post('cargos/individual')
   generarCargoIndividual(
     @CurrentUser() u: AuthUser,
@@ -216,6 +219,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(CUOTAS_AJUSTAR, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Cargo', accion: 'EDITAR' })
   @Patch('cargos/:id')
   editarCargoIndividual(
     @Alcance() a: AlcanceAcceso,
@@ -226,18 +230,21 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(CUOTAS_AJUSTAR, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Cargo', accion: 'ANULAR' })
   @Post('cargos/:id/anular')
   anularCargo(@Alcance() a: AlcanceAcceso, @Param('id', ParseIntPipe) id: number) {
     return this.tesoreria.anularCargo(a, id);
   }
 
   @RequireAnyPermission(CUOTAS_AJUSTAR, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Cargo', accion: 'REACTIVAR' })
   @Post('cargos/:id/reactivar')
   reactivarCargo(@Alcance() a: AlcanceAcceso, @Param('id', ParseIntPipe) id: number) {
     return this.tesoreria.reactivarCargo(a, id);
   }
 
   @RequireAnyPermission(CUOTAS_AJUSTAR, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Cargo', accion: 'ELIMINAR' })
   @Delete('cargos/:id')
   eliminarCargo(@Alcance() a: AlcanceAcceso, @Param('id', ParseIntPipe) id: number) {
     return this.tesoreria.eliminarCargo(a, id);
@@ -264,6 +271,7 @@ export class TesoreriaController {
 
   // ---------------- Pagos e Imputaciones ----------------
   @RequireAnyPermission(CUOTAS_COBRAR, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Pago', accion: 'CREAR' })
   @Post('pagos')
   registrarPago(
     @CurrentUser() u: AuthUser,
@@ -274,6 +282,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(CUOTAS_AJUSTAR, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Pago', accion: 'EDITAR' })
   @Patch('pagos/:id')
   editarPago(
     @Alcance() a: AlcanceAcceso,
@@ -284,6 +293,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(CUOTAS_AJUSTAR, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Pago', accion: 'ELIMINAR' })
   @Delete('pagos/:id')
   revertirPago(@Alcance() a: AlcanceAcceso, @Param('id', ParseIntPipe) id: number) {
     return this.tesoreria.revertirPago(a, id);
@@ -366,6 +376,7 @@ export class TesoreriaController {
 
   // ---------------- Saldo a Favor ----------------
   @RequireAnyPermission(CUOTAS_COBRAR, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'SaldoAFavor', accion: 'APLICAR' })
   @Post('saldo-a-favor/aplicar')
   aplicarSaldoAFavor(
     @CurrentUser() u: AuthUser,
@@ -376,6 +387,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(CUOTAS_AJUSTAR, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'SaldoAFavor', accion: 'AJUSTAR' })
   @Post('saldo-a-favor/ajustar')
   ajustarSaldoAFavor(
     @CurrentUser() u: AuthUser,
@@ -403,6 +415,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(TESORERIA_GASTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Cuenta', accion: 'CREAR' })
   @Post('cuentas')
   crearCuenta(
     @CurrentUser() u: AuthUser,
@@ -413,6 +426,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(TESORERIA_GASTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Cuenta', accion: 'EDITAR' })
   @Patch('cuentas/:id')
   actualizarCuenta(
     @CurrentUser() u: AuthUser,
@@ -424,6 +438,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(TESORERIA_GASTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Cuenta', accion: 'ELIMINAR' })
   @Delete('cuentas/:id')
   eliminarCuenta(
     @CurrentUser() u: AuthUser,
@@ -434,6 +449,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(TESORERIA_GASTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Cuenta', accion: 'RESTAURAR' })
   @Post('cuentas/:id/restaurar')
   restaurarCuenta(
     @CurrentUser() u: AuthUser,
@@ -454,6 +470,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(TESORERIA_GASTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Transferencia', accion: 'CREAR' })
   @Post('transferencias')
   transferir(
     @CurrentUser() u: AuthUser,
@@ -528,6 +545,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(TESORERIA_GASTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Gasto', accion: 'CREAR' })
   @Post('gastos')
   registrarGasto(
     @CurrentUser() u: AuthUser,
@@ -538,6 +556,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(TESORERIA_GASTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Gasto', accion: 'EDITAR' })
   @Patch('gastos/:id')
   actualizarGasto(
     @CurrentUser() u: AuthUser,
@@ -549,6 +568,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(TESORERIA_GASTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Gasto', accion: 'ANULAR' })
   @Post('gastos/:id/anular')
   anularGasto(
     @CurrentUser() u: AuthUser,
@@ -559,6 +579,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(TESORERIA_GASTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Gasto', accion: 'RESTAURAR' })
   @Post('gastos/:id/restaurar')
   restaurarGasto(
     @CurrentUser() u: AuthUser,
@@ -579,6 +600,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(TESORERIA_GASTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Ingreso', accion: 'CREAR' })
   @Post('ingresos')
   registrarIngreso(
     @CurrentUser() u: AuthUser,
@@ -589,6 +611,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(TESORERIA_GASTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Ingreso', accion: 'EDITAR' })
   @Patch('ingresos/:id')
   actualizarIngreso(
     @CurrentUser() u: AuthUser,
@@ -600,6 +623,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(TESORERIA_GASTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Ingreso', accion: 'ELIMINAR' })
   @Delete('ingresos/:id')
   eliminarIngreso(
     @CurrentUser() u: AuthUser,
@@ -710,6 +734,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(EVENTOS_GESTIONAR, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Evento', accion: 'ACREDITAR_GANANCIAS' })
   @Post('eventos/acreditar-ganancias')
   acreditarGananciasEvento(
     @CurrentUser() u: AuthUser,

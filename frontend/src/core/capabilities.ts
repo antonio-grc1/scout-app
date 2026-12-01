@@ -79,6 +79,8 @@ export interface Capabilities {
   canViewRoles: boolean;
   canEditRoles: boolean;
   canEditCorreo: boolean;
+  /** Historial de cambios (auditoría): solo alcance global. */
+  canViewAuditoria: boolean;
 
   // Avisos y Comunicados
   canViewAvisos: boolean;
@@ -258,6 +260,7 @@ export function computeCapabilities(asignaciones: readonly AsignacionUsuario[]):
   const canViewRoles = panelGlobal.puedeVerRoles;
   const canEditRoles = tienePermisoConAlcance(asignaciones, ['roles.editar'], 'GLOBAL');
   const canEditCorreo = panelGlobal.puedeVerCorreo;
+  const canViewAuditoria = tienePermisoConAlcance(asignaciones, ['auditoria.ver'], 'GLOBAL');
 
   // 11. Panel Avisos y Comunicados
   const canViewAvisos = asignaciones.length > 0;
@@ -339,6 +342,7 @@ export function computeCapabilities(asignaciones: readonly AsignacionUsuario[]):
     canViewRoles,
     canEditRoles,
     canEditCorreo,
+    canViewAuditoria,
     canViewAvisos,
     canViewAvisosEnviados,
     canSendAvisos,
