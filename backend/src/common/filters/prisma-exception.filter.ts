@@ -1,6 +1,7 @@
 import { ArgumentsHost, Catch, HttpStatus, type ExceptionFilter } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { Response } from 'express';
+import { reportarError } from '../monitoreo/sentry.js';
 
 /** Traduce errores conocidos y de validación de Prisma a respuestas HTTP claras sin exponer metadatos internos. */
 @Catch(Prisma.PrismaClientKnownRequestError, Prisma.PrismaClientValidationError)
@@ -11,6 +12,7 @@ export class PrismaExceptionFilter implements ExceptionFilter {
   ): void {
     const res = host.switchToHttp().getResponse<Response>();
     if (e instanceof Prisma.PrismaClientValidationError) {
+      reportarError(e);
       res.status(HttpStatus.BAD_REQUEST).json({
         statusCode: HttpStatus.BAD_REQUEST,
         message: 'Datos inválidos para la operación solicitada',
@@ -27,7 +29,9 @@ export class PrismaExceptionFilter implements ExceptionFilter {
       P2028: [HttpStatus.SERVICE_UNAVAILABLE, 'No se pudo iniciar la transacción, reintentá en unos instantes'],
       P2034: [HttpStatus.CONFLICT, 'Conflicto de concurrencia, reintentá la operación'],
     };
-    const [status, message] = map[e.code] ?? [HttpStatus.INTERNAL_SERVER_ERROR, 'Error de base de datos'];
+    const conocido = map[e.code];
+    if (!conocido) reportarError(e);
+    const [status, message] = conocido ?? [HttpStatus.INTERNAL_SERVER_ERROR, 'Error de base de datos'];
     res.status(status).json({ statusCode: status, message, code: e.code });
   }
 }

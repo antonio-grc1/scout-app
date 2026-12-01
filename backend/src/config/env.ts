@@ -35,6 +35,8 @@ const EnvSchema = z.object({
     z.string().min(1).optional(),
   ),
   SMTP_FROM: optionalNonEmpty,
+  /** Reporte de errores a Sentry. Opcional: sin DSN no se envía nada. */
+  SENTRY_DSN: optionalNonEmpty,
   VAPID_PUBLIC_KEY: optionalNonEmpty,
   VAPID_PRIVATE_KEY: optionalNonEmpty,
   VAPID_SUBJECT: optionalNonEmpty,
