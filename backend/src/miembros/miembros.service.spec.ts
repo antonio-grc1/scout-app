@@ -1251,7 +1251,7 @@ describe('MiembrosService - Reconstrucción histórica por cicloAnio', () => {
 
     const res = await service.listar(
       { tipo: 'GLOBAL' },
-      { cicloAnio: 2025, pagina: 1, porPagina: 50 },
+      { cicloAnio: 2025, pagina: 1, porPagina: 50, q: undefined, ids: undefined },
     );
 
     expect(res.total).toBe(2);
