@@ -1,0 +1,48 @@
+name: Tareas programadas
+
+# - Cada 10 minutos: ping a /api/salud para que el backend gratuito de Render no se duerma.
+# - Todos los días a las 9:00 (Argentina): recordatorios automáticos (cuotas por vencer, legajos).
+#   Requiere el secreto CRON_SECRET en el repo (Settings → Secrets → Actions) con el mismo valor
+#   que la variable CRON_SECRET del backend en Render.
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+    - cron: '0 12 * * *'
+  workflow_dispatch:
+    inputs:
+      tarea:
+        description: 'Qué ejecutar'
+        type: choice
+        options: [recordatorios, ping]
+        default: recordatorios
+
+env:
+  BACKEND_URL: ${{ vars.BACKEND_URL || 'https://scout-app-vek5.onrender.com' }}
+
+jobs:
+  ping:
+    if: github.event.schedule == '*/10 * * * *' || inputs.tarea == 'ping'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping de salud
+        run: curl --silent --show-error --fail --max-time 90 "$BACKEND_URL/api/salud"
+
+  recordatorios:
+    if: github.event.schedule == '0 12 * * *' || inputs.tarea == 'recordatorios'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Despertar el backend
+        run: curl --silent --show-error --fail --retry 5 --retry-delay 15 --retry-all-errors --max-time 90 "$BACKEND_URL/api/salud"
+      - name: Ejecutar recordatorios
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::warning::Falta el secreto CRON_SECRET en el repositorio; no se ejecutan los recordatorios."
+            exit 0
+          fi
+          curl --silent --show-error --fail --max-time 300 -X POST \
+            -H "X-Cron-Secret: $CRON_SECRET" \
+            "$BACKEND_URL/api/tareas/recordatorios"

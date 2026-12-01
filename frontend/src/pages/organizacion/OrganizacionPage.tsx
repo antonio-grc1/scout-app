@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  AlarmClock,
   AlertTriangle,
   GitBranch,
   History,
@@ -19,6 +20,7 @@ import { PanelAdminRamas } from '../../components/PanelAdminRamas';
 import { PanelGestorRoles } from '../../components/PanelGestorRoles';
 import { PanelConfiguracionCorreo } from '../../components/PanelConfiguracionCorreo';
 import { PanelHistorialCambios } from '../../components/PanelHistorialCambios';
+import { PanelRecordatorios } from '../../components/PanelRecordatorios';
 import {
   Button,
   KpiCard,
@@ -26,7 +28,7 @@ import {
   type SegmentedTabItem,
 } from '../../components/ui';
 
-type TabOrganizacion = 'ramas' | 'roles' | 'correo' | 'historial';
+type TabOrganizacion = 'ramas' | 'roles' | 'correo' | 'recordatorios' | 'historial';
 
 export const OrganizacionPage: React.FC = () => {
   const caps = useCapabilities();
@@ -56,6 +58,11 @@ export const OrganizacionPage: React.FC = () => {
         id: 'correo',
         label: 'Correo institucional',
         icon: <Mail className="w-3.5 h-3.5" />,
+      });
+      items.push({
+        id: 'recordatorios',
+        label: 'Recordatorios',
+        icon: <AlarmClock className="w-3.5 h-3.5" />,
       });
     }
     if (caps.canViewAuditoria) {
@@ -200,7 +207,7 @@ export const OrganizacionPage: React.FC = () => {
             </p>
           </div>
 
-          {tab !== 'correo' && tab !== 'historial' && (
+          {tab !== 'correo' && tab !== 'recordatorios' && tab !== 'historial' && (
             <Button
               type="button"
               variant="secondary"
@@ -303,6 +310,8 @@ export const OrganizacionPage: React.FC = () => {
         {tab === 'correo' && caps.canEditCorreo && (
           <PanelConfiguracionCorreo onToast={mostrarToast} />
         )}
+
+        {tab === 'recordatorios' && caps.canEditCorreo && <PanelRecordatorios />}
 
         {tab === 'historial' && caps.canViewAuditoria && <PanelHistorialCambios />}
       </div>

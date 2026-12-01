@@ -35,6 +35,11 @@ const EnvSchema = z.object({
     z.string().min(1).optional(),
   ),
   SMTP_FROM: optionalNonEmpty,
+  /** Secreto que manda el cron diario (header X-Cron-Secret). Sin él, el endpoint de tareas queda apagado. */
+  CRON_SECRET: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().min(32, 'CRON_SECRET debe tener al menos 32 caracteres').optional(),
+  ),
   /** Reporte de errores a Sentry. Opcional: sin DSN no se envía nada. */
   SENTRY_DSN: optionalNonEmpty,
   VAPID_PUBLIC_KEY: optionalNonEmpty,

@@ -47,7 +47,7 @@ export function resumirParaAuditoria(valor: unknown, profundidad = 0): unknown {
   if (typeof valor === 'string') return valor.length > MAX_TEXTO ? `${valor.slice(0, MAX_TEXTO)}…` : valor;
   if (typeof valor === 'number' || typeof valor === 'boolean') return valor;
   if (valor instanceof Date) return valor.toISOString();
-  if (typeof (valor as { toFixed?: unknown }).toFixed === 'function') return String(valor); // Decimal
+  if (typeof (valor as { toFixed?: unknown }).toFixed === 'function') return (valor as { toString(): string }).toString(); // Decimal
   if (profundidad >= 3) return '…';
   if (Array.isArray(valor)) {
     const items = valor.slice(0, MAX_ITEMS).map((v) => resumirParaAuditoria(v, profundidad + 1));
