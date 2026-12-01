@@ -67,7 +67,7 @@ describe('Asistencia semanal (PostgreSQL real)', () => {
 
     const vacia = await service.planilla(unidadAlcance, unidadId, fecha);
     expect(vacia.reunionId).toBeNull();
-    expect(vacia.miembros.map((m) => m.id).sort()).toEqual([ana, beto].sort());
+    expect(vacia.miembros.map((m) => m.id).sort((a, b) => a - b)).toEqual([ana, beto].sort((a, b) => a - b));
     expect(vacia.miembros.every((m) => m.presente === null)).toBe(true);
 
     const primera = await service.guardar(actor, unidadAlcance, unidadId, {
