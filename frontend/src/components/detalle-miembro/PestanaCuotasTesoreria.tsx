@@ -140,6 +140,9 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
   const habilitarAjustes = puedeAjustarCuotas ?? puedeGestionarTesoreria;
   const habilitarVincularHermano = puedeVincularHermano ?? puedeGestionarTesoreria;
   const habilitarEditarDescuento = puedeEditarDescuentoFamilia ?? puedeGestionarTesoreria;
+  // Deuda = solo lo vencido; lo que todavía no venció se muestra aparte como "próximas".
+  const saldoVencido = Number(estadoCuenta?.resumen?.saldoVencido ?? saldoPendiente);
+  const saldoProximo = Number(estadoCuenta?.resumen?.saldoProximo ?? 0);
   const puedeDesvincularIntegrante = (h: any) =>
     habilitarVincularHermano &&
     puedeDesvincularIntegrantePorAlcance(h, {
@@ -161,17 +164,22 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
         <div className="flex items-center gap-5 flex-wrap">
           <div>
             <span className="text-xs sm:text-[13px] font-semibold text-ink-muted block">
-              Deuda total
+              Deuda vencida
             </span>
             <span
               className={`text-2xl font-black ${
-                saldoPendiente > 0
+                saldoVencido > 0
                   ? 'text-rose-600 dark:text-rose-400'
                   : 'text-ink'
               }`}
             >
-              {formatearMoneda(saldoPendiente)}
+              {formatearMoneda(saldoVencido)}
             </span>
+            {saldoProximo > 0 && (
+              <span className="block text-xs sm:text-[13px] text-ink-muted mt-0.5">
+                Próximas: <strong className="s-tabular">{formatearMoneda(saldoProximo)}</strong>
+              </span>
+            )}
           </div>
 
           <div className="pl-5 border-l border-rule">
@@ -368,6 +376,18 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
                         >
                           {cfgEstado.label}
                         </span>
+                        {pendiente > 0 && c.concepto?.fechaVencimiento && (
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-xs font-bold ${
+                              c.vencido === false
+                                ? 'bg-paper-2 text-ink-muted border border-rule'
+                                : 's-badge-err'
+                            }`}
+                          >
+                            {c.vencido === false ? 'Vence' : 'Venció'} el{' '}
+                            {formatearFecha(c.concepto.fechaVencimiento)}
+                          </span>
+                        )}
                       </div>
 
                       <div className="text-[13px] text-ink-muted flex flex-wrap items-center gap-x-3 gap-y-1">

@@ -1519,6 +1519,8 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
   };
 
   const saldoPendiente = Number(estadoCuenta?.resumen?.saldoPendiente ?? 0);
+  // La pestaña marca solo la deuda vencida (las cuotas futuras no son deuda todavía).
+  const saldoVencido = Number(estadoCuenta?.resumen?.saldoVencido ?? saldoPendiente);
   const saldoAFavor = Number(estadoCuenta?.resumen?.saldoAFavor ?? 0);
   const cfgRama = miembro ? obtenerConfigRama(miembro, unidades) : null;
   const infoMedica = useMemo(
@@ -1535,7 +1537,7 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
         id: 'cuotas',
         label: 'Cuotas',
         icon: <CreditCard className="w-3.5 h-3.5" />,
-        badge: saldoPendiente > 0 ? formatearMoneda(saldoPendiente) : undefined,
+        badge: saldoVencido > 0 ? formatearMoneda(saldoVencido) : undefined,
       });
     }
     if (puedeVerFicha) {
@@ -1566,7 +1568,7 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
     puedeVerFicha,
     puedeHacerPases,
     puedeResetearClave,
-    saldoPendiente,
+    saldoVencido,
     candidatoPase,
   ]);
 

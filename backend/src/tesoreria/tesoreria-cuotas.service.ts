@@ -16,6 +16,7 @@ import {
 } from '@prisma/client';
 import {
   anioActual,
+  fechaIsoArgentinaHoy,
   hoyUtc,
   mesInicioCuotas,
   parsearFechaOperacion,
@@ -61,6 +62,7 @@ import {
   construirFiltroRol,
   deCentavos,
   descontarMontoCargoEnTx,
+  esCuotaVencida,
   extraerExcepcionIds,
   liberarMontoPagadoDeCargoEnTx,
   lockFilasPorIds,
@@ -2252,13 +2254,21 @@ export class TesoreriaCuotasService {
     let totalDescuentoCts = 0;
     let totalFinalCts = 0;
     let totalPagadoCts = 0;
+    let saldoVencidoCts = 0;
+    let saldoProximoCts = 0;
+    const hoyIso = fechaIsoArgentinaHoy();
 
-    for (const c of cargos) {
+    const cargosConVencimiento = cargos.map((c) => {
       totalOriginalCts += aCentavos(c.montoOriginal);
       totalDescuentoCts += aCentavos(c.montoDescuento);
       totalFinalCts += aCentavos(c.montoFinal);
       totalPagadoCts += aCentavos(c.montoPagado);
-    }
+      const vencido = esCuotaVencida(c.concepto?.fechaVencimiento, hoyIso);
+      const restanteCts = Math.max(0, aCentavos(c.montoFinal) - aCentavos(c.montoPagado));
+      if (vencido) saldoVencidoCts += restanteCts;
+      else saldoProximoCts += restanteCts;
+      return { ...c, vencido };
+    });
 
     const saldoPendienteCts = Math.max(0, totalFinalCts - totalPagadoCts);
 
@@ -2272,9 +2282,13 @@ export class TesoreriaCuotasService {
         totalFinal: deCentavos(totalFinalCts),
         totalPagado: deCentavos(totalPagadoCts),
         saldoPendiente: deCentavos(saldoPendienteCts),
+        /** Lo que ya venció (o no tiene vencimiento): la deuda real. */
+        saldoVencido: deCentavos(saldoVencidoCts),
+        /** Cuotas que todavía no vencieron. */
+        saldoProximo: deCentavos(saldoProximoCts),
         saldoAFavor: deCentavos(aCentavos(usuario.saldoAFavor ?? 0)),
       },
-      cargos,
+      cargos: cargosConVencimiento,
       cargosAnulados,
       pagos,
     };

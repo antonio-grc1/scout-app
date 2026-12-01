@@ -954,7 +954,9 @@ export const MiEspacioPage: React.FC = () => {
   const nombreVisible = precarga?.usuario?.nombre || usuario?.nombre || '';
   const apellidoVisible = precarga?.usuario?.apellido || usuario?.apellido || '';
   const dniVisible = precarga?.usuario?.dni || usuario?.dni || '';
-  const saldoPendiente = Number(estadoCuenta?.resumen?.saldoPendiente || 0);
+  // Deuda = solo lo vencido; las cuotas que todavía no vencieron se muestran aparte como próximas.
+  const saldoVencido = Number(estadoCuenta?.resumen?.saldoVencido ?? estadoCuenta?.resumen?.saldoPendiente ?? 0);
+  const saldoProximo = Number(estadoCuenta?.resumen?.saldoProximo ?? 0);
   const saldoAFavor = Number(estadoCuenta?.resumen?.saldoAFavor || 0);
   const unidadPrincipalNombre =
     obtenerRolPrincipal(precarga?.usuario)?.unidad?.nombre || asignaciones?.[0]?.unidadNombre || '';
@@ -969,7 +971,7 @@ export const MiEspacioPage: React.FC = () => {
       id: 'cuotas',
       label: 'Mis cuotas',
       icon: <CreditCard className="w-4 h-4" />,
-      badge: saldoPendiente > 0 ? formatearMoneda(saldoPendiente) : undefined,
+      badge: saldoVencido > 0 ? formatearMoneda(saldoVencido) : undefined,
     },
     {
       id: 'pedidos',
@@ -1218,13 +1220,18 @@ export const MiEspacioPage: React.FC = () => {
                       Saldo a favor: {formatearMoneda(saldoAFavor)}
                     </span>
                   )}
+                  {saldoProximo > 0 && (
+                    <span className="px-3 py-1 rounded-xl text-[13px] font-extrabold whitespace-nowrap shrink-0 bg-paper-2 text-ink-muted border border-rule">
+                      Próximas: {formatearMoneda(saldoProximo)}
+                    </span>
+                  )}
                   <span
                     className={`px-3 py-1 rounded-xl text-[13px] font-extrabold whitespace-nowrap shrink-0 ${
-                      saldoPendiente > 0 ? 's-badge-err' : 's-badge-ok'
+                      saldoVencido > 0 ? 's-badge-err' : 's-badge-ok'
                     }`}
                   >
-                    {saldoPendiente > 0
-                      ? `Deuda: ${formatearMoneda(saldoPendiente)}`
+                    {saldoVencido > 0
+                      ? `Deuda vencida: ${formatearMoneda(saldoVencido)}`
                       : 'Cuotas al día'}
                   </span>
                 </>

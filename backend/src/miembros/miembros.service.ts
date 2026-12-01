@@ -94,6 +94,8 @@ export const MIEMBRO_SELECT = {
       montoFinal: true,
       montoPagado: true,
       estado: true,
+      // Para separar la deuda vencida de las cuotas que todavía no vencieron.
+      concepto: { select: { fechaVencimiento: true } },
     },
   },
   grupoFamiliar: {

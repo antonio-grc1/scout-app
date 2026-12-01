@@ -1,3 +1,5 @@
+import { separarDeuda } from './cuotas';
+
 interface ItemCache<T = unknown> {
   data: T;
   timestamp: number;
@@ -458,6 +460,7 @@ function resolverFallbackInteligente<T>(
             ) * 100,
           ) / 100;
         const saldoAFavor = Number(m.saldoAFavor || 0);
+        const { vencida: saldoVencido, proxima: saldoProximo } = separarDeuda(cargos);
         const cuentaSintetica = {
           usuarioId: id,
           cargos,
@@ -466,6 +469,8 @@ function resolverFallbackInteligente<T>(
           totalDeuda: saldoPendiente,
           resumen: {
             saldoPendiente,
+            saldoVencido,
+            saldoProximo,
             saldoAFavor,
           },
         };

@@ -63,6 +63,7 @@ import {
   obtenerRolPrincipal,
   traducirErrorAmigable,
 } from '../../lib/formatters';
+import { separarDeuda } from '../../lib/cuotas';
 import { BotonLlamarMiembro } from '../../components/BotonLlamarMiembro';
 import { MiembroCard } from '../../components/MiembroCard';
 import { ModalAltaMiembro } from '../../components/ModalAltaMiembro';
@@ -101,16 +102,8 @@ const parseFiltroParam = (valor: string | null): ChipFiltroMiembros => {
   return 'TODOS';
 };
 
-const calcularDeudaMiembro = (m: any): number =>
-  Math.round(
-    (m?.cargos || []).reduce(
-      (acc: number, c: any) =>
-        c.estado === 'ANULADO'
-          ? acc
-          : acc + Math.max(0, Number(c.montoFinal || 0) - Number(c.montoPagado || 0)),
-      0,
-    ) * 100,
-  ) / 100;
+// Solo cuenta lo vencido: las cuotas que todavía no vencieron no son deuda (ver lib/cuotas).
+const calcularDeudaMiembro = (m: any): number => separarDeuda(m?.cargos).vencida;
 
 const obtenerTextoDireccion = (campo: CampoOrden, dir: DireccionOrden): string => {
   switch (campo) {

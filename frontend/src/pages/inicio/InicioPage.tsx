@@ -65,6 +65,7 @@ import {
   traducirErrorAmigable,
   type OpcionTelefonoContacto,
 } from '../../lib/formatters';
+import { separarDeuda } from '../../lib/cuotas';
 import { extraerInfoMedicaMiembro } from '../../lib/alertasMedicas';
 import { obtenerConfigRama } from '../../lib/ramaColors';
 import { BotonLlamarMiembro } from '../../components/BotonLlamarMiembro';
@@ -84,16 +85,8 @@ interface ResumenBalance {
   };
 }
 
-const calcularDeudaMiembro = (m: any): number =>
-  Math.round(
-    (m?.cargos || []).reduce(
-      (acc: number, c: any) =>
-        c.estado === 'ANULADO'
-          ? acc
-          : acc + Math.max(0, Number(c.montoFinal || 0) - Number(c.montoPagado || 0)),
-      0,
-    ) * 100,
-  ) / 100;
+// Solo cuenta lo vencido: las cuotas que todavía no vencieron no son deuda (ver lib/cuotas).
+const calcularDeudaMiembro = (m: any): number => separarDeuda(m?.cargos).vencida;
 
 const formatearSyncFecha = (timestamp: number): string => {
   const fecha = new Date(timestamp);
@@ -446,7 +439,9 @@ export const InicioPage: React.FC = () => {
 
   const miEstadoFichaKey = miUltimaEntrega?.estado || 'SIN_FICHA';
   const miFichaCfg = ESTADO_FICHA_CONFIG[miEstadoFichaKey] || ESTADO_FICHA_CONFIG.SIN_FICHA;
-  const miSaldoPendiente = Number(miEstadoCuenta?.resumen?.saldoPendiente || 0);
+  // Deuda = solo lo vencido; las cuotas que todavía no vencieron se muestran aparte como próximas.
+  const miSaldoPendiente = Number(miEstadoCuenta?.resumen?.saldoVencido ?? miEstadoCuenta?.resumen?.saldoPendiente ?? 0);
+  const miSaldoProximo = Number(miEstadoCuenta?.resumen?.saldoProximo ?? 0);
   const miSaldoAFavor = Number(miEstadoCuenta?.resumen?.saldoAFavor || 0);
 
   const handleSincronizarCampamento = async () => {
@@ -991,8 +986,10 @@ export const InicioPage: React.FC = () => {
                     {miCuentaError
                       ? 'No pudimos consultar tus cuotas en este momento.'
                       : miSaldoPendiente > 0
-                        ? `Saldo pendiente actual: ${formatearMoneda(miSaldoPendiente)}.`
-                        : 'No registrás cuotas pendientes.'}
+                        ? `Deuda vencida: ${formatearMoneda(miSaldoPendiente)}.`
+                        : miSaldoProximo > 0
+                          ? `Al día. Próximas cuotas: ${formatearMoneda(miSaldoProximo)}.`
+                          : 'No registrás cuotas pendientes.'}
                     {miSaldoAFavor > 0
                       ? ` Tenés ${formatearMoneda(miSaldoAFavor)} a favor.`
                       : ''}

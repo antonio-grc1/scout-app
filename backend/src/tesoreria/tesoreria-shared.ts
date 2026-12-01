@@ -137,6 +137,15 @@ export function serializarPlanCompat<T extends Record<string, any>>(
   };
 }
 
+/**
+ * Una cuota está vencida si su fecha de vencimiento ya pasó (el mismo día del vencimiento todavía
+ * no). Sin fecha de vencimiento se considera exigible desde ya.
+ */
+export function esCuotaVencida(fechaVencimiento: Date | null | undefined, hoyIso: string): boolean {
+  if (!fechaVencimiento) return true;
+  return fechaVencimiento.toISOString().slice(0, 10) < hoyIso;
+}
+
 export function parsearLimiteDia(fechaStr: string, finDelDia: boolean): Date {
   const limpio = fechaStr.trim();
   if (!limpio.includes('T')) {
