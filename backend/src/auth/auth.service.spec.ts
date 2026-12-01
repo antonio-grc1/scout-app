@@ -229,6 +229,48 @@ describe('LoginRateLimitGuard (P1-6) y MailerService (P3-1)', () => {
     expect(guard.canActivate(mkCtx('10.0.0.1', '40999888'))).toBe(true);
   });
 
+  const mkCtxRuta = (path: string, forwardedFor: string, dni: string) =>
+    ({
+      switchToHttp: () => ({
+        getRequest: () => ({ path, ip: '127.0.0.1', headers: { 'x-forwarded-for': forwardedFor }, body: { dni } }),
+      }),
+    }) as any;
+
+  it('LoginRateLimitGuard frena por DNI aunque cada intento falsifique una IP distinta', () => {
+    const guard = new LoginRateLimitGuard();
+    for (let i = 0; i < 10; i++) {
+      expect(guard.canActivate(mkCtxRuta('/api/auth/login', `1.2.3.${i}`, '30111222'))).toBe(true);
+    }
+    expect(() => guard.canActivate(mkCtxRuta('/api/auth/login', '9.9.9.9', '30111222'))).toThrow(
+      /Demasiados intentos para este DNI/,
+    );
+  });
+
+  it('LoginRateLimitGuard limita a 30 intentos por DNI cada 15 minutos', () => {
+    vi.useFakeTimers();
+    try {
+      const guard = new LoginRateLimitGuard();
+      for (let tanda = 0; tanda < 3; tanda++) {
+        for (let i = 0; i < 10; i++) {
+          expect(guard.canActivate(mkCtxRuta('/api/auth/login', `5.5.${tanda}.${i}`, '30111222'))).toBe(true);
+        }
+        vi.advanceTimersByTime(61_000);
+      }
+      expect(() => guard.canActivate(mkCtxRuta('/api/auth/login', '6.6.6.6', '30111222'))).toThrow(HttpException);
+      vi.advanceTimersByTime(15 * 60_000);
+      expect(guard.canActivate(mkCtxRuta('/api/auth/login', '6.6.6.6', '30111222'))).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('LoginRateLimitGuard cuenta cada endpoint por separado (bloquear el login no impide recuperar)', () => {
+    const guard = new LoginRateLimitGuard();
+    for (let i = 0; i < 10; i++) guard.canActivate(mkCtxRuta('/api/auth/login', '1.1.1.1', '30111222'));
+    expect(() => guard.canActivate(mkCtxRuta('/api/auth/login', '1.1.1.1', '30111222'))).toThrow(HttpException);
+    expect(guard.canActivate(mkCtxRuta('/api/auth/recuperar-clave', '1.1.1.1', '30111222'))).toBe(true);
+  });
+
   it('MailerService no escapa entidades HTML en el subject y valida protocolo de APP_URL', async () => {
     const prevHost = process.env.SMTP_HOST;
     const prevUser = process.env.SMTP_USER;
