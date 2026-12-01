@@ -141,7 +141,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       items.push({
         id: 'calendario',
         label: 'Ir al calendario unificado',
-        hint: 'Actividades, campamentos, eventos y vencimientos (.ics)',
+        hint: 'Actividades, campamentos, eventos y Google Calendar',
         icon: <Calendar className="w-4 h-4 text-brand shrink-0" />,
         onSelect: () => {
           onCerrar();

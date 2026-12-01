@@ -27,6 +27,7 @@ import {
   Bell,
   Tent,
   MapPin,
+  Cake,
   Calendar,
   CalendarPlus,
 } from 'lucide-react';
@@ -46,7 +47,7 @@ import { invalidarAvisosQueries } from '../../hooks/useAvisos';
 import { useMisCampamentos } from '../../hooks/useCampamentos';
 import { marcarAvisoLeido, obtenerBandejaAvisos } from '../../services/avisos.service';
 import { obtenerCalendario } from '../../services/calendario.service';
-import { descargarEventoIcs } from '../../utils/exportadorIcs';
+import { construirUrlGoogleCalendar } from '../../utils/exportadorIcs';
 import { PRIORIDAD_AVISO_CONFIG } from '../../components/avisos/avisosUi';
 import { limpiarCacheApi } from '../../lib/offlineCache';
 import {
@@ -907,6 +908,9 @@ export const InicioPage: React.FC = () => {
               >
                 <div className="min-w-0 space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
+                    {item.origen === 'CUMPLEANOS' && (
+                      <Cake className="w-3.5 h-3.5 text-pink-600 dark:text-pink-400 shrink-0" />
+                    )}
                     <span className="text-[11px] font-extrabold uppercase tracking-wide text-brand">
                       {item.fechaInicioLocal === hoyCalendario
                         ? 'Hoy'
@@ -917,6 +921,9 @@ export const InicioPage: React.FC = () => {
                     </span>
                   </div>
                   <p className="text-sm font-extrabold text-ink truncate">{item.titulo}</p>
+                  {item.origen === 'CUMPLEANOS' && item.descripcion && (
+                    <p className="text-xs text-ink-muted truncate">{item.descripcion}</p>
+                  )}
                   {item.lugar && (
                     <p className="text-xs text-ink-muted inline-flex items-center gap-1 truncate max-w-full">
                       <MapPin className="w-3 h-3 text-brand shrink-0" />
@@ -926,26 +933,24 @@ export const InicioPage: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      descargarEventoIcs({
-                        uid: item.id,
-                        titulo: item.titulo,
-                        descripcion: item.descripcion,
-                        lugar: item.lugar,
-                        fechaInicio: item.todoElDia ? item.fechaInicioLocal : item.fechaInicio,
-                        fechaFin: item.todoElDia ? item.fechaFinLocal : item.fechaFin,
-                        todoElDia: item.todoElDia,
-                      });
-                      mostrarToast('Evento descargado en formato .ics.');
-                    }}
-                    title="Agregar a tu calendario (.ics)"
-                    className="s-btn-sec min-h-[36px] px-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                  <a
+                    href={construirUrlGoogleCalendar({
+                      uid: item.id,
+                      titulo: item.titulo,
+                      descripcion: item.descripcion,
+                      lugar: item.lugar,
+                      fechaInicio: item.todoElDia ? item.fechaInicioLocal : item.fechaInicio,
+                      fechaFin: item.todoElDia ? item.fechaFinLocal : item.fechaFin,
+                      todoElDia: item.todoElDia,
+                    })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Agendar en Google Calendar"
+                    className="s-btn-sec min-h-[36px] px-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1"
                   >
                     <CalendarPlus className="w-3.5 h-3.5 text-brand" />
-                    <span className="hidden sm:inline">.ics</span>
-                  </button>
+                    <span className="hidden sm:inline">Google</span>
+                  </a>
                   {item.rutaInterna && (
                     <Link
                       to={item.rutaInterna}

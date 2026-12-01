@@ -6,7 +6,24 @@ export type OrigenCalendario =
   | 'CAMPAMENTO'
   | 'CAMPAMENTO_LIMITE'
   | 'EVENTO'
+  | 'VENCIMIENTO_CUOTA'
+  | 'CUMPLEANOS';
+
+export type CategoriaFeedCalendario =
+  | 'ACTIVIDAD'
+  | 'CAMPAMENTO'
+  | 'EVENTO'
+  | 'CUMPLEANOS'
   | 'VENCIMIENTO_CUOTA';
+
+export type AlcanceCumpleanosCalendario = 'NADIE' | 'PROPIO' | 'UNIDAD' | 'GLOBAL';
+
+export interface ConfiguracionCalendario {
+  alcanceCumpleanosProtagonistas: AlcanceCumpleanosCalendario;
+  alcanceCumpleanosEducadores: AlcanceCumpleanosCalendario;
+  alcanceCumpleanosGlobales: AlcanceCumpleanosCalendario;
+  mostrarEdadAProtagonistas: boolean;
+}
 
 export type TipoActividadCalendario =
   | 'REUNION_ESPECIAL'
@@ -48,6 +65,10 @@ export interface EstadoSuscripcionCalendario {
   url: string | null;
   urlWebcal: string | null;
   urlGoogleCalendar: string | null;
+  categorias: CategoriaFeedCalendario[];
+  puedeVerCumpleanos: boolean;
+  puedeVerEventos: boolean;
+  puedeVerVencimientos: boolean;
 }
 
 export interface PayloadActividadCalendario {
@@ -75,6 +96,7 @@ export async function obtenerCalendario(params: {
   hasta: string;
   unidadId?: number;
   incluirVencimientos?: boolean;
+  incluirCumpleanos?: boolean;
 }): Promise<RespuestaCalendario> {
   const res = await api.get<RespuestaCalendario>('/calendario', { params });
   return res.data;
@@ -98,16 +120,35 @@ export async function eliminarActividadCalendario(id: number) {
   return res.data;
 }
 
+export async function obtenerConfiguracionCalendario(): Promise<ConfiguracionCalendario> {
+  const res = await api.get<ConfiguracionCalendario>('/calendario/configuracion');
+  return res.data;
+}
+
+export async function actualizarConfiguracionCalendario(
+  payload: Partial<ConfiguracionCalendario>,
+): Promise<ConfiguracionCalendario> {
+  const res = await api.patch<ConfiguracionCalendario>('/calendario/configuracion', payload);
+  return res.data;
+}
+
 export async function obtenerSuscripcionCalendario(): Promise<EstadoSuscripcionCalendario> {
   const res = await api.get<EstadoSuscripcionCalendario>('/calendario/suscripcion');
   return res.data;
 }
 
 export async function activarSuscripcionCalendario(
-  regenerar = false,
+  opts: { regenerar?: boolean; categorias?: CategoriaFeedCalendario[] } = {},
 ): Promise<EstadoSuscripcionCalendario> {
-  const res = await api.post<EstadoSuscripcionCalendario>('/calendario/suscripcion', {
-    regenerar,
+  const res = await api.post<EstadoSuscripcionCalendario>('/calendario/suscripcion', opts);
+  return res.data;
+}
+
+export async function actualizarSuscripcionCalendario(
+  categorias: CategoriaFeedCalendario[],
+): Promise<EstadoSuscripcionCalendario> {
+  const res = await api.patch<EstadoSuscripcionCalendario>('/calendario/suscripcion', {
+    categorias,
   });
   return res.data;
 }
@@ -120,4 +161,6 @@ export async function revocarSuscripcionCalendario(): Promise<EstadoSuscripcionC
 export function invalidarCalendarioQueries(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: ['calendario'] });
   void queryClient.invalidateQueries({ queryKey: ['inicio-calendario'] });
+  void queryClient.invalidateQueries({ queryKey: ['calendario-configuracion'] });
+  void queryClient.invalidateQueries({ queryKey: ['calendario-suscripcion'] });
 }

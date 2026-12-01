@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Cake,
   Calendar,
   Check,
   Copy,
+  CreditCard,
   Download,
   ExternalLink,
   Info,
@@ -11,6 +13,8 @@ import {
   Loader2,
   RefreshCw,
   ShieldAlert,
+  Tent,
+  Ticket,
   Trash2,
 } from 'lucide-react';
 import { Drawer } from '../../components/ui';
@@ -18,8 +22,10 @@ import { useConfirmar } from '../../hooks/useConfirmar';
 import { traducirErrorAmigable } from '../../lib/formatters';
 import {
   activarSuscripcionCalendario,
+  actualizarSuscripcionCalendario,
   obtenerSuscripcionCalendario,
   revocarSuscripcionCalendario,
+  type CategoriaFeedCalendario,
 } from '../../services/calendario.service';
 import { useOfflineStore } from '../../store/offlineStore';
 import { useToastStore } from '../../store/toastStore';
@@ -30,6 +36,44 @@ export interface ModalConectarCalendarioProps {
   onDescargarMesIcs: () => void;
   tieneItemsMes: boolean;
 }
+
+const OPCIONES_CATEGORIAS: readonly {
+  id: CategoriaFeedCalendario;
+  label: string;
+  detalle: string;
+  icon: React.ReactNode;
+}[] = [
+  {
+    id: 'ACTIVIDAD',
+    label: 'Actividades del grupo y rama',
+    detalle: 'Reuniones especiales, salidas, ceremonias y reuniones de familias',
+    icon: <Calendar className="w-4 h-4 text-brand shrink-0" />,
+  },
+  {
+    id: 'CAMPAMENTO',
+    label: 'Campamentos y fechas límite',
+    detalle: 'Fechas de campamentos publicados y plazo de confirmación',
+    icon: <Tent className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />,
+  },
+  {
+    id: 'EVENTO',
+    label: 'Eventos económicos',
+    detalle: 'Jornadas de recaudación, ferias y entregas',
+    icon: <Ticket className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0" />,
+  },
+  {
+    id: 'CUMPLEANOS',
+    label: 'Cumpleaños',
+    detalle: 'Cumpleaños visibles según el alcance configurado para tu rol',
+    icon: <Cake className="w-4 h-4 text-pink-600 dark:text-pink-400 shrink-0" />,
+  },
+  {
+    id: 'VENCIMIENTO_CUOTA',
+    label: 'Vencimientos de cuotas',
+    detalle: 'Fechas de vencimiento de cuotas (opcional)',
+    icon: <CreditCard className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />,
+  },
+];
 
 export const ModalConectarCalendario: React.FC<ModalConectarCalendarioProps> = ({
   abierto,
@@ -42,8 +86,13 @@ export const ModalConectarCalendario: React.FC<ModalConectarCalendarioProps> = (
   const mostrarToast = useToastStore((s) => s.mostrarToast);
   const { pedir: pedirConfirmacion, dialogo: dialogoConfirmacion } = useConfirmar();
 
-  const [procesando, setProcesando] = useState<'activar' | 'regenerar' | 'revocar' | null>(null);
+  const [procesando, setProcesando] = useState<'activar' | 'regenerar' | 'revocar' | 'filtros' | null>(null);
   const [copiado, setCopiado] = useState(false);
+  const [categoriasLocales, setCategoriasLocales] = useState<CategoriaFeedCalendario[]>([
+    'ACTIVIDAD',
+    'CAMPAMENTO',
+    'EVENTO',
+  ]);
 
   const suscripcionQuery = useQuery({
     queryKey: ['calendario-suscripcion'],
@@ -54,6 +103,52 @@ export const ModalConectarCalendario: React.FC<ModalConectarCalendarioProps> = (
 
   const data = suscripcionQuery.data;
 
+  useEffect(() => {
+    if (data?.categorias) {
+      setCategoriasLocales(data.categorias);
+    }
+  }, [data?.categorias]);
+
+  const opcionesVisibles = OPCIONES_CATEGORIAS.filter((op) => {
+    if (op.id === 'CUMPLEANOS' && data && !data.puedeVerCumpleanos) return false;
+    if (op.id === 'EVENTO' && data && !data.puedeVerEventos) return false;
+    if (op.id === 'VENCIMIENTO_CUOTA' && data && !data.puedeVerVencimientos) return false;
+    return true;
+  });
+
+  const handleToggleCategoria = async (cat: CategoriaFeedCalendario) => {
+    const yaEsta = categoriasLocales.includes(cat);
+    const siguientes = yaEsta
+      ? categoriasLocales.filter((c) => c !== cat)
+      : [...categoriasLocales, cat];
+
+    if (siguientes.length === 0) {
+      mostrarToast('Dejá al menos un tipo de evento seleccionado.', 'advertencia');
+      return;
+    }
+
+    setCategoriasLocales(siguientes);
+
+    if (!data?.activo) return;
+    if (!isOnline) {
+      mostrarToast('Sin conexión. Conectate para actualizar las preferencias.', 'advertencia');
+      setCategoriasLocales(data.categorias);
+      return;
+    }
+
+    setProcesando('filtros');
+    try {
+      const actualizada = await actualizarSuscripcionCalendario(siguientes);
+      queryClient.setQueryData(['calendario-suscripcion'], actualizada);
+      mostrarToast('Preferencias actualizadas (tu enlace sigue siendo el mismo).');
+    } catch (err) {
+      setCategoriasLocales(data.categorias);
+      mostrarToast(traducirErrorAmigable(err, 'No se pudieron guardar las preferencias.'), 'error');
+    } finally {
+      setProcesando(null);
+    }
+  };
+
   const handleActivar = async (regenerar: boolean) => {
     if (!isOnline) {
       mostrarToast('Sin conexión. Conectate para gestionar tu suscripción.', 'advertencia');
@@ -61,7 +156,10 @@ export const ModalConectarCalendario: React.FC<ModalConectarCalendarioProps> = (
     }
     setProcesando(regenerar ? 'regenerar' : 'activar');
     try {
-      const nueva = await activarSuscripcionCalendario(regenerar);
+      const nueva = await activarSuscripcionCalendario({
+        regenerar,
+        categorias: categoriasLocales,
+      });
       queryClient.setQueryData(['calendario-suscripcion'], nueva);
       mostrarToast(
         regenerar
@@ -128,6 +226,45 @@ export const ModalConectarCalendario: React.FC<ModalConectarCalendarioProps> = (
     }
   };
 
+  const bloqueSelectorCategorias = (
+    <div className="s-panel rounded-xl p-3.5 space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-extrabold text-ink">
+          ¿Qué eventos querés sincronizar?
+        </span>
+        {procesando === 'filtros' && <Loader2 className="w-3.5 h-3.5 animate-spin text-brand" />}
+      </div>
+      <div className="space-y-2">
+        {opcionesVisibles.map((op) => {
+          const marcado = categoriasLocales.includes(op.id);
+          return (
+            <label
+              key={op.id}
+              className={`flex items-start gap-2.5 p-2 rounded-xl border transition cursor-pointer ${
+                marcado
+                  ? 'bg-surface border-brand/35'
+                  : 'bg-paper/60 border-rule hover:bg-surface/80'
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={marcado}
+                disabled={procesando !== null}
+                onChange={() => void handleToggleCategoria(op.id)}
+                className="mt-0.5 w-4 h-4 rounded accent-brand shrink-0 cursor-pointer"
+              />
+              <span className="mt-0.5 shrink-0">{op.icon}</span>
+              <span className="min-w-0">
+                <span className="block text-xs font-bold text-ink">{op.label}</span>
+                <span className="block text-[11px] text-ink-muted leading-snug">{op.detalle}</span>
+              </span>
+            </label>
+          );
+        })}
+      </div>
+    </div>
+  );
+
   return (
     <>
       {dialogoConfirmacion}
@@ -135,7 +272,7 @@ export const ModalConectarCalendario: React.FC<ModalConectarCalendarioProps> = (
         abierto={abierto}
         onCerrar={onCerrar}
         titulo="Conectar con Google Calendar"
-        subtitulo="Sincronizá automáticamente actividades, campamentos y eventos"
+        subtitulo="Elegí qué eventos sincronizar con tu calendario personal"
         footer={
           <div className="flex flex-wrap items-center justify-between gap-2">
             <button
@@ -180,8 +317,8 @@ export const ModalConectarCalendario: React.FC<ModalConectarCalendarioProps> = (
               </button>
             </div>
           ) : !data?.activo ? (
-            <div className="s-panel rounded-2xl p-5 space-y-4">
-              <div className="flex items-start gap-3">
+            <div className="space-y-4">
+              <div className="s-panel rounded-2xl p-4 flex items-start gap-3">
                 <div className="w-10 h-10 rounded-xl bg-brand/12 text-brand flex items-center justify-center shrink-0">
                   <Calendar className="w-5 h-5" />
                 </div>
@@ -190,13 +327,14 @@ export const ModalConectarCalendario: React.FC<ModalConectarCalendarioProps> = (
                     Recibí el calendario scout en tu celular
                   </h3>
                   <p className="text-xs text-ink-muted leading-relaxed">
-                    Activá tu enlace personal de suscripción para conectar el calendario de tu rama y
-                    del grupo con <strong>Google Calendar</strong>, <strong>Apple Calendar</strong> o{' '}
-                    <strong>Outlook</strong>. Cuando los educadores sumen campamentos o actividades,
-                    se sincronizarán automáticamente.
+                    Elegí abajo qué categorías querés sincronizar y activá tu enlace personal para{' '}
+                    <strong>Google Calendar</strong>, <strong>Apple Calendar</strong> u{' '}
+                    <strong>Outlook</strong>.
                   </p>
                 </div>
               </div>
+
+              {bloqueSelectorCategorias}
 
               <button
                 type="button"
@@ -214,6 +352,9 @@ export const ModalConectarCalendario: React.FC<ModalConectarCalendarioProps> = (
             </div>
           ) : (
             <div className="space-y-4">
+              {/* Selector vivo de categorías (no cambia la URL) */}
+              {bloqueSelectorCategorias}
+
               {/* Botones directos de suscripción */}
               <div className="space-y-2.5">
                 {data.urlGoogleCalendar && (
@@ -240,7 +381,7 @@ export const ModalConectarCalendario: React.FC<ModalConectarCalendarioProps> = (
                 )}
               </div>
 
-              {/* URL copiable para carga manual (útil desde celular o Google Calendar web) */}
+              {/* URL copiable para carga manual */}
               {data.url && (
                 <div className="s-panel rounded-xl p-3.5 space-y-2">
                   <label
@@ -285,16 +426,16 @@ export const ModalConectarCalendario: React.FC<ModalConectarCalendarioProps> = (
                   <Info className="w-4 h-4 text-brand shrink-0 mt-0.5" />
                   <p className="leading-relaxed">
                     Google Calendar actualiza los calendarios suscriptos automáticamente cada{' '}
-                    <strong>12 a 24 horas</strong>. Si querés agendar un campamento o actividad{' '}
-                    <strong>al instante</strong>, usá el botón <strong>Google Calendar</strong>{' '}
-                    dentro de cada evento.
+                    <strong>12 a 24 horas</strong>. Si cambiás las categorías arriba, se actualiza
+                    solo sin volver a suscribir. Para agendar un evento <strong>al instante</strong>,
+                    usá el botón <strong>Google Calendar</strong> dentro de cada evento.
                   </p>
                 </div>
                 <div className="flex items-start gap-2">
                   <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                   <p className="leading-relaxed">
-                    Este enlace es personal y no incluye datos de cuotas. Si lo compartiste por
-                    error, podés regenerarlo o desactivarlo en cualquier momento.
+                    Este enlace es personal. Si lo compartiste por error, podés regenerarlo o
+                    desactivarlo en cualquier momento.
                   </p>
                 </div>
               </div>

@@ -3,13 +3,13 @@ import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRight,
+  Cake,
   Calendar,
   CalendarPlus,
   ChevronLeft,
   ChevronRight,
   Clock,
   CreditCard,
-  Download,
   ExternalLink,
   LayoutGrid,
   Link2,
@@ -18,6 +18,7 @@ import {
   MapPin,
   Pencil,
   Plus,
+  Settings,
   Tent,
   Ticket,
   Trash2,
@@ -48,13 +49,19 @@ import { useToastStore } from '../../store/toastStore';
 import {
   construirUrlGoogleCalendar,
   descargarCalendarioIcs,
-  descargarEventoIcs,
   type EventoIcs,
 } from '../../utils/exportadorIcs';
 import { ModalActividadCalendario } from './ModalActividadCalendario';
 import { ModalConectarCalendario } from './ModalConectarCalendario';
+import { ModalConfigCalendario } from './ModalConfigCalendario';
 
-type FiltroOrigen = 'TODOS' | 'ACTIVIDAD' | 'CAMPAMENTO' | 'EVENTO' | 'VENCIMIENTO_CUOTA';
+type FiltroOrigen =
+  | 'TODOS'
+  | 'ACTIVIDAD'
+  | 'CAMPAMENTO'
+  | 'EVENTO'
+  | 'CUMPLEANOS'
+  | 'VENCIMIENTO_CUOTA';
 
 const DIAS_SEMANA = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'] as const;
 
@@ -110,6 +117,14 @@ const ORIGEN_UI: Record<
       'bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/30 hover:bg-rose-500/20',
     badgeCls: 's-badge-err',
     icon: <CreditCard className="w-3.5 h-3.5 shrink-0" />,
+  },
+  CUMPLEANOS: {
+    label: 'Cumpleaños',
+    pillCls:
+      'bg-pink-500/12 text-pink-700 dark:text-pink-300 border-pink-500/30 hover:bg-pink-500/20',
+    badgeCls:
+      'bg-pink-500/12 text-pink-700 dark:text-pink-300 border border-pink-500/30',
+    icon: <Cake className="w-3.5 h-3.5 shrink-0" />,
   },
 };
 
@@ -195,6 +210,7 @@ function etiquetaDestinoRuta(item: ItemCalendario): string {
     return 'Ir a Campamentos';
   }
   if (item.origen === 'EVENTO') return 'Ver evento';
+  if (item.origen === 'CUMPLEANOS') return 'Ver expediente';
   if (item.rutaInterna === '/mi-espacio?tab=cuotas') return 'Ver mis cuotas';
   if (item.rutaInterna === '/tesoreria') return 'Ir a Tesorería';
   return 'Ver detalle';
@@ -220,6 +236,7 @@ export const CalendarioPage: React.FC = () => {
   const [itemSeleccionado, setItemSeleccionado] = useState<ItemCalendario | null>(null);
   const [modalAbierto, setModalAbierto] = useState(false);
   const [modalConectarAbierto, setModalConectarAbierto] = useState(false);
+  const [modalConfigAbierto, setModalConfigAbierto] = useState(false);
   const [actividadAEditar, setActividadAEditar] = useState<ItemCalendario | null>(null);
   const [fechaPreseleccionada, setFechaPreseleccionada] = useState<string | null>(null);
   const [eliminandoId, setEliminandoId] = useState<number | null>(null);
@@ -358,6 +375,7 @@ export const CalendarioPage: React.FC = () => {
     { id: 'ACTIVIDAD', label: 'Actividades' },
     { id: 'CAMPAMENTO', label: 'Campamentos' },
     { id: 'EVENTO', label: 'Eventos' },
+    { id: 'CUMPLEANOS', label: 'Cumpleaños' },
     { id: 'VENCIMIENTO_CUOTA', label: 'Vencimientos' },
   ];
 
@@ -372,11 +390,23 @@ export const CalendarioPage: React.FC = () => {
             Calendario
           </h1>
           <p className="text-sm text-ink-muted mt-0.5">
-            Actividades, campamentos, eventos y vencimientos en un solo lugar.
+            Actividades, campamentos, eventos, cumpleaños y vencimientos en un solo lugar.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {caps.canCreateGlobalCalendario && (
+            <button
+              type="button"
+              onClick={() => setModalConfigAbierto(true)}
+              className="s-btn-sec min-h-[44px] px-3 rounded-xl text-[13px] sm:text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              title="Configurar alcance de cumpleaños en el calendario"
+            >
+              <Settings className="w-4 h-4 text-brand shrink-0" />
+              <span className="hidden sm:inline">Cumpleaños</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setModalConectarAbierto(true)}
@@ -724,18 +754,6 @@ export const CalendarioPage: React.FC = () => {
               </div>
 
               <div className="flex flex-wrap items-center gap-2 ml-auto">
-                <button
-                  type="button"
-                  onClick={() => {
-                    descargarEventoIcs(aEventoIcs(itemSeleccionado));
-                    mostrarToast('Archivo .ics descargado para tu calendario.');
-                  }}
-                  title="Descargar archivo .ics para Apple Calendar / Outlook"
-                  className="s-btn-sec min-h-[42px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5 text-brand" />
-                  <span>.ics</span>
-                </button>
                 <a
                   href={construirUrlGoogleCalendar(aEventoIcs(itemSeleccionado))}
                   target="_blank"
@@ -823,6 +841,14 @@ export const CalendarioPage: React.FC = () => {
         onDescargarMesIcs={handleExportarMesIcs}
         tieneItemsMes={itemsFiltrados.length > 0}
       />
+
+      {/* Drawer de configuración global de visibilidad de cumpleaños */}
+      {caps.canCreateGlobalCalendario && (
+        <ModalConfigCalendario
+          abierto={modalConfigAbierto}
+          onCerrar={() => setModalConfigAbierto(false)}
+        />
+      )}
     </div>
   );
 };

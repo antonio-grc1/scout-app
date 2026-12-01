@@ -1,4 +1,8 @@
-import { DestinatarioAvisoTipo, TipoActividadCalendario } from '@prisma/client';
+import {
+  AlcanceCumpleanosCalendario,
+  DestinatarioAvisoTipo,
+  TipoActividadCalendario,
+} from '@prisma/client';
 import { z } from 'zod';
 import { queryBooleanOptionalSchema } from '../common/utils/plantillas.util.js';
 
@@ -20,11 +24,21 @@ export const DESTINATARIOS_CALENDARIO = [
   DestinatarioAvisoTipo.EDUCADORES,
 ] as const;
 
+export const CATEGORIAS_FEED_CALENDARIO = [
+  'ACTIVIDAD',
+  'CAMPAMENTO',
+  'EVENTO',
+  'CUMPLEANOS',
+  'VENCIMIENTO_CUOTA',
+] as const;
+export type CategoriaFeedCalendario = (typeof CATEGORIAS_FEED_CALENDARIO)[number];
+
 export const ConsultarCalendarioSchema = z.object({
   desde: fechaIso.optional(),
   hasta: fechaIso.optional(),
   unidadId: z.coerce.number().int().positive().optional(),
   incluirVencimientos: queryBooleanOptionalSchema,
+  incluirCumpleanos: queryBooleanOptionalSchema,
 });
 export type ConsultarCalendarioDto = z.infer<typeof ConsultarCalendarioSchema>;
 
@@ -50,6 +64,36 @@ export type EditarActividadCalendarioDto = z.infer<typeof EditarActividadCalenda
 export const ActivarSuscripcionCalendarioSchema = z
   .object({
     regenerar: z.boolean().optional(),
+    categorias: z
+      .array(z.enum(CATEGORIAS_FEED_CALENDARIO))
+      .min(1, 'Elegí al menos un tipo de evento para sincronizar')
+      .max(CATEGORIAS_FEED_CALENDARIO.length)
+      .optional(),
   })
   .strict();
 export type ActivarSuscripcionCalendarioDto = z.infer<typeof ActivarSuscripcionCalendarioSchema>;
+
+export const ActualizarSuscripcionCalendarioSchema = z
+  .object({
+    categorias: z
+      .array(z.enum(CATEGORIAS_FEED_CALENDARIO))
+      .min(1, 'Elegí al menos un tipo de evento para sincronizar')
+      .max(CATEGORIAS_FEED_CALENDARIO.length),
+  })
+  .strict();
+export type ActualizarSuscripcionCalendarioDto = z.infer<
+  typeof ActualizarSuscripcionCalendarioSchema
+>;
+
+export const ActualizarConfiguracionCalendarioSchema = z
+  .object({
+    alcanceCumpleanosProtagonistas: z.nativeEnum(AlcanceCumpleanosCalendario),
+    alcanceCumpleanosEducadores: z.nativeEnum(AlcanceCumpleanosCalendario),
+    alcanceCumpleanosGlobales: z.nativeEnum(AlcanceCumpleanosCalendario),
+    mostrarEdadAProtagonistas: z.boolean(),
+  })
+  .partial()
+  .strict();
+export type ActualizarConfiguracionCalendarioDto = z.infer<
+  typeof ActualizarConfiguracionCalendarioSchema
+>;

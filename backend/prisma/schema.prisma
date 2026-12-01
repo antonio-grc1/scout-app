@@ -125,7 +125,9 @@ model Usuario {
   recuperoTokenHash   String?             @unique @map("recupero_token_hash") @db.VarChar(64)
   recuperoExpiraEn    DateTime?           @map("recupero_expira_en")
   /// Token secreto revocable para suscripción iCal (Google Calendar / Apple Calendar / Outlook).
-  calendarioFeedToken String?             @unique @map("calendario_feed_token") @db.VarChar(80)
+  calendarioFeedToken   String?             @unique @map("calendario_feed_token") @db.VarChar(80)
+  /// Categorías elegidas por el usuario para incluir en su suscripción de calendario externo.
+  calendarioFeedOrigenes Json?              @map("calendario_feed_origenes")
   activo              Boolean             @default(true)
   saldoAFavor         Decimal             @default(0.00) @map("saldo_a_favor") @db.Decimal(12, 2)
   createdAt           DateTime            @default(now()) @map("created_at")
@@ -980,6 +982,25 @@ enum TipoActividadCalendario {
   CEREMONIA
   REUNION_FAMILIAS
   OTRO
+}
+
+enum AlcanceCumpleanosCalendario {
+  NADIE
+  PROPIO
+  UNIDAD
+  GLOBAL
+}
+
+/// Configuración única (id = 1) de visibilidad de cumpleaños en el calendario según alcance del rol.
+model ConfiguracionCalendario {
+  id                             Int                         @id @default(1)
+  alcanceCumpleanosProtagonistas AlcanceCumpleanosCalendario @default(UNIDAD) @map("alcance_cumpleanos_protagonistas")
+  alcanceCumpleanosEducadores    AlcanceCumpleanosCalendario @default(UNIDAD) @map("alcance_cumpleanos_educadores")
+  alcanceCumpleanosGlobales      AlcanceCumpleanosCalendario @default(GLOBAL) @map("alcance_cumpleanos_globales")
+  mostrarEdadAProtagonistas      Boolean                     @default(false) @map("mostrar_edad_a_protagonistas")
+  updatedAt                      DateTime                    @updatedAt @map("updated_at")
+
+  @@map("configuracion_calendario")
 }
 
 model ActividadCalendario {
