@@ -69,6 +69,12 @@ interface CuentaSimple {
   saldoActual: number;
 }
 
+/** UUID para la clave de idempotencia. `randomUUID` exige https; en http (p. ej. la IP local) se arma a mano. */
+function generarClaveOperacion(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 export const ModalCobrarDeuda: React.FC<Props> = ({
   abierto,
   onOcupadoChange,
@@ -102,6 +108,12 @@ export const ModalCobrarDeuda: React.FC<Props> = ({
   }, [procesando, onOcupadoChange]);
   const [errorCuentas, setErrorCuentas] = useState<string | null>(null);
   const enviandoRef = useRef(false);
+  // Una clave por cobro: si la respuesta no llega (timeout, señal) y se vuelve a confirmar, el
+  // servidor reconoce la clave y devuelve el pago ya registrado en vez de cobrar dos veces.
+  const claveIdempotenciaRef = useRef(generarClaveOperacion());
+  useEffect(() => {
+    claveIdempotenciaRef.current = generarClaveOperacion();
+  }, [miembro.id]);
 
   const { backdropProps, contentProps } = useModalOverlay({
     abierto: !embedded && abierto,
@@ -344,17 +356,33 @@ export const ModalCobrarDeuda: React.FC<Props> = ({
     enviandoRef.current = true;
     setProcesando(true);
     try {
-      const res = await api.post('/tesoreria/pagos', {
-        usuarioId: miembro.id,
-        montoTotal: montoEfectivoFinal,
-        metodoPago,
-        cuentaId: puedeSeleccionarCuenta && cuentaId ? Number(cuentaId) : undefined,
-        usarSaldoAFavor: saldoAFavorAUsar > 0,
-        montoSaldoAFavor: saldoAFavorAUsar,
-        referenciaComprobante: referenciaComprobante.trim() || undefined,
-        observaciones: observaciones.trim() || undefined,
-        imputaciones: itemsAImputar,
-      });
+      const res = await api.post(
+        '/tesoreria/pagos',
+        {
+          usuarioId: miembro.id,
+          montoTotal: montoEfectivoFinal,
+          metodoPago,
+          cuentaId: puedeSeleccionarCuenta && cuentaId ? Number(cuentaId) : undefined,
+          usarSaldoAFavor: saldoAFavorAUsar > 0,
+          montoSaldoAFavor: saldoAFavorAUsar,
+          referenciaComprobante: referenciaComprobante.trim() || undefined,
+          observaciones: observaciones.trim() || undefined,
+          imputaciones: itemsAImputar,
+          claveIdempotencia: claveIdempotenciaRef.current,
+        },
+        { timeout: 30000 },
+      );
+      claveIdempotenciaRef.current = generarClaveOperacion();
+      const pagoId = typeof res.data?.id === 'number' ? res.data.id : undefined;
+
+      if (res.data?.repetido) {
+        onPagoExitoso(
+          `Este cobro ya se había registrado (${formatearMoneda(Number(res.data.montoTotal ?? 0))}); no se duplicó.`,
+          pagoId,
+        );
+        onCerrar();
+        return;
+      }
 
       const excedente = Number(res.data?.excedenteAcreditado ?? 0);
       const saldoUsado = Number(res.data?.saldoAFavorAplicado ?? 0);
@@ -372,11 +400,17 @@ export const ModalCobrarDeuda: React.FC<Props> = ({
 
       onPagoExitoso(
         partes.length > 0 ? partes.join(' • ') + '.' : 'Operación registrada.',
-        typeof res.data?.id === 'number' ? res.data.id : undefined,
+        pagoId,
       );
       onCerrar();
     } catch (err: any) {
-      setError(traducirErrorAmigable(err, 'No se pudo registrar el pago.'));
+      // Se envió pero no llegó respuesta: puede haberse registrado. Reintentar es seguro (misma clave).
+      const sinRespuesta = Boolean(err?.request) && !err?.response && !err?.__isOfflineFastFail;
+      setError(
+        sinRespuesta
+          ? 'No llegó la respuesta del servidor y no sabemos si el cobro se registró. Podés volver a confirmar: si ya estaba registrado, no se cobra dos veces.'
+          : traducirErrorAmigable(err, 'No se pudo registrar el pago.'),
+      );
     } finally {
       enviandoRef.current = false;
       setProcesando(false);

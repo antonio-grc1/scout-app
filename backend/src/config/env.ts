@@ -12,6 +12,11 @@ const EnvSchema = z.object({
   JWT_SECRET: z.string().min(32, 'JWT_SECRET debe tener al menos 32 caracteres'),
   JWT_EXPIRES_IN: z.string().min(1).default('8h'),
   QR_HMAC_SECRET: z.string().min(32, 'QR_HMAC_SECRET debe tener al menos 32 caracteres'),
+  /** Cifra secretos guardados en BD (clave SMTP/Brevo). Opcional: sin ella se usa JWT_SECRET, como antes. */
+  ENCRYPTION_KEY: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().min(32, 'ENCRYPTION_KEY debe tener al menos 32 caracteres').optional(),
+  ),
   PORT: z.coerce.number().int().positive().default(3000),
   CORS_ORIGIN: z.string().optional(),
   APP_URL: z.preprocess(

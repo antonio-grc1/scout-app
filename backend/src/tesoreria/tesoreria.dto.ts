@@ -171,6 +171,8 @@ export const RegistrarPagoSchema = z
     referenciaComprobante: z.string().trim().max(100).optional(),
     observaciones: z.string().trim().max(500).optional(),
     imputaciones: z.array(ImputacionItemSchema).default([]),
+    /** Una por intento de cobro (la genera el navegador): reintentar con la misma no duplica el pago. */
+    claveIdempotencia: z.string().trim().min(16).max(64).regex(/^[A-Za-z0-9-]+$/).optional(),
   })
   .refine(
     (data) => {

@@ -345,6 +345,8 @@ model Pago {
   registradoPorUsuarioId Int              @map("registrado_por_usuario_id")
   usuarioId              Int?             @map("usuario_id")
   observaciones          String?          @db.Text
+  /// Clave que manda el navegador por cada intento de cobro: si reintenta (p. ej. tras un timeout), no se duplica.
+  claveIdempotencia      String?          @unique @map("clave_idempotencia") @db.VarChar(64)
 
   registradoPor          Usuario          @relation("PagosRegistrados", fields: [registradoPorUsuarioId], references: [id])
   usuario                Usuario?               @relation("PagosTitular", fields: [usuarioId], references: [id])

@@ -101,8 +101,17 @@ function validarHttpUrl(rawUrl?: string | null): string {
   return 'http://localhost:5173';
 }
 
+/**
+ * Clave para cifrar secretos en BD. Con ENCRYPTION_KEY, rotar JWT_SECRET ya no rompe el correo;
+ * sin ella se mantiene la clave derivada de JWT_SECRET de siempre.
+ */
 function derivarClaveCifrado(): Buffer {
-  return crypto.createHash('sha256').update(env.JWT_SECRET).digest();
+  return crypto.createHash('sha256').update(env.ENCRYPTION_KEY ?? env.JWT_SECRET).digest();
+}
+
+/** Clave anterior (derivada de JWT_SECRET), para leer lo cifrado antes de configurar ENCRYPTION_KEY. */
+function derivarClaveCifradoAnterior(): Buffer | null {
+  return env.ENCRYPTION_KEY ? crypto.createHash('sha256').update(env.JWT_SECRET).digest() : null;
 }
 
 function cifrarSecreto(plain: string): string {
@@ -113,7 +122,18 @@ function cifrarSecreto(plain: string): string {
   return `${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`;
 }
 
-function descifrarSecreto(payload?: string | null): string | undefined {
+/** Descifra con la clave actual y, si falla, con la anterior (indica cuál sirvió para poder migrarlo). */
+function descifrarSecretoConMigracion(
+  payload?: string | null,
+): { valor?: string; conClaveAnterior: boolean } {
+  const valor = descifrarSecreto(payload, derivarClaveCifrado());
+  if (valor !== undefined) return { valor, conClaveAnterior: false };
+  const anterior = derivarClaveCifradoAnterior();
+  const valorAnterior = anterior ? descifrarSecreto(payload, anterior) : undefined;
+  return { valor: valorAnterior, conClaveAnterior: valorAnterior !== undefined };
+}
+
+function descifrarSecreto(payload: string | null | undefined, clave: Buffer): string | undefined {
   if (!payload) return undefined;
   const parts = payload.split(':');
   if (parts.length !== 3) return undefined;
@@ -121,7 +141,7 @@ function descifrarSecreto(payload?: string | null): string | undefined {
     const [ivHex, tagHex, dataHex] = parts;
     const decipher = crypto.createDecipheriv(
       'aes-256-gcm',
-      derivarClaveCifrado(),
+      clave,
       Buffer.from(ivHex, 'hex'),
     );
     decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
@@ -205,7 +225,13 @@ export class MailerService {
 
       const dbHost = db.host?.trim() || undefined;
       const dbUser = db.user?.trim() || undefined;
-      const dbPass = descifrarSecreto(db.passEncrypted);
+      const { valor: dbPass, conClaveAnterior } = descifrarSecretoConMigracion(db.passEncrypted);
+      if (dbPass && conClaveAnterior) {
+        // Se configuró ENCRYPTION_KEY: se re-cifra una sola vez para no depender más de JWT_SECRET.
+        await this.prisma.configuracionCorreo
+          .update({ where: { id: 1 }, data: { passEncrypted: cifrarSecreto(dbPass) } })
+          .catch(() => undefined);
+      }
       const dbFrom = db.from?.trim() || undefined;
       const dbAppUrl = db.appUrl?.trim() ? validarHttpUrl(db.appUrl) : fallbackEnv.appUrl;
 

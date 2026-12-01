@@ -2284,7 +2284,42 @@ export class TesoreriaCuotasService {
   // 6. REGISTRO UNIFICADO, EDICIÓN Y REVERSIÓN DE PAGOS + SALDO A FAVOR
   // ===========================================================================
 
+  /**
+   * Registra un cobro. Si trae `claveIdempotencia` y ya hay un pago con esa clave (el navegador
+   * reintentó, p. ej. tras un timeout, un cobro que sí se había guardado), devuelve ese pago con
+   * `repetido: true` en lugar de registrar otro.
+   */
   async registrarPago(actor: AuthUser, alcance: AlcanceAcceso, dto: RegistrarPagoDto) {
+    const clave = dto.claveIdempotencia;
+    if (clave) {
+      const previo = await this.buscarPagoPorClaveIdempotencia(actor, clave);
+      if (previo) return previo;
+    }
+    try {
+      return await this.registrarPagoNuevo(actor, alcance, dto);
+    } catch (e) {
+      // Dos reintentos simultáneos: el segundo choca con el índice único y se responde con el primero.
+      if (clave && e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        const previo = await this.buscarPagoPorClaveIdempotencia(actor, clave);
+        if (previo) return previo;
+      }
+      throw e;
+    }
+  }
+
+  private async buscarPagoPorClaveIdempotencia(actor: AuthUser, clave: string) {
+    const pago = await this.prisma.pago.findUnique({
+      where: { claveIdempotencia: clave },
+      include: { registradoPor: { select: { id: true, nombre: true, apellido: true } } },
+    });
+    if (!pago) return null;
+    if (pago.registradoPorUsuarioId !== actor.sub) {
+      throw new ConflictException('La clave de la operación ya fue usada por otro usuario');
+    }
+    return { ...pago, repetido: true as const };
+  }
+
+  private async registrarPagoNuevo(actor: AuthUser, alcance: AlcanceAcceso, dto: RegistrarPagoDto) {
     if (alcance.tipo === 'PROPIO') {
       throw new ForbiddenException('No tiene permisos para registrar pagos');
     }
@@ -2496,6 +2531,8 @@ export class TesoreriaCuotasService {
               : 'Imputación de saldo a favor del miembro',
             registradoPorUsuarioId: actor.sub,
             usuarioId: targetUsuarioId,
+            // Este es el pago que se devuelve solo si no entra plata (si entra, la clave va en el de caja).
+            claveIdempotencia: montoTotalCts > 0 ? undefined : dto.claveIdempotencia,
             imputaciones: {
               create: imputacionesSaldo.map((imp) => ({
                 cargoId: imp.cargoId,
@@ -2529,6 +2566,7 @@ export class TesoreriaCuotasService {
                 : dto.observaciones,
             registradoPorUsuarioId: actor.sub,
             usuarioId: targetUsuarioId ?? null,
+            claveIdempotencia: dto.claveIdempotencia,
             imputaciones: {
               create: imputacionesCaja.map((imp) => ({
                 cargoId: imp.cargoId,
