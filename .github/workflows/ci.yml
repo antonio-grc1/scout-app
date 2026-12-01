@@ -45,6 +45,8 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
+      # Algunos tests del backend comparten lógica con el frontend (p. ej. fechas del PDF) e importan sus dependencias.
+      - run: npm ci --prefix ../frontend
       - run: npx prisma generate
       - run: npm run typecheck
       - run: npm run lint

@@ -10,6 +10,14 @@ import { CambiarClaveSchema } from './auth.dto.js';
 import { AuthService } from './auth.service.js';
 import { LoginRateLimitGuard } from './login-rate-limit.guard.js';
 
+/** SMTP de prueba propio: no depender del .env de quien corre los tests (en CI no hay). */
+function stubSmtpDePrueba(): void {
+  vi.stubEnv('SMTP_HOST', process.env.SMTP_HOST || 'smtp.test.local');
+  vi.stubEnv('SMTP_USER', process.env.SMTP_USER || 'usuario@test.local');
+  vi.stubEnv('SMTP_PASS', process.env.SMTP_PASS || 'clave-de-prueba');
+  vi.stubEnv('SMTP_FROM', process.env.SMTP_FROM || 'Grupo <usuario@test.local>');
+}
+
 describe('AuthService - Cambio y Reset de Clave', () => {
   const crearMockPrisma = (usuario: any) => {
     const mock: any = {
@@ -272,15 +280,11 @@ describe('LoginRateLimitGuard (P1-6) y MailerService (P3-1)', () => {
   });
 
   it('MailerService no escapa entidades HTML en el subject y valida protocolo de APP_URL', async () => {
-    const prevHost = process.env.SMTP_HOST;
-    const prevUser = process.env.SMTP_USER;
-    const prevPass = process.env.SMTP_PASS;
-    const prevUrl = process.env.APP_URL;
-
+    stubSmtpDePrueba();
     const sendMail = vi.fn().mockResolvedValue({});
     const mailer = new MailerService();
     (mailer as any).obtenerTransporter = () => ({ sendMail });
-    process.env.APP_URL = 'javascript:alert(1)';
+    vi.stubEnv('APP_URL', 'javascript:alert(1)');
 
     try {
       const ok = await mailer.enviarBienvenidaAlta({
@@ -297,10 +301,7 @@ describe('LoginRateLimitGuard (P1-6) y MailerService (P3-1)', () => {
       expect(sent.html).toContain('href="http://localhost:5173"');
       expect(sent.html).not.toContain('javascript:');
     } finally {
-      process.env.SMTP_HOST = prevHost;
-      process.env.SMTP_USER = prevUser;
-      process.env.SMTP_PASS = prevPass;
-      process.env.APP_URL = prevUrl;
+      vi.unstubAllEnvs();
     }
   });
 
@@ -378,24 +379,29 @@ describe('LoginRateLimitGuard (P1-6) y MailerService (P3-1)', () => {
   });
 
   it('MailerService.enviarNuevaClaveTemporal envía la nueva clave temporal escapando HTML', async () => {
-    const sendMail = vi.fn().mockResolvedValue({});
-    const mailer = new MailerService();
-    (mailer as any).obtenerTransporter = () => ({ sendMail });
+    stubSmtpDePrueba();
+    try {
+      const sendMail = vi.fn().mockResolvedValue({});
+      const mailer = new MailerService();
+      (mailer as any).obtenerTransporter = () => ({ sendMail });
 
-    const ok = await mailer.enviarNuevaClaveTemporal({
-      destinatario: 'scout@test.com',
-      nombre: 'Juan <script>',
-      apellido: 'Pérez',
-      dni: '40111222',
-      claveTemporal: 'Temp#1234',
-    });
+      const ok = await mailer.enviarNuevaClaveTemporal({
+        destinatario: 'scout@test.com',
+        nombre: 'Juan <script>',
+        apellido: 'Pérez',
+        dni: '40111222',
+        claveTemporal: 'Temp#1234',
+      });
 
-    expect(ok).toBe(true);
-    const sent = sendMail.mock.calls[0][0];
-    expect(sent.to).toBe('scout@test.com');
-    expect(sent.html).toContain('Temp#1234');
-    expect(sent.html).toContain('40111222');
-    expect(sent.html).not.toContain('<script>');
+      expect(ok).toBe(true);
+      const sent = sendMail.mock.calls[0][0];
+      expect(sent.to).toBe('scout@test.com');
+      expect(sent.html).toContain('Temp#1234');
+      expect(sent.html).toContain('40111222');
+      expect(sent.html).not.toContain('<script>');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   const actorAdminReset: AuthUser = {
