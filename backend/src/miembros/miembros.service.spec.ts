@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, NotFoundExc
 import { AlcanceRol, TipoUnidad } from '@prisma/client';
 import { describe, expect, it, vi } from 'vitest';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
-import { ActualizarMiPerfilSchema } from './miembros.dto.js';
+import { ActualizarMiPerfilSchema, CrearNotaMiembroSchema } from './miembros.dto.js';
 import { MIEMBRO_SELECT, MiembrosService } from './miembros.service.js';
 
 describe('MiembrosService - Permisos Granulares por Campo', () => {
@@ -1276,6 +1276,202 @@ describe('MiembrosService - Reconstrucción histórica por cicloAnio', () => {
     const argWhere = findFirst.mock.calls[0][0].where;
     expect(JSON.stringify(argWhere)).toContain('2025-01-01');
     expect(JSON.stringify(argWhere)).toContain('2025-12-31');
+  });
+});
+
+describe('MiembrosService - Notas internas del perfil', () => {
+  const actorUnidad: AuthUser = {
+    sub: 88,
+    dni: '88888888',
+    requiereCambioClave: false,
+    asignaciones: [
+      {
+        unidadId: 1,
+        unidadNombre: 'Rama Scout',
+        rol: 'Educador de Rama',
+        alcance: 'UNIDAD',
+        permisos: ['padron.ver', 'padron.editar'],
+      },
+    ],
+  };
+
+  const actorGlobal: AuthUser = {
+    sub: 99,
+    dni: '99999999',
+    requiereCambioClave: false,
+    asignaciones: [
+      {
+        unidadId: 1,
+        unidadNombre: 'Jefatura',
+        rol: 'Jefe de Grupo',
+        alcance: 'GLOBAL',
+        permisos: ['padron.ver', 'padron.editar'],
+      },
+    ],
+  };
+
+  const crearPrismaNotas = () => ({
+    usuario: {
+      findFirst: vi.fn(),
+    },
+    notaMiembro: {
+      findMany: vi.fn(),
+      findFirst: vi.fn(),
+      create: vi.fn(),
+      delete: vi.fn(),
+    },
+  });
+
+  it('MIEMBRO_SELECT no incluye notasRecibidas (evita fugas en mi-perfil y autogestión)', () => {
+    expect('notasRecibidas' in MIEMBRO_SELECT).toBe(false);
+  });
+
+  it('listarNotas rechaza alcance PROPIO incluso sobre el propio usuario', async () => {
+    const prisma = crearPrismaNotas();
+    const service = new MiembrosService(prisma as any);
+
+    await expect(
+      service.listarNotas({ tipo: 'PROPIO', usuarioId: 10 }, 10),
+    ).rejects.toThrow(ForbiddenException);
+    expect(prisma.notaMiembro.findMany).not.toHaveBeenCalled();
+  });
+
+  it('listarNotas devuelve notas ordenadas si el miembro está en alcance UNIDAD', async () => {
+    const prisma = crearPrismaNotas();
+    const notasMock = [
+      {
+        id: 2,
+        usuarioId: 10,
+        autorId: 88,
+        contenido: 'Seguimiento de campamento',
+        createdAt: new Date('2026-12-01T15:00:00.000Z'),
+        updatedAt: new Date('2026-12-01T15:00:00.000Z'),
+        autor: { id: 88, nombre: 'Ana', apellido: 'Gómez' },
+      },
+    ];
+    prisma.usuario.findFirst.mockResolvedValueOnce({ id: 10 });
+    prisma.notaMiembro.findMany.mockResolvedValueOnce(notasMock);
+    const service = new MiembrosService(prisma as any);
+
+    const res = await service.listarNotas({ tipo: 'UNIDAD', unidadIds: [1], usuarioIdPropio: 88 }, 10);
+    expect(res).toEqual(notasMock);
+    expect(prisma.notaMiembro.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { usuarioId: 10 },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      }),
+    );
+  });
+
+  it('listarNotas lanza NotFoundException si el miembro está fuera de alcance', async () => {
+    const prisma = crearPrismaNotas();
+    prisma.usuario.findFirst.mockResolvedValueOnce(null);
+    const service = new MiembrosService(prisma as any);
+
+    await expect(
+      service.listarNotas({ tipo: 'UNIDAD', unidadIds: [1], usuarioIdPropio: 88 }, 999),
+    ).rejects.toThrow(NotFoundException);
+    expect(prisma.notaMiembro.findMany).not.toHaveBeenCalled();
+  });
+
+  it('crearNota rechaza alcance PROPIO', async () => {
+    const prisma = crearPrismaNotas();
+    const service = new MiembrosService(prisma as any);
+
+    await expect(
+      service.crearNota(actorUnidad, { tipo: 'PROPIO', usuarioId: 10 }, 10, { contenido: 'Nota' }),
+    ).rejects.toThrow(ForbiddenException);
+    expect(prisma.notaMiembro.create).not.toHaveBeenCalled();
+  });
+
+  it('crearNota impide que un actor de UNIDAD agregue notas a un usuario GLOBAL', async () => {
+    const prisma = crearPrismaNotas();
+    prisma.usuario.findFirst.mockResolvedValueOnce({
+      id: 99,
+      asignaciones: [{ rol: { alcancePorDefecto: AlcanceRol.GLOBAL } }],
+    });
+    const service = new MiembrosService(prisma as any);
+
+    await expect(
+      service.crearNota(actorUnidad, { tipo: 'UNIDAD', unidadIds: [1], usuarioIdPropio: 88 }, 99, {
+        contenido: 'Nota no permitida',
+      }),
+    ).rejects.toThrow(ForbiddenException);
+    expect(prisma.notaMiembro.create).not.toHaveBeenCalled();
+  });
+
+  it('crearNota guarda la nota asociando usuarioId y autorId del actor', async () => {
+    const prisma = crearPrismaNotas();
+    prisma.usuario.findFirst.mockResolvedValueOnce({
+      id: 10,
+      asignaciones: [{ rol: { alcancePorDefecto: AlcanceRol.PROPIO } }],
+    });
+    const creada = {
+      id: 5,
+      usuarioId: 10,
+      autorId: 88,
+      contenido: 'Habló con la familia por beca',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      autor: { id: 88, nombre: 'Ana', apellido: 'Gómez' },
+    };
+    prisma.notaMiembro.create.mockResolvedValueOnce(creada);
+    const service = new MiembrosService(prisma as any);
+
+    const res = await service.crearNota(
+      actorUnidad,
+      { tipo: 'UNIDAD', unidadIds: [1], usuarioIdPropio: 88 },
+      10,
+      { contenido: 'Habló con la familia por beca' },
+    );
+    expect(res).toEqual(creada);
+    expect(prisma.notaMiembro.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          usuarioId: 10,
+          autorId: 88,
+          contenido: 'Habló con la familia por beca',
+        },
+      }),
+    );
+  });
+
+  it('eliminarNota lanza NotFoundException si la nota no pertenece al miembro indicado', async () => {
+    const prisma = crearPrismaNotas();
+    prisma.usuario.findFirst.mockResolvedValueOnce({
+      id: 10,
+      asignaciones: [{ rol: { alcancePorDefecto: AlcanceRol.PROPIO } }],
+    });
+    prisma.notaMiembro.findFirst.mockResolvedValueOnce(null);
+    const service = new MiembrosService(prisma as any);
+
+    await expect(
+      service.eliminarNota(actorGlobal, { tipo: 'GLOBAL' }, 10, 777),
+    ).rejects.toThrow(NotFoundException);
+    expect(prisma.notaMiembro.delete).not.toHaveBeenCalled();
+  });
+
+  it('eliminarNota elimina la nota cuando el actor tiene permiso y pertenece al miembro', async () => {
+    const prisma = crearPrismaNotas();
+    prisma.usuario.findFirst.mockResolvedValueOnce({
+      id: 10,
+      asignaciones: [{ rol: { alcancePorDefecto: AlcanceRol.PROPIO } }],
+    });
+    prisma.notaMiembro.findFirst.mockResolvedValueOnce({ id: 5 });
+    prisma.notaMiembro.delete.mockResolvedValueOnce({ id: 5 });
+    const service = new MiembrosService(prisma as any);
+
+    const res = await service.eliminarNota(actorGlobal, { tipo: 'GLOBAL' }, 10, 5);
+    expect(res).toEqual({ id: 5, usuarioId: 10, eliminada: true });
+    expect(prisma.notaMiembro.delete).toHaveBeenCalledWith({ where: { id: 5 } });
+  });
+
+  it('CrearNotaMiembroSchema valida contenido no vacío y recorta espacios', () => {
+    expect(CrearNotaMiembroSchema.parse({ contenido: '  Observación pedagógica  ' })).toEqual({
+      contenido: 'Observación pedagógica',
+    });
+    expect(() => CrearNotaMiembroSchema.parse({ contenido: '   ' })).toThrow();
+    expect(() => CrearNotaMiembroSchema.parse({ contenido: 'a'.repeat(2001) })).toThrow();
   });
 });
 

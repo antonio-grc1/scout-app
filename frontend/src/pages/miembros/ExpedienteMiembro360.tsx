@@ -76,6 +76,7 @@ import {
   generarFichaPdf,
   type MapeoPdf,
 } from '../../services/pdfGenerator';
+import type { NotaMiembroItem } from '../../types/miembro';
 
 const PdfViewerModal = lazy(() =>
   import('../../components/PdfViewerModal').then((m) => ({ default: m.PdfViewerModal })),
@@ -191,6 +192,10 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
   const [entregas, setEntregas] = useState<any[]>([]);
   // true si la consulta de fichas falló (403/red): no se puede afirmar "sin alertas".
   const [entregasNoDisponibles, setEntregasNoDisponibles] = useState(false);
+  const [notas, setNotas] = useState<NotaMiembroItem[]>([]);
+  const [notasNoDisponibles, setNotasNoDisponibles] = useState(false);
+  const [guardandoNota, setGuardandoNota] = useState(false);
+  const [eliminandoNotaId, setEliminandoNotaId] = useState<number | null>(null);
   const [unidades, setUnidades] = useState<any[]>([]);
   const [roles, setRoles] = useState<any[]>([]);
   const [ramas, setRamas] = useState<any[]>([]);
@@ -285,6 +290,9 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
     puedeEditarContacto && (esMismoUsuario || tienePermisoUnidadOGlobal('legajos.editar'));
   const puedeDarBaja =
     canEdit('miembro', 'estado') && (!targetEsGlobal || tieneBajaGlobal) && !esMismoUsuario;
+  const puedeVerNotas = canView('miembro');
+  const puedeGestionarNotas =
+    canEdit('miembro', 'contacto') && (!targetEsGlobal || esGlobalPadron) && !esHistorico;
   const puedeEditarMiembro = puedeEditarIdentidad || puedeEditarContacto || puedeDarBaja;
   const puedeHacerPases =
     canEdit('miembro', 'pase') &&
@@ -403,6 +411,7 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
           resRoles,
           resCandidatos,
           resRamas,
+          resNotas,
         ] = await Promise.all([
           api.get(`/miembros/${id}${esHistorico ? `?cicloAnio=${cicloAnio}` : ''}`),
           api.get(`/tesoreria/estado-cuenta/${id}`).catch(() => null),
@@ -422,6 +431,11 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
           capsCarga.canViewOrganizacion
             ? obtenerCatalogo('organizacion-ramas', '/organizacion/ramas').catch(() => ({ data: [] }))
             : Promise.resolve({ data: [] }),
+          capsCarga.canViewMiembros
+            ? api
+                .get(`/miembros/${id}/notas${esHistorico ? `?cicloAnio=${cicloAnio}` : ''}`)
+                .catch(() => null)
+            : Promise.resolve(null),
         ]);
 
         // Si mientras tanto se abrió otro miembro, descartar esta respuesta.
@@ -432,6 +446,18 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
         setEstadoCuentaNoDisponible(!resCuenta);
         if (resEntregas) setEntregas(resEntregas.data);
         setEntregasNoDisponibles(!resEntregas);
+        if (capsCarga.canViewMiembros) {
+          if (resNotas && Array.isArray(resNotas.data)) {
+            setNotas(resNotas.data);
+            setNotasNoDisponibles(false);
+          } else {
+            setNotas([]);
+            setNotasNoDisponibles(true);
+          }
+        } else {
+          setNotas([]);
+          setNotasNoDisponibles(false);
+        }
 
         let listaPlantillas: any[] = Array.isArray(resPlantillas?.data) ? resPlantillas.data : [];
         if (listaPlantillas.length === 0) {
@@ -631,6 +657,8 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
     setMiembro(null);
     setEstadoCuenta(null);
     setEntregas([]);
+    setNotas([]);
+    setNotasNoDisponibles(false);
     setAlerta(null);
     setClaveTemporalGenerada(null);
     setEditandoFicha(false);
@@ -656,6 +684,39 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
     }
     datosPreviewVivoRef.current = undefined;
     if (subVista === 'pdf') setSubVista(null);
+  };
+
+  const handleAgregarNota = async (contenido: string): Promise<boolean> => {
+    if (!miembro || guardOffline('agregar una nota')) return false;
+    setGuardandoNota(true);
+    try {
+      const res = await api.post(`/miembros/${miembro.id}/notas`, { contenido });
+      if (usuarioIdEnCursoRef.current !== miembro.id) return false;
+      setNotas((prev) => [res.data, ...prev]);
+      setNotasNoDisponibles(false);
+      mostrarToast('Nota agregada.', 'exito');
+      return true;
+    } catch (err: any) {
+      mostrarToast(traducirErrorAmigable(err, 'No se pudo guardar la nota.'), 'error');
+      return false;
+    } finally {
+      setGuardandoNota(false);
+    }
+  };
+
+  const handleEliminarNota = async (notaId: number): Promise<void> => {
+    if (!miembro || guardOffline('eliminar una nota')) return;
+    setEliminandoNotaId(notaId);
+    try {
+      await api.delete(`/miembros/${miembro.id}/notas/${notaId}`);
+      if (usuarioIdEnCursoRef.current !== miembro.id) return;
+      setNotas((prev) => prev.filter((n) => n.id !== notaId));
+      mostrarToast('Nota eliminada.', 'exito');
+    } catch (err: any) {
+      mostrarToast(traducirErrorAmigable(err, 'No se pudo eliminar la nota.'), 'error');
+    } finally {
+      setEliminandoNotaId(null);
+    }
   };
 
   const handleGuardarDatos = async (e: React.FormEvent) => {
@@ -1986,6 +2047,14 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
                     if (!guardOffline('vincular un hermano')) setSubVista('vincular-hermano');
                   }}
                   onSolicitarEliminarDefinitivo={handleSolicitarEliminarDefinitivo}
+                  puedeVerNotas={puedeVerNotas}
+                  puedeGestionarNotas={puedeGestionarNotas}
+                  notas={notas}
+                  notasNoDisponibles={notasNoDisponibles}
+                  guardandoNota={guardandoNota}
+                  eliminandoNotaId={eliminandoNotaId}
+                  onAgregarNota={handleAgregarNota}
+                  onEliminarNota={handleEliminarNota}
                 />
               )}
 

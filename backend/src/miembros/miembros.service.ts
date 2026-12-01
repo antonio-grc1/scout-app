@@ -39,6 +39,7 @@ import {
   type ActualizarMiPerfilDto,
   type CrearAsignacionDto,
   type CrearMiembroDto,
+  type CrearNotaMiembroDto,
   type EditarMiembroDto,
   type ListarMiembrosDto,
 } from './miembros.dto.js';
@@ -166,6 +167,22 @@ export const MIEMBRO_SELECT = {
     },
   },
 } satisfies Prisma.UsuarioSelect;
+
+const NOTA_MIEMBRO_SELECT = {
+  id: true,
+  usuarioId: true,
+  autorId: true,
+  contenido: true,
+  createdAt: true,
+  updatedAt: true,
+  autor: {
+    select: {
+      id: true,
+      nombre: true,
+      apellido: true,
+    },
+  },
+} satisfies Prisma.NotaMiembroSelect;
 
 @Injectable()
 export class MiembrosService {
@@ -1378,6 +1395,82 @@ export class MiembrosService {
         );
       }
     }
+  }
+
+  // ---------------- Notas internas ----------------
+  /**
+   * Lista las notas internas de un miembro.
+   * Exige `padron.ver` con alcance UNIDAD o GLOBAL: un miembro con alcance PROPIO no puede verlas.
+   */
+  async listarNotas(alcance: AlcanceAcceso, id: number, cicloAnio?: number) {
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('No tiene permiso para ver las notas del padrón');
+    }
+    const cicloHistorico = cicloAnio !== undefined && cicloAnio < anioActual() ? cicloAnio : undefined;
+    const miembro = await this.prisma.usuario.findFirst({
+      where: { AND: [{ id }, filtroUsuariosPorAlcance(alcance, cicloHistorico)] },
+      select: { id: true },
+    });
+    if (!miembro) throw new NotFoundException('Miembro no encontrado en su alcance');
+
+    return this.prisma.notaMiembro.findMany({
+      where: { usuarioId: id },
+      select: NOTA_MIEMBRO_SELECT,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+  }
+
+  private async verificarObjetivoEditableParaNotas(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    id: number,
+  ): Promise<void> {
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('No tiene permiso para gestionar notas del padrón');
+    }
+    const objetivo = await this.prisma.usuario.findFirst({
+      where: { AND: [{ id }, filtroUsuariosPorAlcance(alcance)] },
+      select: {
+        id: true,
+        asignaciones: {
+          where: { activo: true },
+          select: { rol: { select: { alcancePorDefecto: true } } },
+        },
+      },
+    });
+    if (!objetivo) throw new NotFoundException('Miembro no encontrado en su alcance');
+
+    const esPropio = id === actor.sub;
+    const objetivoTieneGlobal = objetivo.asignaciones.some((a) => alcanceEfectivo(a) === AlcanceRol.GLOBAL);
+    if (!esPropio && alcance.tipo !== 'GLOBAL' && objetivoTieneGlobal) {
+      throw new ForbiddenException('No puede gestionar notas de un usuario con alcance global');
+    }
+  }
+
+  async crearNota(actor: AuthUser, alcance: AlcanceAcceso, id: number, dto: CrearNotaMiembroDto) {
+    await this.verificarObjetivoEditableParaNotas(actor, alcance, id);
+
+    return this.prisma.notaMiembro.create({
+      data: {
+        usuarioId: id,
+        autorId: actor.sub,
+        contenido: dto.contenido,
+      },
+      select: NOTA_MIEMBRO_SELECT,
+    });
+  }
+
+  async eliminarNota(actor: AuthUser, alcance: AlcanceAcceso, id: number, notaId: number) {
+    await this.verificarObjetivoEditableParaNotas(actor, alcance, id);
+
+    const nota = await this.prisma.notaMiembro.findFirst({
+      where: { id: notaId, usuarioId: id },
+      select: { id: true },
+    });
+    if (!nota) throw new NotFoundException('Nota no encontrada');
+
+    await this.prisma.notaMiembro.delete({ where: { id: notaId } });
+    return { id: notaId, usuarioId: id, eliminada: true };
   }
 
   // ---------------- Helpers ----------------

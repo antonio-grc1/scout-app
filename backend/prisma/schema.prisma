@@ -155,6 +155,8 @@ model Usuario {
   asistencias                        AsistenciaRegistro[]
   recordatoriosRecibidos             RecordatorioEnviado[]
   configuracionesRecordatorios       ConfiguracionRecordatorios[]
+  notasRecibidas                     NotaMiembro[]           @relation("NotasDelMiembro")
+  notasEscritas                      NotaMiembro[]           @relation("NotasEscritas")
 
   @@index([grupoFamiliarId])
   @@map("usuarios")
@@ -930,4 +932,24 @@ model RecordatorioEnviado {
   @@unique([tipo, clave, usuarioId])
   @@index([usuarioId])
   @@map("recordatorios_enviados")
+}
+
+// -------------------------------------------------------------
+// NOTAS INTERNAS EN PERFIL DE MIEMBRO
+// -------------------------------------------------------------
+
+/// Notas internas visibles solo para quienes tienen permiso de ver el padrón (alcance UNIDAD o GLOBAL).
+model NotaMiembro {
+  id        Int      @id @default(autoincrement())
+  usuarioId Int      @map("usuario_id")
+  autorId   Int?     @map("autor_id")
+  contenido String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  usuario Usuario  @relation("NotasDelMiembro", fields: [usuarioId], references: [id], onDelete: Cascade)
+  autor   Usuario? @relation("NotasEscritas", fields: [autorId], references: [id], onDelete: SetNull)
+
+  @@index([usuarioId, createdAt(sort: Desc)])
+  @@map("notas_miembro")
 }

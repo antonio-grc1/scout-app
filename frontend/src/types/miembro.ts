@@ -42,3 +42,17 @@ export interface AsignacionHistorial {
   unidad: UnidadDetalle;
   rol: RolDetalle;
 }
+
+export interface NotaMiembroItem {
+  id: number;
+  usuarioId: number;
+  autorId: number | null;
+  contenido: string;
+  createdAt: string;
+  updatedAt: string;
+  autor: {
+    id: number;
+    nombre: string;
+    apellido: string;
+  } | null;
+}
