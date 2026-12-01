@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MailerService } from './mailer.service.js';
 
@@ -134,5 +135,58 @@ describe('MailerService - Brevo HTTP API', () => {
       BadRequestException,
     );
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('MailerService - clave de cifrado de secretos (ENCRYPTION_KEY)', () => {
+  const cifrarCon = (texto: string, secreto: string) => {
+    const clave = createHash('sha256').update(secreto).digest();
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', clave, iv);
+    const data = Buffer.concat([cipher.update(texto, 'utf8'), cipher.final()]);
+    return `${iv.toString('hex')}:${cipher.getAuthTag().toString('hex')}:${data.toString('hex')}`;
+  };
+  const descifrarCon = (payload: string, secreto: string) => {
+    const [iv, tag, data] = payload.split(':');
+    const d = createDecipheriv('aes-256-gcm', createHash('sha256').update(secreto).digest(), Buffer.from(iv, 'hex'));
+    d.setAuthTag(Buffer.from(tag, 'hex'));
+    return Buffer.concat([d.update(Buffer.from(data, 'hex')), d.final()]).toString('utf8');
+  };
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it('lee la clave cifrada con JWT_SECRET y la re-cifra una vez con ENCRYPTION_KEY', async () => {
+    const jwtSecret = process.env.JWT_SECRET as string;
+    const encryptionKey = 'clave-de-cifrado-independiente-de-32-caracteres';
+    vi.stubEnv('ENCRYPTION_KEY', encryptionKey);
+    vi.resetModules();
+    const { MailerService: MailerConClave } = await import('./mailer.service.js');
+
+    const fila = {
+      id: 1,
+      habilitado: true,
+      host: 'smtp.test.com',
+      port: 587,
+      user: 'usuario@test.com',
+      passEncrypted: cifrarCon('secreto-smtp-viejo', jwtSecret),
+      from: 'Grupo <usuario@test.com>',
+      appUrl: null,
+    };
+    const update = vi.fn(async ({ data }: any) => Object.assign(fila, data));
+    const prisma: any = { configuracionCorreo: { findUnique: vi.fn(async () => ({ ...fila })), update } };
+    const mailer = new MailerConClave(prisma);
+
+    const config = await (mailer as any).resolverConfiguracionActiva();
+    expect(config.pass).toBe('secreto-smtp-viejo');
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(descifrarCon(fila.passEncrypted, encryptionKey)).toBe('secreto-smtp-viejo');
+    expect(() => descifrarCon(fila.passEncrypted, jwtSecret)).toThrow();
+
+    // Ya migrada: la siguiente lectura no vuelve a escribir.
+    expect((await (mailer as any).resolverConfiguracionActiva()).pass).toBe('secreto-smtp-viejo');
+    expect(update).toHaveBeenCalledTimes(1);
   });
 });
