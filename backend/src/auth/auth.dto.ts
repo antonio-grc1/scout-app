@@ -34,6 +34,12 @@ export const RecuperarClaveSchema = z.object({
 });
 export type RecuperarClaveDto = z.infer<typeof RecuperarClaveSchema>;
 
+export const RestablecerClaveSchema = z.object({
+  token: z.string().trim().min(20, 'Enlace inválido').max(200),
+  claveNueva: z.string().min(8, 'La nueva contraseña debe tener al menos 8 caracteres').max(200),
+});
+export type RestablecerClaveDto = z.infer<typeof RestablecerClaveSchema>;
+
 export const ResetearClaveSchema = z
   .object({
     soloPorCorreo: z.boolean().optional().default(false),

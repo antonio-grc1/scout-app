@@ -117,6 +117,9 @@ model Usuario {
   datosFijosJson      Json                @default("{}") @map("datos_fijos_json")
   requiereCambioClave Boolean             @default(true) @map("requiere_cambio_clave")
   tokenVersion        Int                 @default(1) @map("token_version")
+  /// SHA-256 del enlace de recuperación de contraseña vigente (un solo uso). Null = no hay pedido.
+  recuperoTokenHash   String?             @unique @map("recupero_token_hash") @db.VarChar(64)
+  recuperoExpiraEn    DateTime?           @map("recupero_expira_en")
   activo              Boolean             @default(true)
   saldoAFavor         Decimal             @default(0.00) @map("saldo_a_favor") @db.Decimal(12, 2)
   createdAt           DateTime            @default(now()) @map("created_at")

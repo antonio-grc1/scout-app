@@ -23,6 +23,14 @@ export interface DatosEmailNuevaClave {
   claveTemporal: string;
 }
 
+export interface DatosEmailEnlaceRecuperacion {
+  destinatario: string;
+  nombre: string;
+  apellido: string;
+  token: string;
+  vigenciaMinutos: number;
+}
+
 export interface DatosEmailRecibo {
   destinatario: string;
   nombre: string;
@@ -625,6 +633,33 @@ export class MailerService {
             <a href="${appUrl}" style="display: inline-block; background-color: #eab308; color: #09090b; font-weight: 800; text-decoration: none; padding: 12px 24px; border-radius: 10px; font-size: 14px;">Ingresar a la Plataforma</a>
           </div>
         `),
+    });
+  }
+
+  /** Envía el enlace de un solo uso para elegir una nueva contraseña (recuperación desde el login). */
+  async enviarEnlaceRecuperacion(datos: DatosEmailEnlaceRecuperacion): Promise<boolean> {
+    const safeNombre = escapeHtml(datos.nombre);
+    const safeApellido = escapeHtml(datos.apellido);
+    const tokenUrl = encodeURIComponent(datos.token);
+
+    return this.enviarCorreoHtml({
+      destinatario: datos.destinatario,
+      asunto: 'Grupo Scout Juan XXIII - Restablecer tu contraseña',
+      contextoLog: 'Correo de enlace de recuperación de contraseña',
+      buildHtml: (appUrl) => {
+        const enlace = `${appUrl.replace(/\/$/, '')}/restablecer-clave?token=${tokenUrl}`;
+        return this.renderizarPlantillaHtml(`
+          <p style="margin-top: 0;">¡Hola <strong>${safeNombre} ${safeApellido}</strong>!</p>
+          <p>Recibimos un pedido para restablecer la contraseña de tu cuenta en el sistema del <strong>Grupo Scout Juan XXIII</strong>.</p>
+
+          <div style="text-align: center; margin: 24px 0 12px;">
+            <a href="${enlace}" style="display: inline-block; background-color: #eab308; color: #09090b; font-weight: 800; text-decoration: none; padding: 12px 24px; border-radius: 10px; font-size: 14px;">Elegir nueva contraseña</a>
+          </div>
+
+          <p style="font-size: 13px; color: #475569;">El enlace sirve una sola vez y vence en ${datos.vigenciaMinutos} minutos.</p>
+          <p style="font-size: 13px; color: #475569;">Si no lo pediste, ignorá este correo: tu contraseña actual sigue funcionando.</p>
+        `);
+      },
     });
   }
 
