@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseIntPipe, Put, Query } from '@nestjs/common';
 import {
   Alcance,
   CurrentUser,
@@ -8,12 +8,10 @@ import {
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import {
-  GuardarAsistenciaSchema,
-  PlanillaQuerySchema,
-  ResumenQuerySchema,
-  type GuardarAsistenciaDto,
-  type PlanillaQueryDto,
-  type ResumenQueryDto,
+  GrillaQuerySchema,
+  GuardarGrillaSchema,
+  type GrillaQueryDto,
+  type GuardarGrillaDto,
 } from './asistencia.dto.js';
 import { AsistenciaService } from './asistencia.service.js';
 
@@ -31,44 +29,29 @@ export class AsistenciaController {
 
   @RequirePermission('asistencia.ver')
   @Get('unidades')
-  unidades(@Alcance() a: AlcanceAcceso) {
-    return this.asistencia.unidades(a);
+  unidades(@CurrentUser() u: AuthUser, @Alcance() a: AlcanceAcceso) {
+    return this.asistencia.unidades(u, a);
   }
 
+  /** Planilla de un rango de fechas (los sábados los arma la app; acá vienen los días con datos). */
   @RequirePermission('asistencia.ver')
-  @Get('unidades/:unidadId/resumen')
-  resumen(
+  @Get('unidades/:unidadId/grilla')
+  grilla(
     @Alcance() a: AlcanceAcceso,
     @Param('unidadId', ParseIntPipe) unidadId: number,
-    @Query(new ZodValidationPipe(ResumenQuerySchema)) q: ResumenQueryDto,
+    @Query(new ZodValidationPipe(GrillaQuerySchema)) q: GrillaQueryDto,
   ) {
-    return this.asistencia.resumen(a, unidadId, q);
+    return this.asistencia.grilla(a, unidadId, q.desde, q.hasta);
   }
 
   @RequirePermission('asistencia.editar')
-  @Get('unidades/:unidadId/planilla')
-  planilla(
-    @Alcance() a: AlcanceAcceso,
-    @Param('unidadId', ParseIntPipe) unidadId: number,
-    @Query(new ZodValidationPipe(PlanillaQuerySchema)) q: PlanillaQueryDto,
-  ) {
-    return this.asistencia.planilla(a, unidadId, q.fecha);
-  }
-
-  @RequirePermission('asistencia.editar')
-  @Put('unidades/:unidadId/reuniones')
-  guardar(
+  @Put('unidades/:unidadId/grilla')
+  guardarGrilla(
     @CurrentUser() u: AuthUser,
     @Alcance() a: AlcanceAcceso,
     @Param('unidadId', ParseIntPipe) unidadId: number,
-    @Body(new ZodValidationPipe(GuardarAsistenciaSchema)) dto: GuardarAsistenciaDto,
+    @Body(new ZodValidationPipe(GuardarGrillaSchema)) dto: GuardarGrillaDto,
   ) {
-    return this.asistencia.guardar(u, a, unidadId, dto);
-  }
-
-  @RequirePermission('asistencia.editar')
-  @Delete('reuniones/:id')
-  eliminar(@Alcance() a: AlcanceAcceso, @Param('id', ParseIntPipe) id: number) {
-    return this.asistencia.eliminarReunion(a, id);
+    return this.asistencia.guardarGrilla(u, a, unidadId, dto);
   }
 }

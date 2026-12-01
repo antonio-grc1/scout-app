@@ -7,7 +7,7 @@ import type { AuthUser } from '../src/common/types/auth.types.js';
 import { fechaIsoArgentinaHoy } from '../src/common/utils/fechas.util.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 
-describe('Asistencia semanal (PostgreSQL real)', () => {
+describe('Asistencia en planilla de sábados (PostgreSQL real)', () => {
   const prisma = new PrismaService();
   const service = new AsistenciaService(prisma);
   const tag = `ASIS_${Date.now()}`;
@@ -17,9 +17,10 @@ describe('Asistencia semanal (PostgreSQL real)', () => {
   let actor: AuthUser;
   let ana: number;
   let beto: number;
+  let educadora: number;
   let ajeno: number;
 
-  const crearProtagonista = async (nombre: string, unidad: number, rolId: number, sufijo: string) => {
+  const crearPersona = async (nombre: string, unidad: number, rolId: number, tipo: 'PROTAGONISTA' | 'EDUCADOR', sufijo: string) => {
     const u = await prisma.usuario.create({
       data: {
         dni: `97${sufijo}${String(Date.now()).slice(-5)}`,
@@ -27,7 +28,7 @@ describe('Asistencia semanal (PostgreSQL real)', () => {
         nombre,
         apellido: tag,
         fechaNacimiento: new Date('2014-01-01'),
-        tipoMiembro: 'PROTAGONISTA',
+        tipoMiembro: tipo,
       },
     });
     creados.usuarios.push(u.id);
@@ -38,8 +39,9 @@ describe('Asistencia semanal (PostgreSQL real)', () => {
   beforeAll(async () => {
     await prisma.$connect();
     const rolProtagonista = await prisma.rol.findFirst({ where: { alcancePorDefecto: AlcanceRol.PROPIO } });
+    const rolEducador = await prisma.rol.findFirst({ where: { alcancePorDefecto: AlcanceRol.UNIDAD } });
     const admin = await prisma.usuario.findFirst({ where: { activo: true }, orderBy: { id: 'asc' } });
-    if (!rolProtagonista || !admin) throw new Error('Requiere seed básico');
+    if (!rolProtagonista || !rolEducador || !admin) throw new Error('Requiere seed básico');
     const [u1, u2] = await Promise.all([
       prisma.unidadOrganizativa.create({ data: { nombre: `${tag}_Manada`, tipo: TipoUnidad.SECCION_RAMA } }),
       prisma.unidadOrganizativa.create({ data: { nombre: `${tag}_Tropa`, tipo: TipoUnidad.SECCION_RAMA } }),
@@ -47,10 +49,16 @@ describe('Asistencia semanal (PostgreSQL real)', () => {
     unidadId = u1.id;
     otraUnidadId = u2.id;
     creados.unidades.push(u1.id, u2.id);
-    ana = await crearProtagonista('Ana', unidadId, rolProtagonista.id, '1');
-    beto = await crearProtagonista('Beto', unidadId, rolProtagonista.id, '2');
-    ajeno = await crearProtagonista('Ciro', otraUnidadId, rolProtagonista.id, '3');
-    actor = { sub: admin.id, dni: admin.dni, requiereCambioClave: false, asignaciones: [] };
+    ana = await crearPersona('Ana', unidadId, rolProtagonista.id, 'PROTAGONISTA', '1');
+    beto = await crearPersona('Beto', unidadId, rolProtagonista.id, 'PROTAGONISTA', '2');
+    educadora = await crearPersona('Eva', unidadId, rolEducador.id, 'EDUCADOR', '4');
+    ajeno = await crearPersona('Ciro', otraUnidadId, rolProtagonista.id, 'PROTAGONISTA', '3');
+    actor = {
+      sub: admin.id,
+      dni: admin.dni,
+      requiereCambioClave: false,
+      asignaciones: [{ unidadId, unidadNombre: 'x', rol: 'x', alcance: AlcanceRol.UNIDAD, permisos: [] }],
+    };
   });
 
   afterAll(async () => {
@@ -61,65 +69,63 @@ describe('Asistencia semanal (PostgreSQL real)', () => {
     await prisma.$disconnect();
   });
 
-  it('arma la lista con los protagonistas de la unidad, guarda y corrige sin duplicar la reunión', async () => {
-    const unidadAlcance = { tipo: 'UNIDAD' as const, unidadIds: [unidadId] };
-    const fecha = '2026-11-21';
-
-    const vacia = await service.planilla(unidadAlcance, unidadId, fecha);
-    expect(vacia.reunionId).toBeNull();
-    expect(vacia.miembros.map((m) => m.id).sort((a, b) => a - b)).toEqual([ana, beto].sort((a, b) => a - b));
-    expect(vacia.miembros.every((m) => m.presente === null)).toBe(true);
-
-    const primera = await service.guardar(actor, unidadAlcance, unidadId, {
-      fecha,
-      registros: [
-        { usuarioId: ana, presente: true },
-        { usuarioId: beto, presente: false },
-      ],
+  it('la planilla trae protagonistas y educadores de la sección, y nada de otras secciones', async () => {
+    const grilla = await service.grilla({ tipo: 'UNIDAD', unidadIds: [unidadId] }, unidadId, '2026-11-01', '2026-11-30');
+    expect(Object.fromEntries(grilla.personas.map((p) => [p.id, p.tipo]))).toEqual({
+      [ana]: 'PROTAGONISTA',
+      [beto]: 'PROTAGONISTA',
+      [educadora]: 'EDUCADOR',
     });
-    const corregida = await service.guardar(actor, unidadAlcance, unidadId, {
-      fecha,
-      registros: [
-        { usuarioId: ana, presente: true },
-        { usuarioId: beto, presente: true },
-      ],
-    });
-    expect(corregida.id).toBe(primera.id);
-    expect(await prisma.reunionAsistencia.count({ where: { unidadId } })).toBe(1);
-
-    const planilla = await service.planilla(unidadAlcance, unidadId, fecha);
-    expect(planilla.miembros.find((m) => m.id === beto)?.presente).toBe(true);
+    expect(grilla.reuniones).toEqual([]);
   });
 
-  it('calcula el resumen por protagonista y la asistencia propia', async () => {
-    await service.guardar(actor, { tipo: 'GLOBAL' }, unidadId, {
-      fecha: '2026-11-28',
-      registros: [
-        { usuarioId: ana, presente: false },
-        { usuarioId: beto, presente: true },
+  it('guarda varios días en lote, los corrige y borra un día al dejarlo vacío', async () => {
+    const alcance = { tipo: 'UNIDAD' as const, unidadIds: [unidadId] };
+    await service.guardarGrilla(actor, alcance, unidadId, {
+      cambios: [
+        { fecha: '2026-11-21', registros: [{ usuarioId: ana, presente: true }, { usuarioId: educadora, presente: true }] },
+        { fecha: '2026-11-25', registros: [{ usuarioId: beto, presente: false }] }, // día extra (miércoles)
+        { fecha: '2026-11-28', registros: [{ usuarioId: ana, presente: false }, { usuarioId: beto, presente: true }] },
       ],
     });
-    const resumen = await service.resumen({ tipo: 'GLOBAL' }, unidadId, { desde: '2026-01-01', hasta: '2026-12-31' });
-    expect(resumen.reuniones).toHaveLength(2);
-    expect(resumen.reuniones[0].fecha).toBe('2026-11-28');
-    const anaRes = resumen.miembros.find((m) => m.id === ana);
-    expect(anaRes).toMatchObject({ presentes: 1, total: 2, porcentaje: 50 });
+    const res = await service.guardarGrilla(actor, alcance, unidadId, {
+      cambios: [
+        { fecha: '2026-11-21', registros: [{ usuarioId: ana, presente: true }, { usuarioId: beto, presente: true }] },
+        { fecha: '2026-11-25', registros: [] },
+      ],
+    });
+    expect(res).toEqual({ guardados: 1, borrados: 1 });
+
+    const grilla = await service.grilla(alcance, unidadId, '2026-11-01', '2026-11-30');
+    expect(grilla.reuniones.map((r) => r.fecha)).toEqual(['2026-11-21', '2026-11-28']);
+    expect(grilla.reuniones[0].registros).toEqual({ [ana]: true, [beto]: true });
+    expect(await prisma.reunionAsistencia.count({ where: { unidadId } })).toBe(2);
 
     const mia = await service.mia({ sub: beto, dni: 'x', requiereCambioClave: false, asignaciones: [] });
     expect(mia).toMatchObject({ presentes: 2, total: 2, porcentaje: 100 });
   });
 
-  it('rechaza fechas futuras, personas de otra unidad y unidades fuera del alcance', async () => {
+  it('rechaza fechas futuras, personas de otra sección y secciones fuera del alcance', async () => {
     const manana = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
     expect(manana > fechaIsoArgentinaHoy()).toBe(true);
     await expect(
-      service.guardar(actor, { tipo: 'GLOBAL' }, unidadId, { fecha: manana, registros: [{ usuarioId: ana, presente: true }] }),
+      service.guardarGrilla(actor, { tipo: 'GLOBAL' }, unidadId, {
+        cambios: [{ fecha: manana, registros: [{ usuarioId: ana, presente: true }] }],
+      }),
     ).rejects.toThrow(BadRequestException);
     await expect(
-      service.guardar(actor, { tipo: 'GLOBAL' }, unidadId, { fecha: '2026-11-14', registros: [{ usuarioId: ajeno, presente: true }] }),
-    ).rejects.toThrow(/no son protagonistas/);
+      service.guardarGrilla(actor, { tipo: 'GLOBAL' }, unidadId, {
+        cambios: [{ fecha: '2026-11-14', registros: [{ usuarioId: ajeno, presente: true }] }],
+      }),
+    ).rejects.toThrow(/no son de esta sección/);
     await expect(
-      service.planilla({ tipo: 'UNIDAD', unidadIds: [unidadId] }, otraUnidadId, '2026-11-14'),
+      service.grilla({ tipo: 'UNIDAD', unidadIds: [unidadId] }, otraUnidadId, '2026-11-01', '2026-11-30'),
     ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('lista primero las secciones propias', async () => {
+    const unidades = await service.unidades(actor, { tipo: 'GLOBAL' });
+    expect(unidades[0]).toMatchObject({ id: unidadId, propia: true });
+    expect(unidades.find((u) => u.id === otraUnidadId)?.propia).toBe(false);
   });
 });

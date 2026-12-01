@@ -4,7 +4,7 @@ import { assertUnidadEnAlcance, tipoMiembroEfectivo } from '../common/scope/alca
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import { anioActual, fechaIsoArgentinaHoy } from '../common/utils/fechas.util.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import type { GuardarAsistenciaDto, ResumenQueryDto } from './asistencia.dto.js';
+import type { GuardarGrillaDto } from './asistencia.dto.js';
 
 /** Fecha de calendario (AAAA-MM-DD) tal como se guarda en una columna DATE. */
 const aFechaDb = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
@@ -12,14 +12,30 @@ const aIso = (d: Date) => d.toISOString().slice(0, 10);
 
 const porcentaje = (presentes: number, total: number) => (total > 0 ? Math.round((presentes / total) * 100) : null);
 
+type TipoPersona = 'PROTAGONISTA' | 'EDUCADOR';
+export interface PersonaGrilla {
+  id: number;
+  nombre: string;
+  apellido: string;
+  tipo: TipoPersona;
+  /** false = ya no está en la sección pero figura en días del rango. */
+  actual: boolean;
+}
+
+const ordenarPorNombre = <T extends { nombre: string; apellido: string }>(a: T, b: T) =>
+  a.apellido.localeCompare(b.apellido, 'es') || a.nombre.localeCompare(b.nombre, 'es');
+
 @Injectable()
 export class AsistenciaService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Unidades (secciones de rama activas) donde el usuario puede ver o tomar asistencia. */
-  async unidades(alcance: AlcanceAcceso) {
+  /**
+   * Secciones de rama activas donde el usuario puede ver o tomar asistencia: las propias para
+   * alcance de unidad, todas para alcance global (Jefatura). Primero las que tiene asignadas.
+   */
+  async unidades(actor: AuthUser, alcance: AlcanceAcceso) {
     if (alcance.tipo === 'PROPIO') return [];
-    return this.prisma.unidadOrganizativa.findMany({
+    const unidades = await this.prisma.unidadOrganizativa.findMany({
       where: {
         activa: true,
         tipo: TipoUnidad.SECCION_RAMA,
@@ -28,10 +44,14 @@ export class AsistenciaService {
       select: { id: true, nombre: true, rama: { select: { id: true, nombre: true } } },
       orderBy: { nombre: 'asc' },
     });
+    const propias = new Set(actor.asignaciones.map((a) => a.unidadId));
+    return unidades
+      .map((u) => ({ ...u, propia: propias.has(u.id) }))
+      .sort((a, b) => Number(b.propia) - Number(a.propia));
   }
 
-  /** Protagonistas con asignación activa en la unidad (la lista para tomar asistencia). */
-  private async protagonistasDeUnidad(unidadId: number) {
+  /** Protagonistas y educadores con asignación activa en la sección. */
+  private async personasDeUnidad(unidadId: number): Promise<PersonaGrilla[]> {
     const asignaciones = await this.prisma.asignacionMiembro.findMany({
       where: { unidadId, activo: true, usuario: { activo: true } },
       select: {
@@ -39,12 +59,20 @@ export class AsistenciaService {
         rol: { select: { tipoMiembro: true, alcancePorDefecto: true } },
       },
     });
-    const vistos = new Map<number, { id: number; nombre: string; apellido: string }>();
+    const personas = new Map<number, PersonaGrilla>();
     for (const a of asignaciones) {
-      if (tipoMiembroEfectivo(a.rol, a.usuario) !== 'PROTAGONISTA') continue;
-      vistos.set(a.usuario.id, { id: a.usuario.id, nombre: a.usuario.nombre, apellido: a.usuario.apellido });
+      const tipo = tipoMiembroEfectivo(a.rol, a.usuario);
+      // Si alguien tiene dos roles en la sección, prevalece el de educador.
+      if (personas.get(a.usuario.id)?.tipo === 'EDUCADOR') continue;
+      personas.set(a.usuario.id, {
+        id: a.usuario.id,
+        nombre: a.usuario.nombre,
+        apellido: a.usuario.apellido,
+        tipo,
+        actual: true,
+      });
     }
-    return [...vistos.values()];
+    return [...personas.values()];
   }
 
   private async unidadVisible(alcance: AlcanceAcceso, unidadId: number) {
@@ -58,98 +86,33 @@ export class AsistenciaService {
     return unidad;
   }
 
-  /** Lista de la reunión de una fecha: protagonistas actuales + quienes ya figuraban en esa reunión. */
-  async planilla(alcance: AlcanceAcceso, unidadId: number, fecha: string) {
+  /** Planilla de un rango: personas de la sección (y quienes figuran en días del rango) y los días con asistencia. */
+  async grilla(alcance: AlcanceAcceso, unidadId: number, desde: string, hasta: string) {
     const unidad = await this.unidadVisible(alcance, unidadId);
-    const [protagonistas, reunion] = await Promise.all([
-      this.protagonistasDeUnidad(unidadId),
-      this.prisma.reunionAsistencia.findUnique({
-        where: { unidadId_fecha: { unidadId, fecha: aFechaDb(fecha) } },
+    const [actuales, reuniones] = await Promise.all([
+      this.personasDeUnidad(unidadId),
+      this.prisma.reunionAsistencia.findMany({
+        where: { unidadId, fecha: { gte: aFechaDb(desde), lte: aFechaDb(hasta) } },
+        orderBy: { fecha: 'asc' },
         include: {
-          registros: { include: { usuario: { select: { id: true, nombre: true, apellido: true } } } },
-          creadoPor: { select: { nombre: true, apellido: true } },
+          registros: {
+            include: { usuario: { select: { id: true, nombre: true, apellido: true, tipoMiembro: true } } },
+          },
         },
       }),
     ]);
 
-    const presentePorUsuario = new Map(reunion?.registros.map((r) => [r.usuarioId, r.presente]) ?? []);
-    const miembros = new Map(protagonistas.map((p) => [p.id, p]));
-    for (const r of reunion?.registros ?? []) miembros.set(r.usuario.id, r.usuario);
-
-    return {
-      unidad,
-      fecha,
-      reunionId: reunion?.id ?? null,
-      tomadaPor: reunion?.creadoPor ?? null,
-      miembros: [...miembros.values()]
-        .sort((a, b) => a.apellido.localeCompare(b.apellido, 'es') || a.nombre.localeCompare(b.nombre, 'es'))
-        .map((m) => ({ ...m, presente: presentePorUsuario.get(m.id) ?? null })),
-    };
-  }
-
-  /** Guarda (o corrige) la asistencia de una fecha: reemplaza la lista completa de esa reunión. */
-  async guardar(actor: AuthUser, alcance: AlcanceAcceso, unidadId: number, dto: GuardarAsistenciaDto) {
-    await this.unidadVisible(alcance, unidadId);
-    if (dto.fecha > fechaIsoArgentinaHoy()) {
-      throw new BadRequestException('No se puede tomar asistencia de una fecha futura');
-    }
-    const fecha = aFechaDb(dto.fecha);
-
-    const [protagonistas, previa] = await Promise.all([
-      this.protagonistasDeUnidad(unidadId),
-      this.prisma.reunionAsistencia.findUnique({
-        where: { unidadId_fecha: { unidadId, fecha } },
-        select: { registros: { select: { usuarioId: true } } },
-      }),
-    ]);
-    const permitidos = new Set([...protagonistas.map((p) => p.id), ...(previa?.registros.map((r) => r.usuarioId) ?? [])]);
-    const ajenos = dto.registros.filter((r) => !permitidos.has(r.usuarioId));
-    if (ajenos.length > 0) {
-      throw new BadRequestException('La lista incluye personas que no son protagonistas de esta unidad');
-    }
-
-    return this.prisma.$transaction(async (tx) => {
-      const reunion = await tx.reunionAsistencia.upsert({
-        where: { unidadId_fecha: { unidadId, fecha } },
-        create: { unidadId, fecha, creadoPorUsuarioId: actor.sub },
-        update: {},
-      });
-      await tx.asistenciaRegistro.deleteMany({ where: { reunionId: reunion.id } });
-      await tx.asistenciaRegistro.createMany({
-        data: dto.registros.map((r) => ({ reunionId: reunion.id, usuarioId: r.usuarioId, presente: r.presente })),
-      });
-      const presentes = dto.registros.filter((r) => r.presente).length;
-      return { id: reunion.id, fecha: dto.fecha, presentes, total: dto.registros.length };
-    });
-  }
-
-  async eliminarReunion(alcance: AlcanceAcceso, id: number) {
-    const reunion = await this.prisma.reunionAsistencia.findUnique({ where: { id }, select: { unidadId: true } });
-    if (!reunion) throw new NotFoundException('Reunión no encontrada');
-    await this.unidadVisible(alcance, reunion.unidadId);
-    await this.prisma.reunionAsistencia.delete({ where: { id } });
-    return { id, mensaje: 'Reunión eliminada' };
-  }
-
-  /** Reuniones del período y porcentaje por protagonista (por defecto, el año en curso). */
-  async resumen(alcance: AlcanceAcceso, unidadId: number, q: ResumenQueryDto) {
-    const unidad = await this.unidadVisible(alcance, unidadId);
-    const desde = q.desde ?? `${anioActual()}-01-01`;
-    const hasta = q.hasta ?? fechaIsoArgentinaHoy();
-
-    const reuniones = await this.prisma.reunionAsistencia.findMany({
-      where: { unidadId, fecha: { gte: aFechaDb(desde), lte: aFechaDb(hasta) } },
-      orderBy: { fecha: 'desc' },
-      include: { registros: { include: { usuario: { select: { id: true, nombre: true, apellido: true } } } } },
-    });
-
-    const porMiembro = new Map<number, { id: number; nombre: string; apellido: string; presentes: number; total: number }>();
+    const personas = new Map(actuales.map((p) => [p.id, p]));
     for (const r of reuniones) {
       for (const reg of r.registros) {
-        const m = porMiembro.get(reg.usuarioId) ?? { ...reg.usuario, presentes: 0, total: 0 };
-        m.total += 1;
-        if (reg.presente) m.presentes += 1;
-        porMiembro.set(reg.usuarioId, m);
+        if (personas.has(reg.usuarioId)) continue;
+        personas.set(reg.usuarioId, {
+          id: reg.usuario.id,
+          nombre: reg.usuario.nombre,
+          apellido: reg.usuario.apellido,
+          tipo: reg.usuario.tipoMiembro === 'EDUCADOR' ? 'EDUCADOR' : 'PROTAGONISTA',
+          actual: false,
+        });
       }
     }
 
@@ -157,16 +120,68 @@ export class AsistenciaService {
       unidad,
       desde,
       hasta,
+      hoy: fechaIsoArgentinaHoy(),
+      personas: [...personas.values()].sort(ordenarPorNombre),
       reuniones: reuniones.map((r) => ({
         id: r.id,
         fecha: aIso(r.fecha),
-        presentes: r.registros.filter((x) => x.presente).length,
-        total: r.registros.length,
+        registros: Object.fromEntries(r.registros.map((reg) => [reg.usuarioId, reg.presente])),
       })),
-      miembros: [...porMiembro.values()]
-        .map((m) => ({ ...m, porcentaje: porcentaje(m.presentes, m.total) }))
-        .sort((a, b) => a.apellido.localeCompare(b.apellido, 'es') || a.nombre.localeCompare(b.nombre, 'es')),
     };
+  }
+
+  /**
+   * Guarda los días modificados de la planilla en una sola transacción. Cada día lleva la lista
+   * completa de marcas; un día sin marcas se borra (por ejemplo, un sábado sin actividad).
+   */
+  async guardarGrilla(actor: AuthUser, alcance: AlcanceAcceso, unidadId: number, dto: GuardarGrillaDto) {
+    await this.unidadVisible(alcance, unidadId);
+    const hoy = fechaIsoArgentinaHoy();
+    if (dto.cambios.some((c) => c.fecha > hoy)) {
+      throw new BadRequestException('No se puede tomar asistencia de una fecha futura');
+    }
+
+    const fechas = dto.cambios.map((c) => aFechaDb(c.fecha));
+    const [actuales, previas] = await Promise.all([
+      this.personasDeUnidad(unidadId),
+      this.prisma.reunionAsistencia.findMany({
+        where: { unidadId, fecha: { in: fechas } },
+        select: { id: true, fecha: true, registros: { select: { usuarioId: true } } },
+      }),
+    ]);
+    const actualesIds = new Set(actuales.map((p) => p.id));
+    const previaPorFecha = new Map(previas.map((p) => [aIso(p.fecha), p]));
+
+    for (const c of dto.cambios) {
+      const permitidos = new Set([...actualesIds, ...(previaPorFecha.get(c.fecha)?.registros.map((r) => r.usuarioId) ?? [])]);
+      if (c.registros.some((r) => !permitidos.has(r.usuarioId))) {
+        throw new BadRequestException(`La planilla del ${c.fecha} incluye personas que no son de esta sección`);
+      }
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      let guardados = 0;
+      let borrados = 0;
+      for (const c of dto.cambios) {
+        const fecha = aFechaDb(c.fecha);
+        if (c.registros.length === 0) {
+          const { count } = await tx.reunionAsistencia.deleteMany({ where: { unidadId, fecha } });
+          borrados += count;
+          continue;
+        }
+        const reunion = await tx.reunionAsistencia.upsert({
+          where: { unidadId_fecha: { unidadId, fecha } },
+          create: { unidadId, fecha, creadoPorUsuarioId: actor.sub },
+          update: {},
+        });
+        await tx.asistenciaRegistro.deleteMany({ where: { reunionId: reunion.id } });
+        await tx.asistenciaRegistro.createMany({
+          data: c.registros.map((r) => ({ reunionId: reunion.id, usuarioId: r.usuarioId, presente: r.presente })),
+        });
+        guardados += 1;
+      }
+      return { guardados, borrados };
+    });
   }
 
   /** Asistencia propia del año en curso (lo que ve cada protagonista/familia en Mi espacio). */
