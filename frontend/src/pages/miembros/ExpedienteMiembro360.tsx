@@ -1621,14 +1621,14 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
                 DNI {miembro?.dni || '—'} · {calcularEdad(miembro?.fechaNacimiento) ?? '—'} años
               </span>
               {asignacionPrincipal && (
-                <span className="text-xs font-bold px-2.5 py-0.5 rounded-full s-badge-brand whitespace-nowrap shrink-0">
+                <span className="text-xs font-bold px-2.5 py-0.5 rounded-full s-badge-brand max-w-full break-words">
                   {asignacionPrincipal.rol?.nombre} ({asignacionPrincipal.unidad?.nombre})
                 </span>
               )}
               {rolesSecundarios.map((sec: any) => (
                 <span
                   key={sec.id}
-                  className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-paper-3 text-ink-2 border border-rule whitespace-nowrap shrink-0"
+                  className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-paper-3 text-ink-2 border border-rule max-w-full break-words"
                 >
                   +{sec.rol?.nombre} ({sec.unidad?.nombre || 'Global'})
                 </span>
