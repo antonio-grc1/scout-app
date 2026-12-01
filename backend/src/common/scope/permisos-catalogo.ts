@@ -204,6 +204,22 @@ export const CATALOGO_PERMISOS = [
     requiere: ['campamentos.ver'],
   },
   {
+    clave: 'asistencia.ver',
+    modulo: 'Asistencia',
+    nombre: 'Asistencia: Solo lectura',
+    descripcion: 'Asistencia: Ver la asistencia propia y el resumen de las unidades de su alcance',
+    alcanceMinimo: AlcanceRol.PROPIO,
+    requiere: [],
+  },
+  {
+    clave: 'asistencia.editar',
+    modulo: 'Asistencia',
+    nombre: 'Asistencia: Tomar lista',
+    descripcion: 'Asistencia: Tomar lista en las reuniones de su unidad y corregirla',
+    alcanceMinimo: AlcanceRol.UNIDAD,
+    requiere: ['asistencia.ver'],
+  },
+  {
     clave: 'auditoria.ver',
     modulo: 'Historial de cambios',
     nombre: 'Historial: Solo lectura',

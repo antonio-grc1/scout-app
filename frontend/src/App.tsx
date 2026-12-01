@@ -59,6 +59,9 @@ const OrganizacionPage = lazy(() =>
 const AvisosPage = lazy(() =>
   import('./pages/avisos/AvisosPage').then((m) => ({ default: m.AvisosPage })),
 );
+const AsistenciaPage = lazy(() =>
+  import('./pages/asistencia/AsistenciaPage').then((m) => ({ default: m.AsistenciaPage })),
+);
 const CampamentosPage = lazy(() =>
   import('./pages/campamentos/CampamentosPage').then((m) => ({ default: m.CampamentosPage })),
 );
@@ -241,6 +244,16 @@ const RaizApp: React.FC = () => {
               <RutaProtegida allow={(c) => c.canViewAvisos}>
                 <AppShell title="Avisos">
                   <AvisosPage />
+                </AppShell>
+              </RutaProtegida>
+            }
+          />
+          <Route
+            path="/asistencia"
+            element={
+              <RutaProtegida allow={(c) => c.canTomarAsistencia || c.canVerAsistenciaUnidad}>
+                <AppShell title="Asistencia">
+                  <AsistenciaPage />
                 </AppShell>
               </RutaProtegida>
             }

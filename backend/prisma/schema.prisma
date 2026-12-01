@@ -88,6 +88,7 @@ model UnidadOrganizativa {
   avisos                 Aviso[]
   campamentos            Campamento[]
   campamentosUnidades    CampamentoUnidad[]
+  reunionesAsistencia    ReunionAsistencia[]
 
   @@map("unidades_organizativas")
 }
@@ -150,6 +151,8 @@ model Usuario {
   inscripcionesCampamento            CampamentoInscripcion[] @relation("CampamentoInscripcionesMiembro")
   inscripcionesCampamentoConfirmadas CampamentoInscripcion[] @relation("CampamentoInscripcionesConfirmador")
   registrosAuditoria                 RegistroAuditoria[]     @relation("RegistrosAuditoria")
+  reunionesAsistenciaCreadas         ReunionAsistencia[]     @relation("ReunionesAsistenciaCreadas")
+  asistencias                        AsistenciaRegistro[]
 
   @@index([grupoFamiliarId])
   @@map("usuarios")
@@ -851,4 +854,39 @@ model RegistroAuditoria {
   @@index([entidad, entidadId])
   @@index([usuarioId, fecha])
   @@map("registros_auditoria")
+}
+
+// -------------------------------------------------------------
+// ASISTENCIA A REUNIONES
+// -------------------------------------------------------------
+
+/// Una reunión por unidad y fecha: si dos educadores toman lista el mismo día, editan la misma.
+model ReunionAsistencia {
+  id                 Int      @id @default(autoincrement())
+  unidadId           Int      @map("unidad_id")
+  fecha              DateTime @db.Date
+  creadoPorUsuarioId Int      @map("creado_por_usuario_id")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  unidad    UnidadOrganizativa   @relation(fields: [unidadId], references: [id], onDelete: Cascade)
+  creadoPor Usuario              @relation("ReunionesAsistenciaCreadas", fields: [creadoPorUsuarioId], references: [id])
+  registros AsistenciaRegistro[]
+
+  @@unique([unidadId, fecha])
+  @@map("reuniones_asistencia")
+}
+
+model AsistenciaRegistro {
+  id        Int     @id @default(autoincrement())
+  reunionId Int     @map("reunion_id")
+  usuarioId Int     @map("usuario_id")
+  presente  Boolean
+
+  reunion ReunionAsistencia @relation(fields: [reunionId], references: [id], onDelete: Cascade)
+  usuario Usuario           @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@unique([reunionId, usuarioId])
+  @@index([usuarioId])
+  @@map("asistencia_registros")
 }

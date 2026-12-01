@@ -90,6 +90,10 @@ export interface Capabilities {
 
   // Campamentos y Salidas
   canViewCampamentos: boolean;
+
+  // Asistencia a reuniones
+  canTomarAsistencia: boolean;
+  canVerAsistenciaUnidad: boolean;
   canManageCampamentos: boolean;
   canEditCampamentos: boolean;
   canCreateGlobalCampamentos: boolean;
@@ -278,6 +282,8 @@ export function computeCapabilities(asignaciones: readonly AsignacionUsuario[]):
 
   // 12. Panel Campamentos y Salidas
   const canViewCampamentos = asignaciones.length > 0;
+  const canTomarAsistencia = tienePermisoConAlcance(asignaciones, ['asistencia.editar'], 'UNIDAD');
+  const canVerAsistenciaUnidad = tienePermisoConAlcance(asignaciones, ['asistencia.ver', 'asistencia.editar'], 'UNIDAD');
   const canManageCampamentos = tienePermisoConAlcance(
     asignaciones,
     ['campamentos.ver', 'campamentos.editar'],
@@ -348,6 +354,8 @@ export function computeCapabilities(asignaciones: readonly AsignacionUsuario[]):
     canSendAvisos,
     canSendAvisosGlobales,
     canViewCampamentos,
+    canTomarAsistencia,
+    canVerAsistenciaUnidad,
     canManageCampamentos,
     canEditCampamentos,
     canCreateGlobalCampamentos,

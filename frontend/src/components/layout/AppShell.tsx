@@ -19,6 +19,7 @@ import {
   Palette,
   Bell,
   Tent,
+  ClipboardCheck,
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuthStore } from '../../store/authStore';
@@ -193,6 +194,14 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title }) => {
       icon: <Ticket className="w-[18px] h-[18px] shrink-0" />,
       group: 'Operación scout',
       show: caps.canViewEventos,
+    },
+    {
+      id: 'asistencia',
+      to: '/asistencia',
+      label: 'Asistencia',
+      icon: <ClipboardCheck className="w-[18px] h-[18px] shrink-0" />,
+      group: 'Operación scout',
+      show: caps.canTomarAsistencia || caps.canVerAsistenciaUnidad,
     },
     {
       id: 'campamentos',

@@ -33,7 +33,9 @@ import {
   User,
   Users,
   WifiOff,
+  ClipboardCheck,
 } from 'lucide-react';
+import { PestanaMiAsistencia } from '../../components/PestanaMiAsistencia';
 import { api } from '../../api/client';
 import {
   eliminarBorradorLegajoLocal,
@@ -83,8 +85,8 @@ const PdfViewerModal = lazy(() =>
   import('../../components/PdfViewerModal').then((m) => ({ default: m.PdfViewerModal })),
 );
 
-export type TabMiEspacio = 'legajo' | 'cuotas' | 'pedidos' | 'perfil';
-const TABS_VALIDAS: readonly TabMiEspacio[] = ['legajo', 'cuotas', 'pedidos', 'perfil'];
+export type TabMiEspacio = 'legajo' | 'cuotas' | 'pedidos' | 'asistencia' | 'perfil';
+const TABS_VALIDAS: readonly TabMiEspacio[] = ['legajo', 'cuotas', 'pedidos', 'asistencia', 'perfil'];
 
 function resolverTabDesdeParams(searchParams: URLSearchParams): TabMiEspacio {
   const tabParam = searchParams.get('tab') as TabMiEspacio | null;
@@ -110,9 +112,13 @@ export const MiEspacioPage: React.FC = () => {
   const caps = useCapabilities();
   // "Mis Pedidos y Vales" consulta /tesoreria/eventos, que exige eventos.ver: sin permiso no se muestra.
   const puedeVerPedidos = caps.canViewEventos;
+  // La asistencia se toma a protagonistas: la pestaña es para ellos y sus familias.
+  const puedeVerAsistencia = usuario?.tipoMiembro !== 'EDUCADOR';
   const resolverTabPermitida = (sp: URLSearchParams): TabMiEspacio => {
     const t = resolverTabDesdeParams(sp);
-    return t === 'pedidos' && !puedeVerPedidos ? 'legajo' : t;
+    if (t === 'pedidos' && !puedeVerPedidos) return 'legajo';
+    if (t === 'asistencia' && !puedeVerAsistencia) return 'legajo';
+    return t;
   };
 
   const [tabActiva, setTabActiva] = useState<TabMiEspacio>(() =>
@@ -123,7 +129,7 @@ export const MiEspacioPage: React.FC = () => {
   // de tabActiva, volvería a la pestaña anterior un instante tras cada clic (parpadeo).
   useEffect(() => {
     setTabActiva(resolverTabPermitida(searchParams));
-  }, [searchParams, puedeVerPedidos]);
+  }, [searchParams, puedeVerPedidos, puedeVerAsistencia]);
 
   const cambiarTab = async (nuevoTab: TabMiEspacio) => {
     if (nuevoTab === tabActiva) return;
@@ -972,12 +978,19 @@ export const MiEspacioPage: React.FC = () => {
       badge: misPedidos.length > 0 ? misPedidos.length : undefined,
     },
     {
+      id: 'asistencia',
+      label: 'Mi asistencia',
+      icon: <ClipboardCheck className="w-4 h-4" />,
+    },
+    {
       id: 'perfil',
       label: 'Mi perfil',
       icon: <User className="w-4 h-4" />,
     },
   ];
-  const tabsItems = tabsItemsTodos.filter((t) => t.id !== 'pedidos' || puedeVerPedidos);
+  const tabsItems = tabsItemsTodos.filter(
+    (t) => (t.id !== 'pedidos' || puedeVerPedidos) && (t.id !== 'asistencia' || puedeVerAsistencia),
+  );
 
   // Datos de perfil
   const asigPrincipal =
@@ -1340,6 +1353,12 @@ export const MiEspacioPage: React.FC = () => {
       {/* ================================================================= */}
       {/* TAB 3: MIS PEDIDOS Y VALES (Tarjetas de Evento SIN auto-select)   */}
       {/* ================================================================= */}
+      {tabActiva === 'asistencia' && puedeVerAsistencia && (
+        <div className="s-anim-tab">
+          <PestanaMiAsistencia />
+        </div>
+      )}
+
       {tabActiva === 'pedidos' && (
         <div className="s-anim-tab space-y-5">
           {cargandoEventos ? (
