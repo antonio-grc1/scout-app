@@ -33,6 +33,10 @@ function crearMockPrisma() {
     unidadOrganizativa: {
       findUnique: vi.fn(),
     },
+    usuario: {
+      findUnique: vi.fn(),
+      update: vi.fn(),
+    },
   };
 }
 
@@ -374,5 +378,111 @@ describe('CalendarioService', () => {
       6,
     );
     expect(eliminada).toEqual({ id: 6, eliminada: true });
+  });
+
+  it('activa, consulta, regenera y revoca la suscripción iCal/Google Calendar del usuario', async () => {
+    const prisma = crearMockPrisma();
+    const service = new CalendarioService(prisma as any);
+
+    prisma.usuario.findUnique.mockResolvedValueOnce({ activo: true, calendarioFeedToken: null });
+    const inactivo = await service.obtenerSuscripcion(protagonistaLobatos);
+    expect(inactivo).toEqual({
+      activo: false,
+      url: null,
+      urlWebcal: null,
+      urlGoogleCalendar: null,
+    });
+
+    prisma.usuario.findUnique.mockResolvedValueOnce({ activo: true, calendarioFeedToken: null });
+    prisma.usuario.update.mockResolvedValueOnce({});
+    const activado = await service.activarSuscripcion(protagonistaLobatos, false);
+    expect(activado.activo).toBe(true);
+    expect(activado.url).toMatch(/\/api\/calendario\/feed\/[A-Za-z0-9_-]+\.ics$/);
+    expect(activado.urlWebcal).toMatch(/^webcal:\/\//);
+    expect(activado.urlGoogleCalendar).toContain('https://calendar.google.com/calendar/r?cid=');
+    expect(prisma.usuario.update).toHaveBeenCalledTimes(1);
+
+    const tokenGuardado = prisma.usuario.update.mock.calls[0][0].data.calendarioFeedToken as string;
+    prisma.usuario.findUnique.mockResolvedValueOnce({
+      activo: true,
+      calendarioFeedToken: tokenGuardado,
+    });
+    prisma.usuario.update.mockResolvedValueOnce({});
+    const regenerado = await service.activarSuscripcion(protagonistaLobatos, true);
+    expect(regenerado.url).not.toBe(activado.url);
+
+    prisma.usuario.update.mockResolvedValueOnce({});
+    const revocado = await service.revocarSuscripcion(protagonistaLobatos);
+    expect(revocado.activo).toBe(false);
+    expect(prisma.usuario.update).toHaveBeenLastCalledWith({
+      where: { id: 50 },
+      data: { calendarioFeedToken: null },
+    });
+  });
+
+  it('generarFeedIcsPorToken devuelve un .ics RFC 5545 sin vencimientos económicos y rechaza tokens inválidos', async () => {
+    const prisma = crearMockPrisma();
+    const service = new CalendarioService(prisma as any);
+
+    await expect(service.generarFeedIcsPorToken('corto')).rejects.toThrow(NotFoundException);
+
+    const tokenValido = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-ab';
+    prisma.usuario.findUnique.mockResolvedValueOnce(null);
+    await expect(service.generarFeedIcsPorToken(`${tokenValido}.ics`)).rejects.toThrow(
+      NotFoundException,
+    );
+
+    prisma.usuario.findUnique.mockResolvedValueOnce({
+      id: 50,
+      dni: '45111222',
+      activo: true,
+      requiereCambioClave: false,
+      tipoMiembro: 'PROTAGONISTA',
+      asignaciones: [
+        {
+          unidadId: 1,
+          unidad: { id: 1, nombre: 'Rama Lobatos', activa: true },
+          rol: {
+            id: 3,
+            nombre: 'Protagonista',
+            activo: true,
+            alcancePorDefecto: 'PROPIO',
+            tipoMiembro: 'PROTAGONISTA',
+            requiereRama: true,
+            tipoUnidad: 'SECCION_RAMA',
+            permisos: [
+              { alcance: 'PROPIO', permiso: { clave: 'calendario.ver' } },
+              { alcance: 'PROPIO', permiso: { clave: 'cobranzas.ver' } },
+            ],
+          },
+        },
+      ],
+    });
+    prisma.actividadCalendario.findMany.mockResolvedValueOnce([
+      {
+        id: 101,
+        titulo: 'Fogón de Manada',
+        descripcion: 'Traer linterna y abrigo',
+        tipo: TipoActividadCalendario.REUNION_ESPECIAL,
+        fechaInicio: new Date('2026-12-12T18:00:00.000Z'),
+        fechaFin: new Date('2026-12-12T21:00:00.000Z'),
+        todoElDia: false,
+        lugar: 'Sede Parroquial',
+        unidadId: 1,
+        unidad: { id: 1, nombre: 'Rama Lobatos' },
+        destinatarioTipo: DestinatarioAvisoTipo.TODOS,
+      },
+    ]);
+
+    const ics = await service.generarFeedIcsPorToken(`${tokenValido}.ics`);
+    expect(ics).toContain('BEGIN:VCALENDAR');
+    expect(ics).toContain('X-WR-CALNAME:Grupo Scout Juan XXIII');
+    expect(ics).toContain('REFRESH-INTERVAL;VALUE=DURATION:PT12H');
+    expect(ics).toContain('SUMMARY:Fogón de Manada');
+    expect(ics).toContain('LOCATION:Sede Parroquial');
+    expect(ics).toContain('END:VCALENDAR');
+    // Privacidad: el feed externo nunca consulta vencimientos económicos.
+    expect(prisma.cargoMiembro.findMany).not.toHaveBeenCalled();
+    expect(prisma.conceptoCuota.findMany).not.toHaveBeenCalled();
   });
 });

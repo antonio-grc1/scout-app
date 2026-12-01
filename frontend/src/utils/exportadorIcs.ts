@@ -143,3 +143,42 @@ export function descargarCalendarioIcs(
   const contenido = construirContenidoIcs(eventos);
   dispararDescargaIcs(contenido, nombreArchivo);
 }
+
+/**
+ * Genera el enlace directo para agendar un evento puntual al instante en Google Calendar.
+ * Usa el formato oficial `action=TEMPLATE` (fechas exclusivas para todo el día o UTC para con hora).
+ */
+export function construirUrlGoogleCalendar(evento: EventoIcs): string {
+  const params = new URLSearchParams();
+  params.set('action', 'TEMPLATE');
+  params.set('text', evento.titulo);
+  params.set('ctz', 'America/Argentina/Buenos_Aires');
+
+  if (evento.todoElDia) {
+    const inicioDia = evento.fechaInicio.slice(0, 10);
+    const finInclusivo = (evento.fechaFin || inicioDia).slice(0, 10);
+    const finExclusivo = sumarUnDiaIso(finInclusivo);
+    params.set('dates', `${formatearSoloFechaIcs(inicioDia)}/${formatearSoloFechaIcs(finExclusivo)}`);
+  } else {
+    const inicioDate = new Date(evento.fechaInicio);
+    if (!Number.isNaN(inicioDate.getTime())) {
+      const finDate = evento.fechaFin
+        ? new Date(evento.fechaFin)
+        : new Date(inicioDate.getTime() + 60 * 60 * 1000);
+      const finValido =
+        !Number.isNaN(finDate.getTime()) && finDate.getTime() > inicioDate.getTime()
+          ? finDate
+          : new Date(inicioDate.getTime() + 60 * 60 * 1000);
+      params.set('dates', `${formatearFechaUtcIcs(inicioDate)}/${formatearFechaUtcIcs(finValido)}`);
+    }
+  }
+
+  if (evento.descripcion?.trim()) {
+    params.set('details', evento.descripcion.trim().slice(0, 1500));
+  }
+  if (evento.lugar?.trim()) {
+    params.set('location', evento.lugar.trim());
+  }
+
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}

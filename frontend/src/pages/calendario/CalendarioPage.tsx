@@ -10,7 +10,9 @@ import {
   Clock,
   CreditCard,
   Download,
+  ExternalLink,
   LayoutGrid,
+  Link2,
   List,
   Loader2,
   MapPin,
@@ -44,11 +46,13 @@ import { useAuthStore } from '../../store/authStore';
 import { useOfflineStore } from '../../store/offlineStore';
 import { useToastStore } from '../../store/toastStore';
 import {
+  construirUrlGoogleCalendar,
   descargarCalendarioIcs,
   descargarEventoIcs,
   type EventoIcs,
 } from '../../utils/exportadorIcs';
 import { ModalActividadCalendario } from './ModalActividadCalendario';
+import { ModalConectarCalendario } from './ModalConectarCalendario';
 
 type FiltroOrigen = 'TODOS' | 'ACTIVIDAD' | 'CAMPAMENTO' | 'EVENTO' | 'VENCIMIENTO_CUOTA';
 
@@ -215,6 +219,7 @@ export const CalendarioPage: React.FC = () => {
 
   const [itemSeleccionado, setItemSeleccionado] = useState<ItemCalendario | null>(null);
   const [modalAbierto, setModalAbierto] = useState(false);
+  const [modalConectarAbierto, setModalConectarAbierto] = useState(false);
   const [actividadAEditar, setActividadAEditar] = useState<ItemCalendario | null>(null);
   const [fechaPreseleccionada, setFechaPreseleccionada] = useState<string | null>(null);
   const [eliminandoId, setEliminandoId] = useState<number | null>(null);
@@ -374,13 +379,12 @@ export const CalendarioPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={handleExportarMesIcs}
-            disabled={itemsFiltrados.length === 0}
-            className="s-btn-sec min-h-[44px] px-3.5 rounded-xl text-[13px] sm:text-sm inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-            title="Descargar las actividades visibles del mes para importar en Google Calendar o Apple Calendar"
+            onClick={() => setModalConectarAbierto(true)}
+            className="s-btn-sec min-h-[44px] px-3.5 rounded-xl text-[13px] sm:text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+            title="Suscribir este calendario en Google Calendar, Apple Calendar u Outlook"
           >
-            <Download className="w-4 h-4 text-brand shrink-0" />
-            <span>Exportar mes (.ics)</span>
+            <Link2 className="w-4 h-4 text-brand shrink-0" />
+            <span>Conectar calendario</span>
           </button>
 
           {caps.canEditCalendario && (
@@ -652,19 +656,18 @@ export const CalendarioPage: React.FC = () => {
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            descargarEventoIcs(aEventoIcs(item));
-                            mostrarToast('Archivo .ics descargado para tu calendario.');
-                          }}
-                          className="s-btn-sec min-h-[38px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                          title="Agregar a Google Calendar / Apple Calendar (.ics)"
+                        <a
+                          href={construirUrlGoogleCalendar(aEventoIcs(item))}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="s-btn-sec min-h-[38px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5"
+                          title="Agendar al instante en Google Calendar"
                         >
                           <CalendarPlus className="w-3.5 h-3.5 text-brand" />
-                          <span>.ics</span>
-                        </button>
+                          <span>Google Calendar</span>
+                          <ExternalLink className="w-3 h-3 opacity-70" />
+                        </a>
                       </div>
                     </div>
                   );
@@ -720,18 +723,29 @@ export const CalendarioPage: React.FC = () => {
                 )}
               </div>
 
-              <div className="flex items-center gap-2 ml-auto">
+              <div className="flex flex-wrap items-center gap-2 ml-auto">
                 <button
                   type="button"
                   onClick={() => {
                     descargarEventoIcs(aEventoIcs(itemSeleccionado));
                     mostrarToast('Archivo .ics descargado para tu calendario.');
                   }}
-                  className="s-btn-sec min-h-[42px] px-3.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  title="Descargar archivo .ics para Apple Calendar / Outlook"
+                  className="s-btn-sec min-h-[42px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 text-brand" />
+                  <span>.ics</span>
+                </button>
+                <a
+                  href={construirUrlGoogleCalendar(aEventoIcs(itemSeleccionado))}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="s-btn-sec min-h-[42px] px-3.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-1.5"
                 >
                   <CalendarPlus className="w-4 h-4 text-brand" />
-                  <span>Agregar (.ics)</span>
-                </button>
+                  <span>Google Calendar</span>
+                  <ExternalLink className="w-3.5 h-3.5 opacity-70" />
+                </a>
                 {itemSeleccionado.rutaInterna && (
                   <Link
                     to={itemSeleccionado.rutaInterna}
@@ -800,6 +814,14 @@ export const CalendarioPage: React.FC = () => {
           setActividadAEditar(null);
           setFechaPreseleccionada(null);
         }}
+      />
+
+      {/* Drawer de suscripción automática a Google Calendar / Apple Calendar / Outlook */}
+      <ModalConectarCalendario
+        abierto={modalConectarAbierto}
+        onCerrar={() => setModalConectarAbierto(false)}
+        onDescargarMesIcs={handleExportarMesIcs}
+        tieneItemsMes={itemsFiltrados.length > 0}
       />
     </div>
   );

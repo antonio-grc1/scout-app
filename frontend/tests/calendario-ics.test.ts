@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { construirContenidoIcs } from '../src/utils/exportadorIcs.ts';
+import { construirContenidoIcs, construirUrlGoogleCalendar } from '../src/utils/exportadorIcs.ts';
 
 describe('exportadorIcs — RFC 5545', () => {
   it('genera eventos de todo el día con DTEND exclusivo (día siguiente) y escapa caracteres especiales', () => {
@@ -49,5 +49,36 @@ describe('exportadorIcs — RFC 5545', () => {
     // 14:30 GMT-3 = 17:30Z, duración por defecto 1h -> 18:30Z
     assert.ok(ics.includes('DTSTART:20260613T173000Z\r\n'));
     assert.ok(ics.includes('DTEND:20260613T183000Z\r\n'));
+  });
+
+  it('construirUrlGoogleCalendar genera enlaces TEMPLATE válidos para todo el día y con horario', () => {
+    const urlTodoElDia = new URL(
+      construirUrlGoogleCalendar({
+        uid: 'camp-1',
+        titulo: 'Campamento de Invierno',
+        descripcion: 'Llevar abrigo',
+        lugar: 'Córdoba',
+        fechaInicio: '2026-07-10',
+        fechaFin: '2026-07-12',
+        todoElDia: true,
+      }),
+    );
+    assert.equal(urlTodoElDia.origin + urlTodoElDia.pathname, 'https://calendar.google.com/calendar/render');
+    assert.equal(urlTodoElDia.searchParams.get('action'), 'TEMPLATE');
+    assert.equal(urlTodoElDia.searchParams.get('text'), 'Campamento de Invierno');
+    assert.equal(urlTodoElDia.searchParams.get('dates'), '20260710/20260713');
+    assert.equal(urlTodoElDia.searchParams.get('location'), 'Córdoba');
+    assert.equal(urlTodoElDia.searchParams.get('details'), 'Llevar abrigo');
+
+    const urlConHora = new URL(
+      construirUrlGoogleCalendar({
+        uid: 'act-2',
+        titulo: 'Reunión de Familias',
+        fechaInicio: '2026-06-13T14:30:00.000-03:00',
+        fechaFin: null,
+        todoElDia: false,
+      }),
+    );
+    assert.equal(urlConHora.searchParams.get('dates'), '20260613T173000Z/20260613T183000Z');
   });
 });

@@ -3,25 +3,31 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
   Param,
   ParseIntPipe,
   Patch,
   Post,
   Query,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { Auditar } from '../auditoria/auditoria.interceptor.js';
 import {
   Alcance,
   CurrentUser,
   PermitirAutogestionPropia,
+  Public,
   RequirePermission,
 } from '../common/decorators/auth.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import {
+  ActivarSuscripcionCalendarioSchema,
   ConsultarCalendarioSchema,
   CrearActividadCalendarioSchema,
   EditarActividadCalendarioSchema,
+  type ActivarSuscripcionCalendarioDto,
   type ConsultarCalendarioDto,
   type CrearActividadCalendarioDto,
   type EditarActividadCalendarioDto,
@@ -41,6 +47,42 @@ export class CalendarioController {
     @Query(new ZodValidationPipe(ConsultarCalendarioSchema)) q: ConsultarCalendarioDto,
   ) {
     return this.calendario.listarUnificado(u, a, q);
+  }
+
+  @RequirePermission('calendario.ver')
+  @PermitirAutogestionPropia()
+  @Get('suscripcion')
+  obtenerSuscripcion(@CurrentUser() u: AuthUser) {
+    return this.calendario.obtenerSuscripcion(u);
+  }
+
+  @RequirePermission('calendario.ver')
+  @PermitirAutogestionPropia()
+  @Post('suscripcion')
+  @HttpCode(200)
+  activarSuscripcion(
+    @CurrentUser() u: AuthUser,
+    @Body(new ZodValidationPipe(ActivarSuscripcionCalendarioSchema))
+    dto: ActivarSuscripcionCalendarioDto,
+  ) {
+    return this.calendario.activarSuscripcion(u, Boolean(dto.regenerar));
+  }
+
+  @RequirePermission('calendario.ver')
+  @PermitirAutogestionPropia()
+  @Delete('suscripcion')
+  revocarSuscripcion(@CurrentUser() u: AuthUser) {
+    return this.calendario.revocarSuscripcion(u);
+  }
+
+  @Public()
+  @Get('feed/:token')
+  async descargarFeedIcs(@Param('token') token: string, @Res() res: Response) {
+    const contenidoIcs = await this.calendario.generarFeedIcsPorToken(token);
+    res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
+    res.setHeader('Content-Disposition', 'inline; filename="calendario-scout.ics"');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.send(contenidoIcs);
   }
 
   @RequirePermission('calendario.editar')
