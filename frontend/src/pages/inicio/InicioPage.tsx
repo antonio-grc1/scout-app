@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuthStore } from '../../store/authStore';
+import { useCicloActivo } from '../../store/cicloStore';
 import { useOfflineStore } from '../../store/offlineStore';
 import { useToastStore } from '../../store/toastStore';
 import {
@@ -59,8 +60,8 @@ import {
   formatearFechaHora,
   formatearFechaLargaUTC,
   formatearMoneda,
-  obtenerCicloAnioActual,
   obtenerRolPrincipal,
+  plantillasDelCicloMasReciente,
   seleccionarPlantillaPorMiembro,
   traducirErrorAmigable,
   type OpcionTelefonoContacto,
@@ -109,7 +110,7 @@ export const InicioPage: React.FC = () => {
   const lastValidationAt = useQrModalStore((s) => s.lastValidationAt);
   const mostrarToast = useToastStore((s) => s.mostrarToast);
 
-  const ciclo = obtenerCicloAnioActual();
+  const { cicloAnio: ciclo } = useCicloActivo();
 
   const queryClient = useQueryClient();
   const usuarioId = usuario?.id;
@@ -132,16 +133,17 @@ export const InicioPage: React.FC = () => {
       let plantillas: any[] = Array.isArray(resPlantillasAnio.data) ? resPlantillasAnio.data : [];
       if (plantillas.length === 0) {
         const resTodas = await api.get('/legajos/plantillas').catch(() => ({ data: [] }));
-        plantillas = Array.isArray(resTodas.data) ? resTodas.data : [];
+        plantillas = plantillasDelCicloMasReciente(
+          Array.isArray(resTodas.data) ? resTodas.data : [],
+        );
       }
       const plantillaPropia =
         seleccionarPlantillaPorMiembro(plantillas, usuario, asignaciones) || plantillas[0] || null;
       let ultimaEntrega: any | null = null;
       if (plantillaPropia) {
-        const cicloPlantilla = plantillaPropia.cicloAnio || ciclo;
         const resPrecarga = await api
           .get(
-            `/legajos/miembro/${usuarioId}/plantilla/${plantillaPropia.id}/precarga?cicloAnio=${cicloPlantilla}`,
+            `/legajos/miembro/${usuarioId}/plantilla/${plantillaPropia.id}/precarga?cicloAnio=${ciclo}`,
           )
           .catch(() => ({ data: null }));
         ultimaEntrega = resPrecarga.data?.ultimaEntrega ?? null;

@@ -23,8 +23,11 @@ export class AsistenciaController {
   @RequirePermission('asistencia.ver')
   @PermitirAutogestionPropia()
   @Get('mia')
-  mia(@CurrentUser() u: AuthUser) {
-    return this.asistencia.mia(u);
+  mia(
+    @CurrentUser() u: AuthUser,
+    @Query('anio', new ParseIntPipe({ optional: true })) anio?: number,
+  ) {
+    return this.asistencia.mia(u, anio);
   }
 
   @RequirePermission('asistencia.ver')

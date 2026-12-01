@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuthStore } from '../../store/authStore';
+import { useCicloActivo } from '../../store/cicloStore';
 import { useOfflineStore } from '../../store/offlineStore';
 import { useToastStore } from '../../store/toastStore';
 import {
@@ -58,7 +59,6 @@ import {
   formatearFecha,
   formatearNombreFamilia,
   normalizarTextoBusqueda,
-  obtenerCicloAnioActual,
   obtenerHoyLocalISO,
   obtenerRolPrincipal,
   traducirErrorAmigable,
@@ -129,17 +129,25 @@ type DatosPadron = {
   rolesRaw: any[];
   ramas: any[];
 };
-let cachePadron: { usuarioId: number; datos: DatosPadron; busqueda: string; scrollY: number } | null =
-  null;
+let cachePadron: {
+  usuarioId: number;
+  cicloAnio: number;
+  datos: DatosPadron;
+  busqueda: string;
+  scrollY: number;
+} | null = null;
 
 export const MiembrosPage: React.FC = () => {
   const navigate = useNavigate();
   const navigationType = useNavigationType();
   const [searchParams, setSearchParams] = useSearchParams();
   const { usuario: usuarioActual, asignaciones, tienePermisoGlobal } = useAuthStore();
+  const { cicloAnio, esHistorico } = useCicloActivo();
   const usuarioId = usuarioActual?.id;
   const [cacheInicial] = useState(() =>
-    cachePadron && cachePadron.usuarioId === usuarioId ? cachePadron : null,
+    cachePadron && cachePadron.usuarioId === usuarioId && cachePadron.cicloAnio === cicloAnio
+      ? cachePadron
+      : null,
   );
   const caps = useCapabilities();
   const activeUnitId = useActiveUnitStore((s) => s.activeUnitId);
@@ -155,7 +163,7 @@ export const MiembrosPage: React.FC = () => {
   // Una sola fuente para ver deudas (antes desktop sumaba canSeeTesoreriaGestion, que incluye padrón).
   const puedeVerCuotas = caps.canViewCuotas;
   const puedeVerFichas = caps.hasPermiso('legajos.ver');
-  const puedeValidarFisico = caps.canValidateQr;
+  const puedeValidarFisico = caps.canValidateQr && !esHistorico;
   // ?filtro= de la URL no debe filtrar por datos que el usuario no puede ver
   // (p. ej. CON_DEUDA sin cuotas permitiría inferir quién debe).
   const normalizarChip = (chip: ChipFiltroMiembros): ChipFiltroMiembros => {
@@ -164,8 +172,6 @@ export const MiembrosPage: React.FC = () => {
     if (chip === 'PASE_SUGERIDO' && !puedeVerPases) return 'TODOS';
     return chip;
   };
-
-  const cicloAnio = useMemo(() => obtenerCicloAnioActual(), []);
 
   const [miembros, setMiembros] = useState<any[]>(() => cacheInicial?.datos.miembros ?? []);
   const [candidatosPase, setCandidatosPase] = useState<any[]>(
@@ -351,6 +357,7 @@ export const MiembrosPage: React.FC = () => {
           const previo = cachePadron?.usuarioId === usuarioId ? cachePadron : null;
           cachePadron = {
             usuarioId: usuarioId,
+            cicloAnio,
             datos: {
               miembros: miembrosLista,
               candidatosPase: resCandidatos.data || [],

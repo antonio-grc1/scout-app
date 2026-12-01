@@ -1,5 +1,5 @@
 import { api } from '../../api/client';
-import { obtenerCicloAnioActual } from '../../lib/formatters';
+import { obtenerCicloAnioActual, plantillasDelCicloMasReciente } from '../../lib/formatters';
 import { DURACION_SIN_CONEXION_MS, guardarEnCache } from '../../lib/offlineCache';
 
 const SIN_CONEXION = { duracionMs: DURACION_SIN_CONEXION_MS };
@@ -410,7 +410,12 @@ export async function sincronizarParaCampamento(
   const plantillas = plantillasTodas.length > 0 ? plantillasTodas : plantillasCiclo;
   if (plantillas.length > 0) {
     guardarEnCache('/legajos/plantillas', undefined, plantillas, SIN_CONEXION);
-    guardarEnCache(`/legajos/plantillas?cicloAnio=${ciclo}`, undefined, plantillasCiclo.length > 0 ? plantillasCiclo : plantillas, SIN_CONEXION);
+    guardarEnCache(
+      `/legajos/plantillas?cicloAnio=${ciclo}`,
+      undefined,
+      plantillasCiclo.length > 0 ? plantillasCiclo : plantillasDelCicloMasReciente(plantillas),
+      SIN_CONEXION,
+    );
   }
   if (Array.isArray(resUnidades.data) && resUnidades.data.length > 0) {
     guardarEnCache('/organizacion/unidades', undefined, resUnidades.data, SIN_CONEXION);

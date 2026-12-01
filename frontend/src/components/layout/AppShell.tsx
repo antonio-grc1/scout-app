@@ -20,6 +20,8 @@ import {
   Bell,
   Tent,
   ClipboardCheck,
+  History,
+  RotateCcw,
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuthStore } from '../../store/authStore';
@@ -30,7 +32,7 @@ import {
   useActiveUnitStore,
   obtenerUnidadesVisibles,
 } from '../../core/capabilities';
-import { obtenerCicloAnioActual } from '../../lib/formatters';
+import { obtenerCiclosDisponibles, useCicloActivo } from '../../store/cicloStore';
 import { BrandLogo } from '../ui/BrandLogo';
 import { Drawer } from '../ui/Drawer';
 import { ThemeToggle } from '../ThemeToggle';
@@ -79,7 +81,14 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title }) => {
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
 
-  const cicloAnio = obtenerCicloAnioActual();
+  const { cicloAnio, cicloActual, esHistorico, setCicloAnio, resetCicloAnio } = useCicloActivo();
+  const ciclosDisponibles = useMemo(() => obtenerCiclosDisponibles(cicloActual), [cicloActual]);
+
+  const handleCambiarCiclo = async (nuevoAnio: number) => {
+    if (nuevoAnio === cicloAnio) return;
+    if (!(await confirmarSalidaSiHayCambios())) return;
+    setCicloAnio(nuevoAnio);
+  };
 
   // Unidades disponibles según alcance (si es GLOBAL con organizacion.ver trae todas; sino usa unidades asignadas)
   const { data: unidadesOrg } = useQuery({
@@ -255,11 +264,12 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title }) => {
 
   // Barra inferior móvil (4 tabs + FAB central). Solo enlaza rutas permitidas y no repite destinos.
   type SlotLink = { kind: 'link'; to: string; label: string; icon: React.ReactNode };
-  const fabModo: 'qr' | 'eventos' | null = caps.canUseQrScanner
-    ? 'qr'
-    : caps.canViewEventos
-      ? 'eventos'
-      : null;
+  const fabModo: 'qr' | 'eventos' | null =
+    caps.canUseQrScanner && !esHistorico
+      ? 'qr'
+      : caps.canViewEventos
+        ? 'eventos'
+        : null;
   const segundoSlot: SlotLink = caps.canViewMiembros
     ? { kind: 'link', to: '/miembros', label: 'Miembros', icon: <Users className="w-5 h-5" /> }
     : { kind: 'link', to: '/mi-espacio', label: 'Mi espacio', icon: <User className="w-5 h-5" /> };
@@ -423,6 +433,26 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title }) => {
                     ))}
               </select>
             )}
+
+            <select
+              aria-label="Ciclo operativo"
+              value={String(cicloAnio)}
+              onChange={(e) => {
+                void handleCambiarCiclo(Number(e.target.value));
+              }}
+              className={`min-h-[42px] px-2.5 sm:px-3 py-2 rounded-xl text-xs sm:text-sm font-bold shrink-0 cursor-pointer border transition-colors ${
+                esHistorico
+                  ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/50'
+                  : 's-input'
+              }`}
+            >
+              {ciclosDisponibles.map((y) => (
+                <option key={y} value={String(y)}>
+                  Ciclo {y}
+                  {y < cicloActual ? ' (histórico)' : ''}
+                </option>
+              ))}
+            </select>
           </div>
 
           {/* Derecha: Offline Pill, Search Mobile, PWA, Tema, QR Universal */}
@@ -451,7 +481,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title }) => {
 
             <ThemeToggle variant="dropdown" />
 
-            {caps.canUseQrScanner && (
+            {caps.canUseQrScanner && !esHistorico && (
               <button
                 type="button"
                 onClick={handleOpenQr}
@@ -463,6 +493,28 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title }) => {
             )}
           </div>
         </header>
+
+        {esHistorico && (
+          <div
+            role="status"
+            className="bg-amber-500/15 border-b border-amber-500/40 px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-amber-900 dark:text-amber-200"
+          >
+            <div className="flex items-center gap-2 font-semibold min-w-0">
+              <History className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>
+                Modo histórico: estás consultando el <strong>ciclo {cicloAnio}</strong> en solo lectura.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => resetCicloAnio()}
+              className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Volver a {cicloActual}</span>
+            </button>
+          </div>
+        )}
 
         {/* Contenido de Vista */}
         <main className="flex-1 min-w-0 p-4 sm:p-6 pb-26 md:pb-8">
@@ -620,7 +672,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title }) => {
       <CommandPaletteModal
         abierto={cmdkOpen}
         onCerrar={() => setCmdkOpen(false)}
-        onAbrirQr={caps.canUseQrScanner ? handleOpenQr : undefined}
+        onAbrirQr={caps.canUseQrScanner && !esHistorico ? handleOpenQr : undefined}
       />
       </div>
     </InsideAppShellContext.Provider>

@@ -25,7 +25,6 @@ import {
   formatearFechaHora,
   formatearFechaLargaUTC,
   formatearMoneda,
-  obtenerCicloAnioActual,
   traducirErrorAmigable,
 } from '../../lib/formatters';
 import {
@@ -37,6 +36,7 @@ import {
   type MiCampamentoItem,
 } from '../../services/campamentos.service';
 import { useAuthStore } from '../../store/authStore';
+import { useCicloActivo } from '../../store/cicloStore';
 import { useToastStore } from '../../store/toastStore';
 import { SegmentedTabs, type SegmentedTabItem } from '../../components/ui';
 import { DrawerDetalleCampamento } from './DrawerDetalleCampamento';
@@ -58,6 +58,7 @@ export const CampamentosPage: React.FC = () => {
   const activeUnitId = useActiveUnitStore((s) => s.activeUnitId);
   const queryClient = useQueryClient();
   const mostrarToast = useToastStore((s) => s.mostrarToast);
+  const { cicloAnio, esHistorico } = useCicloActivo();
   const [searchParams, setSearchParams] = useSearchParams();
   const { pedir: pedirConfirmacion, dialogo: dialogoConfirmacion } = useConfirmar();
 
@@ -109,16 +110,20 @@ export const CampamentosPage: React.FC = () => {
   );
 
   const gestionQuery = useQuery({
-    queryKey: ['campamentos-gestion', usuario?.id, activeUnitId],
+    queryKey: ['campamentos-gestion', usuario?.id, activeUnitId, cicloAnio],
     enabled: Boolean(usuario?.id) && tab === 'gestion' && caps.canManageCampamentos,
     staleTime: 15_000,
     queryFn: () =>
       obtenerCampamentosGestion({
         unidadId: activeUnitId !== 'ALL' ? activeUnitId : undefined,
+        cicloAnio,
       }),
   });
 
-  const misItems = misCampamentosQuery.data ?? [];
+  const misItems = useMemo(
+    () => (misCampamentosQuery.data ?? []).filter((c) => c.campamento.cicloAnio === cicloAnio),
+    [misCampamentosQuery.data, cicloAnio],
+  );
   const pendientesCount = useMemo(
     () =>
       misItems.filter(
@@ -250,7 +255,7 @@ export const CampamentosPage: React.FC = () => {
         <div className="space-y-1 min-w-0">
           <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-brand">
             <Tent className="w-4 h-4" />
-            <span>Salidas y vida en naturaleza · {obtenerCicloAnioActual()}</span>
+            <span>Salidas y vida en naturaleza · {cicloAnio}</span>
           </div>
           <h1 className="text-2xl font-extrabold text-ink tracking-tight">Campamentos</h1>
           <p className="text-sm text-ink-muted">
@@ -258,7 +263,7 @@ export const CampamentosPage: React.FC = () => {
           </p>
         </div>
 
-        {caps.canEditCampamentos && (
+        {caps.canEditCampamentos && !esHistorico && (
           <button
             type="button"
             onClick={() => {
@@ -475,8 +480,9 @@ export const CampamentosPage: React.FC = () => {
                     </div>
 
                     {/* Acciones */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-rule">
-                      {item.estadoInscripcion !== 'CONFIRMADO' && item.puedeConfirmar && (
+                    {!esHistorico && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-rule">
+                        {item.estadoInscripcion !== 'CONFIRMADO' && item.puedeConfirmar && (
                         <div className="flex flex-wrap items-center gap-2 w-full">
                           <button
                             type="button"
@@ -531,7 +537,8 @@ export const CampamentosPage: React.FC = () => {
                           ) : null}
                         </div>
                       )}
-                    </div>
+                      </div>
+                    )}
                   </article>
                 );
               })}
@@ -613,7 +620,7 @@ export const CampamentosPage: React.FC = () => {
                             Asistentes ({c.resumen.confirmados}/{c.resumen.totalInvitados})
                           </span>
                         </button>
-                        {caps.canEditCampamentos && (
+                        {caps.canEditCampamentos && !esHistorico && (
                           <>
                             <button
                               type="button"

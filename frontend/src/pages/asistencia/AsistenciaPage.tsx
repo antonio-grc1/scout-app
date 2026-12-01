@@ -5,6 +5,7 @@ import { useCapabilities } from '../../core/capabilities';
 import { hoyArgentinaIso } from '../../lib/cuotas';
 import { traducirErrorAmigable } from '../../lib/formatters';
 import { pedirConfirmacionDescarte, useCambiosSinGuardarStore } from '../../store/cambiosSinGuardarStore';
+import { useCicloActivo } from '../../store/cicloStore';
 import { useToastStore } from '../../store/toastStore';
 import {
   guardarGrillaAsistencia,
@@ -46,26 +47,54 @@ const columnasIguales = (a: Columna, b: Columna) => {
 
 export const AsistenciaPage: React.FC = () => {
   const caps = useCapabilities();
-  const editable = caps.canTomarAsistencia;
+  const { cicloAnio, esHistorico } = useCicloActivo();
+  const editable = caps.canTomarAsistencia && !esHistorico;
   const mostrarToast = useToastStore((s) => s.mostrarToast);
   const setPendiente = useCambiosSinGuardarStore((s) => s.setPendiente);
   const queryClient = useQueryClient();
 
   const hoy = hoyArgentinaIso();
   const ultimoSabado = sabadoAnteriorOIgual(hoy);
-  // Opciones de sábados: el último año y las próximas 8 semanas.
-  const opcionesSabados = useMemo(
-    () => sabadosEntre(aIso(aMs(ultimoSabado) - 52 * 7 * DIA_MS), aIso(aMs(ultimoSabado) + 8 * 7 * DIA_MS)).reverse(),
-    [ultimoSabado],
-  );
+  // Opciones de sábados: en ciclo actual, el último año + 8 semanas; en ciclo histórico, todo ese año.
+  const opcionesSabados = useMemo(() => {
+    if (esHistorico) {
+      return sabadosEntre(`${cicloAnio}-01-01`, `${cicloAnio}-12-31`).reverse();
+    }
+    return sabadosEntre(
+      aIso(aMs(ultimoSabado) - 52 * 7 * DIA_MS),
+      aIso(aMs(ultimoSabado) + 8 * 7 * DIA_MS),
+    ).reverse();
+  }, [esHistorico, cicloAnio, ultimoSabado]);
 
   const [unidadId, setUnidadId] = useState<number | null>(null);
-  const [desde, setDesde] = useState(() => aIso(aMs(ultimoSabado) - 7 * 7 * DIA_MS));
-  const [hasta, setHasta] = useState(ultimoSabado);
+  const [desde, setDesde] = useState(() =>
+    esHistorico
+      ? (sabadosEntre(`${cicloAnio}-01-01`, `${cicloAnio}-12-31`)[0] ?? `${cicloAnio}-01-01`)
+      : aIso(aMs(ultimoSabado) - 7 * 7 * DIA_MS),
+  );
+  const [hasta, setHasta] = useState(() =>
+    esHistorico
+      ? sabadoAnteriorOIgual(`${cicloAnio}-12-31`)
+      : ultimoSabado,
+  );
   const [editado, setEditado] = useState<Record<string, Columna>>({});
   const [extras, setExtras] = useState<string[]>([]);
   const [agregandoExtra, setAgregandoExtra] = useState(false);
   const [fechaExtra, setFechaExtra] = useState('');
+
+  useEffect(() => {
+    setEditado({});
+    setExtras([]);
+    setAgregandoExtra(false);
+    if (esHistorico) {
+      const delAnio = sabadosEntre(`${cicloAnio}-01-01`, `${cicloAnio}-12-31`);
+      setDesde(delAnio[0] ?? `${cicloAnio}-01-01`);
+      setHasta(delAnio[delAnio.length - 1] ?? `${cicloAnio}-12-31`);
+    } else {
+      setDesde(aIso(aMs(ultimoSabado) - 7 * 7 * DIA_MS));
+      setHasta(ultimoSabado);
+    }
+  }, [cicloAnio, esHistorico, ultimoSabado]);
 
   const unidadesQ = useQuery({ queryKey: ['asistencia-unidades'], queryFn: obtenerUnidadesAsistencia });
   const tablaRef = useRef<HTMLDivElement>(null);

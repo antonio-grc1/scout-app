@@ -44,6 +44,7 @@ import {
   type BorradorLegajoLocal,
 } from '../../core/offline/campamentoSync';
 import { useAuthStore } from '../../store/authStore';
+import { useCicloActivo } from '../../store/cicloStore';
 import { pedirConfirmacionDescarte, useCambiosSinGuardarStore } from '../../store/cambiosSinGuardarStore';
 import { useCapabilities } from '../../core/capabilities';
 import { useOfflineStore } from '../../store/offlineStore';
@@ -68,8 +69,8 @@ import {
   formatearFechaLargaUTC,
   formatearFecha,
   formatearMoneda,
-  obtenerCicloAnioActual,
   obtenerRolPrincipal,
+  plantillasDelCicloMasReciente,
   seleccionarPlantillaPorMiembro,
   traducirErrorAmigable,
 } from '../../lib/formatters';
@@ -108,7 +109,7 @@ export const MiEspacioPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const cicloActual = obtenerCicloAnioActual();
+  const { cicloAnio: cicloActual, esHistorico } = useCicloActivo();
   const caps = useCapabilities();
   // "Mis Pedidos y Vales" consulta /tesoreria/eventos, que exige eventos.ver: sin permiso no se muestra.
   const puedeVerPedidos = caps.canViewEventos;
@@ -324,19 +325,21 @@ export const MiEspacioPage: React.FC = () => {
         .catch(() => setEstadoCuentaEstado('error'));
 
       const [resPlantillas, resMiembro, resEntregas] = await Promise.all([
-        api.get(`/legajos/plantillas?cicloAnio=${obtenerCicloAnioActual()}`).catch(() => ({
+        api.get(`/legajos/plantillas?cicloAnio=${cicloActual}`).catch(() => ({
           data: [],
         })),
         api.get(`/miembros/${targetUserId}`).catch(() => ({ data: null })),
         api
-          .get(`/legajos/entregas?usuarioId=${targetUserId}&cicloAnio=${obtenerCicloAnioActual()}`)
+          .get(`/legajos/entregas?usuarioId=${targetUserId}&cicloAnio=${cicloActual}`)
           .catch(() => ({ data: [] })),
       ]);
 
       let listaPlantillas: any[] = Array.isArray(resPlantillas.data) ? resPlantillas.data : [];
       if (listaPlantillas.length === 0) {
         const resTodas = await api.get('/legajos/plantillas').catch(() => ({ data: [] }));
-        listaPlantillas = Array.isArray(resTodas.data) ? resTodas.data : [];
+        listaPlantillas = plantillasDelCicloMasReciente(
+          Array.isArray(resTodas.data) ? resTodas.data : [],
+        );
       }
 
       setEntregasMiembro(Array.isArray(resEntregas.data) ? resEntregas.data : []);
@@ -382,7 +385,7 @@ export const MiEspacioPage: React.FC = () => {
       plantillaSeleccionadaIdRef.current = plantilla.id;
       setPlantillaSeleccionada(plantilla);
 
-      const ciclo = plantilla.cicloAnio || obtenerCicloAnioActual();
+      const ciclo = cicloActual;
       let datosPrecarga: any = null;
       try {
         const resPrecarga = await api.get(
@@ -432,7 +435,7 @@ export const MiEspacioPage: React.FC = () => {
     } finally {
       setCargandoInicial(false);
     }
-  }, [mostrarToast]);
+  }, [cicloActual, mostrarToast]);
 
   const cargarMisPedidosYEventos = useCallback(async () => {
     setCargandoEventos(true);
@@ -572,7 +575,7 @@ export const MiEspacioPage: React.FC = () => {
       respuestas,
       usarHashOficial
         ? entrega.hashVerificacion
-        : `${PREFIJO_HASH_BORRADOR}${usuarioParaPdf.dni}-${obtenerCicloAnioActual()}`,
+        : `${PREFIJO_HASH_BORRADOR}${usuarioParaPdf.dni}-${cicloActual}`,
       usuarioParaPdf,
       entrega?.versionImpresion || 1,
       plantillaSeleccionada?.esquemaCamposJson,
@@ -624,7 +627,7 @@ export const MiEspacioPage: React.FC = () => {
     // plantilla, así el formulario se monta con sus propios valores y no con los del anterior.
     plantillaSeleccionadaIdRef.current = p.id;
     setCambiandoDocumentoId(p.id);
-    const ciclo = p.cicloAnio || obtenerCicloAnioActual();
+    const ciclo = cicloActual;
     let nuevaPrecarga: any;
     try {
       const resPrecarga = await api.get(
@@ -710,8 +713,7 @@ export const MiEspacioPage: React.FC = () => {
     finalizarParaFirma: boolean,
   ) => {
     const targetUserId = precarga?.usuario?.id || usuario?.id;
-    if (!targetUserId || !plantillaSeleccionada) return;
-    const cicloPlantilla = plantillaSeleccionada.cicloAnio || obtenerCicloAnioActual();
+    if (!targetUserId || !plantillaSeleccionada || esHistorico) return;
 
     if (!isOnline || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
       setGuardandoLegajo(true);
@@ -720,7 +722,7 @@ export const MiEspacioPage: React.FC = () => {
           ownerUserId: usuario?.id,
           usuarioId: targetUserId,
           plantillaId: plantillaSeleccionada.id,
-          cicloAnio: cicloPlantilla,
+          cicloAnio: cicloActual,
           respuestas: datos,
         });
         setBorradorLocal(guardado);
@@ -749,7 +751,7 @@ export const MiEspacioPage: React.FC = () => {
       const res = await api.post('/legajos/entregas', {
         usuarioId: targetUserId,
         plantillaId: plantillaSeleccionada.id,
-        cicloAnio: cicloPlantilla,
+        cicloAnio: cicloActual,
         respuestas: datos,
         finalizarParaFirma,
         actualizarDatosFijos: true,
@@ -759,7 +761,7 @@ export const MiEspacioPage: React.FC = () => {
         ownerUserId: usuario?.id,
         usuarioId: targetUserId,
         plantillaId: plantillaSeleccionada.id,
-        cicloAnio: cicloPlantilla,
+        cicloAnio: cicloActual,
       });
       setBorradorLocal(null);
       setFormDirty(false);
@@ -801,7 +803,7 @@ export const MiEspacioPage: React.FC = () => {
           ownerUserId: usuario?.id,
           usuarioId: targetUserId,
           plantillaId: plantillaSeleccionada.id,
-          cicloAnio: cicloPlantilla,
+          cicloAnio: cicloActual,
           respuestas: datos,
         });
         setBorradorLocal(guardado);
@@ -1184,16 +1186,41 @@ export const MiEspacioPage: React.FC = () => {
                 </div>
               )}
 
-              <DynamicFormRenderer
-                key={`${plantillaSeleccionada.id}-${formResetNonce}`}
-                esquema={plantillaSeleccionada.esquemaCamposJson as EsquemaCampos}
-                valoresIniciales={valoresFormularioIniciales}
-                onSubmit={handleSubmitFormulario}
-                onPreviewPdf={(datos) => void handleVerCopiaPdf(datos)}
-                onDirtyChange={setFormDirty}
-                obtenerValoresRef={obtenerValoresRef}
-                cargando={guardandoLegajo || generandoVistaPrevia}
-              />
+              {esHistorico ? (
+                <div className="s-panel rounded-2xl p-5 space-y-3">
+                  <p className="text-sm text-ink-2">
+                    {precarga?.ultimaEntrega
+                      ? `Estás consultando tu entrega del ciclo ${cicloActual} en modo solo lectura.`
+                      : `No registraste una entrega de este documento en el ciclo ${cicloActual}.`}
+                  </p>
+                  {precarga?.ultimaEntrega && (
+                    <button
+                      type="button"
+                      onClick={() => void handleVerCopiaPdf()}
+                      disabled={generandoVistaPrevia}
+                      className="s-btn-brand s-touch px-4 py-2.5 rounded-xl text-sm inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                    >
+                      {generandoVistaPrevia ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <FileText className="w-4 h-4" />
+                      )}
+                      <span>Ver / descargar PDF del ciclo {cicloActual}</span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <DynamicFormRenderer
+                  key={`${plantillaSeleccionada.id}-${formResetNonce}`}
+                  esquema={plantillaSeleccionada.esquemaCamposJson as EsquemaCampos}
+                  valoresIniciales={valoresFormularioIniciales}
+                  onSubmit={handleSubmitFormulario}
+                  onPreviewPdf={(datos) => void handleVerCopiaPdf(datos)}
+                  onDirtyChange={setFormDirty}
+                  obtenerValoresRef={obtenerValoresRef}
+                  cargando={guardandoLegajo || generandoVistaPrevia}
+                />
+              )}
             </div>
           ) : null}
         </div>

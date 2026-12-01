@@ -163,6 +163,22 @@ export function obtenerCicloAnioActual(fecha: Date = new Date()): number {
   return fecha.getFullYear();
 }
 
+/**
+ * Cuando no hay plantillas creadas para el ciclo actual y se cae al catálogo general,
+ * devuelve únicamente las del ciclo más reciente para no mezclar documentos de años distintos.
+ */
+export function plantillasDelCicloMasReciente<T extends { cicloAnio?: number | null }>(
+  plantillas: T[],
+): T[] {
+  if (!Array.isArray(plantillas) || plantillas.length === 0) return [];
+  const ciclosValidos = plantillas
+    .map((p) => Number(p?.cicloAnio))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  if (ciclosValidos.length === 0) return plantillas;
+  const maxCiclo = Math.max(...ciclosValidos);
+  return plantillas.filter((p) => Number(p?.cicloAnio) === maxCiclo);
+}
+
 export function esFechaCalendarioValida(anio: number, mes: number, dia: number): boolean {
   if (!Number.isInteger(anio) || !Number.isInteger(mes) || !Number.isInteger(dia)) return false;
   if (anio < 1900 || anio > 2100 || mes < 1 || mes > 12 || dia < 1 || dia > 31) return false;

@@ -25,6 +25,7 @@ import {
 import { api } from '../../api/client';
 import { useActiveUnitStore, useCapabilities } from '../../core/capabilities';
 import { useAuthStore } from '../../store/authStore';
+import { useCicloActivo } from '../../store/cicloStore';
 import { mostrarToastConDeshacer, useToastStore } from '../../store/toastStore';
 import { avisarCobroConRecibo } from '../../lib/reciboPago';
 import {
@@ -78,6 +79,7 @@ export const TesoreriaPage: React.FC = () => {
   const asignaciones = useAuthStore((s) => s.asignaciones);
   const tienePermisoGlobal = useAuthStore((s) => s.tienePermisoGlobal);
   const activeUnitId = useActiveUnitStore((s) => s.activeUnitId);
+  const { cicloAnio, esHistorico } = useCicloActivo();
   const mostrarToast = useToastStore((s) => s.mostrarToast);
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -94,9 +96,13 @@ export const TesoreriaPage: React.FC = () => {
   const puedeVerBalance = caps.canSeeBalance;
 
   const puedeCrearConceptosYPlanes =
-    caps.canGestionarPlanes && (caps.esGlobal || caps.unidadesAsignadasIds.length > 0);
+    !esHistorico &&
+    caps.canGestionarPlanes &&
+    (caps.esGlobal || caps.unidadesAsignadasIds.length > 0);
   const puedeEditarDescuentoFamilia =
-    caps.canAjustarCuotas || caps.canGestionarPlanes || caps.hasPermiso('caja.editar');
+    !esHistorico &&
+    (caps.canAjustarCuotas || caps.canGestionarPlanes || caps.hasPermiso('caja.editar'));
+  const puedeCobrarEnCiclo = caps.canCobrar && !esHistorico;
 
   const tabsDisponibles = useMemo<SegmentedTabItem<SubTabTesoreria>[]>(() => {
     const items: SegmentedTabItem<SubTabTesoreria>[] = [];
@@ -188,16 +194,17 @@ export const TesoreriaPage: React.FC = () => {
   const opcionesTesoreria = { refetchOnMount: 'always' as const };
 
   const planesQuery = useQuery({
-    queryKey: ['tesoreria-planes', usuarioId],
+    queryKey: ['tesoreria-planes', usuarioId, cicloAnio],
     enabled: hayTabs && puedeVerPlanesYConceptos,
     ...opcionesTesoreria,
-    queryFn: async () => listaDe(await api.get('/tesoreria/planes-mensuales')),
+    queryFn: async () =>
+      listaDe(await api.get(`/tesoreria/planes-mensuales?cicloAnio=${cicloAnio}`)),
   });
   const conceptosQuery = useQuery({
-    queryKey: ['tesoreria-conceptos', usuarioId],
+    queryKey: ['tesoreria-conceptos', usuarioId, cicloAnio],
     enabled: hayTabs && puedeVerPlanesYConceptos,
     ...opcionesTesoreria,
-    queryFn: async () => listaDe(await api.get('/tesoreria/conceptos')),
+    queryFn: async () => listaDe(await api.get(`/tesoreria/conceptos?cicloAnio=${cicloAnio}`)),
   });
   const familiasQuery = useQuery({
     queryKey: ['tesoreria-familias', usuarioId],
@@ -819,7 +826,7 @@ export const TesoreriaPage: React.FC = () => {
                             </span>
                           </button>
 
-                          {caps.canCobrar &&
+                          {puedeCobrarEnCiclo &&
                             tienePermisoSobreMiembro(asignaciones, ['cobranzas.editar', 'caja.editar'], m) && (
                             <Button
                               type="button"
@@ -916,7 +923,7 @@ export const TesoreriaPage: React.FC = () => {
                               </span>
                             </button>
 
-                            {caps.canCobrar &&
+                            {puedeCobrarEnCiclo &&
                               (enAlcanceUnidad ? (
                                 <Button
                                   type="button"

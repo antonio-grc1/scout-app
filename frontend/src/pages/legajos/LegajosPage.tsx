@@ -41,6 +41,7 @@ import {
 } from '../../core/capabilities';
 import { useQrModalStore } from '../../core/qrModalStore';
 import { useAuthStore } from '../../store/authStore';
+import { useCicloActivo } from '../../store/cicloStore';
 import { tienePermisoConAlcance, tienePermisoSobreMiembro } from '../../lib/permisos';
 import { useConfirmar } from '../../hooks/useConfirmar';
 import { useToastStore } from '../../store/toastStore';
@@ -53,8 +54,8 @@ import {
   esPlantillaPrincipal,
   filtrarPlantillasParaMiembro,
   normalizarTextoBusqueda,
-  obtenerCicloAnioActual,
   obtenerRolPrincipal,
+  plantillasDelCicloMasReciente,
   resolverDestinatarioPlantilla,
   seleccionarPlantillaPorMiembro,
   traducirErrorAmigable,
@@ -231,10 +232,12 @@ export const LegajosPage: React.FC = () => {
     plantillaBaseDuplicar: null,
   });
 
+  const { cicloAnio, esHistorico } = useCicloActivo();
+
   const cargarCumplimiento = useCallback(async () => {
     setCargandoCumplimiento(true);
     try {
-      const ciclo = obtenerCicloAnioActual();
+      const ciclo = cicloAnio;
       const cargarMiembrosPaginados = async (): Promise<any[]> => {
         const porPagina = 200;
         const primera = await api.get(`/miembros?pagina=1&porPagina=${porPagina}`);
@@ -267,7 +270,7 @@ export const LegajosPage: React.FC = () => {
       let pList = Array.isArray(resP.data) ? resP.data : [];
       if (pList.length === 0) {
         const resTodas = await api.get('/legajos/plantillas').catch(() => ({ data: [] }));
-        pList = Array.isArray(resTodas.data) ? resTodas.data : [];
+        pList = plantillasDelCicloMasReciente(Array.isArray(resTodas.data) ? resTodas.data : []);
       }
       setPlantillas(pList);
     } catch (err) {
@@ -277,14 +280,12 @@ export const LegajosPage: React.FC = () => {
     } finally {
       setCargandoCumplimiento(false);
     }
-  }, [mostrarToast]);
+  }, [cicloAnio, mostrarToast]);
 
   const cargarColaboradores = useCallback(async () => {
     setCargandoColab(true);
     try {
-      const res = await api.get(
-        `/legajos/colaboradores-adultos?cicloAnio=${obtenerCicloAnioActual()}`,
-      );
+      const res = await api.get(`/legajos/colaboradores-adultos?cicloAnio=${cicloAnio}`);
       setColaboradores(Array.isArray(res.data) ? res.data : []);
     } catch (err) {
       if (!esErrorOffline(err)) {
@@ -293,7 +294,7 @@ export const LegajosPage: React.FC = () => {
     } finally {
       setCargandoColab(false);
     }
-  }, [mostrarToast]);
+  }, [cicloAnio, mostrarToast]);
 
   const cargarPlantillasAdmin = useCallback(async () => {
     setCargandoPlantillas(true);
@@ -675,7 +676,7 @@ export const LegajosPage: React.FC = () => {
           [r.info.telEmergencia1, r.info.telEmergencia2].filter(Boolean).join(' / '),
       },
     ];
-    const nombreArchivo = `Salud_y_Alimentacion_${obtenerCicloAnioActual()}`;
+    const nombreArchivo = `Salud_y_Alimentacion_${cicloAnio}`;
     if (formato === 'xlsx') {
       return exportarAExcel({
         filas: registrosSalud,
@@ -730,7 +731,7 @@ export const LegajosPage: React.FC = () => {
       const bytes = await generarFichaPdf(
         mapeo,
         entrega?.respuestasSnapshotJson || miembro.datosFijosJson || {},
-        entrega?.hashVerificacion || `FICHA-${miembro.dni}-${obtenerCicloAnioActual()}`,
+        entrega?.hashVerificacion || `FICHA-${miembro.dni}-${cicloAnio}`,
         usuarioPdf,
         entrega?.versionImpresion || 1,
         plantilla?.esquemaCamposJson,
@@ -827,7 +828,7 @@ export const LegajosPage: React.FC = () => {
             .join(' / '),
       },
     ];
-    const nombreArchivo = `Colaboradores_Adultos_${obtenerCicloAnioActual()}`;
+    const nombreArchivo = `Colaboradores_Adultos_${cicloAnio}`;
     if (formato === 'xlsx') {
       return exportarAExcel({
         filas: colaboradoresFiltrados,
@@ -953,7 +954,7 @@ export const LegajosPage: React.FC = () => {
           <PdfViewerModal
             url={pdfPreviewUrl}
             titulo={pdfPreviewTitle}
-            subtitulo={`Ciclo ${obtenerCicloAnioActual()}`}
+            subtitulo={`Ciclo ${cicloAnio}`}
             onCerrar={() => {
               if (pdfPreviewUrl) URL.revokeObjectURL(pdfPreviewUrl);
               setPdfPreviewUrl(null);
@@ -978,32 +979,34 @@ export const LegajosPage: React.FC = () => {
             </h1>
           </div>
           <p className="text-sm text-ink-muted">
-            Control de fichas del ciclo {obtenerCicloAnioActual()}, validación QR en mano, voluntariado adulto y editor visual de plantillas PDF.
+            Control de fichas del ciclo {cicloAnio}, validación QR en mano, voluntariado adulto y editor visual de plantillas PDF.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {caps.canValidateQr && (
+        {!esHistorico && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {caps.canValidateQr && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => abrirQr('legajo')}
+                leftIcon={<Camera className="w-4 h-4 text-brand" />}
+              >
+                Validar QR
+              </Button>
+            )}
             <Button
               type="button"
-              variant="secondary"
+              variant="primary"
               size="sm"
-              onClick={() => abrirQr('legajo')}
-              leftIcon={<Camera className="w-4 h-4 text-brand" />}
+              onClick={() => navigate('/legajos/completar')}
+              leftIcon={<FileText className="w-4 h-4" />}
             >
-              Validar QR
+              Completar mi legajo
             </Button>
-          )}
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            onClick={() => navigate('/legajos/completar')}
-            leftIcon={<FileText className="w-4 h-4" />}
-          >
-            Completar mi legajo
-          </Button>
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Sub-tabs */}
@@ -1212,7 +1215,8 @@ export const LegajosPage: React.FC = () => {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          {puedeEditarLegajoDe(miembro) &&
+                          {!esHistorico &&
+                            puedeEditarLegajoDe(miembro) &&
                             miembro?.id !== usuarioActual?.id &&
                             estado === 'LISTO_PARA_FIRMA' &&
                             entrega?.hashVerificacion && (
@@ -1255,17 +1259,18 @@ export const LegajosPage: React.FC = () => {
                             </Button>
                           )}
 
-                          {(miembro?.id === usuarioActual?.id || puedeEditarLegajoDe(miembro)) && (
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              size="sm"
-                              onClick={() => navigate(completarUrl)}
-                              leftIcon={<Edit2 className="w-4 h-4" />}
-                            >
-                              {entrega ? 'Editar' : 'Completar'}
-                            </Button>
-                          )}
+                          {!esHistorico &&
+                            (miembro?.id === usuarioActual?.id || puedeEditarLegajoDe(miembro)) && (
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => navigate(completarUrl)}
+                                leftIcon={<Edit2 className="w-4 h-4" />}
+                              >
+                                {entrega ? 'Editar' : 'Completar'}
+                              </Button>
+                            )}
                         </div>
                       </div>
                     );
@@ -1823,7 +1828,7 @@ export const LegajosPage: React.FC = () => {
               </p>
             </div>
 
-            {caps.canManagePlantillas && (
+            {caps.canManagePlantillas && !esHistorico && (
               <div className="shrink-0">
                 <Button
                   type="button"
@@ -1915,7 +1920,7 @@ export const LegajosPage: React.FC = () => {
                     </div>
 
                     <div className="pt-3 border-t border-rule flex flex-wrap items-center justify-between gap-2">
-                      {caps.canManagePlantillas && (
+                      {caps.canManagePlantillas && !esHistorico && (
                         <>
                           <Button
                             type="button"

@@ -544,4 +544,69 @@ describe('Mejoras arquitectónicas: offlineCache memoria/IDB, deduplicación GET
     const recargado = await PDFDocument.load(bytes);
     assert.equal(recargado.getPageCount(), 2);
   });
+
+  it('cambio de ciclo: plantillasDelCicloMasReciente filtra el último ciclo y entregas/precarga no reutilizan plantilla.cicloAnio', async () => {
+    const { plantillasDelCicloMasReciente } = await vite.ssrLoadModule('/src/lib/formatters.ts');
+
+    const filtradas = plantillasDelCicloMasReciente([
+      { id: 1, codigo: 'LEGAJO_MENORES', cicloAnio: 2025 },
+      { id: 2, codigo: 'LEGAJO_MENORES', cicloAnio: 2026 },
+      { id: 3, codigo: 'LEGAJO_EDUCADORES', cicloAnio: 2026 },
+    ]);
+    assert.deepEqual(
+      filtradas.map((p: { id: number }) => p.id),
+      [2, 3],
+    );
+    assert.deepEqual(plantillasDelCicloMasReciente([]), []);
+
+    // Ninguna pantalla de legajos debe enviar plantilla.cicloAnio al consultar precarga o guardar entrega
+    const archivosLegajos = [
+      'src/pages/inicio/InicioPage.tsx',
+      'src/pages/legajos/CompletarLegajoPage.tsx',
+      'src/pages/mi-espacio/MiEspacioPage.tsx',
+      'src/pages/miembros/ExpedienteMiembro360.tsx',
+    ];
+    for (const rel of archivosLegajos) {
+      const src = fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
+      assert.equal(
+        /\b(?:plantilla|plantillaPropia|plantillaSeleccionada|plantillaActiva|p)\.cicloAnio\b/.test(
+          src,
+        ),
+        false,
+        `${rel} no debe usar plantilla.cicloAnio para precarga ni guardado de entregas`,
+      );
+    }
+
+    const pdfGenSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/services/pdfGenerator.ts'),
+      'utf8',
+    );
+    assert.equal(pdfGenSrc.includes("'Legajo Scout 2026'"), false);
+  });
+
+  it('cicloStore permite consultar ciclos anteriores, valida rango y se resetea al cambiar de usuario', async () => {
+    const { obtenerCiclosDisponibles, useCicloStore } = await vite.ssrLoadModule(
+      '/src/store/cicloStore.ts',
+    );
+    const { useAuthStore } = await vite.ssrLoadModule('/src/store/authStore.ts');
+    const { obtenerCicloAnioActual } = await vite.ssrLoadModule('/src/lib/formatters.ts');
+
+    const actual = obtenerCicloAnioActual();
+    assert.deepEqual(obtenerCiclosDisponibles(2027), [2027, 2026, 2025, 2024]);
+    assert.deepEqual(obtenerCiclosDisponibles(2026), [2026, 2025, 2024]);
+
+    useCicloStore.getState().setCicloAnio(actual - 1);
+    assert.equal(useCicloStore.getState().cicloAnio, actual - 1);
+
+    // No permite avanzar a un ciclo futuro
+    useCicloStore.getState().setCicloAnio(actual + 5);
+    assert.equal(useCicloStore.getState().cicloAnio, actual);
+
+    // Al cambiar de usuario en authStore, vuelve al ciclo actual
+    useCicloStore.getState().setCicloAnio(actual - 1);
+    useAuthStore.setState({
+      usuario: { id: 901, dni: '111', nombre: 'A', apellido: 'B' },
+    });
+    assert.equal(useCicloStore.getState().cicloAnio, actual);
+  });
 });

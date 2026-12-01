@@ -16,6 +16,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { useAuthStore } from '../../store/authStore';
+import { useCicloActivo } from '../../store/cicloStore';
 import { useOfflineStore } from '../../store/offlineStore';
 import { useToastStore } from '../../store/toastStore';
 import { avisarCobroConRecibo } from '../../lib/reciboPago';
@@ -51,9 +52,9 @@ import {
   filtrarPlantillasParaMiembro,
   formatearMoneda,
   obtenerAsignacionesActivas,
-  obtenerCicloAnioActual,
   obtenerRolPrincipal,
   obtenerRolesSecundarios,
+  plantillasDelCicloMasReciente,
   seleccionarPlantillaPorMiembro,
   traducirErrorAmigable,
   type OpcionTelefonoContacto,
@@ -137,6 +138,7 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
   } = useAuthStore();
   const isOnline = useOfflineStore((s) => s.isOnline);
   const mostrarToast = useToastStore((s) => s.mostrarToast);
+  const { cicloAnio, esHistorico } = useCicloActivo();
   const { canEditInScope, canViewInScope } = usePermisosUI();
   // El expediente opera sobre otros miembros: un permiso con alcance PROPIO (solo la ficha propia)
   // no habilita ver ni editar a terceros, así que se exige como mínimo alcance UNIDAD.
@@ -404,11 +406,11 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
         ] = await Promise.all([
           api.get(`/miembros/${id}`),
           api.get(`/tesoreria/estado-cuenta/${id}`).catch(() => null),
-          // Solo el ciclo actual: sin filtro se mezclaban fichas y alertas de años anteriores.
-          api.get(`/legajos/entregas?usuarioId=${id}&cicloAnio=${obtenerCicloAnioActual()}`).catch(() => null),
+          // Solo el ciclo seleccionado: sin filtro se mezclaban fichas y alertas de años distintos.
+          api.get(`/legajos/entregas?usuarioId=${id}&cicloAnio=${cicloAnio}`).catch(() => null),
           obtenerCatalogo(
-            `legajos-plantillas-${obtenerCicloAnioActual()}`,
-            `/legajos/plantillas?cicloAnio=${obtenerCicloAnioActual()}`,
+            `legajos-plantillas-${cicloAnio}`,
+            `/legajos/plantillas?cicloAnio=${cicloAnio}`,
           ).catch(() => ({ data: [] })),
           capsCarga.canViewOrganizacion
             ? obtenerCatalogo('unidades-org', '/organizacion/unidades').catch(() => ({ data: [] }))
@@ -436,7 +438,9 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
           const resTodas = await obtenerCatalogo('legajos-plantillas-todas', '/legajos/plantillas').catch(
             () => ({ data: [] }),
           );
-          listaPlantillas = Array.isArray(resTodas?.data) ? resTodas.data : [];
+          listaPlantillas = plantillasDelCicloMasReciente(
+            Array.isArray(resTodas?.data) ? resTodas.data : [],
+          );
         }
         const aplicables = filtrarPlantillasParaMiembro(listaPlantillas, m);
         const disponibles = aplicables.length > 0 ? aplicables : listaPlantillas;
@@ -617,7 +621,7 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
         setCargando(false);
       }
     },
-    [obtenerCatalogo],
+    [obtenerCatalogo, cicloAnio],
   );
 
   useEffect(() => {
@@ -1344,11 +1348,11 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
   const obtenerPlantillaActiva = async (target = miembro) => {
     if (plantillaActiva) return plantillaActiva;
     try {
-      const res = await api.get(`/legajos/plantillas?cicloAnio=${obtenerCicloAnioActual()}`);
+      const res = await api.get(`/legajos/plantillas?cicloAnio=${cicloAnio}`);
       let lista = Array.isArray(res.data) ? res.data : [];
       if (lista.length === 0) {
         const resTodas = await api.get('/legajos/plantillas').catch(() => ({ data: [] }));
-        lista = Array.isArray(resTodas.data) ? resTodas.data : [];
+        lista = plantillasDelCicloMasReciente(Array.isArray(resTodas.data) ? resTodas.data : []);
       }
       const p = seleccionarPlantillaPorMiembro(lista, target) || lista[0] || null;
       setPlantillaActiva(p);
@@ -1381,7 +1385,7 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
     return await generarFichaPdf(
       mapeo,
       respuestasBase,
-      ent?.hashVerificacion || `FICHA-${miembro.dni}-${obtenerCicloAnioActual()}`,
+      ent?.hashVerificacion || `FICHA-${miembro.dni}-${cicloAnio}`,
       {
         nombre: miembro.nombre,
         apellido: miembro.apellido,
@@ -1449,7 +1453,7 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
         return;
       }
       const resPrecarga = await api.get(
-        `/legajos/miembro/${miembro.id}/plantilla/${p.id}/precarga?cicloAnio=${p.cicloAnio || obtenerCicloAnioActual()}`,
+        `/legajos/miembro/${miembro.id}/plantilla/${p.id}/precarga?cicloAnio=${cicloAnio}`,
       );
       setPrecargaFicha(resPrecarga.data);
       setEditandoFicha(true);
@@ -1474,7 +1478,7 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
       const res = await api.post('/legajos/entregas', {
         usuarioId: miembro.id,
         plantillaId: plantillaActiva.id,
-        cicloAnio: plantillaActiva.cicloAnio || obtenerCicloAnioActual(),
+        cicloAnio,
         respuestas: datos,
         finalizarParaFirma,
         actualizarDatosFijos: true,
@@ -1877,7 +1881,7 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
               <PdfViewerModal
                 url={pdfPreviewUrl}
                 titulo={`Ficha: ${miembro?.apellido || ''}, ${miembro?.nombre || ''}`}
-                subtitulo={`Legajo Anual ${obtenerCicloAnioActual()}`}
+                subtitulo={`Legajo Anual ${cicloAnio}`}
                 embedded={true}
                 onCerrar={cerrarVistaPreviaPdf}
                 onDescargar={() =>
@@ -2062,8 +2066,8 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
                   pdfPreviewUrl={pdfPreviewUrl}
                   ocultarModalPdf={true}
                   cargandoFichaEditor={cargandoFichaEditor}
-                  puedeValidarFisico={puedeValidarFisico}
-                  puedeCompletarFicha={puedeCompletarFicha}
+                  puedeValidarFisico={puedeValidarFisico && !esHistorico}
+                  puedeCompletarFicha={puedeCompletarFicha && !esHistorico}
                   enDrawer={enDrawer}
                   onPreviewPdf={(datos) => void handleVerPdfEducador(undefined, datos)}
                   onGuardarFichaEducador={handleGuardarFichaEducador}

@@ -23,6 +23,7 @@ import {
   type BorradorLegajoLocal,
 } from '../../core/offline/campamentoSync';
 import { useAuthStore } from '../../store/authStore';
+import { useCicloActivo } from '../../store/cicloStore';
 import { pedirConfirmacionDescarte, useCambiosSinGuardarStore } from '../../store/cambiosSinGuardarStore';
 import { useOfflineStore } from '../../store/offlineStore';
 import { useConfirmar } from '../../hooks/useConfirmar';
@@ -33,6 +34,7 @@ import {
   filtrarPlantillasParaMiembro,
   obtenerCicloAnioActual,
   obtenerRolPrincipal,
+  plantillasDelCicloMasReciente,
   seleccionarPlantillaPorMiembro,
   traducirErrorAmigable,
 } from '../../lib/formatters';
@@ -86,6 +88,7 @@ export const CompletarLegajoPage: React.FC = () => {
   }, [paramUsuarioId, caps.canValidateQr, usuarioSesion?.id]);
 
   const esOtroMiembro = Boolean(usuarioSesion?.id && targetUserId !== usuarioSesion.id);
+  const { cicloAnio, cicloActual, esHistorico, resetCicloAnio } = useCicloActivo();
 
   const [plantillasDisponibles, setPlantillasDisponibles] = useState<any[]>([]);
   const [entregasMiembro, setEntregasMiembro] = useState<any[]>([]);
@@ -124,7 +127,7 @@ export const CompletarLegajoPage: React.FC = () => {
     }
     setErrorCarga(null);
     try {
-      const ciclo = obtenerCicloAnioActual();
+      const ciclo = cicloAnio;
       let fallaPlantillas = false;
       const [resPlantillas, resMiembro, resEntregas] = await Promise.all([
         api.get(`/legajos/plantillas?cicloAnio=${ciclo}`).catch(() => {
@@ -141,7 +144,9 @@ export const CompletarLegajoPage: React.FC = () => {
           fallaPlantillas = true;
           return { data: [] as any[] };
         });
-        listaPlantillas = Array.isArray(resTodas.data) ? resTodas.data : [];
+        listaPlantillas = plantillasDelCicloMasReciente(
+          Array.isArray(resTodas.data) ? resTodas.data : [],
+        );
       }
       if (fallaPlantillas && listaPlantillas.length === 0) {
         setErrorCarga('No se pudieron cargar las plantillas de legajo. Revisá tu conexión y reintentá.');
@@ -192,11 +197,10 @@ export const CompletarLegajoPage: React.FC = () => {
         disponibles[0];
       setPlantillaSeleccionada(plantilla);
 
-      const cicloPlantilla = plantilla.cicloAnio || ciclo;
       let datosPrecarga: any = null;
       try {
         const resPrecarga = await api.get(
-          `/legajos/miembro/${targetUserId}/plantilla/${plantilla.id}/precarga?cicloAnio=${cicloPlantilla}`,
+          `/legajos/miembro/${targetUserId}/plantilla/${plantilla.id}/precarga?cicloAnio=${ciclo}`,
         );
         datosPrecarga = resPrecarga.data;
       } catch {
@@ -212,7 +216,7 @@ export const CompletarLegajoPage: React.FC = () => {
         ownerUserId: usuarioActual?.id,
         usuarioId: targetUserId,
         plantillaId: plantilla.id,
-        cicloAnio: cicloPlantilla,
+        cicloAnio: ciclo,
       });
 
       setPrecarga(datosPrecarga);
@@ -230,7 +234,7 @@ export const CompletarLegajoPage: React.FC = () => {
     } finally {
       setCargando(false);
     }
-  }, [targetUserId, paramPlantillaId, usuarioSesion?.id, mostrarToast]);
+  }, [targetUserId, paramPlantillaId, usuarioSesion?.id, cicloAnio, mostrarToast]);
 
   useEffect(() => {
     void cargarDatos();
@@ -421,8 +425,8 @@ export const CompletarLegajoPage: React.FC = () => {
     datos: Record<string, unknown>,
     finalizarParaFirma: boolean,
   ) => {
-    if (!targetUserId || !plantillaSeleccionada) return;
-    const cicloPlantilla = plantillaSeleccionada.cicloAnio || obtenerCicloAnioActual();
+    if (!targetUserId || !plantillaSeleccionada || esHistorico) return;
+    const cicloActualEntrega = obtenerCicloAnioActual();
 
     if (!isOnline || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
       setGuardando(true);
@@ -431,7 +435,7 @@ export const CompletarLegajoPage: React.FC = () => {
           ownerUserId: usuarioSesion?.id,
           usuarioId: targetUserId,
           plantillaId: plantillaSeleccionada.id,
-          cicloAnio: cicloPlantilla,
+          cicloAnio: cicloActualEntrega,
           respuestas: datos,
         });
         setBorradorLocal(guardado);
@@ -460,7 +464,7 @@ export const CompletarLegajoPage: React.FC = () => {
       const res = await api.post('/legajos/entregas', {
         usuarioId: targetUserId,
         plantillaId: plantillaSeleccionada.id,
-        cicloAnio: cicloPlantilla,
+        cicloAnio: cicloActualEntrega,
         respuestas: datos,
         finalizarParaFirma,
         actualizarDatosFijos: true,
@@ -470,7 +474,7 @@ export const CompletarLegajoPage: React.FC = () => {
         ownerUserId: usuarioSesion?.id,
         usuarioId: targetUserId,
         plantillaId: plantillaSeleccionada.id,
-        cicloAnio: cicloPlantilla,
+        cicloAnio: cicloActualEntrega,
       });
       setBorradorLocal(null);
       setFormDirty(false);
@@ -508,7 +512,7 @@ export const CompletarLegajoPage: React.FC = () => {
           ownerUserId: usuarioSesion?.id,
           usuarioId: targetUserId,
           plantillaId: plantillaSeleccionada.id,
-          cicloAnio: cicloPlantilla,
+          cicloAnio: cicloActualEntrega,
           respuestas: datos,
         });
         setBorradorLocal(guardado);
@@ -624,8 +628,7 @@ export const CompletarLegajoPage: React.FC = () => {
               {plantillaSeleccionada && (
                 <>
                   {' '}
-                  · {plantillaSeleccionada.titulo} (Ciclo{' '}
-                  {plantillaSeleccionada.cicloAnio || obtenerCicloAnioActual()})
+                  · {plantillaSeleccionada.titulo} (Ciclo {cicloAnio})
                 </>
               )}
             </p>
@@ -775,6 +778,30 @@ export const CompletarLegajoPage: React.FC = () => {
           <p className="text-sm">
             Un administrador debe activar o crear la plantilla del ciclo actual en Legajos.
           </p>
+        </div>
+      ) : esHistorico ? (
+        <div className="s-card rounded-2xl p-6 space-y-4">
+          <p className="text-sm text-ink-2">
+            {precarga?.ultimaEntrega
+              ? `Estás consultando el legajo del ciclo ${cicloAnio} en modo solo lectura.`
+              : `No hay una entrega registrada para este documento en el ciclo ${cicloAnio}.`}
+          </p>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {precarga?.ultimaEntrega && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={generandoPreview}
+                onClick={() => void handleVistaPreviaPdf()}
+              >
+                Ver PDF del ciclo {cicloAnio}
+              </Button>
+            )}
+            <Button type="button" variant="primary" size="sm" onClick={() => resetCicloAnio()}>
+              Volver al ciclo {cicloActual} para editar
+            </Button>
+          </div>
         </div>
       ) : (
         <DynamicFormRenderer
