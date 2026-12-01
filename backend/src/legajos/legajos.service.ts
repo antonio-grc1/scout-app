@@ -7,7 +7,11 @@ import {
 } from '@nestjs/common';
 import { EstadoEntrega, type Prisma } from '@prisma/client';
 import * as crypto from 'crypto';
-import { esRolEducadorEfectivo, filtroUsuariosPorAlcance } from '../common/scope/alcance.util.js';
+import {
+  esRolEducadorEfectivo,
+  filtroAsignacionVigenteEnCiclo,
+  filtroUsuariosPorAlcance,
+} from '../common/scope/alcance.util.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import { anioActual, calcularEdad } from '../common/utils/fechas.util.js';
 import {
@@ -446,9 +450,10 @@ export class LegajosService {
 
   // ---------------- Listado de Entregas ----------------
   async listarEntregas(alcance: AlcanceAcceso, q: ListarEntregasQueryDto) {
+    const cicloHistorico = q.cicloAnio !== undefined && q.cicloAnio < anioActual() ? q.cicloAnio : undefined;
     const where: Prisma.EntregaFormularioWhereInput = {
       AND: [
-        { usuario: filtroUsuariosPorAlcance(alcance) },
+        { usuario: filtroUsuariosPorAlcance(alcance, cicloHistorico) },
         q.usuarioId ? { usuarioId: q.usuarioId } : {},
         q.plantillaId ? { plantillaId: q.plantillaId } : {},
         q.cicloAnio ? { cicloAnio: q.cicloAnio } : {},
@@ -456,7 +461,12 @@ export class LegajosService {
         q.unidadId
           ? {
               usuario: {
-                asignaciones: { some: { activo: true, unidadId: q.unidadId } },
+                asignaciones: {
+                  some:
+                    cicloHistorico !== undefined
+                      ? { ...filtroAsignacionVigenteEnCiclo(cicloHistorico), unidadId: q.unidadId }
+                      : { activo: true, unidadId: q.unidadId },
+                },
               },
             }
           : {},
@@ -646,10 +656,11 @@ export class LegajosService {
     if (!Number.isInteger(cicloAnio) || cicloAnio < 2000 || cicloAnio > 2100) {
       throw new BadRequestException('Ciclo anual inválido');
     }
+    const cicloHistorico = cicloAnio < anioActual() ? cicloAnio : undefined;
     const entregas = await this.prisma.entregaFormulario.findMany({
       where: {
         cicloAnio,
-        usuario: filtroUsuariosPorAlcance(alcance),
+        usuario: filtroUsuariosPorAlcance(alcance, cicloHistorico),
       },
       include: {
         usuario: {
@@ -661,7 +672,7 @@ export class LegajosService {
             telefonoContacto: true,
             emailContacto: true,
             asignaciones: {
-              where: { activo: true },
+              where: cicloHistorico !== undefined ? filtroAsignacionVigenteEnCiclo(cicloHistorico) : { activo: true },
               select: { unidad: { select: { id: true, nombre: true } } },
             },
           },

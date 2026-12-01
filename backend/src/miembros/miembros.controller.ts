@@ -65,8 +65,12 @@ export class MiembrosController {
   @RequirePermission('padron.ver')
   @PermitirAutogestionPropia()
   @Get(':id')
-  obtener(@Alcance() a: AlcanceAcceso, @Param('id', ParseIntPipe) id: number) {
-    return this.miembros.obtener(a, id);
+  obtener(
+    @Alcance() a: AlcanceAcceso,
+    @Param('id', ParseIntPipe) id: number,
+    @Query('cicloAnio', new ParseIntPipe({ optional: true })) cicloAnio?: number,
+  ) {
+    return this.miembros.obtener(a, id, cicloAnio);
   }
 
   @RequirePermission('padron.editar')

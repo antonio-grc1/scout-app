@@ -1192,3 +1192,91 @@ describe('MiembrosService - Reglas de Educadores en Asignaciones', () => {
   });
 });
 
+describe('MiembrosService - Reconstrucción histórica por cicloAnio', () => {
+  it('listar con cicloAnio anterior proyecta asignaciones y estado activo del año consultado', async () => {
+    const miembroConPase = {
+      id: 10,
+      nombre: 'Sofía',
+      apellido: 'Díaz',
+      activo: true,
+      asignaciones: [
+        {
+          id: 2,
+          unidadId: 2,
+          rolId: 1,
+          cicloAnio: 2026,
+          fechaInicio: new Date('2026-03-01T00:00:00.000Z'),
+          fechaFin: null,
+          activo: true,
+          unidad: { id: 2, nombre: 'Unidad Scout' },
+        },
+        {
+          id: 1,
+          unidadId: 1,
+          rolId: 1,
+          cicloAnio: 2025,
+          fechaInicio: new Date('2025-03-01T00:00:00.000Z'),
+          fechaFin: new Date('2026-03-01T00:00:00.000Z'),
+          activo: false,
+          unidad: { id: 1, nombre: 'Manada' },
+        },
+      ],
+    };
+    const miembroEgresado = {
+      id: 11,
+      nombre: 'Lucas',
+      apellido: 'Paz',
+      activo: false,
+      asignaciones: [
+        {
+          id: 3,
+          unidadId: 4,
+          rolId: 1,
+          cicloAnio: 2024,
+          fechaInicio: new Date('2024-03-01T00:00:00.000Z'),
+          fechaFin: new Date('2026-02-01T00:00:00.000Z'),
+          activo: false,
+          unidad: { id: 4, nombre: 'Comunidad Rover' },
+        },
+      ],
+    };
+
+    const countMock = vi.fn().mockResolvedValue(2);
+    const findManyMock = vi.fn().mockResolvedValue([miembroConPase, miembroEgresado]);
+    const prisma: any = {
+      usuario: { count: countMock, findMany: findManyMock },
+      $transaction: vi.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
+    };
+    const service = new MiembrosService(prisma);
+
+    const res = await service.listar(
+      { tipo: 'GLOBAL' },
+      { cicloAnio: 2025, pagina: 1, porPagina: 50 },
+    );
+
+    expect(res.total).toBe(2);
+    // Sofía en 2025 figuraba en Manada (no en Unidad Scout de 2026)
+    expect(res.items[0].asignaciones).toHaveLength(1);
+    expect(res.items[0].asignaciones[0].unidad.nombre).toBe('Manada');
+    expect(res.items[0].asignaciones[0].activo).toBe(true);
+    // Lucas egresó en 2026 pero en 2025 estaba activo en Comunidad Rover
+    expect(res.items[1].activo).toBe(true);
+    expect(res.items[1].asignaciones).toHaveLength(1);
+    expect(res.items[1].asignaciones[0].unidad.nombre).toBe('Comunidad Rover');
+    expect(res.items[1].asignaciones[0].activo).toBe(true);
+  });
+
+  it('obtener con cicloAnio anterior autoriza alcance UNIDAD usando asignaciones vigentes en ese ciclo', async () => {
+    const findFirst = vi.fn().mockResolvedValue({ id: 10, nombre: 'Sofía', asignaciones: [] });
+    const prisma: any = { usuario: { findFirst } };
+    const service = new MiembrosService(prisma);
+
+    await service.obtener({ tipo: 'UNIDAD', unidadIds: [1], usuarioIdPropio: 999 }, 10, 2025);
+
+    const argWhere = findFirst.mock.calls[0][0].where;
+    expect(JSON.stringify(argWhere)).toContain('2025-01-01');
+    expect(JSON.stringify(argWhere)).toContain('2025-12-31');
+  });
+});
+
+

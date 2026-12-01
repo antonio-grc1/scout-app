@@ -292,7 +292,8 @@ export const MiembrosPage: React.FC = () => {
 
   const cargarTodosLosMiembrosPaginados = useCallback(async (): Promise<any[]> => {
     const porPagina = 200;
-    const primera = await api.get(`/miembros?pagina=1&porPagina=${porPagina}&incluirInactivos=true`);
+    const queryCiclo = esHistorico ? `&cicloAnio=${cicloAnio}` : '&incluirInactivos=true';
+    const primera = await api.get(`/miembros?pagina=1&porPagina=${porPagina}${queryCiclo}`);
     const primerosItems: any[] = primera.data?.items || [];
     const total: number = Number(primera.data?.total ?? primerosItems.length);
     const totalPaginas = Math.ceil(total / porPagina);
@@ -300,7 +301,7 @@ export const MiembrosPage: React.FC = () => {
 
     const resto = await Promise.all(
       Array.from({ length: totalPaginas - 1 }, (_, i) =>
-        api.get(`/miembros?pagina=${i + 2}&porPagina=${porPagina}&incluirInactivos=true`),
+        api.get(`/miembros?pagina=${i + 2}&porPagina=${porPagina}${queryCiclo}`),
       ),
     );
     const acumulados = [...primerosItems];
@@ -308,7 +309,7 @@ export const MiembrosPage: React.FC = () => {
       if (Array.isArray(r.data?.items)) acumulados.push(...r.data.items);
     }
     return acumulados;
-  }, []);
+  }, [esHistorico, cicloAnio]);
 
   const cargarDatos = useCallback(
     async (silencioso = false) => {
@@ -1262,7 +1263,7 @@ export const MiembrosPage: React.FC = () => {
             tituloTooltip="Exportar padrón filtrado como hoja de cálculo"
           />
 
-          {caps.canCreateMiembros && (
+          {caps.canCreateMiembros && !esHistorico && (
             <button
               type="button"
               onClick={() => {
@@ -1280,7 +1281,7 @@ export const MiembrosPage: React.FC = () => {
             </button>
           )}
 
-          {caps.canCreateMiembros && (
+          {caps.canCreateMiembros && !esHistorico && (
             <button
               type="button"
               onClick={() => {
@@ -2197,7 +2198,7 @@ export const MiembrosPage: React.FC = () => {
             return (
               <>
                 <p className="text-base font-bold text-ink">Todavía no hay miembros en el padrón</p>
-                {caps.canCreateMiembros && (
+                {caps.canCreateMiembros && !esHistorico && (
                   <button
                     type="button"
                     onClick={() => {

@@ -14,7 +14,9 @@ import {
   assertActorDominaObjetivo,
   assertPuedeOtorgar,
   assertUnidadEnAlcance,
+  esAsignacionVigenteEnCiclo,
   esRolEducadorEfectivo,
+  filtroAsignacionVigenteEnCiclo,
   filtroUsuariosPorAlcance,
   resolverAlcance,
   rolTienePermisoConAlcanceGlobal,
@@ -287,22 +289,89 @@ export class MiembrosService {
     };
   }
 
-  async listar(alcance: AlcanceAcceso, q: ListarMiembrosDto) {
-    const whereBase: Prisma.UsuarioWhereInput = {
-      AND: [
-        filtroUsuariosPorAlcance(alcance),
-        q.incluirInactivos ? {} : { activo: true },
-        q.unidadId ? { asignaciones: { some: { activo: true, unidadId: q.unidadId } } } : {},
-        q.rolId ? { asignaciones: { some: { activo: true, rolId: q.rolId } } } : {},
-        q.ids?.length ? { id: { in: q.ids } } : {},
-      ],
+  private proyectarMiembroEnCiclo<
+    T extends {
+      activo: boolean;
+      asignaciones: Array<{ cicloAnio: number; fechaInicio: Date; fechaFin?: Date | null; activo: boolean; id: number }>;
+    },
+  >(miembro: T, cicloHistorico: number): T {
+    const finAnioMs = Date.UTC(cicloHistorico, 11, 31);
+    const rankFin = (a: { fechaFin?: Date | null }) =>
+      !a.fechaFin || a.fechaFin.getTime() > finAnioMs ? Number.MAX_SAFE_INTEGER : a.fechaFin.getTime();
+    const asignacionesDelCiclo = miembro.asignaciones
+      .filter((a) => esAsignacionVigenteEnCiclo(a, cicloHistorico))
+      .sort(
+        (a, b) =>
+          rankFin(b) - rankFin(a) ||
+          b.fechaInicio.getTime() - a.fechaInicio.getTime() ||
+          b.id - a.id,
+      )
+      .map((a) => ({ ...a, activo: true }));
+    return {
+      ...miembro,
+      activo: true,
+      asignaciones: asignacionesDelCiclo,
     };
+  }
+
+  async listar(alcance: AlcanceAcceso, q: ListarMiembrosDto) {
+    const cicloHistorico = q.cicloAnio !== undefined && q.cicloAnio < anioActual() ? q.cicloAnio : undefined;
+    const filtroAsigHistorico =
+      cicloHistorico !== undefined ? filtroAsignacionVigenteEnCiclo(cicloHistorico) : undefined;
+    const inicioAnioHistorico = cicloHistorico !== undefined ? new Date(Date.UTC(cicloHistorico, 0, 1)) : undefined;
+
+    const whereBase: Prisma.UsuarioWhereInput =
+      cicloHistorico !== undefined && filtroAsigHistorico && inicioAnioHistorico
+        ? {
+            AND: [
+              filtroUsuariosPorAlcance(alcance, cicloHistorico),
+              { asignaciones: { some: filtroAsigHistorico } },
+              q.incluirInactivos
+                ? {}
+                : {
+                    OR: [
+                      { activo: true },
+                      { updatedAt: { gte: inicioAnioHistorico } },
+                      { asignaciones: { some: { fechaFin: { gte: inicioAnioHistorico } } } },
+                      { entregas: { some: { cicloAnio: cicloHistorico } } },
+                    ],
+                  },
+              q.unidadId ? { asignaciones: { some: { ...filtroAsigHistorico, unidadId: q.unidadId } } } : {},
+              q.rolId ? { asignaciones: { some: { ...filtroAsigHistorico, rolId: q.rolId } } } : {},
+              q.ids?.length ? { id: { in: q.ids } } : {},
+            ],
+          }
+        : {
+            AND: [
+              filtroUsuariosPorAlcance(alcance),
+              q.incluirInactivos ? {} : { activo: true },
+              q.unidadId ? { asignaciones: { some: { activo: true, unidadId: q.unidadId } } } : {},
+              q.rolId ? { asignaciones: { some: { activo: true, rolId: q.rolId } } } : {},
+              q.ids?.length ? { id: { in: q.ids } } : {},
+            ],
+          };
+
+    const proyectarLista = <
+      T extends {
+        activo: boolean;
+        asignaciones: Array<{
+          cicloAnio: number;
+          fechaInicio: Date;
+          fechaFin?: Date | null;
+          activo: boolean;
+          id: number;
+        }>;
+      },
+    >(
+      lista: T[],
+    ): T[] =>
+      cicloHistorico !== undefined ? lista.map((m) => this.proyectarMiembroEnCiclo(m, cicloHistorico)) : lista;
 
     if (q.q) {
       let total: number;
       let paginaIds: number[];
 
-      if (this.tieneQueryRaw()) {
+      if (this.tieneQueryRaw() && cicloHistorico === undefined) {
         const resSql = await this.buscarIdsPorTextoSql(alcance, q.q, {
           incluirInactivos: q.incluirInactivos,
           unidadId: q.unidadId,
@@ -353,7 +422,7 @@ export class MiembrosService {
       const items = paginaIds
         .map((id) => itemsPorId.get(id))
         .filter((item): item is NonNullable<typeof item> => item !== undefined);
-      return { total, pagina: q.pagina, porPagina: q.porPagina, items };
+      return { total, pagina: q.pagina, porPagina: q.porPagina, items: proyectarLista(items) };
     }
 
     const [total, items] = await this.prisma.$transaction([
@@ -366,12 +435,13 @@ export class MiembrosService {
         take: q.porPagina,
       }),
     ]);
-    return { total, pagina: q.pagina, porPagina: q.porPagina, items };
+    return { total, pagina: q.pagina, porPagina: q.porPagina, items: proyectarLista(items) };
   }
 
-  async obtener(alcance: AlcanceAcceso, id: number) {
+  async obtener(alcance: AlcanceAcceso, id: number, cicloAnio?: number) {
+    const cicloHistorico = cicloAnio !== undefined && cicloAnio < anioActual() ? cicloAnio : undefined;
     const miembro = await this.prisma.usuario.findFirst({
-      where: { AND: [{ id }, filtroUsuariosPorAlcance(alcance)] },
+      where: { AND: [{ id }, filtroUsuariosPorAlcance(alcance, cicloHistorico)] },
       select: MIEMBRO_SELECT,
     });
     if (!miembro) throw new NotFoundException('Miembro no encontrado en su alcance');
