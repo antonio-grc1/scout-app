@@ -282,6 +282,13 @@ export class MailerService {
       throw new Error('Falta configurar un Remitente (From) con email verificado en Brevo.');
     }
 
+    const apiKey = config.pass!.trim();
+    if (apiKey.startsWith('xsmtpsib-')) {
+      throw new Error(
+        'La clave guardada es una clave SMTP (xsmtpsib-...). Para Brevo API HTTPS necesitás una API Key (xkeysib-...) de la pestaña "Claves API".',
+      );
+    }
+
     const body: Record<string, unknown> = {
       sender,
       to: [{ email: params.to }],
@@ -298,7 +305,7 @@ export class MailerService {
     const response = await fetch(BREVO_API_URL, {
       method: 'POST',
       headers: {
-        'api-key': config.pass!.trim(),
+        'api-key': apiKey,
         'content-type': 'application/json',
         accept: 'application/json',
       },
@@ -315,6 +322,11 @@ export class MailerService {
         }
       } catch {
         // Ignorar si el cuerpo no es JSON válido
+      }
+      if (response.status === 401) {
+        throw new Error(
+          `Brevo rechazó la API Key (${detalle}). Verificá haber pegado una API Key válida (xkeysib-...) de la pestaña "Claves API".`,
+        );
       }
       throw new Error(`Brevo API rechazó el envío (${detalle})`);
     }

@@ -393,7 +393,7 @@ export function traducirErrorAmigable(err: any, mensajePorDefecto = 'No pudimos 
   }
   if (
     status === 401 ||
-    lower.includes('unauthorized') ||
+    (!status && lower.includes('unauthorized')) ||
     lower.includes('credenciales') ||
     (!serverRaw && /(?:status(?:\s+code)?|http)\s*401\b/i.test(texto))
   ) {
