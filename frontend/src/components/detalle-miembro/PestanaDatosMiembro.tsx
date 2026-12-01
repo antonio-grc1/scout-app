@@ -8,6 +8,8 @@ import {
 import { TrayectoriaMiembro } from './TrayectoriaMiembro';
 import { puedeDesvincularIntegrantePorAlcance } from '../../lib/permisos';
 import { BloqueGrupoFamiliar } from './BloqueGrupoFamiliar';
+import { BloqueNotasMiembro } from './BloqueNotasMiembro';
+import type { NotaMiembroItem } from '../../types/miembro';
 import { Button } from '../ui';
 
 export interface FormDatosMiembro {
@@ -60,6 +62,14 @@ export interface PestanaDatosMiembroProps {
   onAbrirEditarFamilia: () => void;
   onAbrirVincularHermano: () => void;
   onSolicitarEliminarDefinitivo?: () => void;
+  puedeVerNotas?: boolean;
+  puedeGestionarNotas?: boolean;
+  notas?: NotaMiembroItem[];
+  notasNoDisponibles?: boolean;
+  guardandoNota?: boolean;
+  eliminandoNotaId?: number | null;
+  onAgregarNota?: (contenido: string) => Promise<boolean>;
+  onEliminarNota?: (notaId: number) => Promise<void>;
 }
 
 export const PestanaDatosMiembro: React.FC<PestanaDatosMiembroProps> = ({
@@ -86,6 +96,14 @@ export const PestanaDatosMiembro: React.FC<PestanaDatosMiembroProps> = ({
   onAbrirEditarFamilia,
   onAbrirVincularHermano,
   onSolicitarEliminarDefinitivo,
+  puedeVerNotas = false,
+  puedeGestionarNotas = false,
+  notas = [],
+  notasNoDisponibles = false,
+  guardandoNota = false,
+  eliminandoNotaId = null,
+  onAgregarNota,
+  onEliminarNota,
 }) => {
   const { pedir: pedirConfirmacion, dialogo: dialogoConfirmacion } = useConfirmar();
   type Campo = {
@@ -144,8 +162,9 @@ export const PestanaDatosMiembro: React.FC<PestanaDatosMiembroProps> = ({
   const pctDesc = familiar ? Number(familiar.porcentajeDescuentoHermanos ?? 0) : 0;
 
   return (
-    <form onSubmit={onGuardarDatos} className="space-y-4">
+    <div className="space-y-5">
       {dialogoConfirmacion}
+      <form onSubmit={onGuardarDatos} className="space-y-4">
       {/* Categoría en el Grupo (independiente del rol de permisos) */}
       <div className="p-3.5 rounded-2xl bg-paper-2 border border-rule flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div>
@@ -432,6 +451,20 @@ export const PestanaDatosMiembro: React.FC<PestanaDatosMiembroProps> = ({
           </Button>
         </div>
       )}
+      </form>
+
+      {/* Notas internas (solo visibles para quienes tienen permiso de ver el padrón) */}
+      {puedeVerNotas && onAgregarNota && onEliminarNota && (
+        <BloqueNotasMiembro
+          notas={notas}
+          notasNoDisponibles={notasNoDisponibles}
+          puedeGestionarNotas={puedeGestionarNotas}
+          guardandoNota={guardandoNota}
+          eliminandoNotaId={eliminandoNotaId}
+          onAgregarNota={onAgregarNota}
+          onEliminarNota={onEliminarNota}
+        />
+      )}
 
       {/* Eliminación definitiva (solo alcance global cuando el miembro ya está dado de baja) */}
       {!miembro?.activo && puedeEliminarDefinitivo && onSolicitarEliminarDefinitivo && (
@@ -455,6 +488,6 @@ export const PestanaDatosMiembro: React.FC<PestanaDatosMiembroProps> = ({
           </button>
         </div>
       )}
-    </form>
+    </div>
   );
 };

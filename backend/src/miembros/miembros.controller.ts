@@ -12,11 +12,13 @@ import {
   ActualizarMiPerfilSchema,
   CrearAsignacionSchema,
   CrearMiembroSchema,
+  CrearNotaMiembroSchema,
   EditarMiembroSchema,
   ListarMiembrosSchema,
   type ActualizarMiPerfilDto,
   type CrearAsignacionDto,
   type CrearMiembroDto,
+  type CrearNotaMiembroDto,
   type EditarMiembroDto,
   type ListarMiembrosDto,
 } from './miembros.dto.js';
@@ -130,5 +132,40 @@ export class MiembrosController {
     @Param('asignacionId', ParseIntPipe) asignacionId: number,
   ) {
     return this.miembros.cerrarAsignacion(u, a, id, asignacionId);
+  }
+
+  /** Notas internas del miembro: visibles únicamente con permiso de padrón (alcance UNIDAD o GLOBAL). */
+  @RequirePermission('padron.ver')
+  @Get(':id/notas')
+  listarNotas(
+    @Alcance() a: AlcanceAcceso,
+    @Param('id', ParseIntPipe) id: number,
+    @Query('cicloAnio', new ParseIntPipe({ optional: true })) cicloAnio?: number,
+  ) {
+    return this.miembros.listarNotas(a, id, cicloAnio);
+  }
+
+  @RequirePermission('padron.editar')
+  @Auditar({ entidad: 'NotaMiembro', accion: 'CREAR' })
+  @Post(':id/notas')
+  crearNota(
+    @CurrentUser() u: AuthUser,
+    @Alcance() a: AlcanceAcceso,
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodValidationPipe(CrearNotaMiembroSchema)) dto: CrearNotaMiembroDto,
+  ) {
+    return this.miembros.crearNota(u, a, id, dto);
+  }
+
+  @RequirePermission('padron.editar')
+  @Auditar({ entidad: 'NotaMiembro', accion: 'ELIMINAR' })
+  @Delete(':id/notas/:notaId')
+  eliminarNota(
+    @CurrentUser() u: AuthUser,
+    @Alcance() a: AlcanceAcceso,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('notaId', ParseIntPipe) notaId: number,
+  ) {
+    return this.miembros.eliminarNota(u, a, id, notaId);
   }
 }

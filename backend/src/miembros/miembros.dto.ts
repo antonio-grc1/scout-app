@@ -99,3 +99,14 @@ export const CrearAsignacionSchema = z.object({
   cicloAnio: z.number().int().min(2000).max(2100).optional(),
 });
 export type CrearAsignacionDto = z.infer<typeof CrearAsignacionSchema>;
+
+export const CrearNotaMiembroSchema = z
+  .object({
+    contenido: z
+      .string()
+      .trim()
+      .min(1, 'La nota no puede estar vacía')
+      .max(2000, 'La nota no puede superar los 2000 caracteres'),
+  })
+  .strict();
+export type CrearNotaMiembroDto = z.infer<typeof CrearNotaMiembroSchema>;
