@@ -43,6 +43,13 @@ export interface RespuestaCalendario {
   items: ItemCalendario[];
 }
 
+export interface EstadoSuscripcionCalendario {
+  activo: boolean;
+  url: string | null;
+  urlWebcal: string | null;
+  urlGoogleCalendar: string | null;
+}
+
 export interface PayloadActividadCalendario {
   titulo: string;
   descripcion?: string | null;
@@ -88,6 +95,25 @@ export async function editarActividadCalendario(
 
 export async function eliminarActividadCalendario(id: number) {
   const res = await api.delete(`/calendario/actividades/${id}`);
+  return res.data;
+}
+
+export async function obtenerSuscripcionCalendario(): Promise<EstadoSuscripcionCalendario> {
+  const res = await api.get<EstadoSuscripcionCalendario>('/calendario/suscripcion');
+  return res.data;
+}
+
+export async function activarSuscripcionCalendario(
+  regenerar = false,
+): Promise<EstadoSuscripcionCalendario> {
+  const res = await api.post<EstadoSuscripcionCalendario>('/calendario/suscripcion', {
+    regenerar,
+  });
+  return res.data;
+}
+
+export async function revocarSuscripcionCalendario(): Promise<EstadoSuscripcionCalendario> {
+  const res = await api.delete<EstadoSuscripcionCalendario>('/calendario/suscripcion');
   return res.data;
 }
 

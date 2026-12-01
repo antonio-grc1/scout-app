@@ -124,6 +124,8 @@ model Usuario {
   /// SHA-256 del enlace de recuperación de contraseña vigente (un solo uso). Null = no hay pedido.
   recuperoTokenHash   String?             @unique @map("recupero_token_hash") @db.VarChar(64)
   recuperoExpiraEn    DateTime?           @map("recupero_expira_en")
+  /// Token secreto revocable para suscripción iCal (Google Calendar / Apple Calendar / Outlook).
+  calendarioFeedToken String?             @unique @map("calendario_feed_token") @db.VarChar(80)
   activo              Boolean             @default(true)
   saldoAFavor         Decimal             @default(0.00) @map("saldo_a_favor") @db.Decimal(12, 2)
   createdAt           DateTime            @default(now()) @map("created_at")

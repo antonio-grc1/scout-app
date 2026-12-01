@@ -46,3 +46,10 @@ export type CrearActividadCalendarioDto = z.infer<typeof CrearActividadCalendari
 
 export const EditarActividadCalendarioSchema = CrearActividadCalendarioSchema.partial().strict();
 export type EditarActividadCalendarioDto = z.infer<typeof EditarActividadCalendarioSchema>;
+
+export const ActivarSuscripcionCalendarioSchema = z
+  .object({
+    regenerar: z.boolean().optional(),
+  })
+  .strict();
+export type ActivarSuscripcionCalendarioDto = z.infer<typeof ActivarSuscripcionCalendarioSchema>;

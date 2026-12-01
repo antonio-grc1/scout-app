@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  AlcanceRol,
   DestinatarioAvisoTipo,
   EstadoCampamento,
   EstadoCargo,
@@ -12,19 +13,22 @@ import {
   type Prisma,
   TipoActividadCalendario,
 } from '@prisma/client';
+import { randomBytes } from 'crypto';
 import { assertUnidadEnAlcance, resolverAlcance } from '../common/scope/alcance.util.js';
-import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
+import type { AlcanceAcceso, AsignacionToken, AuthUser } from '../common/types/auth.types.js';
 import {
   fechaIsoArgentinaHoy,
   finDelDiaArgentina,
   validarFechaCalendarioIso,
 } from '../common/utils/fechas.util.js';
+import { env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type {
   ConsultarCalendarioDto,
   CrearActividadCalendarioDto,
   EditarActividadCalendarioDto,
 } from './calendario.dto.js';
+import { construirFeedIcs } from './ics.util.js';
 
 export type OrigenCalendario =
   | 'ACTIVIDAD'
@@ -54,6 +58,33 @@ export interface ItemCalendario {
 }
 
 const MAX_DIAS_RANGO = 400;
+const FEED_TOKEN_REGEX = /^[A-Za-z0-9_-]{20,80}$/;
+
+export interface EstadoSuscripcionCalendario {
+  activo: boolean;
+  url: string | null;
+  urlWebcal: string | null;
+  urlGoogleCalendar: string | null;
+}
+
+function construirUrlsSuscripcion(token: string): EstadoSuscripcionCalendario {
+  const base = env.APP_URL.trim().replace(/\/+$/, '');
+  const url = `${base}/api/calendario/feed/${token}.ics`;
+  const urlWebcal = url.replace(/^https?:\/\//i, 'webcal://');
+  const urlGoogleCalendar = `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(urlWebcal)}`;
+  return {
+    activo: true,
+    url,
+    urlWebcal,
+    urlGoogleCalendar,
+  };
+}
+
+function sumarDiasFechaIso(fechaIso: string, dias: number): string {
+  const [anio, mes, dia] = fechaIso.split('-').map(Number);
+  const d = new Date(Date.UTC(anio, mes - 1, dia + dias));
+  return d.toISOString().slice(0, 10);
+}
 
 function inicioDelDiaArgentina(fechaIso: string): Date {
   validarFechaCalendarioIso(fechaIso);
@@ -767,5 +798,124 @@ export class CalendarioService {
 
     await this.prisma.actividadCalendario.delete({ where: { id } });
     return { id, eliminada: true };
+  }
+
+  // ---------------- Suscripción iCal / Google Calendar ----------------
+
+  async obtenerSuscripcion(user: AuthUser): Promise<EstadoSuscripcionCalendario> {
+    const u = await this.prisma.usuario.findUnique({
+      where: { id: user.sub },
+      select: { activo: true, calendarioFeedToken: true },
+    });
+    if (!u || !u.activo) {
+      throw new NotFoundException('Usuario no encontrado');
+    }
+    if (!u.calendarioFeedToken) {
+      return { activo: false, url: null, urlWebcal: null, urlGoogleCalendar: null };
+    }
+    return construirUrlsSuscripcion(u.calendarioFeedToken);
+  }
+
+  async activarSuscripcion(
+    user: AuthUser,
+    regenerar = false,
+  ): Promise<EstadoSuscripcionCalendario> {
+    const u = await this.prisma.usuario.findUnique({
+      where: { id: user.sub },
+      select: { activo: true, calendarioFeedToken: true },
+    });
+    if (!u || !u.activo) {
+      throw new NotFoundException('Usuario no encontrado');
+    }
+    if (u.calendarioFeedToken && !regenerar) {
+      return construirUrlsSuscripcion(u.calendarioFeedToken);
+    }
+
+    const nuevoToken = randomBytes(32).toString('base64url');
+    await this.prisma.usuario.update({
+      where: { id: user.sub },
+      data: { calendarioFeedToken: nuevoToken },
+    });
+    return construirUrlsSuscripcion(nuevoToken);
+  }
+
+  async revocarSuscripcion(user: AuthUser): Promise<EstadoSuscripcionCalendario> {
+    await this.prisma.usuario.update({
+      where: { id: user.sub },
+      data: { calendarioFeedToken: null },
+    });
+    return { activo: false, url: null, urlWebcal: null, urlGoogleCalendar: null };
+  }
+
+  async generarFeedIcsPorToken(rawToken: string): Promise<string> {
+    const token = rawToken.replace(/\.ics$/i, '').trim();
+    if (!FEED_TOKEN_REGEX.test(token)) {
+      throw new NotFoundException('Calendario no encontrado');
+    }
+
+    const usuario = await this.prisma.usuario.findUnique({
+      where: { calendarioFeedToken: token },
+      include: {
+        asignaciones: {
+          where: { activo: true },
+          include: {
+            unidad: true,
+            rol: { include: { permisos: { include: { permiso: true } } } },
+          },
+        },
+      },
+    });
+    if (!usuario || !usuario.activo) {
+      throw new NotFoundException('Calendario no encontrado');
+    }
+
+    const asignaciones: AsignacionToken[] = usuario.asignaciones
+      .filter((a) => a.unidad.activa && a.rol.activo !== false)
+      .map((a) => {
+        const permisos = a.rol.permisos.map((rp) => rp.permiso.clave);
+        const permisosAlcance = Object.fromEntries(
+          a.rol.permisos.map((rp) => [
+            rp.permiso.clave,
+            (rp as { alcance?: AlcanceRol | null }).alcance ?? a.rol.alcancePorDefecto,
+          ]),
+        ) as Record<string, AlcanceRol>;
+        return {
+          unidadId: a.unidadId,
+          unidadNombre: a.unidad.nombre,
+          rolId: a.rol.id,
+          rol: a.rol.nombre,
+          tipoMiembro: usuario.tipoMiembro ?? a.rol.tipoMiembro ?? 'EDUCADOR',
+          requiereRama: a.rol.requiereRama ?? true,
+          tipoUnidad: a.rol.tipoUnidad,
+          alcance: a.rol.alcancePorDefecto,
+          permisos,
+          permisosAlcance,
+        };
+      });
+
+    const authUser: AuthUser = {
+      sub: usuario.id,
+      dni: usuario.dni,
+      requiereCambioClave: usuario.requiereCambioClave,
+      asignaciones,
+    };
+
+    const alcance: AlcanceAcceso = resolverAlcance(authUser, 'calendario.ver') ?? {
+      tipo: 'PROPIO',
+      usuarioId: usuario.id,
+    };
+
+    const hoy = fechaIsoArgentinaHoy();
+    const desde = sumarDiasFechaIso(hoy, -30);
+    const hasta = sumarDiasFechaIso(hoy, 365);
+
+    // Excluye vencimientos económicos del feed externo por privacidad.
+    const { items } = await this.listarUnificado(authUser, alcance, {
+      desde,
+      hasta,
+      incluirVencimientos: false,
+    });
+
+    return construirFeedIcs(items, 'Grupo Scout Juan XXIII');
   }
 }
