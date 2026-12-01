@@ -244,6 +244,22 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title }) => {
   const isRouteActive = (to: string) =>
     location.pathname === to || location.pathname.startsWith(`${to}/`);
 
+  const isSameScreen = (to: string) =>
+    location.pathname === to || location.pathname === `${to}/`;
+
+  const scrollToTop = () => {
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+  };
+
+  const handleMobileNavLinkClick = (e: React.MouseEvent<HTMLAnchorElement>, to: string) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    if (isSameScreen(to)) {
+      e.preventDefault();
+      scrollToTop();
+    }
+  };
+
   const activeNav = navItems.find((it) => isRouteActive(it.to));
   const currentTitle = title || activeNav?.label || 'Juan XXIII';
   const mostrarSelectorUnidad = !caps.esPropio && visibleUnits.length > 1;
@@ -262,33 +278,44 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title }) => {
   // para links, navigate() y el botón Atrás. Solo "Cerrar sesión" pregunta acá, porque limpia
   // la sesión antes de navegar.
 
-  // Barra inferior móvil (4 tabs + FAB central). Solo enlaza rutas permitidas y no repite destinos.
+  // Barra inferior móvil (5 slots completos sin espacios vacíos; FAB central solo para escáner QR).
   type SlotLink = { kind: 'link'; to: string; label: string; icon: React.ReactNode };
-  const fabModo: 'qr' | 'eventos' | null =
-    caps.canUseQrScanner && !esHistorico
-      ? 'qr'
-      : caps.canViewEventos
-        ? 'eventos'
-        : null;
-  const segundoSlot: SlotLink = caps.canViewMiembros
-    ? { kind: 'link', to: '/miembros', label: 'Miembros', icon: <Users className="w-5 h-5" /> }
-    : { kind: 'link', to: '/mi-espacio', label: 'Mi espacio', icon: <User className="w-5 h-5" /> };
-  const tercerSlot: SlotLink | null = caps.canSeeTesoreriaGestion
-    ? { kind: 'link', to: '/tesoreria', label: 'Tesorería', icon: <Wallet className="w-5 h-5" /> }
-    : caps.canViewEventos && fabModo !== 'eventos'
-      ? { kind: 'link', to: '/eventos', label: 'Eventos', icon: <Ticket className="w-5 h-5" /> }
-      : caps.canViewLegajosModule
-        ? { kind: 'link', to: '/legajos', label: 'Legajos', icon: <FileText className="w-5 h-5" /> }
-        : caps.canViewMiembros
-          ? { kind: 'link', to: '/mi-espacio', label: 'Mi espacio', icon: <User className="w-5 h-5" /> }
-          : null;
-  const mobileBottomSlots: Array<SlotLink | { kind: 'fab' } | { kind: 'more' } | { kind: 'spacer' }> = [
-    { kind: 'link', to: '/inicio', label: 'Inicio', icon: <Home className="w-5 h-5" /> },
-    segundoSlot,
-    fabModo ? { kind: 'fab' } : { kind: 'spacer' },
-    tercerSlot ?? { kind: 'spacer' },
-    { kind: 'more' },
+  const showQrFab = caps.canUseQrScanner && !esHistorico;
+  const mobileLinkCandidates: Array<SlotLink & { show: boolean }> = [
+    { kind: 'link', to: '/miembros', label: 'Miembros', icon: <Users className="w-5 h-5" />, show: caps.canViewMiembros },
+    { kind: 'link', to: '/mi-espacio', label: 'Mi espacio', icon: <User className="w-5 h-5" />, show: !caps.canViewMiembros },
+    { kind: 'link', to: '/tesoreria', label: 'Tesorería', icon: <Wallet className="w-5 h-5" />, show: caps.canSeeTesoreriaGestion },
+    { kind: 'link', to: '/eventos', label: 'Eventos', icon: <Ticket className="w-5 h-5" />, show: caps.canViewEventos },
+    { kind: 'link', to: '/legajos', label: 'Legajos', icon: <FileText className="w-5 h-5" />, show: caps.canViewLegajosModule },
+    { kind: 'link', to: '/asistencia', label: 'Asistencia', icon: <ClipboardCheck className="w-5 h-5" />, show: caps.canTomarAsistencia || caps.canVerAsistenciaUnidad },
+    { kind: 'link', to: '/campamentos', label: 'Campamentos', icon: <Tent className="w-5 h-5" />, show: caps.canViewCampamentos },
+    { kind: 'link', to: '/avisos', label: 'Avisos', icon: <Bell className="w-5 h-5" />, show: caps.canViewAvisos },
+    { kind: 'link', to: '/mi-espacio', label: 'Mi espacio', icon: <User className="w-5 h-5" />, show: caps.canViewMiembros },
   ];
+  const extraMobileLinks: SlotLink[] = mobileLinkCandidates
+    .filter((c) => c.show)
+    .slice(0, showQrFab ? 2 : 3)
+    .map(({ kind, to, label, icon }) => ({ kind, to, label, icon }));
+
+  const inicioSlot: SlotLink = {
+    kind: 'link',
+    to: '/inicio',
+    label: 'Inicio',
+    icon: <Home className="w-5 h-5" />,
+  };
+  const mobileBottomSlots: Array<SlotLink | { kind: 'fab' } | { kind: 'more' }> = showQrFab
+    ? [inicioSlot, extraMobileLinks[0], { kind: 'fab' }, extraMobileLinks[1], { kind: 'more' }].filter(
+        (s): s is SlotLink | { kind: 'fab' } | { kind: 'more' } => Boolean(s),
+      )
+    : [inicioSlot, ...extraMobileLinks, { kind: 'more' }];
+  const mobileNavGridCols =
+    mobileBottomSlots.length <= 2
+      ? 'grid-cols-2'
+      : mobileBottomSlots.length === 3
+        ? 'grid-cols-3'
+        : mobileBottomSlots.length === 4
+          ? 'grid-cols-4'
+          : 'grid-cols-5';
 
   return (
     <InsideAppShellContext.Provider value={true}>
@@ -377,6 +404,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title }) => {
           <div className="flex items-center gap-2.5 min-w-0">
             <Link
               to="/inicio"
+              onClick={(e) => handleMobileNavLinkClick(e, '/inicio')}
               aria-label={mostrarSelectorUnidad ? `Ir a Inicio (${currentTitle})` : undefined}
               className={`md:hidden flex items-center gap-2 min-w-0 ${mostrarSelectorUnidad ? 'shrink-0' : ''}`}
             >
@@ -537,7 +565,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title }) => {
       {/* Bottom Bar Móvil */}
       <nav
         aria-label="Navegación principal móvil"
-        className="md:hidden s-glass-bar fixed bottom-0 inset-x-0 z-30 border-t border-rule px-2 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] grid grid-cols-5 items-center"
+        className={`md:hidden s-glass-bar fixed bottom-0 inset-x-0 z-30 border-t border-rule px-2 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] grid ${mobileNavGridCols} items-center`}
       >
         {mobileBottomSlots.map((slot, idx) => {
           if (slot.kind === 'fab') {
@@ -545,28 +573,14 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title }) => {
               <div key={`fab-${idx}`} className="flex justify-center -mt-6">
                 <button
                   type="button"
-                  onClick={
-                    fabModo === 'qr'
-                      ? handleOpenQr
-                      : () => {
-                          navigate('/eventos');
-                        }
-                  }
-                  aria-label={fabModo === 'qr' ? 'Abrir escáner QR' : 'Ver eventos'}
+                  onClick={handleOpenQr}
+                  aria-label="Abrir escáner QR"
                   className="s-btn-brand s-fab-btn w-14 h-14 rounded-full flex items-center justify-center border-4 border-paper cursor-pointer"
                 >
-                  {fabModo === 'qr' ? (
-                    <QrCode className="w-6 h-6" />
-                  ) : (
-                    <Ticket className="w-6 h-6" />
-                  )}
+                  <QrCode className="w-6 h-6" />
                 </button>
               </div>
             );
-          }
-
-          if (slot.kind === 'spacer') {
-            return <div key={`spacer-${idx}`} aria-hidden="true" />;
           }
 
           if (slot.kind === 'more') {
@@ -576,12 +590,12 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title }) => {
                 type="button"
                 onClick={() => setMobileMoreOpen(true)}
                 aria-label="Más módulos y ajustes"
-                className={`s-mob-tab flex flex-col items-center justify-center py-1 text-xs font-semibold cursor-pointer ${
+                className={`s-mob-tab min-w-0 flex flex-col items-center justify-center py-1 text-xs font-semibold cursor-pointer ${
                   mobileMoreOpen ? 'is-active text-brand' : 'text-ink-muted hover:text-ink'
                 }`}
               >
                 <Menu className="w-5 h-5" />
-                <span className="mt-0.5">Más</span>
+                <span className="mt-0.5 truncate max-w-full px-1">Más</span>
               </button>
             );
           }
@@ -591,8 +605,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title }) => {
             <Link
               key={slot.to}
               to={slot.to}
+              onClick={(e) => handleMobileNavLinkClick(e, slot.to)}
               aria-current={active ? 'page' : undefined}
-              className={`s-mob-tab flex flex-col items-center justify-center py-1 text-xs font-semibold ${
+              className={`s-mob-tab min-w-0 flex flex-col items-center justify-center py-1 text-xs font-semibold ${
                 active ? 'is-active text-brand font-bold' : 'text-ink-muted hover:text-ink'
               }`}
             >
@@ -621,7 +636,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title }) => {
                 type="button"
                 onClick={() => {
                   setMobileMoreOpen(false);
-                  navigate(it.to);
+                  if (isSameScreen(it.to)) {
+                    requestAnimationFrame(() => requestAnimationFrame(scrollToTop));
+                  } else {
+                    navigate(it.to);
+                  }
                 }}
                 className={`s-touch px-3.5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2.5 min-w-0 cursor-pointer ${
                   active ? 's-btn-brand' : 's-btn-sec'
