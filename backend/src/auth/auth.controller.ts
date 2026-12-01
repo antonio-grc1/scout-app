@@ -15,10 +15,12 @@ import {
   LoginSchema,
   RecuperarClaveSchema,
   ResetearClaveSchema,
+  RestablecerClaveSchema,
   type CambiarClaveDto,
   type LoginDto,
   type RecuperarClaveDto,
   type ResetearClaveDto,
+  type RestablecerClaveDto,
 } from './auth.dto.js';
 import { AuthService, type SesionResponse } from './auth.service.js';
 import { LoginRateLimitGuard } from './login-rate-limit.guard.js';
@@ -136,6 +138,18 @@ export class AuthController {
   @HttpCode(200)
   recuperarClave(@Body(new ZodValidationPipe(RecuperarClaveSchema)) dto: RecuperarClaveDto) {
     return this.auth.recuperarClave(dto);
+  }
+
+  @Public()
+  @UseGuards(LoginRateLimitGuard)
+  @Post('restablecer-clave')
+  @HttpCode(200)
+  async restablecerClave(
+    @Body(new ZodValidationPipe(RestablecerClaveSchema)) dto: RestablecerClaveDto,
+    @Res({ passthrough: true }) res?: Response,
+  ) {
+    const sesion = await this.auth.restablecerClave(dto);
+    return responderConCookie(res, sesion);
   }
 
   @RequirePermission('padron.editar')

@@ -16,6 +16,7 @@ import { useCapabilities, type Capabilities } from './core/capabilities';
 import { obtenerRutaInicialUsuario } from './lib/permisos';
 import { Login } from './pages/Login';
 import { CambiarClave } from './pages/CambiarClave';
+import { RestablecerClave } from './pages/RestablecerClave';
 import { InicioPage } from './pages/inicio/InicioPage';
 import { AppShell } from './components/layout/AppShell';
 import { ToastGlobal } from './components/ui/ToastGlobal';
@@ -203,6 +204,7 @@ const RaizApp: React.FC = () => {
       >
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/restablecer-clave" element={<RestablecerClave />} />
           <Route
             path="/cambiar-clave"
             element={

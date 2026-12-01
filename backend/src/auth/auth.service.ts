@@ -9,6 +9,7 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { AlcanceRol, type Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { createHash, randomBytes } from 'crypto';
 import { assertActorDominaObjetivo, filtroUsuariosPorAlcance } from '../common/scope/alcance.util.js';
 import type {
   AlcanceAcceso,
@@ -19,9 +20,22 @@ import type {
 import { generarClaveTemporal } from '../common/utils/password.util.js';
 import { MailerService } from '../mailer/mailer.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import type { CambiarClaveDto, LoginDto, RecuperarClaveDto, ResetearClaveDto } from './auth.dto.js';
+import type {
+  CambiarClaveDto,
+  LoginDto,
+  RecuperarClaveDto,
+  ResetearClaveDto,
+  RestablecerClaveDto,
+} from './auth.dto.js';
 
 const BCRYPT_ROUNDS = 10;
+/** Vigencia del enlace de recuperación de contraseña. */
+const RECUPERO_VIGENCIA_MS = 30 * 60 * 1000;
+
+/** En BD solo se guarda el hash del token: quien lea la tabla no puede usar los enlaces vigentes. */
+function hashTokenRecupero(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
 /** Hash ficticio para igualar tiempos cuando el DNI no existe (evita enumeración de usuarios). */
 const DUMMY_HASH = bcrypt.hashSync('dummy-password-no-valida', BCRYPT_ROUNDS);
 
@@ -98,12 +112,13 @@ export class AuthService {
 
   /**
    * Auto-recuperación pública desde el login por DNI.
-   * Por seguridad anti-enumeración devuelve siempre el mismo mensaje genérico y solo
-   * reemplaza la contraseña si el correo SMTP está operativo y el envío se confirma.
+   * Envía un enlace de un solo uso que vence en 30 minutos; la contraseña NO cambia hasta que
+   * la persona lo usa (antes se reemplazaba al instante y cualquiera que supiera un DNI podía
+   * dejar a esa persona sin acceso). Devuelve siempre el mismo mensaje (anti-enumeración).
    */
   async recuperarClave(dto: RecuperarClaveDto): Promise<{ mensaje: string }> {
     const mensaje =
-      'Si el DNI corresponde a una cuenta activa con correo electrónico registrado, recibirás una nueva contraseña temporal en tu casilla.';
+      'Si el DNI corresponde a una cuenta activa con correo electrónico registrado, recibirás un enlace para elegir una nueva contraseña.';
 
     if (!this.mailer || !(await this.mailer.estaDisponibleParaEnvio())) {
       return { mensaje };
@@ -126,27 +141,65 @@ export class AuthService {
       return { mensaje };
     }
 
-    const claveTemporal = generarClaveTemporal();
-    const enviado = await this.mailer.enviarNuevaClaveTemporal({
+    // El token se guarda antes de enviar: si el correo falla, queda un hash que nadie conoce y vence solo.
+    // Un pedido nuevo reemplaza al anterior, así que solo el último enlace sirve.
+    const token = randomBytes(32).toString('base64url');
+    await this.prisma.usuario.update({
+      where: { id: usuario.id },
+      data: {
+        recuperoTokenHash: hashTokenRecupero(token),
+        recuperoExpiraEn: new Date(Date.now() + RECUPERO_VIGENCIA_MS),
+      },
+    });
+
+    await this.mailer.enviarEnlaceRecuperacion({
       destinatario: emailDestino,
       nombre: usuario.nombre,
       apellido: usuario.apellido,
-      dni: usuario.dni,
-      claveTemporal,
+      token,
+      vigenciaMinutos: RECUPERO_VIGENCIA_MS / 60_000,
     });
 
-    if (enviado) {
-      await this.prisma.usuario.update({
-        where: { id: usuario.id },
-        data: {
-          passwordHash: await bcrypt.hash(claveTemporal, BCRYPT_ROUNDS),
-          requiereCambioClave: true,
-          tokenVersion: { increment: 1 },
-        },
-      });
+    return { mensaje };
+  }
+
+  /**
+   * Define la nueva contraseña con el enlace recibido por correo. El enlace sirve una sola vez:
+   * se consume en la misma actualización que guarda la clave, y se cierran las demás sesiones.
+   */
+  async restablecerClave(dto: RestablecerClaveDto): Promise<SesionResponse> {
+    const invalido = new BadRequestException(
+      'El enlace no es válido o ya venció. Pedí uno nuevo desde "¿Olvidaste tu contraseña?".',
+    );
+    const usuario = await this.prisma.usuario.findUnique({
+      where: { recuperoTokenHash: hashTokenRecupero(dto.token) },
+    });
+    if (!usuario || !usuario.activo || !usuario.recuperoExpiraEn || usuario.recuperoExpiraEn.getTime() < Date.now()) {
+      throw invalido;
+    }
+    if (dto.claveNueva.trim() === usuario.dni.trim()) {
+      throw new BadRequestException('La nueva contraseña no puede ser igual al DNI');
     }
 
-    return { mensaje };
+    const passwordHash = await bcrypt.hash(dto.claveNueva, BCRYPT_ROUNDS);
+    // El filtro por hash hace que dos usos simultáneos del mismo enlace no puedan prosperar ambos.
+    const { count } = await this.prisma.usuario.updateMany({
+      where: { id: usuario.id, recuperoTokenHash: usuario.recuperoTokenHash },
+      data: {
+        passwordHash,
+        requiereCambioClave: false,
+        tokenVersion: { increment: 1 },
+        recuperoTokenHash: null,
+        recuperoExpiraEn: null,
+      },
+    });
+    if (count === 0) throw invalido;
+
+    const actualizado = await this.prisma.usuario.findUniqueOrThrow({
+      where: { id: usuario.id },
+      include: INCLUDE_ASIGNACIONES,
+    });
+    return this.emitirSesion(actualizado);
   }
 
   /**

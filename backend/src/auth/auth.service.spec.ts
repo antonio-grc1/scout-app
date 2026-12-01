@@ -1,6 +1,7 @@
 import { BadRequestException, HttpException } from '@nestjs/common';
 import { AlcanceRol } from '@prisma/client';
 import bcrypt from 'bcrypt';
+import { createHash } from 'crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthUser } from '../common/types/auth.types.js';
 import { MailerService } from '../mailer/mailer.service.js';
@@ -452,7 +453,7 @@ describe('LoginRateLimitGuard (P1-6) y MailerService (P3-1)', () => {
     expect(prisma.usuario.update).toHaveBeenCalledTimes(1);
   });
 
-  it('AuthService.recuperarClave devuelve mensaje genérico y solo cambia la clave si el envío se confirma', async () => {
+  it('AuthService.recuperarClave envía un enlace y NO cambia la contraseña ni cierra sesiones', async () => {
     const updateMock = vi.fn().mockResolvedValue({ id: 7 });
     const prisma: any = {
       usuario: {
@@ -470,26 +471,111 @@ describe('LoginRateLimitGuard (P1-6) y MailerService (P3-1)', () => {
     const jwt: any = { signAsync: vi.fn() };
     const mailer: any = {
       estaDisponibleParaEnvio: vi.fn().mockResolvedValue(true),
-      enviarNuevaClaveTemporal: vi.fn().mockResolvedValue(false),
+      enviarEnlaceRecuperacion: vi.fn().mockResolvedValue(true),
     };
     const service = new AuthService(prisma, jwt, mailer);
 
-    const resFallo = await service.recuperarClave({ dni: '40111222' });
-    expect(resFallo.mensaje).toContain('Si el DNI corresponde');
-    expect(updateMock).not.toHaveBeenCalled();
+    const res = await service.recuperarClave({ dni: '40111222' });
+    expect(res.mensaje).toContain('Si el DNI corresponde');
 
-    mailer.enviarNuevaClaveTemporal.mockResolvedValue(true);
-    const resOk = await service.recuperarClave({ dni: '40111222' });
-    expect(resOk.mensaje).toBe(resFallo.mensaje);
-    expect(updateMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: 7 },
-        data: expect.objectContaining({
-          requiereCambioClave: true,
-          tokenVersion: { increment: 1 },
-        }),
-      }),
-    );
+    const data = updateMock.mock.calls[0][0].data;
+    expect(Object.keys(data).sort()).toEqual(['recuperoExpiraEn', 'recuperoTokenHash']);
+    expect(data.recuperoTokenHash).toMatch(/^[0-9a-f]{64}$/);
+    const vigenciaMs = data.recuperoExpiraEn.getTime() - Date.now();
+    expect(vigenciaMs).toBeGreaterThan(29 * 60_000);
+    expect(vigenciaMs).toBeLessThanOrEqual(30 * 60_000);
+
+    // El correo lleva el token en claro; en BD solo queda su hash.
+    const { token } = mailer.enviarEnlaceRecuperacion.mock.calls[0][0];
+    expect(token.length).toBeGreaterThanOrEqual(40);
+    expect(createHash('sha256').update(token).digest('hex')).toBe(data.recuperoTokenHash);
+  });
+
+  it('AuthService.recuperarClave responde igual si el DNI no existe o no tiene correo, sin tocar la BD', async () => {
+    const updateMock = vi.fn();
+    const findUnique = vi.fn().mockResolvedValue(null);
+    const prisma: any = { usuario: { findUnique, update: updateMock } };
+    const mailer: any = {
+      estaDisponibleParaEnvio: vi.fn().mockResolvedValue(true),
+      enviarEnlaceRecuperacion: vi.fn(),
+    };
+    const service = new AuthService(prisma, { signAsync: vi.fn() } as any, mailer);
+
+    const resInexistente = await service.recuperarClave({ dni: '99999999' });
+    findUnique.mockResolvedValue({ id: 7, dni: '40111222', nombre: 'A', apellido: 'B', emailContacto: null, activo: true });
+    const resSinCorreo = await service.recuperarClave({ dni: '40111222' });
+
+    expect(resSinCorreo.mensaje).toBe(resInexistente.mensaje);
+    expect(updateMock).not.toHaveBeenCalled();
+    expect(mailer.enviarEnlaceRecuperacion).not.toHaveBeenCalled();
+  });
+
+  describe('AuthService.restablecerClave', () => {
+    const token = 'token-de-prueba-suficientemente-largo-123';
+    const hash = createHash('sha256').update(token).digest('hex');
+    const usuarioBase = {
+      id: 7,
+      dni: '40111222',
+      nombre: 'Ana',
+      apellido: 'Scout',
+      activo: true,
+      tokenVersion: 3,
+      requiereCambioClave: false,
+      recuperoTokenHash: hash,
+      recuperoExpiraEn: new Date(Date.now() + 10 * 60_000),
+      asignaciones: [],
+    };
+    const crear = (usuario: any, count = 1) => {
+      const prisma: any = {
+        usuario: {
+          findUnique: vi.fn().mockResolvedValue(usuario),
+          updateMany: vi.fn().mockResolvedValue({ count }),
+          findUniqueOrThrow: vi.fn().mockResolvedValue({ ...usuario, tokenVersion: 4 }),
+        },
+      };
+      const jwt: any = { signAsync: vi.fn().mockResolvedValue('jwt-mock-token') };
+      return { prisma, service: new AuthService(prisma, jwt) };
+    };
+
+    it('guarda la nueva clave, consume el enlace, cierra otras sesiones e inicia sesión', async () => {
+      const { prisma, service } = crear(usuarioBase);
+      const sesion = await service.restablecerClave({ token, claveNueva: 'NuevaClave123' });
+
+      expect(prisma.usuario.findUnique).toHaveBeenCalledWith({ where: { recuperoTokenHash: hash } });
+      const args = prisma.usuario.updateMany.mock.calls[0][0];
+      expect(args.where).toEqual({ id: 7, recuperoTokenHash: hash });
+      expect(args.data).toMatchObject({
+        requiereCambioClave: false,
+        tokenVersion: { increment: 1 },
+        recuperoTokenHash: null,
+        recuperoExpiraEn: null,
+      });
+      expect(await bcrypt.compare('NuevaClave123', args.data.passwordHash)).toBe(true);
+      expect(sesion.accessToken).toBe('jwt-mock-token');
+      expect(sesion.usuario.id).toBe(7);
+    });
+
+    it('rechaza enlaces inexistentes, vencidos, de usuarios inactivos o ya usados', async () => {
+      const casos = [
+        crear(null),
+        crear({ ...usuarioBase, recuperoExpiraEn: new Date(Date.now() - 1000) }),
+        crear({ ...usuarioBase, activo: false }),
+        crear(usuarioBase, 0), // otro pedido lo consumió en paralelo
+      ];
+      for (const { service } of casos) {
+        await expect(service.restablecerClave({ token, claveNueva: 'NuevaClave123' })).rejects.toThrow(
+          /no es válido o ya venció/,
+        );
+      }
+      expect(casos[0].prisma.usuario.updateMany).not.toHaveBeenCalled();
+      expect(casos[1].prisma.usuario.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('no permite usar el DNI como contraseña', async () => {
+      const { prisma, service } = crear(usuarioBase);
+      await expect(service.restablecerClave({ token, claveNueva: '40111222' })).rejects.toThrow(/DNI/);
+      expect(prisma.usuario.updateMany).not.toHaveBeenCalled();
+    });
   });
 
   it('MailerService cifra la contraseña SMTP en BD y nunca expone el secreto en obtenerConfiguracionPublica', async () => {

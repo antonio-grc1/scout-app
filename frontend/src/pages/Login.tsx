@@ -114,7 +114,7 @@ export const Login: React.FC = () => {
       );
       setMensajeRecupero(
         res.data?.mensaje ||
-          'Si el DNI corresponde a una cuenta activa con correo electrónico registrado, recibirás una nueva contraseña temporal en tu casilla.',
+          'Si el DNI corresponde a una cuenta activa con correo electrónico registrado, recibirás un enlace para elegir una nueva contraseña.',
       );
     } catch (err: any) {
       setError(
@@ -174,7 +174,7 @@ export const Login: React.FC = () => {
                     <span>Recuperar contraseña</span>
                   </h2>
                   <p className="text-sm text-ink-muted leading-relaxed">
-                    Ingresá tu DNI. Si tenés un correo electrónico registrado en tu perfil, te enviaremos una nueva contraseña temporal.
+                    Ingresá tu DNI. Si tenés un correo electrónico registrado en tu perfil, te enviaremos un enlace para elegir una nueva contraseña. Tu contraseña actual sigue funcionando hasta que la cambies.
                   </p>
                 </div>
 
@@ -225,7 +225,7 @@ export const Login: React.FC = () => {
                     size="lg"
                     className="w-full"
                   >
-                    {enviandoRecupero ? 'Enviando…' : 'Enviar nueva contraseña por correo'}
+                    {enviandoRecupero ? 'Enviando…' : 'Enviar enlace por correo'}
                   </Button>
                   <button
                     type="button"
