@@ -49,4 +49,5 @@ export const guardarGrillaAsistencia = async (
   (await api.put<{ guardados: number; borrados: number }>(`/asistencia/unidades/${unidadId}/grilla`, { cambios }, { timeout: 30000 }))
     .data;
 
-export const obtenerMiAsistencia = async () => (await api.get<MiAsistencia>('/asistencia/mia')).data;
+export const obtenerMiAsistencia = async (anio?: number) =>
+  (await api.get<MiAsistencia>('/asistencia/mia', { params: anio ? { anio } : undefined })).data;

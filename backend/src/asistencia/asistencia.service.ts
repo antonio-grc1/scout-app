@@ -184,16 +184,28 @@ export class AsistenciaService {
     });
   }
 
-  /** Asistencia propia del año en curso (lo que ve cada protagonista/familia en Mi espacio). */
-  async mia(user: AuthUser) {
+  /** Asistencia propia del año indicado (por defecto el año en curso). */
+  async mia(user: AuthUser, anioParam?: number) {
+    const anio = anioParam ?? anioActual();
+    if (!Number.isInteger(anio) || anio < 2000 || anio > 2100) {
+      throw new BadRequestException('Año inválido');
+    }
     const registros = await this.prisma.asistenciaRegistro.findMany({
-      where: { usuarioId: user.sub, reunion: { fecha: { gte: aFechaDb(`${anioActual()}-01-01`) } } },
+      where: {
+        usuarioId: user.sub,
+        reunion: {
+          fecha: {
+            gte: aFechaDb(`${anio}-01-01`),
+            lte: aFechaDb(`${anio}-12-31`),
+          },
+        },
+      },
       include: { reunion: { select: { fecha: true, unidad: { select: { nombre: true } } } } },
       orderBy: { reunion: { fecha: 'desc' } },
     });
     const presentes = registros.filter((r) => r.presente).length;
     return {
-      anio: anioActual(),
+      anio,
       presentes,
       total: registros.length,
       porcentaje: porcentaje(presentes, registros.length),

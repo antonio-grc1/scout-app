@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import { formatearMoneda, obtenerCicloAnioActual, traducirErrorAmigable } from '../lib/formatters';
+import { useCicloActivo } from '../store/cicloStore';
 import { Button } from './ui/Button';
 import { BotonExportar } from './ui/BotonExportar';
 import { exportarACSV, exportarAExcel, type ColumnaExportacion } from '../utils/exportadorPlanillas';
@@ -69,12 +70,17 @@ const NOMBRES_MESES_CORTO = [
 ];
 
 export const PanelCuadroResultados: React.FC<PanelCuadroResultadosProps> = ({ onToast }) => {
-  const [anio, setAnio] = useState<number>(new Date().getFullYear());
+  const { cicloAnio } = useCicloActivo();
+  const [anio, setAnio] = useState<number>(cicloAnio);
   const [mesFiltro, setMesFiltro] = useState<number | null>(null); // null = Todo el año
   const [ocultarSinMovimiento, setOcultarSinMovimiento] = useState<boolean>(true);
   const [cargando, setCargando] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [datos, setDatos] = useState<CuadroResultadosData | null>(null);
+
+  useEffect(() => {
+    setAnio(cicloAnio);
+  }, [cicloAnio]);
 
   const ultimaSolicitudRef = useRef(0);
 
@@ -233,7 +239,8 @@ export const PanelCuadroResultados: React.FC<PanelCuadroResultadosProps> = ({ on
               >
                 {(() => {
                   const anioBase = obtenerCicloAnioActual();
-                  return [anioBase - 2, anioBase - 1, anioBase, anioBase + 1];
+                  const anios = new Set([anioBase - 2, anioBase - 1, anioBase, anioBase + 1, anio]);
+                  return Array.from(anios).sort((a, b) => a - b);
                 })().map((y) => (
                   <option key={y} value={y}>
                     {y}

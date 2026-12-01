@@ -23,6 +23,7 @@ import {
   obtenerDetalleCampamento,
   type CampamentoInscripcionDetalle,
 } from '../../services/campamentos.service';
+import { useCicloActivo } from '../../store/cicloStore';
 import { useToastStore } from '../../store/toastStore';
 import { Drawer } from '../../components/ui/Drawer';
 
@@ -44,6 +45,7 @@ export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = (
   onCerrar,
 }) => {
   const caps = useCapabilities();
+  const { esHistorico } = useCicloActivo();
   const queryClient = useQueryClient();
   const mostrarToast = useToastStore((s) => s.mostrarToast);
   const { pedir: pedirConfirmacion, dialogo: dialogoConfirmacion } = useConfirmar();
@@ -315,7 +317,7 @@ export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = (
                         )}
                       </div>
 
-                      {caps.canEditCampamentos && (
+                      {caps.canEditCampamentos && !esHistorico && (
                         <div className="flex items-center gap-1.5">
                           {ins.estado !== 'CONFIRMADO' && (
                             <button

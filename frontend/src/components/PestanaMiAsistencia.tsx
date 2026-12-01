@@ -4,11 +4,16 @@ import { Check, ClipboardCheck, X } from 'lucide-react';
 import { formatearFecha, traducirErrorAmigable } from '../lib/formatters';
 import { obtenerMiAsistencia } from '../services/asistencia.service';
 import { useAuthStore } from '../store/authStore';
+import { useCicloActivo } from '../store/cicloStore';
 
-/** Asistencia propia del año (Mi espacio → Mi asistencia). */
+/** Asistencia propia del ciclo seleccionado (Mi espacio → Mi asistencia). */
 export const PestanaMiAsistencia: React.FC = () => {
   const usuarioId = useAuthStore((s) => s.usuario?.id);
-  const q = useQuery({ queryKey: ['asistencia-mia', usuarioId], queryFn: obtenerMiAsistencia });
+  const { cicloAnio } = useCicloActivo();
+  const q = useQuery({
+    queryKey: ['asistencia-mia', usuarioId, cicloAnio],
+    queryFn: () => obtenerMiAsistencia(cicloAnio),
+  });
 
   if (q.isPending) return <div className="s-card rounded-2xl p-8 text-center text-sm text-ink-muted">Cargando…</div>;
   if (q.isError) {
@@ -27,7 +32,9 @@ export const PestanaMiAsistencia: React.FC = () => {
         Asistencia {anio}
       </h2>
       {total === 0 ? (
-        <p className="text-sm text-ink-muted py-4 text-center">Todavía no se tomó asistencia este año.</p>
+        <p className="text-sm text-ink-muted py-4 text-center">
+          No hay registros de asistencia para el ciclo {anio}.
+        </p>
       ) : (
         <>
           <div className="s-panel rounded-xl p-4 flex items-baseline gap-3">

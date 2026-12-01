@@ -1737,7 +1737,9 @@ export async function estampadoDinamicoPdf(
       fontItalic,
       sanitizar,
       tituloDocumento:
-        String(opciones?.esquema?.tituloDocumento || 'Legajo Scout 2026').trim(),
+        String(
+          opciones?.esquema?.tituloDocumento || `Legajo Scout ${obtenerCicloAnioActual()}`,
+        ).trim(),
       usuario: opciones?.usuario,
       hashVerificacion,
       versionImpresion,
