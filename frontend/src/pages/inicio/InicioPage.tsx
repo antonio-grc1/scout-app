@@ -110,7 +110,7 @@ export const InicioPage: React.FC = () => {
   const lastValidationAt = useQrModalStore((s) => s.lastValidationAt);
   const mostrarToast = useToastStore((s) => s.mostrarToast);
 
-  const { cicloAnio: ciclo } = useCicloActivo();
+  const { cicloAnio: ciclo, esHistorico } = useCicloActivo();
 
   const queryClient = useQueryClient();
   const usuarioId = usuario?.id;
@@ -160,19 +160,20 @@ export const InicioPage: React.FC = () => {
   // Estado operativo de gestión (solo perfiles con alcance de unidad o global)
   const gestionHabilitada = Boolean(usuarioId) && !caps.esPropio;
   const miembrosQuery = useQuery({
-    queryKey: ['inicio-miembros-activos', usuarioId],
+    queryKey: ['inicio-miembros-activos', usuarioId, ciclo],
     enabled: gestionHabilitada && caps.canViewMiembros,
     ...opcionesInicio,
     queryFn: async (): Promise<any[]> => {
       const porPagina = 200;
-      const primera = await api.get(`/miembros?pagina=1&porPagina=${porPagina}&incluirInactivos=false`);
+      const sufijoCiclo = esHistorico ? `&cicloAnio=${ciclo}` : '&incluirInactivos=false';
+      const primera = await api.get(`/miembros?pagina=1&porPagina=${porPagina}${sufijoCiclo}`);
       const primerosItems: any[] = Array.isArray(primera.data?.items) ? primera.data.items : [];
       const total = Number(primera.data?.total ?? primerosItems.length);
       const totalPaginas = Math.ceil(total / porPagina);
       if (totalPaginas <= 1) return primerosItems;
       const resto = await Promise.all(
         Array.from({ length: totalPaginas - 1 }, (_, i) =>
-          api.get(`/miembros?pagina=${i + 2}&porPagina=${porPagina}&incluirInactivos=false`),
+          api.get(`/miembros?pagina=${i + 2}&porPagina=${porPagina}${sufijoCiclo}`),
         ),
       );
       const acumulados = [...primerosItems];

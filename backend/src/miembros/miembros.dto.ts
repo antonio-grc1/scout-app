@@ -81,6 +81,7 @@ export const ListarMiembrosSchema = z
         return unicos.length > 0 ? unicos : undefined;
       }),
     incluirInactivos: queryBooleanOptionalSchema,
+    cicloAnio: z.coerce.number().int().min(2000).max(2100).optional(),
     pagina: z.coerce.number().int().min(1).default(1),
     porPagina: z.coerce.number().int().min(1).max(200).default(50),
     limite: z.coerce.number().int().min(1).max(200).optional(),

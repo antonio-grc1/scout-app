@@ -104,16 +104,61 @@ export function resolverAlcance(user: AuthUser, permiso: string | string[]): Alc
 }
 
 /**
+ * Filtro Prisma de asignaciones vigentes en algún momento del ciclo anual `cicloAnio`.
+ * Cubre asignaciones que venían de años anteriores y siguieron vigentes, las creadas ese año,
+ * y las que cerraron durante o después de `cicloAnio`.
+ */
+export function filtroAsignacionVigenteEnCiclo(cicloAnio: number): Prisma.AsignacionMiembroWhereInput {
+  const inicioAnio = new Date(Date.UTC(cicloAnio, 0, 1));
+  const finAnio = new Date(Date.UTC(cicloAnio, 11, 31));
+  return {
+    cicloAnio: { lte: cicloAnio },
+    fechaInicio: { lte: finAnio },
+    OR: [
+      { fechaFin: { gte: inicioAnio } },
+      { fechaFin: null, activo: true },
+      { fechaFin: null, activo: false, cicloAnio },
+    ],
+  };
+}
+
+/** Predicado equivalente en memoria a `filtroAsignacionVigenteEnCiclo`. */
+export function esAsignacionVigenteEnCiclo(
+  a: { cicloAnio: number; fechaInicio: Date | string; fechaFin?: Date | string | null; activo: boolean },
+  cicloAnio: number,
+): boolean {
+  const inicioAnio = Date.UTC(cicloAnio, 0, 1);
+  const finAnio = Date.UTC(cicloAnio, 11, 31);
+  if (a.cicloAnio > cicloAnio) return false;
+  const inicioMs = a.fechaInicio instanceof Date ? a.fechaInicio.getTime() : Date.parse(String(a.fechaInicio));
+  if (Number.isFinite(inicioMs) && inicioMs > finAnio) return false;
+  if (a.fechaFin) {
+    const finMs = a.fechaFin instanceof Date ? a.fechaFin.getTime() : Date.parse(String(a.fechaFin));
+    return Number.isFinite(finMs) && finMs >= inicioAnio;
+  }
+  return a.activo || a.cicloAnio === cicloAnio;
+}
+
+/**
  * Filtro Prisma que restringe consultas sobre `usuarios` al alcance permitido.
  * Debe combinarse SIEMPRE con el `where` del servicio: `{ AND: [where, filtroUsuariosPorAlcance(alcance)] }`.
+ * Si se indica `cicloHistorico`, el alcance `UNIDAD` evalúa las asignaciones vigentes durante ese año.
  */
-export function filtroUsuariosPorAlcance(alcance: AlcanceAcceso): Prisma.UsuarioWhereInput {
+export function filtroUsuariosPorAlcance(
+  alcance: AlcanceAcceso,
+  cicloHistorico?: number,
+): Prisma.UsuarioWhereInput {
   switch (alcance.tipo) {
     case 'GLOBAL':
       return {};
     case 'UNIDAD': {
       const porUnidad: Prisma.UsuarioWhereInput = {
-        asignaciones: { some: { activo: true, unidadId: { in: alcance.unidadIds } } },
+        asignaciones: {
+          some:
+            cicloHistorico !== undefined
+              ? { ...filtroAsignacionVigenteEnCiclo(cicloHistorico), unidadId: { in: alcance.unidadIds } }
+              : { activo: true, unidadId: { in: alcance.unidadIds } },
+        },
       };
       return alcance.usuarioIdPropio !== undefined
         ? { OR: [porUnidad, { id: alcance.usuarioIdPropio }] }

@@ -404,7 +404,7 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
           resCandidatos,
           resRamas,
         ] = await Promise.all([
-          api.get(`/miembros/${id}`),
+          api.get(`/miembros/${id}${esHistorico ? `?cicloAnio=${cicloAnio}` : ''}`),
           api.get(`/tesoreria/estado-cuenta/${id}`).catch(() => null),
           // Solo el ciclo seleccionado: sin filtro se mezclaban fichas y alertas de años distintos.
           api.get(`/legajos/entregas?usuarioId=${id}&cicloAnio=${cicloAnio}`).catch(() => null),
@@ -621,7 +621,7 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
         setCargando(false);
       }
     },
-    [obtenerCatalogo, cicloAnio],
+    [obtenerCatalogo, cicloAnio, esHistorico],
   );
 
   useEffect(() => {

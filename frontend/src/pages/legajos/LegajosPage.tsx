@@ -240,7 +240,8 @@ export const LegajosPage: React.FC = () => {
       const ciclo = cicloAnio;
       const cargarMiembrosPaginados = async (): Promise<any[]> => {
         const porPagina = 200;
-        const primera = await api.get(`/miembros?pagina=1&porPagina=${porPagina}`);
+        const sufijoCiclo = esHistorico ? `&cicloAnio=${ciclo}` : '';
+        const primera = await api.get(`/miembros?pagina=1&porPagina=${porPagina}${sufijoCiclo}`);
         const rawPrimera = primera.data;
         if (Array.isArray(rawPrimera)) return rawPrimera;
         const primerosItems: any[] = Array.isArray(rawPrimera?.items) ? rawPrimera.items : [];
@@ -250,7 +251,7 @@ export const LegajosPage: React.FC = () => {
 
         const resto = await Promise.all(
           Array.from({ length: totalPaginas - 1 }, (_, i) =>
-            api.get(`/miembros?pagina=${i + 2}&porPagina=${porPagina}`),
+            api.get(`/miembros?pagina=${i + 2}&porPagina=${porPagina}${sufijoCiclo}`),
           ),
         );
         const acumulados = [...primerosItems];
@@ -280,7 +281,7 @@ export const LegajosPage: React.FC = () => {
     } finally {
       setCargandoCumplimiento(false);
     }
-  }, [cicloAnio, mostrarToast]);
+  }, [cicloAnio, esHistorico, mostrarToast]);
 
   const cargarColaboradores = useCallback(async () => {
     setCargandoColab(true);
