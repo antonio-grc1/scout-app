@@ -249,16 +249,17 @@ export async function seedProgresionBase(prisma: PrismaClient): Promise<number> 
     });
 
     if (etapasExistentes.length > 0) {
-      // Actualización segura: solo reemplaza el viejo seed genérico de Lobatos/Scout/Caminante/Rover
-      // si todavía no tiene NINGÚN progreso cargado en base de datos.
+      // Actualización segura: solo reemplaza el viejo seed genérico de Lobatos/Scout/Caminante/Rover,
+      // o etapas sueltas sin ningún hito, si todavía no tiene NINGÚN progreso cargado en base de datos.
       const nombres = etapasExistentes.map((e) => e.nombre).sort().join('|');
       const esSeedAnterior =
         ((nombreRama === 'Caminante' || nombreRama === 'Rover') &&
           nombres === 'Compromiso|Encuentro|Proyección') ||
         (nombreRama === 'Scout' && nombres === 'Pista|Rumbo|Senda|Travesía') ||
         (nombreRama === 'Lobatos' && nombres === 'Cazador|Pata Tierna|Rastreador|Saltador');
+      const sinHitos = (await prisma.hitoProgresion.count({ where: { etapa: { ramaId } } })) === 0;
 
-      if (!esSeedAnterior) continue;
+      if (!esSeedAnterior && !sinHitos) continue;
 
       const progresosEnRama = await prisma.progresoMiembro.count({
         where: { hito: { etapa: { ramaId } } },
