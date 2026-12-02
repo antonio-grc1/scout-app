@@ -601,7 +601,7 @@ export const InicioPage: React.FC = () => {
     },
     {
       to: '/progresion',
-      title: 'Progresión personal',
+      title: 'Progresión de rama',
       desc: 'Seguimiento de rama, validaciones, etapas e insignias.',
       icon: <Award className="w-5 h-5 text-brand" />,
       show: caps.canViewProgresionUnidad || caps.canEditProgresion,
@@ -1629,8 +1629,8 @@ export const InicioPage: React.FC = () => {
         </section>
       )}
 
-      {/* Módulos Habilitados */}
-      <section className="space-y-3">
+      {/* Módulos Habilitados: en escritorio ya están en la barra lateral */}
+      <section className="space-y-3 md:hidden">
         <h2 className="text-[13px] font-bold uppercase tracking-wider text-ink-muted px-0.5">
           Módulos habilitados en tu perfil
         </h2>

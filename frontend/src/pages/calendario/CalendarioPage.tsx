@@ -228,7 +228,7 @@ function etiquetaDestinoRuta(item: ItemCalendario): string {
   if (item.origen === 'EVENTO') return 'Ver evento';
   if (item.origen === 'CUMPLEANOS') return 'Ver expediente';
   if (item.rutaInterna === '/mi-espacio?tab=cuotas') return 'Ver mis cuotas';
-  if (item.rutaInterna === '/tesoreria') return 'Ir a Tesorería';
+  if (item.rutaInterna?.startsWith('/tesoreria')) return 'Ir a Tesorería';
   return 'Ver detalle';
 }
 

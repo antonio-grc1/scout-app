@@ -151,7 +151,7 @@ export const AsistenciaPage: React.FC = () => {
       }
     }
     if (unidadId === null) {
-      setUnidadId(lista[0].id);
+      setUnidadId((lista.find((u) => u.miembros !== 0) ?? lista[0]).id);
     }
   }, [unidadesQ.data, activeUnitId, unidadId]);
 
@@ -320,7 +320,10 @@ export const AsistenciaPage: React.FC = () => {
     return { presentes, total, porcentaje: total > 0 ? Math.round((presentes / total) * 100) : null };
   };
 
-  const unidades = unidadesQ.data ?? [];
+  // En el ciclo actual se ocultan las secciones sin miembros (salvo la propia o la elegida): no hay a quién tomarle lista.
+  const unidades = (unidadesQ.data ?? []).filter(
+    (u) => esHistorico || u.miembros !== 0 || u.propia || u.id === unidadId,
+  );
   if (unidadesQ.isPending) {
     return (
       <div role="status" aria-label="Cargando asistencia…" className="space-y-4">

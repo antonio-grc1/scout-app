@@ -155,12 +155,14 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
     if (!visibleUnits.some((u) => u.grupo)) return null;
     const mapa = new Map<string, typeof visibleUnits>();
     for (const u of visibleUnits) {
+      // En el ciclo actual, una sección sin miembros no muestra nada: se oculta salvo que sea la elegida.
+      if (u.miembrosActivos === 0 && !esHistorico && u.id !== activeUnitId) continue;
       const g = u.grupo || 'Otras unidades';
       if (!mapa.has(g)) mapa.set(g, []);
       mapa.get(g)!.push(u);
     }
     return Array.from(mapa.entries());
-  }, [visibleUnits]);
+  }, [visibleUnits, esHistorico, activeUnitId]);
 
   // Asegurar que activeUnitId sea válido cuando cambia el alcance o las unidades
   useEffect(() => {

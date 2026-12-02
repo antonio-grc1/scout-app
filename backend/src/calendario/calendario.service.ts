@@ -922,7 +922,7 @@ export class CalendarioService {
         unidadId: concepto.unidadId,
         unidadNombre: concepto.unidad?.nombre ?? null,
         destinatarioTipo: null,
-        rutaInterna: '/tesoreria',
+        rutaInterna: '/tesoreria?sub=planes',
         puedeEditar: false,
       });
     }
