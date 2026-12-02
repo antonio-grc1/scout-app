@@ -47,6 +47,41 @@ describe('Historial de cambios (AuditoriaInterceptor)', () => {
     expect(data.detalleJson.resultado).toEqual({ id: 80, montoTotal: '15000' });
   });
 
+  it('al editar guarda el valor anterior de los campos que se cambiaron', async () => {
+    const create = vi.fn().mockResolvedValue({});
+    const findUnique = vi.fn().mockResolvedValue({
+      id: 5,
+      metodoPago: 'EFECTIVO',
+      observaciones: 'viejo',
+      montoTotal: new Prisma.Decimal('1000'),
+    });
+    const reflector: any = { get: vi.fn(() => ({ entidad: 'Pago', accion: 'EDITAR' })) };
+    const interceptor = new AuditoriaInterceptor(reflector, { registroAuditoria: { create }, pago: { findUnique } } as any);
+    const req = {
+      method: 'PATCH',
+      originalUrl: '/api/tesoreria/pagos/5',
+      params: { id: '5' },
+      body: { metodoPago: 'TRANSFERENCIA', observaciones: 'nuevo' },
+      user: { sub: 1 },
+    };
+    await lastValueFrom(interceptor.intercept(ctx(req), { handle: () => of({ id: 5 }) }));
+
+    expect(findUnique).toHaveBeenCalledWith({ where: { id: 5 } });
+    expect(create.mock.calls[0][0].data.detalleJson.antes).toEqual({ metodoPago: 'EFECTIVO', observaciones: 'viejo' });
+  });
+
+  it('si no puede leer el estado previo, igual completa la edición y la registra', async () => {
+    const create = vi.fn().mockResolvedValue({});
+    const findUnique = vi.fn().mockRejectedValue(new Error('BD caída'));
+    const reflector: any = { get: vi.fn(() => ({ entidad: 'Gasto', accion: 'EDITAR' })) };
+    const interceptor = new AuditoriaInterceptor(reflector, { registroAuditoria: { create }, gasto: { findUnique } } as any);
+    const req = { method: 'PATCH', url: '/x', params: { id: '3' }, body: { monto: 10 } };
+    const res = await lastValueFrom(interceptor.intercept(ctx(req), { handle: () => of({ id: 3 }) }));
+
+    expect(res).toEqual({ id: 3 });
+    expect(create.mock.calls[0][0].data.detalleJson).not.toHaveProperty('antes');
+  });
+
   it('no registra nada si la operación falla ni en endpoints sin @Auditar', async () => {
     const fallida = crear({ entidad: 'Pago', accion: 'CREAR' });
     await expect(

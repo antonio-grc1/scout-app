@@ -7,7 +7,7 @@ import {
   SetMetadata,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { Observable, tap } from 'rxjs';
+import { from, Observable, switchMap, tap } from 'rxjs';
 import { reportarError } from '../common/monitoreo/sentry.js';
 import type { AuthenticatedRequest } from '../common/types/auth.types.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -74,6 +74,40 @@ function resumirResultado(resultado: unknown): Record<string, unknown> | null {
   return Object.keys(out).length > 0 ? out : null;
 }
 
+/**
+ * Para las ediciones: de qué tabla leer el registro antes del cambio y qué parámetro de la ruta
+ * trae su id. Así el historial puede mostrar "valor anterior → valor nuevo".
+ */
+const ORIGEN_EDICION: Record<string, { modelo: string; param: string }> = {
+  Pago: { modelo: 'pago', param: 'id' },
+  Cargo: { modelo: 'cargoMiembro', param: 'id' },
+  Cuenta: { modelo: 'cuentaFinanciera', param: 'id' },
+  Gasto: { modelo: 'gasto', param: 'id' },
+  Ingreso: { modelo: 'movimientoFinanciero', param: 'id' },
+  Rol: { modelo: 'rol', param: 'id' },
+  RecursoBiblioteca: { modelo: 'recursoBiblioteca', param: 'id' },
+  ActividadCalendario: { modelo: 'actividadCalendario', param: 'id' },
+  EtapaProgresion: { modelo: 'etapaProgresion', param: 'id' },
+  HitoProgresion: { modelo: 'hitoProgresion', param: 'id' },
+  AccionPropiaCarta: { modelo: 'accionPropiaCarta', param: 'accionId' },
+  MetaPlanPersonal: { modelo: 'metaPlanPersonal', param: 'metaId' },
+  ExperienciaRamaMiembro: { modelo: 'experienciaRamaMiembro', param: 'experienciaId' },
+  InsigniaMiembro: { modelo: 'insigniaMiembro', param: 'insigniaId' },
+};
+
+/** De lo que tenía el registro, solo los campos que se mandaron a cambiar. */
+export function valoresAnteriores(
+  registro: Record<string, unknown> | null,
+  datos: unknown,
+): Record<string, unknown> | null {
+  if (!registro || !datos || typeof datos !== 'object' || Array.isArray(datos)) return null;
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(datos)) {
+    if (k in registro && !CLAVES_OCULTAS.test(k)) out[k] = resumirParaAuditoria(registro[k], 1);
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 function idNumerico(valor: unknown): number | null {
   const n = typeof valor === 'string' ? Number(valor) : valor;
   return typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= 2_147_483_647 ? n : null;
@@ -98,31 +132,54 @@ export class AuditoriaInterceptor implements NestInterceptor {
     if (!opciones) return next.handle();
 
     const req = ctx.switchToHttp().getRequest<AuthenticatedRequest>();
-    return next.handle().pipe(
-      tap((resultado) => {
-        const params = (req.params ?? {}) as Record<string, string>;
-        const r = resultado as Record<string, unknown> | null;
-        const entidadId = idNumerico(params.id) ?? idNumerico(r?.id);
-        void this.prisma.registroAuditoria
-          .create({
-            data: {
-              usuarioId: req.user?.sub ?? null,
-              accion: opciones.accion,
-              entidad: opciones.entidad,
-              entidadId,
-              ruta: `${req.method} ${req.originalUrl ?? req.url}`.slice(0, 200),
-              detalleJson: {
-                params: resumirParaAuditoria(params),
-                datos: resumirParaAuditoria(req.body ?? null),
-                resultado: resumirResultado(resultado),
-              } as object,
-            },
-          })
-          .catch((e: unknown) => {
-            this.logger.error(`No se pudo guardar el historial de ${opciones.entidad} ${opciones.accion}`, e as Error);
-            reportarError(e);
-          });
-      }),
+    return from(this.leerAntes(opciones, req)).pipe(
+      switchMap((antes) => next.handle().pipe(tap((resultado) => this.registrar(opciones, req, resultado, antes)))),
     );
+  }
+
+  /** Estado previo de lo que se va a editar. Si no se puede leer, se registra igual sin "antes". */
+  private async leerAntes(opciones: OpcionesAuditar, req: AuthenticatedRequest): Promise<Record<string, unknown> | null> {
+    const origen = opciones.accion === 'EDITAR' ? ORIGEN_EDICION[opciones.entidad] : undefined;
+    const id = origen ? idNumerico((req.params as Record<string, string> | undefined)?.[origen.param]) : null;
+    if (!origen || !id) return null;
+    try {
+      const delegado = (this.prisma as unknown as Record<string, { findUnique(a: unknown): Promise<unknown> }>)[origen.modelo];
+      const registro = (await delegado.findUnique({ where: { id } })) as Record<string, unknown> | null;
+      return valoresAnteriores(registro, req.body);
+    } catch (e) {
+      this.logger.warn(`No se pudo leer el estado previo de ${opciones.entidad} ${id}: ${(e as Error).message}`);
+      return null;
+    }
+  }
+
+  private registrar(
+    opciones: OpcionesAuditar,
+    req: AuthenticatedRequest,
+    resultado: unknown,
+    antes: Record<string, unknown> | null,
+  ): void {
+    const params = (req.params ?? {}) as Record<string, string>;
+    const r = resultado as Record<string, unknown> | null;
+    const entidadId = idNumerico(params.id) ?? idNumerico(r?.id);
+    void this.prisma.registroAuditoria
+      .create({
+        data: {
+          usuarioId: req.user?.sub ?? null,
+          accion: opciones.accion,
+          entidad: opciones.entidad,
+          entidadId,
+          ruta: `${req.method} ${req.originalUrl ?? req.url}`.slice(0, 200),
+          detalleJson: {
+            params: resumirParaAuditoria(params),
+            datos: resumirParaAuditoria(req.body ?? null),
+            ...(antes ? { antes } : {}),
+            resultado: resumirResultado(resultado),
+          } as object,
+        },
+      })
+      .catch((e: unknown) => {
+        this.logger.error(`No se pudo guardar el historial de ${opciones.entidad} ${opciones.accion}`, e as Error);
+        reportarError(e);
+      });
   }
 }
