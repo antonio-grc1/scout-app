@@ -356,7 +356,7 @@ export const ProgresionPage: React.FC = () => {
                 className="s-btn-sec px-2.5 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
-                <span>Expediente 360°</span>
+                <span>Expediente</span>
               </Link>
             </div>
           </div>

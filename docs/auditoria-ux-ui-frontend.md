@@ -82,23 +82,23 @@
 
 | ID | Sev. | Dónde | Problema | Fix |
 |---|---|---|---|---|
-| B1-01 | CRÍTICO | `pages/miembros/ExpedienteMiembro360.tsx:1857-2027` + `MiembroDetallePage.tsx:26-29` | El contenido de cada pestaña se renderiza con `tab === X` sin verificar que X esté en `tabsItems`. Con `/miembros/5?tab=seguridad`, `?tab=pase` o `?tab=cuotas`, alguien con solo `padron.ver` ve "Generar clave temporal", "Confirmar pase" o anular/revertir pagos. | Si el tab no está permitido, caer a `datos`. |
+| B1-01 | CRÍTICO | `pages/miembros/ExpedienteMiembro.tsx:1857-2027` + `MiembroDetallePage.tsx:26-29` | El contenido de cada pestaña se renderiza con `tab === X` sin verificar que X esté en `tabsItems`. Con `/miembros/5?tab=seguridad`, `?tab=pase` o `?tab=cuotas`, alguien con solo `padron.ver` ve "Generar clave temporal", "Confirmar pase" o anular/revertir pagos. | Si el tab no está permitido, caer a `datos`. |
 | B1-02 | CRÍTICO | `pages/legajos/LegajosPage.tsx:1206-1214` + `pages/legajos/CompletarLegajoPage.tsx:75` | "Editar/Completar" el legajo de otro miembro se muestra con `legajos.ver` o `plantillas.ver`, y la página acepta el `usuarioId` con solo `canViewLegajosModule`. | Mostrar el botón y aceptar `usuarioId` solo con `legajos.editar` en alcance UNIDAD. |
 | B1-03 | CRÍTICO | `components/PanelPasesPorCamada.tsx:25-26, 295, 397` | `esGlobal = tienePermisoGlobal(['pases.ver','pases.editar'])`: con `pases.ver` GLOBAL + `pases.editar` UNIDAD se habilita EGRESO y pases sobre cualquier unidad. | Usar `caps.canExecuteEgreso` y verificar la unidad de cada camada con `obtenerUnidadesConPermiso('pases.editar')`. |
 | B1-04 | CRÍTICO | `pages/miembros/MiembrosPage.tsx:933-1031, 1146` | La exportación Excel/CSV incluye alertas médicas, régimen alimentario, deuda y saldo para **cualquiera con `padron.ver`**. | Armar las columnas según `legajos.ver` y `cobranzas/caja.ver`. |
 | B1-05 | ALTO | `pages/eventos/EventosCatalogoPage.tsx:221-231, 310-320` · `EventoWorkspacePage.tsx:719-740, 1537` | "Nuevo evento", "Configurar", "Eliminar" y "Acreditar" se muestran con `canConfigureEventos` (UNIDAD), pero el backend las permite **solo con GLOBAL** (403). | Usar `canCreateGlobalEventos`. |
 | B1-06 | ALTO | `pages/eventos/EventoWorkspacePage.tsx:1029-1040, 415-437` | Un vendedor UNIDAD puede elegir "Venta general" o no asignar vendedor; el backend lo rechaza y el usuario ve un genérico "No tienes permisos". | Ocultar esa opción y exigir vendedor para UNIDAD, como ya hace `ModalCargarPedidoEvento`. |
 | B1-07 | ALTO | `pages/miembros/MiembrosPage.tsx:1818-1834, 2183-2191` | El chip "Alerta médica" y el badge con resumen médico en `title` se muestran sin `puedeVerFichas`. | Gatear igual que FALTA_FICHA. |
-| B1-08 | ALTO | `pages/miembros/ExpedienteMiembro360.tsx:1569-1623` | La tira "Seguridad Vital" (alergias, medicación) se muestra sin `puedeVerFicha`. Si la carga falla dice "Sin alertas médicas declaradas", un **falso negativo peligroso**. | Gatear y mostrar "Sin acceso a la ficha". |
-| B1-09 | ALTO | `pages/miembros/ExpedienteMiembro360.tsx:257-277, 318-323` | Todos los `puede*` usan `usePermisosUI.canEdit()`, que **ignora el alcance**: con `padron.editar` PROPIO se ven formularios editables de otros. | Usar `canEditInScope(…, 'UNIDAD')` o `caps`. |
-| B1-10 | ALTO | `pages/miembros/ExpedienteMiembro360.tsx:262` + `lib/permisos.ts:74` | `puedeVerFicha` incluye `plantillas.ver`: quien solo diseña plantillas ve fichas de salud completas. | Exigir `legajos.ver`. |
+| B1-08 | ALTO | `pages/miembros/ExpedienteMiembro.tsx:1569-1623` | La tira "Seguridad Vital" (alergias, medicación) se muestra sin `puedeVerFicha`. Si la carga falla dice "Sin alertas médicas declaradas", un **falso negativo peligroso**. | Gatear y mostrar "Sin acceso a la ficha". |
+| B1-09 | ALTO | `pages/miembros/ExpedienteMiembro.tsx:257-277, 318-323` | Todos los `puede*` usan `usePermisosUI.canEdit()`, que **ignora el alcance**: con `padron.editar` PROPIO se ven formularios editables de otros. | Usar `canEditInScope(…, 'UNIDAD')` o `caps`. |
+| B1-10 | ALTO | `pages/miembros/ExpedienteMiembro.tsx:262` + `lib/permisos.ts:74` | `puedeVerFicha` incluye `plantillas.ver`: quien solo diseña plantillas ve fichas de salud completas. | Exigir `legajos.ver`. |
 | B1-11 | ALTO | `pages/legajos/LegajosPage.tsx:140-141, 878-911` | Las pestañas Cumplimiento, Salud y Colaboradores se ven con `plantillas.ver`, y Plantillas exige GLOBAL aunque el editor de roles ofrece `plantillas.ver` UNIDAD. | Tres pestañas según `legajos.*` y Plantillas según `puedeVerPlantillas`. |
 | B1-12 | ALTO | `pages/legajos/LegajosPage.tsx:1178` | "Validar físico" depende de `canValidateQr` global, no de la unidad de la fila. | Chequear la unidad con `obtenerUnidadesConPermiso('legajos.editar')`. |
 | B1-13 | ALTO | `pages/miembros/MiembrosPage.tsx:138` vs `components/MiembroCard.tsx:51` | `puedeVerCuotas` difiere entre desktop (incluye `padron.editar` vía `canSeeTesoreriaGestion`) y mobile: **todo editor de padrón ve deudas** en desktop. | Usar un único `caps.canViewCuotas`. |
 | B1-14 | MEDIO | `App.tsx:248-250` | `/legajos/completar` no tiene `allow`. | `allow={(c) => c.canCompleteLegajos \|\| c.canViewLegajosModule}`. |
 | B1-15 | MEDIO | `pages/miembros/MiembrosPage.tsx:175, 207-210` | `?filtro=CON_DEUDA` en la URL filtra deudores aunque no haya permiso de cuotas, y no hay chip visible para salir del filtro. | Normalizar el filtro según permisos. |
 | B1-16 | MEDIO | `pages/tesoreria/TesoreriaPage.tsx:783` | "Cobrar" en resultados de búsqueda no valida el alcance de unidad (las tarjetas sí lo hacen). | Aplicar `enAlcanceUnidad`. |
-| B1-17 | MEDIO | `ExpedienteMiembro360.tsx:258-277` | Sin guarda `esMismoUsuario`: uno puede darse de baja, revocarse sesiones o cobrarse/ajustarse el propio saldo. | Ocultar esas acciones sobre uno mismo (y validar en el backend). |
+| B1-17 | MEDIO | `ExpedienteMiembro.tsx:258-277` | Sin guarda `esMismoUsuario`: uno puede darse de baja, revocarse sesiones o cobrarse/ajustarse el propio saldo. | Ocultar esas acciones sobre uno mismo (y validar en el backend). |
 
 ### B1.b Navegación y vistas por rol inconsistentes
 
@@ -156,7 +156,7 @@
 | B2-09 | MEDIO | `OrganizacionPage.tsx:118, 121` | La pestaña Roles aparece vacía. |
 | B2-10 | MEDIO | `EventosCatalogoPage.tsx:277-322` · `EventoWorkspacePage.tsx:191-195` | Error y "Crear primer evento" a la vez; sin conexión, "No se encontró el evento". |
 | B2-11 | MEDIO | `ModalGestionRubros.tsx:87` · `ModalRegistrarGasto.tsx:117` · `ModalRegistrarIngreso.tsx:123` | "Creá tu primera categoría" / selects vacíos con `required`. |
-| B2-12 | MEDIO | `MiembrosPage.tsx:2393-2412` · `ExpedienteMiembro360.tsx:1855` | Familias vacías / error sin "Reintentar". |
+| B2-12 | MEDIO | `MiembrosPage.tsx:2393-2412` · `ExpedienteMiembro.tsx:1855` | Familias vacías / error sin "Reintentar". |
 | B2-13 | MEDIO | `MiembrosPage.tsx:2232-2255` · `MiembroCard.tsx:166-178` | "Sin ficha" para todos cuando no se cargaron las entregas (falta permiso). |
 
 **Fix general:** separar los tres estados **cargando / error (con "Reintentar") / vacío**. Idealmente migrar estas cargas a `react-query`, que ya está instalado pero casi no se usa: aporta caché, cancelación e invalidación, y reduce requests duplicados (en Pases, `candidatos` y `solicitudes` se piden 4 veces cada uno al entrar, V).
@@ -178,13 +178,13 @@
 |---|---|---|---|
 | B2-20 | ALTO | `MiEspacioPage.tsx:437, 667` | Perfil cacheado: guardar el legajo con `actualizarDatosFijos` y después "Guardar contacto" **pisa los datos nuevos**. Invalidar perfil y precarga tras cada guardado. |
 | B2-21 | ALTO | `MiEspacioPage.tsx:103-159` · `CompletarLegajoPage.tsx:213-218, 505-509` · `VisualPdfEditorDrawer.tsx:1136-1174` | Cambios sin guardar: el botón Atrás o la navegación del AppShell pierden el formulario o el diseño sin aviso. Usar `useBlocker` + `ConfirmImpactDialog`. |
-| B2-22 | MEDIO | `ExpedienteMiembro360.tsx:637-641` | Guardar contacto sobrescribe `regimen_dietario`/`sufre_alergia` con booleanos y **se pierde el texto médico**. |
+| B2-22 | MEDIO | `ExpedienteMiembro.tsx:637-641` | Guardar contacto sobrescribe `regimen_dietario`/`sufre_alergia` con booleanos y **se pierde el texto médico**. |
 | B2-23 | MEDIO | `components/PanelGestorRoles.tsx:488-507` | Guardar un rol borra permisos que no estén en `PANELES_SISTEMA`. |
-| B2-24 | MEDIO | `ExpedienteMiembro360.tsx:568-576` | Al cambiar de miembro no se resetea `miembro`: se ve a la persona anterior mientras carga. |
+| B2-24 | MEDIO | `ExpedienteMiembro.tsx:568-576` | Al cambiar de miembro no se resetea `miembro`: se ve a la persona anterior mientras carga. |
 | B2-25 | MEDIO | `PanelTesoreriaCajaBanco.tsx:276-319` · `PanelCuadroResultados.tsx:113-115` · `SelectorDestinatarios.tsx:118-148` · `CommandPaletteModal.tsx:102-111` | Respuestas viejas pisan las nuevas (sin AbortController ni id de request). |
 | B2-26 | MEDIO | `ModalCrearCuentaFinanciera.tsx:99-118` · `ModalCrearRubro.tsx:101-120` | El reset depende de `unidadesDisponibles` y borra lo que el usuario ya escribió. |
 | B2-27 | MEDIO | `App.tsx:146-148` + `InicioPage.tsx:265-296` | Cada `focus` de ventana llama `/auth/me`, crea objetos nuevos y dispara **2 recargas completas** de Inicio con spinners. |
-| B2-28 | MEDIO | `ExpedienteMiembro360.tsx:369, 1438` · `PestanaLegajosFichas.tsx:240` | Las entregas se piden sin `cicloAnio` y se mezclan años. |
+| B2-28 | MEDIO | `ExpedienteMiembro.tsx:369, 1438` · `PestanaLegajosFichas.tsx:240` | Las entregas se piden sin `cicloAnio` y se mezclan años. |
 
 ### B2.d Dinero y fechas
 
@@ -336,7 +336,7 @@ Hoy hay **tres patrones distintos** (`ModalConfirmacion`, `ConfirmImpactDialog` 
 
 | ID | Tema | Detalle | Fix |
 |---|---|---|---|
-| B7-01 | Idioma: registro mezclado | La app usa voseo, pero hay tuteo ("No tienes permisos", "Crea", "Ingresa", "Selecciona", "Haz clic", "Puedes", "Detalla", "¿Confirmas que deseas…?") y ustedeo ("Configure", "Indique", "Escriba", "usted no posee"). **La fuente principal es `lib/formatters.ts:348-405` (`traducirErrorAmigable`)**, que se ve en toda la app (V en Pases). Otros: `PanelGestorRoles`, `ModalImportarMiembros`, `ExpedienteMiembro360`, `ModalCrearCuentaFinanciera`, `PanelTesoreriaCajaBanco`, `ModalGestionRubros`, `ModalTraspasoCuentas`, `ModalCargarPedidoEvento`, `SelectorDestinatarios`, `PestanaSeguridad`, `PestanaLegajosFichas`. | Pasada de redacción con una guía breve (voseo, mayúscula solo inicial, "contraseña" en vez de "clave"). |
+| B7-01 | Idioma: registro mezclado | La app usa voseo, pero hay tuteo ("No tienes permisos", "Crea", "Ingresa", "Selecciona", "Haz clic", "Puedes", "Detalla", "¿Confirmas que deseas…?") y ustedeo ("Configure", "Indique", "Escriba", "usted no posee"). **La fuente principal es `lib/formatters.ts:348-405` (`traducirErrorAmigable`)**, que se ve en toda la app (V en Pases). Otros: `PanelGestorRoles`, `ModalImportarMiembros`, `ExpedienteMiembro`, `ModalCrearCuentaFinanciera`, `PanelTesoreriaCajaBanco`, `ModalGestionRubros`, `ModalTraspasoCuentas`, `ModalCargarPedidoEvento`, `SelectorDestinatarios`, `PestanaSeguridad`, `PestanaLegajosFichas`. | Pasada de redacción con una guía breve (voseo, mayúscula solo inicial, "contraseña" en vez de "clave"). |
 | B7-02 | Errores técnicos expuestos | `traducirErrorAmigable` devuelve `err.message` crudo (errores de pdf-lib/pdfjs/atob llegan a toasts); convierte **cualquier 401** en "DNI o contraseña incorrectos" y cualquier texto con "alcance" en un genérico de permisos. `Login.tsx:86`, `ModalAltaMiembro.tsx:249`, `ModalPlanCuotaMensual.tsx:230`, `ModalImportarMiembros.tsx:548` muestran `response.data.message` tal cual (inglés o "Datos inválidos"). | Que los errores que no vienen de axios devuelvan el mensaje por defecto; 401 fuera del login → "Tu sesión venció". |
 | B7-03 | Primitivos ignorados | Muchos `<button>`, `<input>` y `<select>` crudos (`bg-brand hover:opacity-90 text-brand-contrast` en lugar de `s-btn-brand`/`Button`). Mezcla de `bg-paper`/`bg-surface` en modales. Explica buena parte de los problemas de foco, tamaño y dark mode. | Migrar a `ui/Button`, `ui/Input` y `ui/Select` por módulo. |
 | B7-04 | Formato de moneda | `formatearMoneda` con decimales variables (desalinea columnas), `` `$${x.toFixed(2)}` `` ("$1500.00") en `ModalGenerarDeudaManual`, y `toLocaleString` manual. | Un solo `formatearMoneda` con decimales fijos y `s-tabular`. |
@@ -399,7 +399,7 @@ Lista por cada pestaña, modal o ventana. Los ítems ya cubiertos en B0–B7 se 
 - [BAJO] El botón "Quitar filtro" mide ~18px; el padrón vacío no ofrece "Nuevo miembro"; el nombre del grupo está hardcodeado en la exportación.
 - [BAJO (V)] El botón de llamar muestra solo un número ("3"): el ícono más el número no explican qué es.
 
-### Expediente 360 (Drawer y página)
+### Expediente (Drawer y página)
 - **Encabezado:** B1-08, B2-24, B7-10.
 - **Datos:** B4-03, B6-11, B6-12, B7-05. [MEDIO] Alergias y dieta se editan con `padron.editar` por fuera de `legajos.editar`.
 - **Cuotas:** B2-07, B3-03, B4-11. [MEDIO] El bloque Grupo Familiar está duplicado y diverge con el de Datos.

@@ -705,3 +705,18 @@ export function tienePermisoSobreMiembro(
 ): boolean {
   return tienePermisoSobreUnidades(asignaciones, permisos, unidadesActivasDeMiembro(miembro));
 }
+
+/**
+ * Datos que cuelgan de un miembro (progresión, asistencia): además del permiso del módulo hace
+ * falta verlo en el padrón. Es la misma regla que aplica el backend (`alcanceSobreMiembros`).
+ */
+export function puedeVerDatosDeMiembro(
+  asignaciones: readonly AsignacionPermisosLike[],
+  permisos: string | readonly string[],
+  miembro: any,
+): boolean {
+  return (
+    tienePermisoSobreMiembro(asignaciones, permisos, miembro) &&
+    tienePermisoSobreMiembro(asignaciones, ['padron.ver', 'padron.editar'], miembro)
+  );
+}

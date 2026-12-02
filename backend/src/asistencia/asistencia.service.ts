@@ -1,6 +1,11 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { TipoUnidad } from '@prisma/client';
-import { assertUnidadEnAlcance, filtroUsuariosPorAlcance, tipoMiembroEfectivo } from '../common/scope/alcance.util.js';
+import {
+  alcanceSobreMiembros,
+  assertUnidadEnAlcance,
+  filtroUsuariosPorAlcance,
+  tipoMiembroEfectivo,
+} from '../common/scope/alcance.util.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import { anioActual, fechaIsoArgentinaHoy } from '../common/utils/fechas.util.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -32,8 +37,10 @@ export class AsistenciaService {
   /**
    * Secciones de rama activas donde el usuario puede ver o tomar asistencia: las propias para
    * alcance de unidad, todas para alcance global (Jefatura). Primero las que tiene asignadas.
+   * Solo secciones cuyos miembros el actor también ve en el padrón.
    */
-  async unidades(actor: AuthUser, alcance: AlcanceAcceso) {
+  async unidades(actor: AuthUser, alcanceModulo: AlcanceAcceso) {
+    const alcance = alcanceSobreMiembros(actor, alcanceModulo);
     if (alcance.tipo === 'PROPIO') return [];
     const unidades = await this.prisma.unidadOrganizativa.findMany({
       where: {
@@ -80,7 +87,8 @@ export class AsistenciaService {
     return [...personas.values()];
   }
 
-  private async unidadVisible(alcance: AlcanceAcceso, unidadId: number) {
+  private async unidadVisible(actor: AuthUser, alcanceModulo: AlcanceAcceso, unidadId: number) {
+    const alcance = alcanceSobreMiembros(actor, alcanceModulo);
     if (alcance.tipo === 'PROPIO') throw new ForbiddenException('No tiene permisos sobre esta unidad');
     assertUnidadEnAlcance(alcance, unidadId);
     const unidad = await this.prisma.unidadOrganizativa.findUnique({
@@ -92,8 +100,8 @@ export class AsistenciaService {
   }
 
   /** Planilla de un rango: personas de la sección (y quienes figuran en días del rango) y los días con asistencia. */
-  async grilla(alcance: AlcanceAcceso, unidadId: number, desde: string, hasta: string) {
-    const unidad = await this.unidadVisible(alcance, unidadId);
+  async grilla(actor: AuthUser, alcance: AlcanceAcceso, unidadId: number, desde: string, hasta: string) {
+    const unidad = await this.unidadVisible(actor, alcance, unidadId);
     const [actuales, reuniones] = await Promise.all([
       this.personasDeUnidad(unidadId),
       this.prisma.reunionAsistencia.findMany({
@@ -142,7 +150,7 @@ export class AsistenciaService {
    * sábado sin actividad).
    */
   async guardarGrilla(actor: AuthUser, alcance: AlcanceAcceso, unidadId: number, dto: GuardarGrillaDto) {
-    await this.unidadVisible(alcance, unidadId);
+    await this.unidadVisible(actor, alcance, unidadId);
     const hoy = fechaIsoArgentinaHoy();
     if (dto.cambios.some((c) => c.fecha > hoy)) {
       throw new BadRequestException('No se puede tomar asistencia de una fecha futura');
@@ -200,7 +208,8 @@ export class AsistenciaService {
   }
 
   /** Asistencia anual de un miembro específico, respetando el alcance del actor. */
-  async porMiembro(actor: AuthUser, alcance: AlcanceAcceso, usuarioId: number, anioParam?: number) {
+  async porMiembro(actor: AuthUser, alcanceModulo: AlcanceAcceso, usuarioId: number, anioParam?: number) {
+    const alcance = alcanceSobreMiembros(actor, alcanceModulo);
     const anio = anioParam ?? anioActual();
     if (!Number.isInteger(anio) || anio < 2000 || anio > 2100) {
       throw new BadRequestException('Año inválido');

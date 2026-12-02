@@ -260,7 +260,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       items.push({
         id: 'miembros',
         label: 'Ir al padrón de miembros',
-        hint: 'Filtros por sección, bajas, Cruz del Sur y expediente 360°',
+        hint: 'Filtros por sección, bajas, Cruz del Sur y expediente',
         icon: <Users className="w-4 h-4 text-brand shrink-0" />,
         onSelect: () => {
           onCerrar();

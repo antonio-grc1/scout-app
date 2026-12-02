@@ -595,7 +595,7 @@ export const InicioPage: React.FC = () => {
     {
       to: '/miembros',
       title: 'Padrón de miembros',
-      desc: 'Listado operativo, filtros, expediente 360°, Cruz del Sur y altas.',
+      desc: 'Listado operativo, filtros, expediente, Cruz del Sur y altas.',
       icon: <Users className="w-5 h-5 text-brand" />,
       show: caps.canViewMiembros,
     },

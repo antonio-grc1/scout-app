@@ -237,7 +237,7 @@ describe('Fase 4: capabilities.ts (multi-rol, alcance UNIDAD y cero hardcoding p
         rol: 'Educador',
         tipoMiembro: 'EDUCADOR',
         alcance: 'UNIDAD',
-        permisos: ['progresion.ver', 'progresion.editar'],
+        permisos: ['padron.ver', 'progresion.ver', 'progresion.editar'],
       },
     ]);
     assert.equal(capsEducador.canViewProgresionUnidad, true);
@@ -250,11 +250,42 @@ describe('Fase 4: capabilities.ts (multi-rol, alcance UNIDAD y cero hardcoding p
         rol: 'Colaborador',
         tipoMiembro: 'EDUCADOR',
         alcance: 'UNIDAD',
-        permisos: ['progresion.ver'],
+        permisos: ['padron.ver', 'progresion.ver'],
       },
     ]);
     assert.equal(capsSoloLectura.canViewProgresionUnidad, true);
     assert.equal(capsSoloLectura.canEditProgresion, false);
+
+    // Progresión global sin padrón (p. ej. Tesorería): no hay protagonistas que mostrar.
+    const capsSinPadron = computeCapabilities([
+      {
+        unidadId: 1,
+        unidadNombre: 'Jefatura',
+        rol: 'Tesorero',
+        tipoMiembro: 'EDUCADOR',
+        alcance: 'GLOBAL',
+        permisos: ['progresion.ver'],
+      },
+    ]);
+    assert.equal(capsSinPadron.canViewProgresionUnidad, false);
+  });
+
+  it('progresión y asistencia de un miembro exigen el permiso y el padrón sobre su sección', async () => {
+    const { puedeVerDatosDeMiembro } = await vite.ssrLoadModule('/src/lib/permisos.ts');
+    const lobato = { asignaciones: [{ activo: true, unidadId: 1 }] };
+    const scout = { asignaciones: [{ activo: true, unidadId: 2 }] };
+    const educadorScout = [
+      { unidadId: 2, alcance: 'UNIDAD', permisos: ['padron.ver', 'progresion.ver'] },
+      { unidadId: 9, alcance: 'GLOBAL', permisos: ['progresion.ver'] },
+    ];
+    assert.equal(puedeVerDatosDeMiembro(educadorScout, ['progresion.ver'], scout), true);
+    assert.equal(puedeVerDatosDeMiembro(educadorScout, ['progresion.ver'], lobato), false);
+
+    const tesorero = [{ unidadId: 9, alcance: 'GLOBAL', permisos: ['progresion.ver'] }];
+    assert.equal(puedeVerDatosDeMiembro(tesorero, ['progresion.ver'], scout), false);
+
+    const jefe = [{ unidadId: 9, alcance: 'GLOBAL', permisos: ['padron.editar', 'asistencia.ver'] }];
+    assert.equal(puedeVerDatosDeMiembro(jefe, ['asistencia.ver'], lobato), true);
   });
 
   it('aisla capacidades GLOBAL-only en perfiles multi-rol UNIDAD + PROPIO y habilita al combinar GLOBAL', async () => {

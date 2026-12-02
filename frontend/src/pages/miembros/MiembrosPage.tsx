@@ -61,7 +61,7 @@ import {
 import { useQrModalStore } from '../../core/qrModalStore';
 import { extraerInfoMedicaMiembro } from '../../lib/alertasMedicas';
 import { obtenerConfigRama, obtenerOrdenRama } from '../../lib/ramaColors';
-import { filtrarUnidadesPorAlcance } from '../../lib/permisos';
+import { filtrarUnidadesPorAlcance, puedeVerDatosDeMiembro } from '../../lib/permisos';
 import {
   ESTADO_FICHA_CONFIG,
   calcularCamada,
@@ -84,8 +84,8 @@ import { ModalImportarMiembros } from '../../components/ModalImportarMiembros';
 import { PanelSolicitudesPase } from '../../components/PanelSolicitudesPase';
 import { BotonExportar, Button, Drawer } from '../../components/ui';
 import { exportarACSV, exportarAExcel, type ColumnaExportacion } from '../../utils/exportadorPlanillas';
-import { DrawerMiembro360 } from './DrawerMiembro360';
-import type { TabExpediente360 } from './ExpedienteMiembro360';
+import { DrawerMiembro } from './DrawerMiembro';
+import type { TabExpediente } from './ExpedienteMiembro';
 
 type CampoOrden = 'miembro' | 'edad' | 'seccion' | 'ficha';
 type DireccionOrden = 'asc' | 'desc';
@@ -118,7 +118,7 @@ const SUBFILTROS_MEDICOS_VALIDOS: readonly SubFiltroAlertaMedica[] = [
 
 const CAMPOS_ORDEN_VALIDOS: readonly CampoOrden[] = ['miembro', 'edad', 'seccion', 'ficha'];
 const DIRECCIONES_ORDEN_VALIDAS: readonly DireccionOrden[] = ['asc', 'desc'];
-const TABS_EXPEDIENTE_VALIDAS: readonly TabExpediente360[] = [
+const TABS_EXPEDIENTE_VALIDAS: readonly TabExpediente[] = [
   'datos',
   'cuotas',
   'ficha',
@@ -234,7 +234,7 @@ export const MiembrosPage: React.FC = () => {
     () => parsearEnteroPositivoParam(searchParams.get('miembro')),
     [searchParams],
   );
-  const tabInicialDrawer = useMemo<TabExpediente360>(
+  const tabInicialDrawer = useMemo<TabExpediente>(
     () => parsearEnumParam(searchParams.get('tab'), TABS_EXPEDIENTE_VALIDAS, 'datos'),
     [searchParams],
   );
@@ -1178,7 +1178,7 @@ export const MiembrosPage: React.FC = () => {
 
   // En escritorio (md+) abre Drawer (persistido en ?miembro=); en móvil (< md) navega a /miembros/:id
   const abrirMiembro = useCallback(
-    (id: number, tab: TabExpediente360 = 'datos') => {
+    (id: number, tab: TabExpediente = 'datos') => {
       const esEscritorio =
         typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches;
       if (esEscritorio) {
@@ -1223,7 +1223,7 @@ export const MiembrosPage: React.FC = () => {
   );
 
   const cambiarTabDrawer = useCallback(
-    (tab: TabExpediente360) => {
+    (tab: TabExpediente) => {
       actualizarSearchParams(
         setSearchParams,
         { tab: tab === 'datos' ? null : tab },
@@ -1246,7 +1246,7 @@ export const MiembrosPage: React.FC = () => {
   }, [location.state, navigate, setSearchParams]);
 
   const abrirMiembroCompleto = useCallback(
-    (id: number, tab: TabExpediente360) => {
+    (id: number, tab: TabExpediente) => {
       navigate(`/miembros/${id}?tab=${tab}`, {
         state: crearEstadoRetornoLista(obtenerUrlListaLimpia(), 'Miembros'),
       });
@@ -2702,7 +2702,7 @@ export const MiembrosPage: React.FC = () => {
             ))}
           </div>
 
-          {/* Vista Escritorio (md+): Tabla limpia que abre DrawerMiembro360 */}
+          {/* Vista Escritorio (md+): Tabla limpia que abre DrawerMiembro */}
           <div className="hidden lg:block s-card rounded-2xl overflow-x-clip">
             <table className="w-full text-left text-sm text-ink-2">
               <thead className="bg-paper-2 border-b border-rule text-ink font-semibold text-xs uppercase tracking-wide sticky top-[64px] z-20">
@@ -2927,6 +2927,7 @@ export const MiembrosPage: React.FC = () => {
                           )}
 
                           {puedeVerProgresion &&
+                            puedeVerDatosDeMiembro(asignaciones, ['progresion.ver', 'progresion.editar'], m) &&
                             m.tipoMiembro !== 'EDUCADOR' &&
                             !esRolDeEducador(asig?.rol) &&
                             cfg.key !== 'adultos' && (
@@ -2989,7 +2990,7 @@ export const MiembrosPage: React.FC = () => {
             ? miembrosFiltrados.findIndex((m) => m.id === miembroDrawerId)
             : -1;
         return (
-          <DrawerMiembro360
+          <DrawerMiembro
             usuarioId={miembroDrawerId}
             tabInicial={tabInicialDrawer}
             posicionActual={idxActual >= 0 ? idxActual + 1 : undefined}

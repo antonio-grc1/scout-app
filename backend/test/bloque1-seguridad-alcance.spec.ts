@@ -6,7 +6,7 @@ import {
   PERMITIR_AUTOGESTION_PROPIA_KEY,
   REQUIRED_PERMISSION_KEY,
 } from '../src/common/decorators/auth.decorators.js';
-import { assertUnidadEnAlcance } from '../src/common/scope/alcance.util.js';
+import { alcanceSobreMiembros, assertUnidadEnAlcance } from '../src/common/scope/alcance.util.js';
 import { MiembrosService } from '../src/miembros/miembros.service.js';
 import { PasesService } from '../src/pases/pases.service.js';
 import { AuthService } from '../src/auth/auth.service.js';
@@ -24,6 +24,49 @@ describe('BLOQUE 1 - Blindaje de Seguridad, Alcances y RBAC', () => {
   const alcanceUnidad: AlcanceAcceso = { tipo: 'UNIDAD', unidadIds: [1, 2], usuarioIdPropio: 99 };
   const alcancePropio: AlcanceAcceso = { tipo: 'PROPIO', usuarioId: 50 };
   const alcanceGlobal: AlcanceAcceso = { tipo: 'GLOBAL' };
+
+  describe('alcanceSobreMiembros: datos de un miembro exigen verlo en el padrón', () => {
+    const actorCon = (
+      asignaciones: Array<{ unidadId: number; alcance: AlcanceRol; permisos: string[] }>,
+    ): AuthUser => ({
+      sub: 7,
+      dni: '1',
+      requiereCambioClave: false,
+      asignaciones: asignaciones.map((a) => ({ ...a, unidadNombre: 'x', rol: 'x' })),
+    });
+
+    it('sin padrón (p. ej. Tesorería con progresión global) solo queda lo propio', () => {
+      const tesorero = actorCon([{ unidadId: 9, alcance: AlcanceRol.GLOBAL, permisos: ['progresion.ver'] }]);
+      expect(alcanceSobreMiembros(tesorero, alcanceGlobal)).toEqual({ tipo: 'PROPIO', usuarioId: 7 });
+    });
+
+    it('padrón de una sección recorta un permiso global a esa sección', () => {
+      const actor = actorCon([
+        { unidadId: 1, alcance: AlcanceRol.UNIDAD, permisos: ['padron.ver'] },
+        { unidadId: 9, alcance: AlcanceRol.GLOBAL, permisos: ['progresion.ver'] },
+      ]);
+      expect(alcanceSobreMiembros(actor, alcanceGlobal)).toEqual({
+        tipo: 'UNIDAD',
+        unidadIds: [1],
+        usuarioIdPropio: 7,
+      });
+    });
+
+    it('con padrón global el alcance del módulo queda igual', () => {
+      const jefe = actorCon([{ unidadId: 9, alcance: AlcanceRol.GLOBAL, permisos: ['padron.editar'] }]);
+      expect(alcanceSobreMiembros(jefe, alcanceUnidad)).toEqual(alcanceUnidad);
+      expect(alcanceSobreMiembros(jefe, alcanceGlobal)).toEqual(alcanceGlobal);
+    });
+
+    it('entre dos alcances de unidad quedan las secciones en común, o lo propio si no hay', () => {
+      const actor = actorCon([{ unidadId: 2, alcance: AlcanceRol.UNIDAD, permisos: ['padron.ver'] }]);
+      expect(alcanceSobreMiembros(actor, alcanceUnidad)).toEqual({ ...alcanceUnidad, unidadIds: [2] });
+      expect(alcanceSobreMiembros(actor, { tipo: 'UNIDAD', unidadIds: [5] })).toEqual({
+        tipo: 'PROPIO',
+        usuarioId: 7,
+      });
+    });
+  });
 
   describe('ITEM-06: assertUnidadEnAlcance con unidadId nula o undefined', () => {
     it('permite unidadId null o undefined solo si el alcance es GLOBAL', () => {

@@ -104,6 +104,24 @@ export function resolverAlcance(user: AuthUser, permiso: string | string[]): Alc
 }
 
 /**
+ * Alcance sobre personas para datos que cuelgan de un miembro (progresión, asistencia): la
+ * intersección entre el alcance del módulo y el del padrón. Nadie ve datos de alguien que no
+ * puede ver en el padrón, aunque el rol tenga el permiso del módulo con alcance más amplio.
+ * Si no queda nada en común, cae a PROPIO (solo los datos propios).
+ */
+export function alcanceSobreMiembros(actor: AuthUser, alcanceModulo: AlcanceAcceso): AlcanceAcceso {
+  const propio: AlcanceAcceso = { tipo: 'PROPIO', usuarioId: actor.sub };
+  const padron = resolverAlcance(actor, 'padron.ver');
+  if (!padron || padron.tipo === 'PROPIO' || alcanceModulo.tipo === 'PROPIO') return propio;
+  if (padron.tipo === 'GLOBAL') return alcanceModulo;
+  if (alcanceModulo.tipo === 'GLOBAL') {
+    return { tipo: 'UNIDAD', unidadIds: padron.unidadIds, usuarioIdPropio: actor.sub };
+  }
+  const comunes = alcanceModulo.unidadIds.filter((id) => padron.unidadIds.includes(id));
+  return comunes.length > 0 ? { ...alcanceModulo, unidadIds: comunes } : propio;
+}
+
+/**
  * Filtro Prisma de asignaciones vigentes en algún momento del ciclo anual `cicloAnio`.
  * Cubre asignaciones que venían de años anteriores y siguieron vigentes, las creadas ese año,
  * y las que cerraron durante o después de `cicloAnio`.

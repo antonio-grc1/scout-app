@@ -1246,7 +1246,7 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
           findUnique: vi.fn().mockResolvedValue({ id: 1, nombre: 'Caja Chica', activa: true }),
         },
         rubroContable: {
-          findUnique: vi.fn().mockResolvedValue({ id: 2, nombre: 'Cuota Social', tipo: 'INGRESO', activo: true }),
+          findUnique: vi.fn().mockResolvedValue({ id: 2, nombre: 'Cuota', tipo: 'INGRESO', activo: true }),
         },
       };
       const mockPrisma = {
@@ -1523,7 +1523,7 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
       const mockPrisma = {
         rubroContable: {
           findMany: vi.fn().mockResolvedValue([
-            { id: 1, nombre: 'Cuota Social', tipo: 'INGRESO', activo: true },
+            { id: 1, nombre: 'Cuota', tipo: 'INGRESO', activo: true },
             { id: 2, nombre: 'Programa Manada', tipo: 'EGRESO', activo: true },
           ]),
         },
@@ -1539,9 +1539,9 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
                   cargo: {
                     concepto: {
                       id: 20,
-                      nombre: 'Cuota Social Mayo 2026',
+                      nombre: 'Cuota Mayo 2026',
                       rubroId: 1,
-                      rubro: { id: 1, nombre: 'Cuota Social' },
+                      rubro: { id: 1, nombre: 'Cuota' },
                     },
                   },
                 },
@@ -1620,7 +1620,7 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
       expect(res.disponibilidadActual.totalDisponible).toBe(25000);
 
       // Rubros
-      expect(res.ingresosPorRubro[0].rubroNombre).toBe('Cuota Social');
+      expect(res.ingresosPorRubro[0].rubroNombre).toBe('Cuota');
       expect(res.ingresosPorRubro[0].total).toBe(10000);
       expect(res.ingresosPorRubro[0].porcentaje).toBe(100);
 
@@ -1633,7 +1633,7 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
       const mockPrisma = {
         rubroContable: {
           findMany: vi.fn().mockResolvedValue([
-            { id: 1, nombre: 'Cuota Social', tipo: 'INGRESO', activo: true },
+            { id: 1, nombre: 'Cuota', tipo: 'INGRESO', activo: true },
             { id: 2, nombre: 'Programa Manada', tipo: 'EGRESO', activo: true },
           ]),
         },
@@ -1649,9 +1649,9 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
                   cargo: {
                     concepto: {
                       id: 20,
-                      nombre: 'Cuota Social Mayo 2026',
+                      nombre: 'Cuota Mayo 2026',
                       rubroId: 1,
-                      rubro: { id: 1, nombre: 'Cuota Social' },
+                      rubro: { id: 1, nombre: 'Cuota' },
                     },
                   },
                 },
@@ -1686,11 +1686,11 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
       expect(resMayo.resumen.totalIngresos).toBe(10000);
     });
 
-    it('obtenerCuadroResultados: suma cobros de cuotas con comprobante null y deduce rubro Cuota Social', async () => {
+    it('obtenerCuadroResultados: suma cobros de cuotas con comprobante null y deduce rubro Cuota', async () => {
       const mockPrisma = {
         rubroContable: {
           findMany: vi.fn().mockResolvedValue([
-            { id: 1, nombre: 'Cuota Social', tipo: 'INGRESO', activo: true },
+            { id: 1, nombre: 'Cuota', tipo: 'INGRESO', activo: true },
           ]),
         },
         pago: {
@@ -1706,7 +1706,7 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
                   cargo: {
                     concepto: {
                       id: 40,
-                      nombre: 'Cuota Social 2026 - Octubre',
+                      nombre: 'Cuota 2026 - Octubre',
                       tipo: 'CUOTA_MENSUAL',
                       rubroId: null,
                       rubro: null,
@@ -1718,7 +1718,7 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
                   cargo: {
                     concepto: {
                       id: 41,
-                      nombre: 'Cuota Social 2026 - Noviembre',
+                      nombre: 'Cuota 2026 - Noviembre',
                       tipo: 'CUOTA_MENSUAL',
                       rubroId: null,
                       rubro: null,
@@ -1730,7 +1730,7 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
                   cargo: {
                     concepto: {
                       id: 42,
-                      nombre: 'Cuota Social 2026 - Diciembre',
+                      nombre: 'Cuota 2026 - Diciembre',
                       tipo: 'CUOTA_MENSUAL',
                       rubroId: null,
                       rubro: null,
@@ -1756,7 +1756,7 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
 
       const res = await service.obtenerCuadroResultados(alcanceGlobal, { anio: 2026 });
       expect(res.resumen.totalIngresos).toBe(45000);
-      const cuotaRubro = res.ingresosPorRubro.find((r) => r.rubroNombre === 'Cuota Social');
+      const cuotaRubro = res.ingresosPorRubro.find((r) => r.rubroNombre === 'Cuota');
       expect(cuotaRubro).toBeDefined();
       expect(cuotaRubro?.total).toBe(45000);
       expect(cuotaRubro?.meses[11]).toBe(45000);
@@ -2980,7 +2980,7 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
             conceptoTipo: 'CUOTA_MENSUAL',
             conceptoRubroId: 1,
             rubroId: 1,
-            rubroNombre: 'Cuota Social',
+            rubroNombre: 'Cuota',
             total: new Prisma.Decimal('15000.00'),
           },
         ])
@@ -3012,7 +3012,7 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
         $queryRaw: queryRawCuadro,
         rubroContable: {
           findMany: vi.fn().mockResolvedValue([
-            { id: 1, nombre: 'Cuota Social', tipo: 'INGRESO' },
+            { id: 1, nombre: 'Cuota', tipo: 'INGRESO' },
             { id: 2, nombre: 'Mantenimiento', tipo: 'EGRESO' },
           ]),
         },

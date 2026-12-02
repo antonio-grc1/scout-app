@@ -74,7 +74,11 @@ describe('AsistenciaService.mia', () => {
 });
 
 describe('AsistenciaService.porMiembro', () => {
-  const actor: any = { sub: 10, dni: '20111222', asignaciones: [] };
+  const actor: any = {
+    sub: 10,
+    dni: '20111222',
+    asignaciones: [{ unidadId: 3, alcance: 'UNIDAD', permisos: ['padron.ver', 'asistencia.ver'] }],
+  };
 
   it('impide a un usuario con alcance PROPIO ver la asistencia de otra persona', async () => {
     const service = new AsistenciaService({} as any);

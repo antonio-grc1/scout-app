@@ -79,6 +79,7 @@ import {
   miembroTieneAlcanceGlobal,
   puedeCerrarAsignacionPorAlcance,
   puedeEditarFamiliaPorAlcance,
+  puedeVerDatosDeMiembro,
   usePermisosUI,
 } from '../../lib/permisos';
 import {
@@ -93,11 +94,11 @@ const PdfViewerModal = lazy(() =>
   import('../../components/PdfViewerModal').then((m) => ({ default: m.PdfViewerModal })),
 );
 
-export type TabExpediente360 = 'datos' | 'cuotas' | 'ficha' | 'progresion' | 'asistencia' | 'pase' | 'seguridad';
+export type TabExpediente = 'datos' | 'cuotas' | 'ficha' | 'progresion' | 'asistencia' | 'pase' | 'seguridad';
 
 type GrupoTabExpediente = 'expediente' | 'gestion';
 
-interface ItemTabExpediente extends SegmentedTabItem<TabExpediente360> {
+interface ItemTabExpediente extends SegmentedTabItem<TabExpediente> {
   grupo: GrupoTabExpediente;
   badgeTone?: 'err' | 'warn';
 }
@@ -122,11 +123,11 @@ interface ConfirmInlineConfig {
   onConfirmar: () => void | Promise<void>;
 }
 
-export interface ExpedienteMiembro360Props {
+export interface ExpedienteMiembroProps {
   usuarioId: number;
-  tabInicial?: TabExpediente360;
+  tabInicial?: TabExpediente;
   enDrawer?: boolean;
-  onTabChange?: (tab: TabExpediente360) => void;
+  onTabChange?: (tab: TabExpediente) => void;
   onCambiosPendientesChange?: (pendiente: boolean) => void;
   onCerrar?: () => void;
   onActualizado?: () => void;
@@ -172,7 +173,7 @@ function sonDatosMiembroIguales(a: FormDatosMiembro, b: FormDatosMiembro): boole
   );
 }
 
-export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
+export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
   usuarioId,
   tabInicial = 'datos',
   enDrawer = false,
@@ -229,7 +230,7 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
     [obtenerUnidadesConPermiso, asignacionesActuales],
   );
 
-  const [tab, setTab] = useState<TabExpediente360>(tabInicial);
+  const [tab, setTab] = useState<TabExpediente>(tabInicial);
   useEffect(() => {
     setTab(tabInicial);
   }, [tabInicial]);
@@ -350,9 +351,11 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
   const puedeVerFicha = canView('ficha');
   const puedeVerProgresion =
     !targetEsEducador &&
-    (esMismoUsuario || tienePermisoUnidadOGlobal(['progresion.ver', 'progresion.editar']));
+    (esMismoUsuario ||
+      puedeVerDatosDeMiembro(asignacionesActuales, ['progresion.ver', 'progresion.editar'], miembro));
   const puedeVerAsistencia =
-    esMismoUsuario || tienePermisoUnidadOGlobal(['asistencia.ver', 'asistencia.editar']);
+    esMismoUsuario ||
+    puedeVerDatosDeMiembro(asignacionesActuales, ['asistencia.ver', 'asistencia.editar'], miembro);
   const puedeCompletarFicha = canEdit('ficha', 'completar');
   const puedeValidarFisico = canEdit('ficha', 'validarFisico') && !esMismoUsuario;
   const puedeEditarIdentidad =
@@ -404,7 +407,7 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
     if (formDataInicial) setFormData(formDataInicial);
   }, [formDataInicial]);
 
-  const cambiarTab = (next: TabExpediente360) => {
+  const cambiarTab = (next: TabExpediente) => {
     if (next === tab) return;
     if (tab === 'datos' && hayCambiosDatos) {
       void (async () => {
@@ -1814,7 +1817,7 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
 
   // La pestaña pedida (URL o prop) solo se muestra si el usuario tiene permiso para verla;
   // si no, cae en "Datos" (evita ver acciones con ?tab=seguridad|pase|cuotas sin permiso).
-  const tabVisible: TabExpediente360 = tabsItems.some((t) => t.id === tab) ? tab : 'datos';
+  const tabVisible: TabExpediente = tabsItems.some((t) => t.id === tab) ? tab : 'datos';
 
   const onSidebarKeyDown = (e: React.KeyboardEvent) => {
     if (tabsItems.length === 0) return;
