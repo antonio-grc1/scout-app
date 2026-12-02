@@ -737,7 +737,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
             >
               <Search className="w-4 h-4 shrink-0 text-brand" />
               <span className="flex-1 text-left truncate">
-                Buscar miembro, DNI o acción…
+                {caps.canViewMiembros ? 'Buscar miembro, DNI o acción…' : 'Buscar acción o módulo…'}
               </span>
               <kbd className="px-2 py-0.5 rounded text-xs border border-rule bg-paper-2 font-mono">
                 Ctrl K

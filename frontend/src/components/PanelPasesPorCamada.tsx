@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
+import { invalidarPendientesPases } from '../hooks/usePendientesGestion';
 import { useAuthStore } from '../store/authStore';
 import { calcularCamada, traducirErrorAmigable } from '../lib/formatters';
 import { tienePermisoSobreUnidades } from '../lib/permisos';
@@ -37,6 +39,7 @@ export const PanelPasesPorCamada: React.FC<Props> = ({
   const puedeEjecutarEn = (g: { unidadActualId: number | null }) =>
     !esHistorico && tienePermisoSobreUnidades(asignacionesActor, 'pases.editar', [g.unidadActualId]);
   const { pedir: pedirConfirmacion, dialogo: dialogoConfirmacion } = useConfirmar();
+  const queryClient = useQueryClient();
   const [destinoPorCamada, setDestinoPorCamada] = useState<Record<string, number>>({});
   const [destinoIndividual, setDestinoIndividual] = useState<Record<number, number>>({});
   const [ejecutandoCamadaKey, setEjecutandoCamadaKey] = useState<string | null>(null);
@@ -181,6 +184,7 @@ export const PanelPasesPorCamada: React.FC<Props> = ({
           `Camada ${grupo.camada} (${elegibles.length} miembro${elegibles.length === 1 ? '' : 's'}) pasó a ${destNombre}.`,
         );
       }
+      invalidarPendientesPases(queryClient);
       await onRecargar();
     } catch (err) {
       onToast(traducirErrorAmigable(err, 'No se pudo ejecutar el pase de la camada.'), 'error');
@@ -214,6 +218,7 @@ export const PanelPasesPorCamada: React.FC<Props> = ({
           ? `Solicitud de pase de ${c.usuario.nombre} ${c.usuario.apellido} enviada a ${destNombre}.`
           : `${c.usuario.nombre} ${c.usuario.apellido} pasó a ${destNombre}.`,
       );
+      invalidarPendientesPases(queryClient);
       await onRecargar();
     } catch (err) {
       onToast(traducirErrorAmigable(err, 'No se pudo realizar el pase.'), 'error');

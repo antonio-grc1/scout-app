@@ -138,14 +138,17 @@ export const AsistenciaPage: React.FC = () => {
   const unidadesQ = useQuery({ queryKey: ['asistencia-unidades'], queryFn: obtenerUnidadesAsistencia });
   const tablaRef = useRef<HTMLDivElement>(null);
   const hayCambiosRef = useRef(false);
+  const unidadGlobalAplicadaRef = useRef<typeof activeUnitId | null>(null);
   useEffect(() => {
     const lista = unidadesQ.data;
     if (!lista?.length) return;
-    if (typeof activeUnitId === 'number' && lista.some((u) => u.id === activeUnitId)) {
-      if (unidadId !== activeUnitId && !hayCambiosRef.current) {
+    // La unidad de la barra superior se aplica solo cuando cambia: después se puede elegir otra sección acá.
+    if (unidadGlobalAplicadaRef.current !== activeUnitId && !hayCambiosRef.current) {
+      unidadGlobalAplicadaRef.current = activeUnitId;
+      if (typeof activeUnitId === 'number' && lista.some((u) => u.id === activeUnitId)) {
         setUnidadId(activeUnitId);
+        return;
       }
-      return;
     }
     if (unidadId === null) {
       setUnidadId(lista[0].id);
