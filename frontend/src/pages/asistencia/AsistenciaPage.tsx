@@ -138,17 +138,20 @@ export const AsistenciaPage: React.FC = () => {
   const unidadesQ = useQuery({ queryKey: ['asistencia-unidades'], queryFn: obtenerUnidadesAsistencia });
   const tablaRef = useRef<HTMLDivElement>(null);
   const hayCambiosRef = useRef(false);
+  const unidadGlobalAplicadaRef = useRef<typeof activeUnitId | null>(null);
   useEffect(() => {
     const lista = unidadesQ.data;
     if (!lista?.length) return;
-    if (typeof activeUnitId === 'number' && lista.some((u) => u.id === activeUnitId)) {
-      if (unidadId !== activeUnitId && !hayCambiosRef.current) {
+    // La unidad de la barra superior se aplica solo cuando cambia: después se puede elegir otra sección acá.
+    if (unidadGlobalAplicadaRef.current !== activeUnitId && !hayCambiosRef.current) {
+      unidadGlobalAplicadaRef.current = activeUnitId;
+      if (typeof activeUnitId === 'number' && lista.some((u) => u.id === activeUnitId)) {
         setUnidadId(activeUnitId);
+        return;
       }
-      return;
     }
     if (unidadId === null) {
-      setUnidadId(lista[0].id);
+      setUnidadId((lista.find((u) => u.miembros !== 0) ?? lista[0]).id);
     }
   }, [unidadesQ.data, activeUnitId, unidadId]);
 
@@ -317,7 +320,10 @@ export const AsistenciaPage: React.FC = () => {
     return { presentes, total, porcentaje: total > 0 ? Math.round((presentes / total) * 100) : null };
   };
 
-  const unidades = unidadesQ.data ?? [];
+  // En el ciclo actual se ocultan las secciones sin miembros (salvo la propia o la elegida): no hay a quién tomarle lista.
+  const unidades = (unidadesQ.data ?? []).filter(
+    (u) => esHistorico || u.miembros !== 0 || u.propia || u.id === unidadId,
+  );
   if (unidadesQ.isPending) {
     return (
       <div role="status" aria-label="Cargando asistencia…" className="space-y-4">

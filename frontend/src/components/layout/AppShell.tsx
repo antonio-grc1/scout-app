@@ -155,12 +155,14 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
     if (!visibleUnits.some((u) => u.grupo)) return null;
     const mapa = new Map<string, typeof visibleUnits>();
     for (const u of visibleUnits) {
+      // En el ciclo actual, una sección sin miembros no muestra nada: se oculta salvo que sea la elegida.
+      if (u.miembrosActivos === 0 && !esHistorico && u.id !== activeUnitId) continue;
       const g = u.grupo || 'Otras unidades';
       if (!mapa.has(g)) mapa.set(g, []);
       mapa.get(g)!.push(u);
     }
     return Array.from(mapa.entries());
-  }, [visibleUnits]);
+  }, [visibleUnits, esHistorico, activeUnitId]);
 
   // Asegurar que activeUnitId sea válido cuando cambia el alcance o las unidades
   useEffect(() => {
@@ -548,7 +550,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
         <div
           className={`${
             sidebarCompacta ? 'space-y-3' : 'space-y-5'
-          } overflow-y-auto no-scrollbar pr-0.5`}
+          } overflow-y-auto s-scroll-fino pr-0.5`}
         >
           <div
             className={
@@ -737,7 +739,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
             >
               <Search className="w-4 h-4 shrink-0 text-brand" />
               <span className="flex-1 text-left truncate">
-                Buscar miembro, DNI o acción…
+                {caps.canViewMiembros ? 'Buscar miembro, DNI o acción…' : 'Buscar acción o módulo…'}
               </span>
               <kbd className="px-2 py-0.5 rounded text-xs border border-rule bg-paper-2 font-mono">
                 Ctrl K

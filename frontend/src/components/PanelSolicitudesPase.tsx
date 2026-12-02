@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
+import { invalidarPendientesPases } from '../hooks/usePendientesGestion';
 import { traducirErrorAmigable } from '../lib/formatters';
 import { Check, Clock, Loader2, X } from 'lucide-react';
 import { useConfirmar } from '../hooks/useConfirmar';
@@ -20,6 +22,7 @@ export const PanelSolicitudesPase: React.FC<Props> = ({
   onAbrirMiembro,
 }) => {
   const { pedir: pedirConfirmacion, dialogo: dialogoConfirmacion } = useConfirmar();
+  const queryClient = useQueryClient();
   const [seccionSeleccionada, setSeccionSeleccionada] = useState<Record<number, number>>({});
   const [procesandoId, setProcesandoId] = useState<number | null>(null);
 
@@ -35,6 +38,7 @@ export const PanelSolicitudesPase: React.FC<Props> = ({
         s.unidadDestino?.nombre ||
         'la sección';
       onToast(`Pase de ${s.usuario?.nombre} ${s.usuario?.apellido} confirmado en ${destNombre}.`);
+      invalidarPendientesPases(queryClient);
       await onResuelto();
     } catch (err) {
       onToast(traducirErrorAmigable(err, 'No se pudo aprobar la solicitud de pase.'), 'error');
@@ -53,6 +57,7 @@ export const PanelSolicitudesPase: React.FC<Props> = ({
           ? `Solicitud de pase de ${s.usuario?.nombre} ${s.usuario?.apellido} cancelada.`
           : `Solicitud de pase de ${s.usuario?.nombre} ${s.usuario?.apellido} rechazada.`,
       );
+      invalidarPendientesPases(queryClient);
       await onResuelto();
     } catch (err) {
       onToast(traducirErrorAmigable(err, 'No se pudo rechazar/cancelar la solicitud.'), 'error');

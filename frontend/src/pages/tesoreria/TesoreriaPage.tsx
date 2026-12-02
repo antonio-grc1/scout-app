@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -207,6 +207,15 @@ export const TesoreriaPage: React.FC = () => {
       return next;
     });
   };
+
+  // "Cobrar a…": lleva a Cobranzas desde cualquier pestaña y deja el cursor en el buscador.
+  const busquedaCobranzasRef = useRef<HTMLInputElement>(null);
+  const [enfocarBusquedaCobro, setEnfocarBusquedaCobro] = useState(false);
+  useEffect(() => {
+    if (!enfocarBusquedaCobro || subTab !== 'cobranzas') return;
+    busquedaCobranzasRef.current?.focus();
+    setEnfocarBusquedaCobro(false);
+  }, [enfocarBusquedaCobro, subTab]);
 
   // Datos principales con react-query: al volver a Tesorería se muestran al instante desde la
   // caché y se refrescan en segundo plano; las acciones invalidan las consultas.
@@ -693,6 +702,20 @@ export const TesoreriaPage: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {puedeCobrarEnCiclo && puedeBuscarMiembros && (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  if (subTab !== 'cobranzas') cambiarSubTab('cobranzas');
+                  setEnfocarBusquedaCobro(true);
+                }}
+              >
+                <CreditCard className="w-4 h-4" />
+                <span>Cobrar a…</span>
+              </Button>
+            )}
             {caps.canGestionarRubros && (
               <Button
                 type="button"
@@ -725,8 +748,8 @@ export const TesoreriaPage: React.FC = () => {
         />
       </section>
 
-      {/* Resumen compacto de indicadores */}
-      {(puedeVerCobranzas || puedeVerPlanesYConceptos) && (
+      {/* Resumen compacto de indicadores (familias y planes): solo en las pestañas a las que se refieren */}
+      {(puedeVerCobranzas || puedeVerPlanesYConceptos) && (subTab === 'cobranzas' || subTab === 'planes') && (
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           {puedeVerCobranzas && (
           <KpiCard
@@ -793,6 +816,7 @@ export const TesoreriaPage: React.FC = () => {
             <div className="relative">
               <Search className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
+                ref={busquedaCobranzasRef}
                 type="text"
                 value={busquedaCobranzas}
                 onChange={(e) => setBusquedaCobranzas(e.target.value)}

@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
+import { invalidarPendientesPases } from '../../hooks/usePendientesGestion';
 import { useAuthStore } from '../../store/authStore';
 import { useCicloActivo } from '../../store/cicloStore';
 import { useOfflineStore } from '../../store/offlineStore';
@@ -1147,6 +1148,7 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
           ? `Solicitud de pase a ${nombreDestino} enviada para confirmación de la sección receptora.`
           : `Pase / cambio de rol a ${nombreDestino} realizado.`,
       });
+      invalidarPendientesPases(queryClient);
       await refrescarSesionDesdeServidor();
       onActualizado?.();
       void cargarDatos(miembro.id);

@@ -82,6 +82,7 @@ import {
   seleccionarPlantillaPorMiembro,
   traducirErrorAmigable,
 } from '../../lib/formatters';
+import { esCargoVencido, ordenarCargosParaFamilia } from '../../lib/cuotas';
 import {
   crearUrlPdfBlob,
   descargarPdfBlob,
@@ -1018,6 +1019,10 @@ export const MiEspacioPage: React.FC = () => {
   const saldoVencido = Number(estadoCuenta?.resumen?.saldoVencido ?? estadoCuenta?.resumen?.saldoPendiente ?? 0);
   const saldoProximo = Number(estadoCuenta?.resumen?.saldoProximo ?? 0);
   const saldoAFavor = Number(estadoCuenta?.resumen?.saldoAFavor || 0);
+  const cargosOrdenados = useMemo(
+    () => ordenarCargosParaFamilia<any>(estadoCuenta?.cargos),
+    [estadoCuenta],
+  );
   const unidadPrincipalNombre =
     obtenerRolPrincipal(precarga?.usuario)?.unidad?.nombre || asignaciones?.[0]?.unidadNombre || '';
 
@@ -1351,6 +1356,13 @@ export const MiEspacioPage: React.FC = () => {
             </div>
           </div>
 
+          {estadoCuentaEstado !== 'error' && saldoAFavor > 0 && saldoVencido + saldoProximo > 0 && (
+            <p className="text-[13px] text-ink-muted -mt-2">
+              Tu saldo a favor todavía no está descontado de la deuda: tesorería lo aplica a tus cuotas
+              cuando registra tu próximo cobro.
+            </p>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {estadoCuentaEstado === 'error' ? (
               <div
@@ -1381,8 +1393,22 @@ export const MiEspacioPage: React.FC = () => {
               ))
             ) : (
               <>
-                {estadoCuenta?.cargos?.map((cargo: any) => {
+                {cargosOrdenados.map((cargo: any) => {
                   const cConf = ESTADO_CARGO_CONFIG[cargo.estado] || ESTADO_CARGO_CONFIG.PENDIENTE;
+                  const impago = cargo.estado === 'PENDIENTE' || cargo.estado === 'PARCIAL';
+                  const fechaVto = cargo.concepto?.fechaVencimiento as string | undefined;
+                  const vencida = impago && esCargoVencido(cargo);
+                  const etiqueta = !impago
+                    ? { label: cConf.label, badgeClass: cConf.badgeClass }
+                    : vencida
+                      ? {
+                          label: cargo.estado === 'PARCIAL' ? 'Parcial · vencida' : 'Vencida',
+                          badgeClass: 's-badge-err',
+                        }
+                      : {
+                          label: `Vence ${formatearFecha(String(fechaVto).slice(0, 10))}`,
+                          badgeClass: 'bg-paper-2 text-ink-muted border-rule',
+                        };
                   return (
                     <div
                       key={cargo.id}
@@ -1393,9 +1419,9 @@ export const MiEspacioPage: React.FC = () => {
                           {cargo.concepto?.nombre}
                         </span>
                         <span
-                          className={`text-xs px-2.5 py-0.5 rounded-md font-bold border whitespace-nowrap shrink-0 ${cConf.badgeClass}`}
+                          className={`text-xs px-2.5 py-0.5 rounded-md font-bold border whitespace-nowrap shrink-0 ${etiqueta.badgeClass}`}
                         >
-                          {cConf.label}
+                          {etiqueta.label}
                         </span>
                       </div>
                       <div className="text-[13px] text-ink-muted flex justify-between s-tabular">

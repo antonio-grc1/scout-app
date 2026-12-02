@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   ArrowDown,
@@ -47,6 +48,7 @@ import {
 import { useMenuKeyboard } from '../../hooks/useMenuKeyboard';
 import { useConfirmar } from '../../hooks/useConfirmar';
 import { useTextoFiltroUrl } from '../../hooks/useTextoFiltroUrl';
+import { invalidarPendientesPases } from '../../hooks/usePendientesGestion';
 import {
   actualizarSearchParams,
   construirUrlLista,
@@ -121,6 +123,7 @@ const TABS_EXPEDIENTE_VALIDAS: readonly TabExpediente360[] = [
   'cuotas',
   'ficha',
   'progresion',
+  'asistencia',
   'pase',
   'seguridad',
 ];
@@ -181,6 +184,7 @@ export const MiembrosPage: React.FC = () => {
   const lastValidationAt = useQrModalStore((s) => s.lastValidationAt);
   const isOnline = useOfflineStore((s) => s.isOnline);
   const mostrarToast = useToastStore((s) => s.mostrarToast);
+  const queryClient = useQueryClient();
   const { pedir: pedirConfirmacion, dialogo: dialogoConfirmacion } = useConfirmar();
 
   const esGlobal = tienePermisoGlobal(['padron.ver', 'padron.editar']);
@@ -1132,6 +1136,7 @@ export const MiembrosPage: React.FC = () => {
           `Camada ${grupo.camada} (${elegibles.length} miembro${elegibles.length === 1 ? '' : 's'}) pasó a ${destNombre}.`,
         );
       }
+      invalidarPendientesPases(queryClient);
       await cargarDatos(true);
     } catch (err) {
       mostrarToast(traducirErrorAmigable(err, 'No se pudo ejecutar el pase de la camada.'), 'error');

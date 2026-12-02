@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type QueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import { useActiveUnitStore, useCapabilities } from '../core/capabilities';
 import { tienePermisoConAlcance, tienePermisoSobreUnidades } from '../lib/permisos';
@@ -16,6 +16,12 @@ const PERMISOS_COMPROBANTES = [
 ] as const;
 
 const PERMISOS_PROGRESION = ['progresion.ver', 'progresion.editar'] as const;
+
+/** Refresca los contadores de pases (badge del menú y tarjeta de Inicio) después de crear o resolver un pase. */
+export function invalidarPendientesPases(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({ queryKey: ['pases-solicitudes'] });
+  void queryClient.invalidateQueries({ queryKey: ['pases-candidatos'] });
+}
 
 /** Comprobantes de transferencia pendientes de revisión en el alcance/unidad activa. */
 export function useComprobantesPendientes() {

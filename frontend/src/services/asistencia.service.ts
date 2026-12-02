@@ -4,6 +4,8 @@ export interface UnidadAsistencia {
   id: number;
   nombre: string;
   rama: { id: number; nombre: string } | null;
+  /** Asignaciones activas en la sección. */
+  miembros?: number;
   /** true si quien consulta tiene asignación en esa sección. */
   propia: boolean;
 }

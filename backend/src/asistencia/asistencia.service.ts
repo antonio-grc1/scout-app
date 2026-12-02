@@ -41,12 +41,17 @@ export class AsistenciaService {
         tipo: TipoUnidad.SECCION_RAMA,
         ...(alcance.tipo === 'UNIDAD' ? { id: { in: alcance.unidadIds } } : {}),
       },
-      select: { id: true, nombre: true, rama: { select: { id: true, nombre: true } } },
+      select: {
+        id: true,
+        nombre: true,
+        rama: { select: { id: true, nombre: true } },
+        _count: { select: { asignaciones: { where: { activo: true, usuario: { activo: true } } } } },
+      },
       orderBy: { nombre: 'asc' },
     });
     const propias = new Set(actor.asignaciones.map((a) => a.unidadId));
     return unidades
-      .map((u) => ({ ...u, propia: propias.has(u.id) }))
+      .map(({ _count, ...u }) => ({ ...u, miembros: _count.asignaciones, propia: propias.has(u.id) }))
       .sort((a, b) => Number(b.propia) - Number(a.propia));
   }
 
