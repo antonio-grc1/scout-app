@@ -671,169 +671,8 @@ export const InicioPage: React.FC = () => {
     },
   ].filter((a) => a.show);
 
-  return (
-    <div className="s-anim-view space-y-6">
-      {/* Barra compacta superior "Mi Estado Personal" para perfiles con gestión */}
-      {!caps.esPropio && (
-        <div className="s-panel rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-w-0">
-          <div className="flex items-center gap-2.5 flex-wrap min-w-0">
-            <span className="text-xs font-extrabold uppercase tracking-wider text-ink-muted shrink-0">
-              Mi estado personal:
-            </span>
-            {cargandoPersonal ? (
-              <span className="text-sm text-ink-muted">Consultando…</span>
-            ) : (
-              <>
-                <span
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold border whitespace-nowrap shrink-0 ${miFichaCfg.badgeClass}`}
-                >
-                  <span className={`w-1.5 h-1.5 rounded-full ${miFichaCfg.dotClass}`} />
-                  <span>Legajo {ciclo}: {miFichaCfg.shortLabel}</span>
-                </span>
-
-                <span
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 ${
-                    miCuentaError ? 's-badge-warn' : miSaldoPendiente > 0 ? 's-badge-err' : 's-badge-ok'
-                  }`}
-                >
-                  <CreditCard className="w-3.5 h-3.5" />
-                  <span>
-                    {miCuentaError
-                      ? 'Cuotas: sin datos'
-                      : miSaldoPendiente > 0
-                        ? `Deuda: ${formatearMoneda(miSaldoPendiente)}`
-                        : 'Cuotas al día'}
-                  </span>
-                </span>
-
-                {miSaldoAFavor > 0 && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold s-badge-brand whitespace-nowrap shrink-0">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>A favor: {formatearMoneda(miSaldoAFavor)}</span>
-                  </span>
-                )}
-              </>
-            )}
-          </div>
-
-          <Link
-            to="/mi-espacio"
-            className="text-sm font-extrabold text-brand hover:underline inline-flex items-center gap-1 shrink-0"
-          >
-            <span>Mi espacio</span>
-            <ArrowRight className="w-4 h-4" />
-          </Link>
-        </div>
-      )}
-
-      {/* Cabecera Principal */}
-      <section className="s-card rounded-2xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 min-w-0">
-        <div className="space-y-1.5 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-brand whitespace-nowrap shrink-0">
-              <Compass className="w-4 h-4" />
-              <span>Ciclo operativo {ciclo}</span>
-            </span>
-            {!caps.esPropio && (
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold s-badge-info whitespace-nowrap shrink-0">
-                {activeUnitLabel}
-              </span>
-            )}
-          </div>
-
-          <h1 className="text-2xl sm:text-[1.75rem] font-extrabold text-ink tracking-tight break-words">
-            Hola, {usuario?.nombre} {usuario?.apellido}
-          </h1>
-
-          <p className="text-sm sm:text-[15px] text-ink-muted truncate">{caps.rolPrincipalLabel}</p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {/* Acción principal según el rol del usuario (el escáner QR vive en la barra superior / FAB móvil) */}
-          {!caps.esPropio && caps.canTomarAsistencia && !esHistorico ? (
-            <Link
-              to="/asistencia"
-              className="s-btn-brand s-touch px-4.5 py-2.5 rounded-xl text-sm inline-flex items-center justify-center gap-2"
-            >
-              <ClipboardCheck className="w-[18px] h-[18px]" />
-              <span>Tomar asistencia</span>
-            </Link>
-          ) : !caps.esPropio && caps.canSeeTesoreriaGestion ? (
-            <Link
-              to="/tesoreria"
-              className="s-btn-brand s-touch px-4.5 py-2.5 rounded-xl text-sm inline-flex items-center justify-center gap-2"
-            >
-              <Wallet className="w-[18px] h-[18px]" />
-              <span>Ir a Tesorería</span>
-            </Link>
-          ) : !caps.esPropio && caps.canViewMiembros ? (
-            <Link
-              to="/miembros"
-              className="s-btn-brand s-touch px-4.5 py-2.5 rounded-xl text-sm inline-flex items-center justify-center gap-2"
-            >
-              <Users className="w-[18px] h-[18px]" />
-              <span>Abrir padrón</span>
-            </Link>
-          ) : esProtagonista ? (
-            <>
-              <Link
-                to="/mi-espacio?tab=progresion"
-                className="s-btn-brand s-touch px-5 py-2.5 rounded-xl text-sm inline-flex items-center justify-center gap-2"
-              >
-                <Award className="w-[18px] h-[18px]" />
-                <span>Mi progresión</span>
-              </Link>
-              <Link
-                to={miEstadoFichaKey !== 'VALIDADO_FISICAMENTE' ? '/mi-espacio?tab=legajo' : '/mi-espacio'}
-                className="s-btn-sec s-touch px-4 py-2.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2"
-              >
-                <span>
-                  {miEstadoFichaKey !== 'VALIDADO_FISICAMENTE' ? 'Completar mi ficha' : 'Ir a mi espacio'}
-                </span>
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-            </>
-          ) : (
-            <Link
-              to={miEstadoFichaKey !== 'VALIDADO_FISICAMENTE' ? '/mi-espacio?tab=legajo' : '/mi-espacio'}
-              className="s-btn-brand s-touch px-5 py-2.5 rounded-xl text-sm inline-flex items-center justify-center gap-2"
-            >
-              <span>
-                {miEstadoFichaKey !== 'VALIDADO_FISICAMENTE' ? 'Completar mi ficha' : 'Ir a mi espacio'}
-              </span>
-              <ArrowRight className="w-4 h-4" />
-            </Link>
-          )}
-
-          {!caps.esPropio && (caps.canViewProgresionUnidad || caps.canEditProgresion) && (
-            <Link
-              to="/progresion"
-              className="s-btn-sec s-touch px-4 py-2.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2"
-            >
-              <Award className="w-[18px] h-[18px] text-brand" />
-              <span>Progresión</span>
-              {progresionPendientesTotal > 0 && !esHistorico && (
-                <span className="px-1.5 py-0.5 rounded-full text-[11px] font-extrabold s-tabular bg-amber-500/20 text-amber-800 dark:text-amber-300">
-                  {progresionPendientesTotal}
-                </span>
-              )}
-            </Link>
-          )}
-
-          {!caps.esPropio && caps.canSendAvisos && !esHistorico && (
-            <Link
-              to="/avisos?nuevo=1"
-              className="s-btn-sec s-touch px-4 py-2.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2"
-            >
-              <Plus className="w-4 h-4 text-brand" />
-              <span>Nuevo aviso</span>
-            </Link>
-          )}
-        </div>
-      </section>
-
-      {/* Progreso o estado de sincronización offline (se muestra en barra compacta para no recargar la cabecera) */}
-      {!caps.esPropio && caps.canViewMiembros && (progresoSync || ultimoSync || !esHistorico) && (
+  // Progreso o estado de sincronización offline (se muestra en barra compacta para no recargar la cabecera)
+  const bannerSync = !caps.esPropio && caps.canViewMiembros && (progresoSync || ultimoSync || !esHistorico) && (
         <div className="s-panel rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-sm">
           <div className="flex items-start gap-2.5 min-w-0">
             {!isOnline ? (
@@ -944,42 +783,12 @@ export const InicioPage: React.FC = () => {
             </div>
           )}
         </div>
-      )}
-      {dialogoConfirmacion}
-
-      {/* Borradores locales de legajo pendientes de sincronizar */}
-      {borradoresPendientesCount > 0 && (
-        <div className="s-badge-warn rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
-          <div className="flex items-center gap-2 min-w-0">
-            <WifiOff className="w-4 h-4 shrink-0" />
-            <span className="truncate">
-              <strong>
-                {borradoresPendientesCount}{' '}
-                {borradoresPendientesCount === 1
-                  ? 'ficha guardada sin conexión'
-                  : 'fichas guardadas sin conexión'}
-              </strong>{' '}
-              (pendiente de enviar).
-            </span>
-          </div>
-          {isOnline && (
-            <Button
-              type="button"
-              size="sm"
-              onClick={handleSincronizarBorradores}
-              loading={sincronizandoBorradores}
-              disabled={sincronizandoBorradores}
-              leftIcon={<UploadCloud className="w-4 h-4" />}
-              className="shrink-0"
-            >
-              {sincronizandoBorradores ? 'Sincronizando…' : 'Sincronizar ahora'}
-            </Button>
-          )}
-        </div>
-      )}
-
-      {/* Tablero operativo del día: Próximas actividades + Campamentos / Avisos (2 columnas en PC cuando coexisten) */}
-      {(() => {
+      );
+  // Sincronización en curso o copia vencida: se avisa arriba; si no, el aviso va debajo de los pendientes.
+  const syncUrgente =
+    sincronizando || Boolean(ultimoSync && Date.now() > venceSyncCampamento(ultimoSync));
+  // Tablero operativo del día: Próximas actividades + Campamentos / Avisos (2 columnas en PC cuando coexisten)
+  const tableroOperativo = (() => {
         const hayProximas = !esHistorico && proximasActividades.length > 0;
         const hayPendientes = campamentosPendientes.length > 0 || avisosNoLeidosItems.length > 0;
         if (!hayProximas && !hayPendientes) return null;
@@ -1198,7 +1007,206 @@ export const InicioPage: React.FC = () => {
             )}
           </div>
         );
-      })()}
+      })();
+  // Perfiles de gestión: los pendientes van antes que las actividades (en celular quedan a mano).
+  const pendientesPrimero = !caps.esPropio;
+
+  return (
+    <div className="s-anim-view space-y-6">
+      {/* Barra compacta superior "Mi Estado Personal" para perfiles con gestión */}
+      {!caps.esPropio && (
+        <div className="s-panel rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-w-0">
+          <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+            <span className="text-xs font-extrabold uppercase tracking-wider text-ink-muted shrink-0">
+              Mi estado personal:
+            </span>
+            {cargandoPersonal ? (
+              <span className="text-sm text-ink-muted">Consultando…</span>
+            ) : (
+              <>
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold border whitespace-nowrap shrink-0 ${miFichaCfg.badgeClass}`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${miFichaCfg.dotClass}`} />
+                  <span>Legajo {ciclo}: {miFichaCfg.shortLabel}</span>
+                </span>
+
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 ${
+                    miCuentaError ? 's-badge-warn' : miSaldoPendiente > 0 ? 's-badge-err' : 's-badge-ok'
+                  }`}
+                >
+                  <CreditCard className="w-3.5 h-3.5" />
+                  <span>
+                    {miCuentaError
+                      ? 'Cuotas: sin datos'
+                      : miSaldoPendiente > 0
+                        ? `Deuda: ${formatearMoneda(miSaldoPendiente)}`
+                        : 'Cuotas al día'}
+                  </span>
+                </span>
+
+                {miSaldoAFavor > 0 && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold s-badge-brand whitespace-nowrap shrink-0">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>A favor: {formatearMoneda(miSaldoAFavor)}</span>
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+
+          <Link
+            to="/mi-espacio"
+            className="text-sm font-extrabold text-brand hover:underline inline-flex items-center gap-1 shrink-0"
+          >
+            <span>Mi espacio</span>
+            <ArrowRight className="w-4 h-4" />
+          </Link>
+        </div>
+      )}
+
+      {/* Cabecera Principal */}
+      <section className="s-card rounded-2xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 min-w-0">
+        <div className="space-y-1.5 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-brand whitespace-nowrap shrink-0">
+              <Compass className="w-4 h-4" />
+              <span>Ciclo operativo {ciclo}</span>
+            </span>
+            {!caps.esPropio && (
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold s-badge-info whitespace-nowrap shrink-0">
+                {activeUnitLabel}
+              </span>
+            )}
+          </div>
+
+          <h1 className="text-2xl sm:text-[1.75rem] font-extrabold text-ink tracking-tight break-words">
+            Hola, {usuario?.nombre} {usuario?.apellido}
+          </h1>
+
+          <p className="text-sm sm:text-[15px] text-ink-muted truncate">{caps.rolPrincipalLabel}</p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0 w-full lg:w-auto">
+          {/* Acción principal según el rol del usuario (el escáner QR vive en la barra superior / FAB móvil) */}
+          {!caps.esPropio && caps.canTomarAsistencia && !esHistorico ? (
+            <Link
+              to="/asistencia"
+              className="s-btn-brand s-touch px-4.5 py-2.5 rounded-xl text-sm inline-flex items-center justify-center gap-2 w-full sm:w-auto"
+            >
+              <ClipboardCheck className="w-[18px] h-[18px]" />
+              <span>Tomar asistencia</span>
+            </Link>
+          ) : !caps.esPropio && caps.canSeeTesoreriaGestion ? (
+            <Link
+              to="/tesoreria"
+              className="s-btn-brand s-touch px-4.5 py-2.5 rounded-xl text-sm inline-flex items-center justify-center gap-2 w-full sm:w-auto"
+            >
+              <Wallet className="w-[18px] h-[18px]" />
+              <span>Ir a Tesorería</span>
+            </Link>
+          ) : !caps.esPropio && caps.canViewMiembros ? (
+            <Link
+              to="/miembros"
+              className="s-btn-brand s-touch px-4.5 py-2.5 rounded-xl text-sm inline-flex items-center justify-center gap-2 w-full sm:w-auto"
+            >
+              <Users className="w-[18px] h-[18px]" />
+              <span>Abrir padrón</span>
+            </Link>
+          ) : esProtagonista ? (
+            <>
+              <Link
+                to="/mi-espacio?tab=progresion"
+                className="s-btn-brand s-touch px-5 py-2.5 rounded-xl text-sm inline-flex items-center justify-center gap-2 w-full sm:w-auto"
+              >
+                <Award className="w-[18px] h-[18px]" />
+                <span>Mi progresión</span>
+              </Link>
+              <Link
+                to={miEstadoFichaKey !== 'VALIDADO_FISICAMENTE' ? '/mi-espacio?tab=legajo' : '/mi-espacio'}
+                className="s-btn-sec s-touch px-4 py-2.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 flex-1 sm:flex-initial"
+              >
+                <span>
+                  {miEstadoFichaKey !== 'VALIDADO_FISICAMENTE' ? 'Completar mi ficha' : 'Ir a mi espacio'}
+                </span>
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+            </>
+          ) : (
+            <Link
+              to={miEstadoFichaKey !== 'VALIDADO_FISICAMENTE' ? '/mi-espacio?tab=legajo' : '/mi-espacio'}
+              className="s-btn-brand s-touch px-5 py-2.5 rounded-xl text-sm inline-flex items-center justify-center gap-2 w-full sm:w-auto"
+            >
+              <span>
+                {miEstadoFichaKey !== 'VALIDADO_FISICAMENTE' ? 'Completar mi ficha' : 'Ir a mi espacio'}
+              </span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+          )}
+
+          {!caps.esPropio && (caps.canViewProgresionUnidad || caps.canEditProgresion) && (
+            <Link
+              to="/progresion"
+              className="s-btn-sec s-touch px-4 py-2.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 flex-1 sm:flex-initial"
+            >
+              <Award className="w-[18px] h-[18px] text-brand" />
+              <span>Progresión</span>
+              {progresionPendientesTotal > 0 && !esHistorico && (
+                <span className="px-1.5 py-0.5 rounded-full text-[11px] font-extrabold s-tabular bg-amber-500/20 text-amber-800 dark:text-amber-300">
+                  {progresionPendientesTotal}
+                </span>
+              )}
+            </Link>
+          )}
+
+          {!caps.esPropio && caps.canSendAvisos && !esHistorico && (
+            <Link
+              to="/avisos?nuevo=1"
+              className="s-btn-sec s-touch px-4 py-2.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 flex-1 sm:flex-initial"
+            >
+              <Plus className="w-4 h-4 text-brand" />
+              <span>Nuevo aviso</span>
+            </Link>
+          )}
+        </div>
+      </section>
+
+      {syncUrgente && bannerSync}
+      {dialogoConfirmacion}
+
+      {/* Borradores locales de legajo pendientes de sincronizar */}
+      {borradoresPendientesCount > 0 && (
+        <div className="s-badge-warn rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
+          <div className="flex items-center gap-2 min-w-0">
+            <WifiOff className="w-4 h-4 shrink-0" />
+            <span className="truncate">
+              <strong>
+                {borradoresPendientesCount}{' '}
+                {borradoresPendientesCount === 1
+                  ? 'ficha guardada sin conexión'
+                  : 'fichas guardadas sin conexión'}
+              </strong>{' '}
+              (pendiente de enviar).
+            </span>
+          </div>
+          {isOnline && (
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleSincronizarBorradores}
+              loading={sincronizandoBorradores}
+              disabled={sincronizandoBorradores}
+              leftIcon={<UploadCloud className="w-4 h-4" />}
+              className="shrink-0"
+            >
+              {sincronizandoBorradores ? 'Sincronizando…' : 'Sincronizar ahora'}
+            </Button>
+          )}
+        </div>
+      )}
+
+      {!pendientesPrimero && tableroOperativo}
 
       {/* Checklist personal destacado para perfiles PROPIO y para quienes no ven el padrón */}
       {(caps.esPropio || !caps.canViewMiembros) && (
@@ -1276,7 +1284,9 @@ export const InicioPage: React.FC = () => {
                           ? `Al día. Próximas cuotas: ${formatearMoneda(miSaldoProximo)}.`
                           : 'No registrás cuotas pendientes.'}
                     {miSaldoAFavor > 0
-                      ? ` Tenés ${formatearMoneda(miSaldoAFavor)} a favor.`
+                      ? miSaldoPendiente > 0 || miSaldoProximo > 0
+                        ? ` Tenés ${formatearMoneda(miSaldoAFavor)} a favor, que se descuenta en tu próximo cobro.`
+                        : ` Tenés ${formatearMoneda(miSaldoAFavor)} a favor.`
                       : ''}
                   </p>
                 </div>
@@ -1564,6 +1574,10 @@ export const InicioPage: React.FC = () => {
           </div>
         </section>
       )}
+
+      {pendientesPrimero && tableroOperativo}
+
+      {!syncUrgente && bannerSync}
 
       {/* Resumen Ejecutivo Financiero (si tiene alcance y permiso de Balance) */}
       {!caps.esPropio && caps.canSeeBalance && balanceData?.resumen && (

@@ -31,6 +31,32 @@ export function esCargoVencido(c: CargoLike, hoyIso: string = hoyArgentinaIso())
 const restante = (c: CargoLike) => Math.max(0, Number(c.montoFinal || 0) - Number(c.montoPagado || 0));
 const redondear = (n: number) => Math.round(n * 100) / 100;
 
+/**
+ * Orden para mostrar cuotas a una familia: primero las vencidas impagas (la más vieja arriba),
+ * después las próximas (la más cercana arriba), luego las pagadas (la más reciente arriba) y al final las anuladas.
+ */
+export function ordenarCargosParaFamilia<T extends CargoLike & { id?: number | string }>(
+  cargos: readonly T[] | null | undefined,
+  hoyIso: string = hoyArgentinaIso(),
+): T[] {
+  const fechaVto = (c: T) => String(c.concepto?.fechaVencimiento ?? '').slice(0, 10);
+  const grupo = (c: T) =>
+    c.estado === 'ANULADO'
+      ? 3
+      : c.estado !== 'PENDIENTE' && c.estado !== 'PARCIAL'
+        ? 2
+        : esCargoVencido(c, hoyIso)
+          ? 0
+          : 1;
+  return [...(cargos ?? [])].sort((a, b) => {
+    const g = grupo(a) - grupo(b);
+    if (g !== 0) return g;
+    const f =
+      grupo(a) === 2 ? fechaVto(b).localeCompare(fechaVto(a)) : fechaVto(a).localeCompare(fechaVto(b));
+    return f !== 0 ? f : Number(a.id ?? 0) - Number(b.id ?? 0);
+  });
+}
+
 /** Saldo de cuotas vencidas (la deuda real) y de cuotas que todavía no vencieron. */
 export function separarDeuda(cargos: readonly CargoLike[] | null | undefined): { vencida: number; proxima: number } {
   const hoy = hoyArgentinaIso();
