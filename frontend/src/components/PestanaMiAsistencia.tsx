@@ -2,24 +2,33 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Check, ClipboardCheck, X } from 'lucide-react';
 import { formatearFecha, traducirErrorAmigable } from '../lib/formatters';
-import { obtenerMiAsistencia } from '../services/asistencia.service';
+import { obtenerAsistenciaMiembro, obtenerMiAsistencia } from '../services/asistencia.service';
 import { useAuthStore } from '../store/authStore';
 import { useCicloActivo } from '../store/cicloStore';
 
-/** Asistencia propia del ciclo seleccionado (Mi espacio → Mi asistencia). */
-export const PestanaMiAsistencia: React.FC = () => {
-  const usuarioId = useAuthStore((s) => s.usuario?.id);
+export interface PestanaMiAsistenciaProps {
+  /** Si se indica, consulta la asistencia de ese miembro (Expediente 360°); si no, la del usuario actual. */
+  usuarioId?: number;
+}
+
+/** Asistencia anual del ciclo seleccionado (Mi espacio → Mi asistencia o Expediente 360°). */
+export const PestanaMiAsistencia: React.FC<PestanaMiAsistenciaProps> = ({ usuarioId }) => {
+  const usuarioActualId = useAuthStore((s) => s.usuario?.id);
   const { cicloAnio } = useCicloActivo();
+  const esOtro = typeof usuarioId === 'number' && usuarioId !== usuarioActualId;
   const q = useQuery({
-    queryKey: ['asistencia-mia', usuarioId, cicloAnio],
-    queryFn: () => obtenerMiAsistencia(cicloAnio),
+    queryKey: esOtro ? ['asistencia-miembro', usuarioId, cicloAnio] : ['asistencia-mia', usuarioActualId, cicloAnio],
+    queryFn: () => (esOtro ? obtenerAsistenciaMiembro(usuarioId!, cicloAnio) : obtenerMiAsistencia(cicloAnio)),
   });
 
   if (q.isPending) return <div className="s-card rounded-2xl p-8 text-center text-sm text-ink-muted">Cargando…</div>;
   if (q.isError) {
     return (
       <div role="alert" className="s-badge-warn rounded-2xl p-4 text-sm font-semibold">
-        {traducirErrorAmigable(q.error, 'No se pudo cargar tu asistencia.')}
+        {traducirErrorAmigable(
+          q.error,
+          esOtro ? 'No se pudo cargar la asistencia del miembro.' : 'No se pudo cargar tu asistencia.',
+        )}
       </div>
     );
   }
@@ -40,18 +49,25 @@ export const PestanaMiAsistencia: React.FC = () => {
           <div className="s-panel rounded-xl p-4 flex items-baseline gap-3">
             <span className="text-3xl font-black text-ink s-tabular">{porcentaje}%</span>
             <span className="text-sm text-ink-muted">
-              Vino a {presentes} de {total} reuniones
+              Asistió a {presentes} de {total} reuniones
             </span>
           </div>
           <ul className="divide-y divide-rule border border-rule rounded-xl overflow-hidden">
             {registros.map((r) => (
               <li key={`${r.fecha}-${r.unidad}`} className="px-3.5 py-2.5 flex items-center justify-between gap-3 bg-surface text-sm">
-                <span>
-                  <span className="font-semibold text-ink">{formatearFecha(r.fecha)}</span>
-                  <span className="text-ink-muted"> · {r.unidad}</span>
-                </span>
+                <div className="min-w-0">
+                  <div>
+                    <span className="font-semibold text-ink">{formatearFecha(r.fecha)}</span>
+                    <span className="text-ink-muted"> · {r.unidad}</span>
+                  </div>
+                  {r.titulo && (
+                    <div className="text-xs font-medium text-ink-muted truncate mt-0.5" title={r.titulo}>
+                      {r.titulo}
+                    </div>
+                  )}
+                </div>
                 <span
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-bold ${
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-bold shrink-0 ${
                     r.presente ? 's-badge-ok' : 'bg-paper-2 text-ink-muted border border-rule'
                   }`}
                 >

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowRightLeft,
@@ -16,26 +16,47 @@ import {
   useCapabilities,
   obtenerNombreUnidadActiva,
 } from '../../core/capabilities';
+import { useCicloActivo } from '../../store/cicloStore';
 import { useToastStore } from '../../store/toastStore';
 import {
   calcularCamada,
   esErrorOffline,
-  obtenerCicloAnioActual,
   traducirErrorAmigable,
 } from '../../lib/formatters';
 import { PanelPasesPorCamada } from '../../components/PanelPasesPorCamada';
 import { Button, KpiCard } from '../../components/ui';
+import {
+  actualizarSearchParams,
+  construirUrlLista,
+  crearEstadoRetornoLista,
+} from '../../lib/navegacionLista';
 
 export const PasesPage: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const caps = useCapabilities();
   const activeUnitId = useActiveUnitStore((s) => s.activeUnitId);
+  const { cicloAnio, esHistorico } = useCicloActivo();
   const mostrarToast = useToastStore((s) => s.mostrarToast);
 
-  const cicloActual = useMemo(() => obtenerCicloAnioActual(), []);
-  const fechaCorteDefault = `${cicloActual}-06-30`;
+  const fechaCorteDefault = `${cicloAnio}-06-30`;
 
-  const [fechaReferencia, setFechaReferencia] = useState<string>(fechaCorteDefault);
+  const fechaReferencia = useMemo(() => {
+    const raw = searchParams.get('corte');
+    return raw && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : fechaCorteDefault;
+  }, [searchParams, fechaCorteDefault]);
+
+  const setFechaReferencia = useCallback(
+    (nueva: string) => {
+      const normalizada = /^\d{4}-\d{2}-\d{2}$/.test(nueva) ? nueva : fechaCorteDefault;
+      actualizarSearchParams(
+        setSearchParams,
+        { corte: normalizada === fechaCorteDefault ? null : normalizada },
+        { replace: true },
+      );
+    },
+    [fechaCorteDefault, setSearchParams],
+  );
   const [candidatos, setCandidatos] = useState<any[]>([]);
   const [solicitudes, setSolicitudes] = useState<any[]>([]);
   const solicitudesCount = solicitudes.length;
@@ -112,7 +133,7 @@ export const PasesPage: React.FC = () => {
           <div className="space-y-1.5 min-w-0">
             <div className="flex items-center gap-2.5 flex-wrap">
               <h1 className="text-xl sm:text-2xl font-extrabold text-ink tracking-tight">
-                Pases de rama y progresión
+                Pases de rama
               </h1>
               <span className="s-badge-brand px-3 py-0.5 rounded-full text-xs font-bold">
                 {unidadActivaNombre}
@@ -222,9 +243,14 @@ export const PasesPage: React.FC = () => {
           candidatos={candidatos}
           solicitudes={solicitudes}
           unidades={unidades}
+          esHistorico={esHistorico}
           onRecargar={cargarDatos}
           onToast={mostrarToast}
-          onAbrirMiembro={(id) => navigate(`/miembros/${id}?tab=pase`)}
+          onAbrirMiembro={(id) =>
+            navigate(`/miembros/${id}?tab=pase`, {
+              state: crearEstadoRetornoLista(construirUrlLista('/pases', searchParams), 'Pases'),
+            })
+          }
         />
       )}
     </div>

@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRight,
@@ -18,7 +18,6 @@ import {
   MapPin,
   Pencil,
   Plus,
-  Settings,
   Tent,
   Ticket,
   Trash2,
@@ -44,6 +43,7 @@ import {
   type TipoActividadCalendario,
 } from '../../services/calendario.service';
 import { useAuthStore } from '../../store/authStore';
+import { useCicloActivo } from '../../store/cicloStore';
 import { useOfflineStore } from '../../store/offlineStore';
 import { useToastStore } from '../../store/toastStore';
 import {
@@ -54,6 +54,12 @@ import {
 import { ModalActividadCalendario } from './ModalActividadCalendario';
 import { ModalConectarCalendario } from './ModalConectarCalendario';
 import { ModalConfigCalendario } from './ModalConfigCalendario';
+import {
+  actualizarSearchParams,
+  construirUrlLista,
+  crearEstadoRetornoLista,
+  parsearEnumParam,
+} from '../../lib/navegacionLista';
 
 type FiltroOrigen =
   | 'TODOS'
@@ -62,6 +68,16 @@ type FiltroOrigen =
   | 'EVENTO'
   | 'CUMPLEANOS'
   | 'VENCIMIENTO_CUOTA';
+
+const FILTROS_ORIGEN_VALIDOS: readonly FiltroOrigen[] = [
+  'TODOS',
+  'ACTIVIDAD',
+  'CAMPAMENTO',
+  'EVENTO',
+  'CUMPLEANOS',
+  'VENCIMIENTO_CUOTA',
+];
+const VISTAS_CALENDARIO_VALIDAS = ['mes', 'agenda'] as const;
 
 const DIAS_SEMANA = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'] as const;
 
@@ -220,17 +236,70 @@ export const CalendarioPage: React.FC = () => {
   const usuario = useAuthStore((s) => s.usuario);
   const caps = useCapabilities();
   const activeUnitId = useActiveUnitStore((s) => s.activeUnitId);
+  const { cicloAnio, esHistorico } = useCicloActivo();
   const isOnline = useOfflineStore((s) => s.isOnline);
   const mostrarToast = useToastStore((s) => s.mostrarToast);
   const queryClient = useQueryClient();
   const { pedir: pedirConfirmacion, dialogo: dialogoConfirmacion } = useConfirmar();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const hoyIso = obtenerHoyLocalISO();
-  const [anio, setAnio] = useState(() => Number(hoyIso.slice(0, 4)));
-  const [mesIdx, setMesIdx] = useState(() => Number(hoyIso.slice(5, 7)) - 1);
-  const [filtroOrigen, setFiltroOrigen] = useState<FiltroOrigen>('TODOS');
-  const [vista, setVista] = useState<'mes' | 'agenda'>(() =>
-    typeof window !== 'undefined' && window.innerWidth < 768 ? 'agenda' : 'mes',
+  const anioHoy = Number(hoyIso.slice(0, 4));
+  const mesIdxHoy = Number(hoyIso.slice(5, 7)) - 1;
+  const vistaDefault: 'mes' | 'agenda' =
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 'agenda' : 'mes';
+  const puedeEditarEnCiclo = caps.canEditCalendario && !esHistorico;
+
+  const { anio, mesIdx } = useMemo(() => {
+    const rawMes = searchParams.get('mes');
+    const match = rawMes ? /^(\d{4})-(\d{2})$/.exec(rawMes) : null;
+    if (match) {
+      const y = Number(match[1]);
+      const m = Number(match[2]);
+      if (y >= 2000 && y <= 2100 && m >= 1 && m <= 12) {
+        return { anio: y, mesIdx: m - 1 };
+      }
+    }
+    return { anio: esHistorico ? cicloAnio : anioHoy, mesIdx: mesIdxHoy };
+  }, [searchParams, anioHoy, mesIdxHoy, esHistorico, cicloAnio]);
+
+  // Al cambiar el ciclo operativo global, limpiar ?mes= para mostrar el año del ciclo elegido.
+  const prevCicloRef = useRef(cicloAnio);
+  useEffect(() => {
+    if (prevCicloRef.current !== cicloAnio) {
+      prevCicloRef.current = cicloAnio;
+      actualizarSearchParams(setSearchParams, { mes: null }, { replace: true });
+    }
+  }, [cicloAnio, setSearchParams]);
+
+  const filtroOrigen = useMemo<FiltroOrigen>(
+    () => parsearEnumParam(searchParams.get('origen'), FILTROS_ORIGEN_VALIDOS, 'TODOS'),
+    [searchParams],
+  );
+  const vista = useMemo<'mes' | 'agenda'>(
+    () => parsearEnumParam(searchParams.get('vista'), VISTAS_CALENDARIO_VALIDAS, vistaDefault),
+    [searchParams, vistaDefault],
+  );
+
+  const setFiltroOrigen = useCallback(
+    (nuevo: FiltroOrigen) => {
+      actualizarSearchParams(
+        setSearchParams,
+        { origen: nuevo === 'TODOS' ? null : nuevo },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+  const setVista = useCallback(
+    (nueva: 'mes' | 'agenda') => {
+      actualizarSearchParams(
+        setSearchParams,
+        { vista: nueva === vistaDefault ? null : nueva },
+        { replace: true },
+      );
+    },
+    [setSearchParams, vistaDefault],
   );
 
   const [itemSeleccionado, setItemSeleccionado] = useState<ItemCalendario | null>(null);
@@ -240,6 +309,16 @@ export const CalendarioPage: React.FC = () => {
   const [actividadAEditar, setActividadAEditar] = useState<ItemCalendario | null>(null);
   const [fechaPreseleccionada, setFechaPreseleccionada] = useState<string | null>(null);
   const [eliminandoId, setEliminandoId] = useState<number | null>(null);
+
+  // Abrir modal de nueva actividad si viene desde Ctrl+K (?nuevo=1)
+  useEffect(() => {
+    if (searchParams.get('nuevo') === '1' && puedeEditarEnCiclo) {
+      setActividadAEditar(null);
+      setFechaPreseleccionada(hoyIso);
+      setModalAbierto(true);
+      actualizarSearchParams(setSearchParams, { nuevo: null }, { replace: true });
+    }
+  }, [searchParams, setSearchParams, puedeEditarEnCiclo, hoyIso]);
 
   const rango = useMemo(() => rangoDelMes(anio, mesIdx), [anio, mesIdx]);
   const grillaMes = useMemo(() => construirGrillaMes(anio, mesIdx), [anio, mesIdx]);
@@ -314,13 +393,20 @@ export const CalendarioPage: React.FC = () => {
 
   const cambiarMes = (delta: number) => {
     const d = new Date(Date.UTC(anio, mesIdx + delta, 1));
-    setAnio(d.getUTCFullYear());
-    setMesIdx(d.getUTCMonth());
+    const nextAnio = d.getUTCFullYear();
+    const nextMesIdx = d.getUTCMonth();
+    const esMesHoy = nextAnio === anioHoy && nextMesIdx === mesIdxHoy;
+    actualizarSearchParams(
+      setSearchParams,
+      {
+        mes: esMesHoy ? null : `${nextAnio}-${String(nextMesIdx + 1).padStart(2, '0')}`,
+      },
+      { replace: true },
+    );
   };
 
   const irAHoy = () => {
-    setAnio(Number(hoyIso.slice(0, 4)));
-    setMesIdx(Number(hoyIso.slice(5, 7)) - 1);
+    actualizarSearchParams(setSearchParams, { mes: null }, { replace: true });
   };
 
   const abrirNuevaActividad = (fecha?: string) => {
@@ -395,17 +481,15 @@ export const CalendarioPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {caps.canCreateGlobalCalendario && (
-            <button
-              type="button"
-              onClick={() => setModalConfigAbierto(true)}
-              className="s-btn-sec min-h-[44px] px-3 rounded-xl text-[13px] sm:text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              title="Configurar alcance de cumpleaños en el calendario"
-            >
-              <Settings className="w-4 h-4 text-brand shrink-0" />
-              <span className="hidden sm:inline">Cumpleaños</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setModalConfigAbierto(true)}
+            className="s-btn-sec min-h-[44px] px-3 rounded-xl text-[13px] sm:text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            title="Elegir qué cumpleaños ver en tu calendario"
+          >
+            <Cake className="w-4 h-4 text-pink-600 dark:text-pink-400 shrink-0" />
+            <span>Cumpleaños</span>
+          </button>
 
           <button
             type="button"
@@ -417,7 +501,7 @@ export const CalendarioPage: React.FC = () => {
             <span>Conectar calendario</span>
           </button>
 
-          {caps.canEditCalendario && (
+          {puedeEditarEnCiclo && (
             <button
               type="button"
               onClick={() => abrirNuevaActividad()}
@@ -562,7 +646,7 @@ export const CalendarioPage: React.FC = () => {
                     >
                       {celda.dia}
                     </span>
-                    {celda.enMesActual && caps.canEditCalendario && (
+                    {celda.enMesActual && puedeEditarEnCiclo && (
                       <button
                         type="button"
                         onClick={() => abrirNuevaActividad(celda.iso)}
@@ -725,7 +809,7 @@ export const CalendarioPage: React.FC = () => {
           itemSeleccionado ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                {itemSeleccionado.puedeEditar && itemSeleccionado.origen === 'ACTIVIDAD' && (
+                {!esHistorico && itemSeleccionado.puedeEditar && itemSeleccionado.origen === 'ACTIVIDAD' && (
                   <>
                     <button
                       type="button"
@@ -767,6 +851,10 @@ export const CalendarioPage: React.FC = () => {
                 {itemSeleccionado.rutaInterna && (
                   <Link
                     to={itemSeleccionado.rutaInterna}
+                    state={crearEstadoRetornoLista(
+                      construirUrlLista('/calendario', searchParams),
+                      'Calendario',
+                    )}
                     onClick={() => setItemSeleccionado(null)}
                     className="s-btn-brand min-h-[42px] px-4 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-1.5"
                   >
@@ -842,13 +930,12 @@ export const CalendarioPage: React.FC = () => {
         tieneItemsMes={itemsFiltrados.length > 0}
       />
 
-      {/* Drawer de configuración global de visibilidad de cumpleaños */}
-      {caps.canCreateGlobalCalendario && (
-        <ModalConfigCalendario
-          abierto={modalConfigAbierto}
-          onCerrar={() => setModalConfigAbierto(false)}
-        />
-      )}
+      {/* Drawer de preferencia personal de cumpleaños (y reglas globales para Jefatura) */}
+      <ModalConfigCalendario
+        abierto={modalConfigAbierto}
+        onCerrar={() => setModalConfigAbierto(false)}
+        puedeConfigurarGrupo={caps.canCreateGlobalCalendario}
+      />
     </div>
   );
 };

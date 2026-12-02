@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
@@ -47,6 +47,7 @@ import {
 } from '../../services/pdfGenerator';
 import { DynamicFormRenderer, type EsquemaCampos } from '../../components/DynamicFormRenderer';
 import { Button } from '../../components/ui';
+import { resolverRetornoLista } from '../../lib/navegacionLista';
 
 const PdfViewerModal = lazy(() =>
   import('../../components/PdfViewerModal').then((m) => ({ default: m.PdfViewerModal })),
@@ -63,6 +64,7 @@ const ESTADO_BADGE: Record<string, { label: string; cls: string }> = {
 };
 
 export const CompletarLegajoPage: React.FC = () => {
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const caps = useCapabilities();
   const usuarioSesion = useAuthStore((s) => s.usuario);
@@ -536,7 +538,16 @@ export const CompletarLegajoPage: React.FC = () => {
   const nombreVisible = precarga?.usuario?.nombre || usuarioSesion?.nombre || '';
   const apellidoVisible = precarga?.usuario?.apellido || usuarioSesion?.apellido || '';
   const dniVisible = precarga?.usuario?.dni || usuarioSesion?.dni || '';
-  const rutaVolver = esOtroMiembro ? '/legajos' : '/mi-espacio';
+  const retorno = useMemo(
+    () =>
+      resolverRetornoLista(
+        location.state,
+        esOtroMiembro ? '/legajos' : '/mi-espacio',
+        esOtroMiembro ? 'Legajos' : 'Mi espacio',
+      ),
+    [location.state, esOtroMiembro],
+  );
+  const rutaVolver = retorno.to;
 
   return (
     <div className="max-w-4xl mx-auto space-y-4 s-anim-view">
@@ -562,7 +573,7 @@ export const CompletarLegajoPage: React.FC = () => {
             className="s-btn-sec min-h-[40px] px-3.5 py-2 rounded-xl text-[13px] font-bold inline-flex items-center gap-1.5"
           >
             <ArrowLeft className="w-4 h-4 shrink-0" />
-            <span>{esOtroMiembro ? 'Volver a legajos' : 'Volver a mi espacio'}</span>
+            <span>Volver a {retorno.label.toLowerCase()}</span>
           </Link>
 
           <div className="flex items-center gap-2 flex-wrap">
@@ -655,11 +666,14 @@ export const CompletarLegajoPage: React.FC = () => {
                     onClick={async () => {
                       if (p.id === plantillaSeleccionada?.id) return;
                       if (!(await confirmarDescartarCambios())) return;
-                      setSearchParams((prev) => {
-                        const next = new URLSearchParams(prev);
-                        next.set('plantillaId', String(p.id));
-                        return next;
-                      });
+                      setSearchParams(
+                        (prev) => {
+                          const next = new URLSearchParams(prev);
+                          next.set('plantillaId', String(p.id));
+                          return next;
+                        },
+                        { replace: true, state: location.state },
+                      );
                     }}
                     className={`min-h-[42px] px-3.5 py-2 rounded-xl border text-left transition cursor-pointer flex items-center gap-2 ${
                       activa

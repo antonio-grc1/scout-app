@@ -4,22 +4,67 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { EstadoProgresoMiembro, TipoUnidad } from '@prisma/client';
-import { resolverAlcance } from '../common/scope/alcance.util.js';
+import { EstadoMetaRover, EstadoProgresoMiembro, TipoUnidad } from '@prisma/client';
+import {
+  assertUnidadEnAlcance,
+  resolverAlcance,
+  tipoMiembroEfectivo,
+} from '../common/scope/alcance.util.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import { hoyUtc, validarFechaCalendarioIso } from '../common/utils/fechas.util.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { esCartaValida, esDesafioValido } from './cartas-exploracion.catalogo.js';
+import {
+  esCartaValida,
+  esDesafioValido,
+  type MazoCartas,
+} from './cartas-exploracion.catalogo.js';
 import type {
+  ActualizarAccionPropiaCartaDto,
   ActualizarCartaMiembroDto,
   ActualizarDesafioCartaDto,
+  ActualizarExperienciaRamaDto,
+  ActualizarInsigniaMiembroDto,
+  ActualizarMetaPlanPersonalDto,
+  ActualizarPlanPersonalRoverDto,
   ActualizarProgresoMiembroDto,
+  CrearAccionPropiaCartaDto,
   CrearEtapaProgresionDto,
+  CrearExperienciaRamaDto,
   CrearHitoProgresionDto,
+  CrearInsigniaMiembroDto,
+  CrearMetaPlanPersonalDto,
   EditarEtapaProgresionDto,
   EditarHitoProgresionDto,
   ListarCatalogoProgresionQueryDto,
+  ListarExperienciasQueryDto,
+  PanelProgresionQueryDto,
 } from './progresion.dto.js';
+
+function mazoDeRamaNombre(ramaNombre: string): MazoCartas | null {
+  const n = ramaNombre.toLowerCase();
+  if (n.includes('lobat') || n.includes('manada')) return 'LOBATOS';
+  if (n.includes('scout')) return 'SCOUT';
+  if (n.includes('caminant')) return 'CAMINANTES';
+  return null;
+}
+
+function ramaExperienciaDeNombre(ramaNombre: string): 'CAMINANTES' | 'ROVERS' | null {
+  const n = ramaNombre.toLowerCase();
+  if (n.includes('caminant')) return 'CAMINANTES';
+  if (n.includes('rover')) return 'ROVERS';
+  return null;
+}
+
+function parsearFechaOpcional(valor: string | null | undefined): Date | null | undefined {
+  if (valor === undefined) return undefined;
+  if (valor === null || valor.trim() === '') return null;
+  const { anio, mes, dia } = validarFechaCalendarioIso(valor);
+  return new Date(Date.UTC(anio, mes - 1, dia));
+}
+
+function fmtFecha(fecha: Date | null | undefined): string | null {
+  return fecha ? fecha.toISOString().slice(0, 10) : null;
+}
 
 @Injectable()
 export class ProgresionService {
@@ -49,6 +94,290 @@ export class ProgresionService {
       if (unidadesMiembro.some((id) => alcance.unidadIds.includes(id))) return;
     }
     throw new ForbiddenException('Este miembro está fuera de tu alcance');
+  }
+
+  // ---------------- Panel de Rama para Educadores ----------------
+
+  async obtenerPanelRama(actor: AuthUser, alcance: AlcanceAcceso, q: PanelProgresionQueryDto) {
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('El panel de progresión por rama es solo para educadores');
+    }
+    if (q.unidadId !== undefined) {
+      assertUnidadEnAlcance(alcance, q.unidadId);
+    }
+
+    const unidadesDb = await this.prisma.unidadOrganizativa.findMany({
+      where: {
+        tipo: TipoUnidad.SECCION_RAMA,
+        activa: true,
+        ramaId: { not: null },
+        ...(alcance.tipo === 'UNIDAD' ? { id: { in: alcance.unidadIds } } : {}),
+      },
+      orderBy: [{ rama: { ordenProgresion: 'asc' } }, { nombre: 'asc' }],
+      select: {
+        id: true,
+        nombre: true,
+        ramaId: true,
+        rama: { select: { id: true, nombre: true, ordenProgresion: true } },
+      },
+    });
+
+    const unidades = unidadesDb
+      .filter((u) => u.rama !== null)
+      .map((u) => ({
+        id: u.id,
+        nombre: u.nombre,
+        ramaId: u.rama!.id,
+        ramaNombre: u.rama!.nombre,
+      }));
+
+    const targetUnitIds = q.unidadId
+      ? unidades.filter((u) => u.id === q.unidadId).map((u) => u.id)
+      : unidades.map((u) => u.id);
+
+    const alcanceEdicion = resolverAlcance(actor, 'progresion.editar');
+    const puedeEditarCatalogo = Boolean(alcanceEdicion && alcanceEdicion.tipo !== 'PROPIO');
+
+    if (targetUnitIds.length === 0) {
+      return { unidades, miembros: [], puedeEditarCatalogo };
+    }
+
+    const asignaciones = await this.prisma.asignacionMiembro.findMany({
+      where: {
+        activo: true,
+        unidadId: { in: targetUnitIds },
+        usuario: { activo: true },
+      },
+      select: {
+        unidadId: true,
+        usuario: {
+          select: { id: true, nombre: true, apellido: true, dni: true, tipoMiembro: true },
+        },
+        rol: { select: { tipoMiembro: true, alcancePorDefecto: true } },
+      },
+    });
+
+    const unidadPorId = new Map(unidades.map((u) => [u.id, u]));
+    // Si una persona tiene rol educador en la sección, no la listamos como protagonista
+    const educadoresEnSeccion = new Set<number>();
+    for (const a of asignaciones) {
+      if (tipoMiembroEfectivo(a.rol, a.usuario) === 'EDUCADOR') {
+        educadoresEnSeccion.add(a.usuario.id);
+      }
+    }
+
+    const miembrosMap = new Map<
+      number,
+      {
+        usuarioId: number;
+        nombre: string;
+        apellido: string;
+        dni: string;
+        unidadId: number;
+        unidadNombre: string;
+        ramaId: number;
+        ramaNombre: string;
+      }
+    >();
+
+    for (const a of asignaciones) {
+      if (educadoresEnSeccion.has(a.usuario.id)) continue;
+      if (miembrosMap.has(a.usuario.id)) continue;
+      const u = unidadPorId.get(a.unidadId);
+      if (!u) continue;
+      miembrosMap.set(a.usuario.id, {
+        usuarioId: a.usuario.id,
+        nombre: a.usuario.nombre,
+        apellido: a.usuario.apellido,
+        dni: a.usuario.dni,
+        unidadId: u.id,
+        unidadNombre: u.nombre,
+        ramaId: u.ramaId,
+        ramaNombre: u.ramaNombre,
+      });
+    }
+
+    const miembrosBase = [...miembrosMap.values()].sort(
+      (a, b) =>
+        a.apellido.localeCompare(b.apellido, 'es') || a.nombre.localeCompare(b.nombre, 'es'),
+    );
+
+    if (miembrosBase.length === 0) {
+      return { unidades, miembros: [], puedeEditarCatalogo };
+    }
+
+    const usuarioIds = miembrosBase.map((m) => m.usuarioId);
+    const ramaIds = [...new Set(miembrosBase.map((m) => m.ramaId))];
+
+    const [
+      hitosActivos,
+      progresosLogrados,
+      cartasElegidasDb,
+      desafiosCumplidosDb,
+      accionesPropiasDb,
+      planesRoverDb,
+      metasRoverDb,
+      experienciasDb,
+      insigniasDb,
+    ] = await Promise.all([
+      this.prisma.hitoProgresion.findMany({
+        where: { activo: true, etapa: { activa: true, ramaId: { in: ramaIds } } },
+        select: { id: true, etapa: { select: { ramaId: true } } },
+      }),
+      this.prisma.progresoMiembro.findMany({
+        where: { usuarioId: { in: usuarioIds }, estado: EstadoProgresoMiembro.LOGRADO },
+        select: { usuarioId: true, hito: { select: { etapa: { select: { ramaId: true } } } } },
+      }),
+      this.prisma.cartaExploracionMiembro.findMany({
+        where: { usuarioId: { in: usuarioIds }, elegida: true },
+        select: { usuarioId: true, mazo: true },
+      }),
+      this.prisma.progresoDesafioCarta.findMany({
+        where: { usuarioId: { in: usuarioIds }, cumplidoPorMiembro: true },
+        select: { usuarioId: true, mazo: true, validadoPorId: true },
+      }),
+      this.prisma.accionPropiaCarta.findMany({
+        where: { usuarioId: { in: usuarioIds }, cumplidoPorMiembro: true },
+        select: { usuarioId: true, mazo: true, validadoPorId: true },
+      }),
+      this.prisma.planPersonalRover.findMany({
+        where: { usuarioId: { in: usuarioIds } },
+        select: { usuarioId: true, etapaActual: true },
+      }),
+      this.prisma.metaPlanPersonal.findMany({
+        where: { usuarioId: { in: usuarioIds } },
+        select: { usuarioId: true, estado: true, validadoPorId: true },
+      }),
+      this.prisma.experienciaRamaMiembro.findMany({
+        where: { usuarioId: { in: usuarioIds } },
+        select: {
+          usuarioId: true,
+          ramaCodigo: true,
+          tipo: true,
+          campoAccion: true,
+          validadoPorId: true,
+        },
+      }),
+      this.prisma.insigniaMiembro.findMany({
+        where: { usuarioId: { in: usuarioIds } },
+        select: { usuarioId: true },
+      }),
+    ]);
+
+    const hitosPorRama = new Map<number, number>();
+    for (const h of hitosActivos) {
+      hitosPorRama.set(h.etapa.ramaId, (hitosPorRama.get(h.etapa.ramaId) ?? 0) + 1);
+    }
+
+    const logradosPorUsuarioRama = new Map<string, number>();
+    for (const p of progresosLogrados) {
+      const k = `${p.usuarioId}:${p.hito.etapa.ramaId}`;
+      logradosPorUsuarioRama.set(k, (logradosPorUsuarioRama.get(k) ?? 0) + 1);
+    }
+
+    const elegidasPorUsuarioMazo = new Map<string, number>();
+    for (const c of cartasElegidasDb) {
+      const k = `${c.usuarioId}:${c.mazo}`;
+      elegidasPorUsuarioMazo.set(k, (elegidasPorUsuarioMazo.get(k) ?? 0) + 1);
+    }
+
+    const desafiosPorUsuarioMazo = new Map<
+      string,
+      { cumplidos: number; validados: number; pendientes: number }
+    >();
+    const sumarDesafio = (usuarioId: number, mazo: string, validado: boolean) => {
+      const k = `${usuarioId}:${mazo}`;
+      const acc = desafiosPorUsuarioMazo.get(k) ?? { cumplidos: 0, validados: 0, pendientes: 0 };
+      acc.cumplidos++;
+      if (validado) acc.validados++;
+      else acc.pendientes++;
+      desafiosPorUsuarioMazo.set(k, acc);
+    };
+    for (const d of desafiosCumplidosDb) {
+      sumarDesafio(d.usuarioId, d.mazo, Boolean(d.validadoPorId));
+    }
+    for (const a of accionesPropiasDb) {
+      sumarDesafio(a.usuarioId, a.mazo, Boolean(a.validadoPorId));
+    }
+
+    const etapaRoverPorUsuario = new Map(planesRoverDb.map((p) => [p.usuarioId, p.etapaActual]));
+    const metasPorUsuario = new Map<number, { total: number; logradas: number; sinAcompanar: number }>();
+    for (const m of metasRoverDb) {
+      const acc = metasPorUsuario.get(m.usuarioId) ?? { total: 0, logradas: 0, sinAcompanar: 0 };
+      acc.total++;
+      if (m.estado === EstadoMetaRover.LOGRADA) {
+        acc.logradas++;
+        if (!m.validadoPorId) acc.sinAcompanar++;
+      }
+      metasPorUsuario.set(m.usuarioId, acc);
+    }
+
+    const camposPorUsuarioRama = new Map<string, Set<string>>();
+    const expPendientesPorUsuarioRama = new Map<string, number>();
+    for (const e of experienciasDb) {
+      const k = `${e.usuarioId}:${e.ramaCodigo}`;
+      if (e.tipo === 'PROYECTO' && e.campoAccion) {
+        const set = camposPorUsuarioRama.get(k) ?? new Set<string>();
+        set.add(e.campoAccion);
+        camposPorUsuarioRama.set(k, set);
+      }
+      if (!e.validadoPorId) {
+        expPendientesPorUsuarioRama.set(k, (expPendientesPorUsuarioRama.get(k) ?? 0) + 1);
+      }
+    }
+
+    const insigniasPorUsuario = new Map<number, number>();
+    for (const i of insigniasDb) {
+      insigniasPorUsuario.set(i.usuarioId, (insigniasPorUsuario.get(i.usuarioId) ?? 0) + 1);
+    }
+
+    const miembros = miembrosBase.map((m) => {
+      const hitosTotal = hitosPorRama.get(m.ramaId) ?? 0;
+      const hitosLogrados = logradosPorUsuarioRama.get(`${m.usuarioId}:${m.ramaId}`) ?? 0;
+      const porcentajeHitos = hitosTotal > 0 ? Math.round((hitosLogrados / hitosTotal) * 100) : 0;
+
+      const mazo = mazoDeRamaNombre(m.ramaNombre);
+      const ramaExp = ramaExperienciaDeNombre(m.ramaNombre);
+      const cartasElegidas = mazo ? (elegidasPorUsuarioMazo.get(`${m.usuarioId}:${mazo}`) ?? 0) : 0;
+      const des = mazo
+        ? (desafiosPorUsuarioMazo.get(`${m.usuarioId}:${mazo}`) ?? {
+            cumplidos: 0,
+            validados: 0,
+            pendientes: 0,
+          })
+        : { cumplidos: 0, validados: 0, pendientes: 0 };
+
+      const metas = metasPorUsuario.get(m.usuarioId) ?? { total: 0, logradas: 0, sinAcompanar: 0 };
+      const camposCubiertos = ramaExp
+        ? (camposPorUsuarioRama.get(`${m.usuarioId}:${ramaExp}`)?.size ?? 0)
+        : 0;
+      const expPendientes = ramaExp
+        ? (expPendientesPorUsuarioRama.get(`${m.usuarioId}:${ramaExp}`) ?? 0)
+        : 0;
+
+      const pendientesValidar =
+        des.pendientes +
+        expPendientes +
+        (ramaExp === 'ROVERS' ? metas.sinAcompanar : 0);
+
+      return {
+        ...m,
+        hitosTotal,
+        hitosLogrados,
+        porcentajeHitos,
+        cartasElegidas,
+        desafiosCumplidos: des.cumplidos,
+        desafiosValidados: des.validados,
+        pendientesValidar,
+        etapaRoverActual: ramaExp === 'ROVERS' ? (etapaRoverPorUsuario.get(m.usuarioId) ?? 'AMBIENTACION') : null,
+        metasRoverTotal: ramaExp === 'ROVERS' ? metas.total : 0,
+        metasRoverLogradas: ramaExp === 'ROVERS' ? metas.logradas : 0,
+        camposCubiertos,
+        insigniasTotal: insigniasPorUsuario.get(m.usuarioId) ?? 0,
+      };
+    });
+
+    return { unidades, miembros, puedeEditarCatalogo };
   }
 
   // ---------------- Catálogo de Etapas e Hitos ----------------
@@ -215,7 +544,7 @@ export class ProgresionService {
     return { id, eliminado: true };
   }
 
-  // ---------------- Progresión por Miembro ----------------
+  // ---------------- Progresión por Miembro (Etapas e Hitos) ----------------
 
   async obtenerProgresoMiembro(actor: AuthUser, alcance: AlcanceAcceso, usuarioId: number) {
     const miembro = await this.prisma.usuario.findUnique({
@@ -326,7 +655,7 @@ export class ProgresionService {
                 descripcion: h.descripcion,
                 orden: h.orden,
                 estado: (reg?.estado ?? 'PENDIENTE') as 'PENDIENTE' | 'EN_PROGRESO' | 'LOGRADO',
-                fechaLogro: reg?.fechaLogro ? reg.fechaLogro.toISOString().slice(0, 10) : null,
+                fechaLogro: fmtFecha(reg?.fechaLogro),
                 observaciones: reg?.observaciones ?? null,
                 validadoPor: reg?.validadoPor ?? null,
               };
@@ -436,12 +765,7 @@ export class ProgresionService {
 
     let fechaLogro: Date | null = null;
     if (dto.estado === EstadoProgresoMiembro.LOGRADO) {
-      if (dto.fechaLogro) {
-        const { anio, mes, dia } = validarFechaCalendarioIso(dto.fechaLogro);
-        fechaLogro = new Date(Date.UTC(anio, mes - 1, dia));
-      } else {
-        fechaLogro = hoyUtc();
-      }
+      fechaLogro = dto.fechaLogro ? (parsearFechaOpcional(dto.fechaLogro) ?? hoyUtc()) : hoyUtc();
     }
 
     const guardado = await this.prisma.progresoMiembro.upsert({
@@ -469,13 +793,13 @@ export class ProgresionService {
 
     return {
       ...guardado,
-      fechaLogro: guardado.fechaLogro ? guardado.fechaLogro.toISOString().slice(0, 10) : null,
+      fechaLogro: fmtFecha(guardado.fechaLogro),
     };
   }
 
-  // ---------------- Cartas de Exploración (Rama Scout) ----------------
+  // ---------------- Contexto compartido de permisos sobre un miembro ----------------
 
-  private async resolverContextoCartasMiembro(
+  private async resolverContextoMiembro(
     actor: AuthUser,
     alcanceVer: AlcanceAcceso,
     usuarioId: number,
@@ -512,25 +836,40 @@ export class ProgresionService {
     };
   }
 
-  async obtenerCartasMiembro(actor: AuthUser, alcance: AlcanceAcceso, usuarioId: number) {
-    const ctx = await this.resolverContextoCartasMiembro(actor, alcance, usuarioId);
+  // ---------------- Mazos interactivos (Lobatos Rastros · Scout Cartas · Caminantes Fichas) ----------------
 
-    const [cartasDb, desafiosDb] = await Promise.all([
+  async obtenerCartasMiembro(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    usuarioId: number,
+    mazo: MazoCartas = 'SCOUT',
+  ) {
+    const ctx = await this.resolverContextoMiembro(actor, alcance, usuarioId);
+
+    const [cartasDb, desafiosDb, accionesPropiasDb] = await Promise.all([
       this.prisma.cartaExploracionMiembro.findMany({
-        where: { usuarioId },
+        where: { usuarioId, mazo },
         orderBy: { cartaNumero: 'asc' },
       }),
       this.prisma.progresoDesafioCarta.findMany({
-        where: { usuarioId },
+        where: { usuarioId, mazo },
         include: {
           validadoPor: { select: { id: true, nombre: true, apellido: true } },
         },
         orderBy: [{ cartaNumero: 'asc' }, { desafioCodigo: 'asc' }],
       }),
+      this.prisma.accionPropiaCarta.findMany({
+        where: { usuarioId, mazo },
+        include: {
+          validadoPor: { select: { id: true, nombre: true, apellido: true } },
+        },
+        orderBy: [{ cartaNumero: 'asc' }, { id: 'asc' }],
+      }),
     ]);
 
     return {
       usuarioId,
+      mazo,
       esPropio: ctx.esPropio,
       puedeEditar: ctx.puedeEditar,
       puedeValidar: ctx.puedeValidar,
@@ -544,9 +883,18 @@ export class ProgresionService {
         cartaNumero: d.cartaNumero,
         desafioCodigo: d.desafioCodigo,
         cumplidoPorMiembro: d.cumplidoPorMiembro,
-        fechaCumplido: d.fechaCumplido ? d.fechaCumplido.toISOString().slice(0, 10) : null,
+        fechaCumplido: fmtFecha(d.fechaCumplido),
         validadoPor: d.validadoPor,
-        fechaValidacion: d.fechaValidacion ? d.fechaValidacion.toISOString().slice(0, 10) : null,
+        fechaValidacion: fmtFecha(d.fechaValidacion),
+      })),
+      accionesPropias: accionesPropiasDb.map((a) => ({
+        id: a.id,
+        cartaNumero: a.cartaNumero,
+        texto: a.texto,
+        cumplidoPorMiembro: a.cumplidoPorMiembro,
+        fechaCumplido: fmtFecha(a.fechaCumplido),
+        validadoPor: a.validadoPor,
+        fechaValidacion: fmtFecha(a.fechaValidacion),
       })),
     };
   }
@@ -557,18 +905,19 @@ export class ProgresionService {
     usuarioId: number,
     cartaNumero: number,
     dto: ActualizarCartaMiembroDto,
+    mazo: MazoCartas = 'SCOUT',
   ) {
-    if (!esCartaValida(cartaNumero)) {
-      throw new BadRequestException('Número de carta de exploración inválido');
+    if (!esCartaValida(cartaNumero, mazo)) {
+      throw new BadRequestException('Número de carta inválido para esta rama');
     }
 
-    const ctx = await this.resolverContextoCartasMiembro(actor, alcance, usuarioId);
+    const ctx = await this.resolverContextoMiembro(actor, alcance, usuarioId);
     if (!ctx.puedeEditar) {
       throw new ForbiddenException('No tenés permiso para modificar las cartas de este miembro');
     }
 
     const existente = await this.prisma.cartaExploracionMiembro.findUnique({
-      where: { usuarioId_cartaNumero: { usuarioId, cartaNumero } },
+      where: { usuarioId_mazo_cartaNumero: { usuarioId, mazo, cartaNumero } },
     });
 
     const nuevaElegida = dto.elegida !== undefined ? dto.elegida : (existente?.elegida ?? false);
@@ -577,7 +926,7 @@ export class ProgresionService {
 
     if (!nuevaElegida && nuevasNotas === null) {
       await this.prisma.cartaExploracionMiembro.deleteMany({
-        where: { usuarioId, cartaNumero },
+        where: { usuarioId, mazo, cartaNumero },
       });
       return {
         cartaNumero,
@@ -588,9 +937,10 @@ export class ProgresionService {
     }
 
     const guardada = await this.prisma.cartaExploracionMiembro.upsert({
-      where: { usuarioId_cartaNumero: { usuarioId, cartaNumero } },
+      where: { usuarioId_mazo_cartaNumero: { usuarioId, mazo, cartaNumero } },
       create: {
         usuarioId,
+        mazo,
         cartaNumero,
         elegida: nuevaElegida,
         notas: nuevasNotas,
@@ -616,12 +966,13 @@ export class ProgresionService {
     cartaNumero: number,
     desafioCodigo: string,
     dto: ActualizarDesafioCartaDto,
+    mazo: MazoCartas = 'SCOUT',
   ) {
-    if (!esCartaValida(cartaNumero) || !esDesafioValido(cartaNumero, desafioCodigo)) {
-      throw new BadRequestException('Desafío de carta de exploración inválido');
+    if (!esCartaValida(cartaNumero, mazo) || !esDesafioValido(cartaNumero, desafioCodigo, mazo)) {
+      throw new BadRequestException('Desafío inválido para esta rama');
     }
 
-    const ctx = await this.resolverContextoCartasMiembro(actor, alcance, usuarioId);
+    const ctx = await this.resolverContextoMiembro(actor, alcance, usuarioId);
     if (!ctx.puedeEditar) {
       throw new ForbiddenException('No tenés permiso para actualizar desafíos de este miembro');
     }
@@ -630,7 +981,7 @@ export class ProgresionService {
     }
 
     const existente = await this.prisma.progresoDesafioCarta.findUnique({
-      where: { usuarioId_desafioCodigo: { usuarioId, desafioCodigo } },
+      where: { usuarioId_mazo_desafioCodigo: { usuarioId, mazo, desafioCodigo } },
     });
 
     if (
@@ -660,7 +1011,7 @@ export class ProgresionService {
 
     if (!nuevoCumplido && !nuevoValidado) {
       await this.prisma.progresoDesafioCarta.deleteMany({
-        where: { usuarioId, desafioCodigo },
+        where: { usuarioId, mazo, desafioCodigo },
       });
       return {
         cartaNumero,
@@ -682,9 +1033,10 @@ export class ProgresionService {
     const fechaValidacion = nuevoValidado ? (existente?.fechaValidacion ?? hoy) : null;
 
     const guardado = await this.prisma.progresoDesafioCarta.upsert({
-      where: { usuarioId_desafioCodigo: { usuarioId, desafioCodigo } },
+      where: { usuarioId_mazo_desafioCodigo: { usuarioId, mazo, desafioCodigo } },
       create: {
         usuarioId,
+        mazo,
         cartaNumero,
         desafioCodigo,
         cumplidoPorMiembro: nuevoCumplido,
@@ -707,11 +1059,749 @@ export class ProgresionService {
       cartaNumero: guardado.cartaNumero,
       desafioCodigo: guardado.desafioCodigo,
       cumplidoPorMiembro: guardado.cumplidoPorMiembro,
-      fechaCumplido: guardado.fechaCumplido ? guardado.fechaCumplido.toISOString().slice(0, 10) : null,
+      fechaCumplido: fmtFecha(guardado.fechaCumplido),
       validadoPor: guardado.validadoPor,
-      fechaValidacion: guardado.fechaValidacion
-        ? guardado.fechaValidacion.toISOString().slice(0, 10)
-        : null,
+      fechaValidacion: fmtFecha(guardado.fechaValidacion),
     };
+  }
+
+  // ---------------- Acciones propias por carta (Caminantes / Lobatos) ----------------
+
+  async crearAccionPropiaCarta(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    usuarioId: number,
+    cartaNumero: number,
+    dto: CrearAccionPropiaCartaDto,
+    mazo: MazoCartas = 'CAMINANTES',
+  ) {
+    if (!esCartaValida(cartaNumero, mazo)) {
+      throw new BadRequestException('Número de ficha/carta inválido para esta rama');
+    }
+    const ctx = await this.resolverContextoMiembro(actor, alcance, usuarioId);
+    if (!ctx.puedeEditar) {
+      throw new ForbiddenException('No tenés permiso para proponer acciones en este perfil');
+    }
+
+    const creada = await this.prisma.accionPropiaCarta.create({
+      data: {
+        usuarioId,
+        mazo,
+        cartaNumero,
+        texto: dto.texto.trim(),
+      },
+      include: {
+        validadoPor: { select: { id: true, nombre: true, apellido: true } },
+      },
+    });
+
+    return {
+      id: creada.id,
+      cartaNumero: creada.cartaNumero,
+      texto: creada.texto,
+      cumplidoPorMiembro: creada.cumplidoPorMiembro,
+      fechaCumplido: fmtFecha(creada.fechaCumplido),
+      validadoPor: creada.validadoPor,
+      fechaValidacion: fmtFecha(creada.fechaValidacion),
+    };
+  }
+
+  async actualizarAccionPropiaCarta(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    usuarioId: number,
+    accionId: number,
+    dto: ActualizarAccionPropiaCartaDto,
+  ) {
+    const ctx = await this.resolverContextoMiembro(actor, alcance, usuarioId);
+    if (!ctx.puedeEditar) {
+      throw new ForbiddenException('No tenés permiso para actualizar acciones de este miembro');
+    }
+    if (dto.validado !== undefined && !ctx.puedeValidar) {
+      throw new ForbiddenException('Solo los educadores pueden validar acciones propuestas');
+    }
+
+    const existente = await this.prisma.accionPropiaCarta.findUnique({ where: { id: accionId } });
+    if (!existente || existente.usuarioId !== usuarioId) {
+      throw new NotFoundException('Acción propuesta no encontrada');
+    }
+
+    if (
+      !ctx.puedeValidar &&
+      existente.validadoPorId !== null &&
+      (dto.cumplido === false || dto.texto !== undefined)
+    ) {
+      throw new ForbiddenException(
+        'Esta acción ya fue validada por un educador y no puede modificarse',
+      );
+    }
+
+    const nuevoCumplido =
+      dto.validado === true
+        ? true
+        : dto.cumplido !== undefined
+          ? dto.cumplido
+          : existente.cumplidoPorMiembro;
+
+    const nuevoValidado =
+      dto.validado !== undefined
+        ? dto.validado
+        : dto.cumplido === false
+          ? false
+          : Boolean(existente.validadoPorId);
+
+    const hoy = hoyUtc();
+    const guardada = await this.prisma.accionPropiaCarta.update({
+      where: { id: accionId },
+      data: {
+        ...(dto.texto !== undefined ? { texto: dto.texto.trim() } : {}),
+        cumplidoPorMiembro: nuevoCumplido,
+        fechaCumplido: nuevoCumplido ? (existente.fechaCumplido ?? hoy) : null,
+        validadoPorId: nuevoValidado
+          ? dto.validado === true
+            ? actor.sub
+            : (existente.validadoPorId ?? actor.sub)
+          : null,
+        fechaValidacion: nuevoValidado ? (existente.fechaValidacion ?? hoy) : null,
+      },
+      include: {
+        validadoPor: { select: { id: true, nombre: true, apellido: true } },
+      },
+    });
+
+    return {
+      id: guardada.id,
+      cartaNumero: guardada.cartaNumero,
+      texto: guardada.texto,
+      cumplidoPorMiembro: guardada.cumplidoPorMiembro,
+      fechaCumplido: fmtFecha(guardada.fechaCumplido),
+      validadoPor: guardada.validadoPor,
+      fechaValidacion: fmtFecha(guardada.fechaValidacion),
+    };
+  }
+
+  async eliminarAccionPropiaCarta(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    usuarioId: number,
+    accionId: number,
+  ) {
+    const ctx = await this.resolverContextoMiembro(actor, alcance, usuarioId);
+    if (!ctx.puedeEditar) {
+      throw new ForbiddenException('No tenés permiso para eliminar acciones de este miembro');
+    }
+
+    const existente = await this.prisma.accionPropiaCarta.findUnique({ where: { id: accionId } });
+    if (!existente || existente.usuarioId !== usuarioId) {
+      throw new NotFoundException('Acción propuesta no encontrada');
+    }
+
+    if (!ctx.puedeValidar && existente.validadoPorId !== null) {
+      throw new ForbiddenException(
+        'Esta acción ya fue validada por un educador y no puede eliminarse',
+      );
+    }
+
+    await this.prisma.accionPropiaCarta.delete({ where: { id: accionId } });
+    return { id: accionId, eliminada: true };
+  }
+
+  // ---------------- Plan Personal Rover y Metas por Ruta ----------------
+
+  async obtenerPlanRover(actor: AuthUser, alcance: AlcanceAcceso, usuarioId: number) {
+    const ctx = await this.resolverContextoMiembro(actor, alcance, usuarioId);
+
+    const [planDb, metasDb] = await Promise.all([
+      this.prisma.planPersonalRover.findUnique({ where: { usuarioId } }),
+      this.prisma.metaPlanPersonal.findMany({
+        where: { usuarioId },
+        include: {
+          validadoPor: { select: { id: true, nombre: true, apellido: true } },
+        },
+        orderBy: [{ estado: 'asc' }, { id: 'desc' }],
+      }),
+    ]);
+
+    return {
+      usuarioId,
+      esPropio: ctx.esPropio,
+      puedeEditar: ctx.puedeEditar,
+      puedeValidar: ctx.puedeValidar,
+      plan: planDb
+        ? {
+            visionFuturo: planDb.visionFuturo,
+            etapaActual: planDb.etapaActual,
+            fechaCompromisoRover: fmtFecha(planDb.fechaCompromisoRover),
+            fechaReflexionRuta: fmtFecha(planDb.fechaReflexionRuta),
+            fechaPartida: fmtFecha(planDb.fechaPartida),
+            notasReflexion: planDb.notasReflexion,
+            updatedAt: planDb.updatedAt.toISOString(),
+          }
+        : {
+            visionFuturo: null,
+            etapaActual: 'AMBIENTACION',
+            fechaCompromisoRover: null,
+            fechaReflexionRuta: null,
+            fechaPartida: null,
+            notasReflexion: null,
+            updatedAt: null,
+          },
+      metas: metasDb.map((m) => ({
+        id: m.id,
+        ruta: m.ruta,
+        competenciaCodigo: m.competenciaCodigo,
+        titulo: m.titulo,
+        acciones: m.acciones,
+        plazo: m.plazo,
+        recursos: m.recursos,
+        estado: m.estado,
+        autoevaluacion: m.autoevaluacion,
+        devolucionEducador: m.devolucionEducador,
+        fechaLogro: fmtFecha(m.fechaLogro),
+        validadoPor: m.validadoPor,
+        updatedAt: m.updatedAt.toISOString(),
+      })),
+    };
+  }
+
+  async actualizarPlanRover(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    usuarioId: number,
+    dto: ActualizarPlanPersonalRoverDto,
+  ) {
+    const ctx = await this.resolverContextoMiembro(actor, alcance, usuarioId);
+    if (!ctx.puedeEditar) {
+      throw new ForbiddenException('No tenés permiso para editar el Plan Personal de este miembro');
+    }
+
+    const fechaCompromisoRover = parsearFechaOpcional(dto.fechaCompromisoRover);
+    const fechaReflexionRuta = parsearFechaOpcional(dto.fechaReflexionRuta);
+    const fechaPartida = parsearFechaOpcional(dto.fechaPartida);
+
+    const guardado = await this.prisma.planPersonalRover.upsert({
+      where: { usuarioId },
+      create: {
+        usuarioId,
+        visionFuturo: dto.visionFuturo?.trim() || null,
+        etapaActual: dto.etapaActual ?? 'AMBIENTACION',
+        fechaCompromisoRover: fechaCompromisoRover ?? null,
+        fechaReflexionRuta: fechaReflexionRuta ?? null,
+        fechaPartida: fechaPartida ?? null,
+        notasReflexion: dto.notasReflexion?.trim() || null,
+      },
+      update: {
+        ...(dto.visionFuturo !== undefined
+          ? { visionFuturo: dto.visionFuturo?.trim() || null }
+          : {}),
+        ...(dto.etapaActual !== undefined ? { etapaActual: dto.etapaActual } : {}),
+        ...(fechaCompromisoRover !== undefined ? { fechaCompromisoRover } : {}),
+        ...(fechaReflexionRuta !== undefined ? { fechaReflexionRuta } : {}),
+        ...(fechaPartida !== undefined ? { fechaPartida } : {}),
+        ...(dto.notasReflexion !== undefined
+          ? { notasReflexion: dto.notasReflexion?.trim() || null }
+          : {}),
+      },
+    });
+
+    return {
+      visionFuturo: guardado.visionFuturo,
+      etapaActual: guardado.etapaActual,
+      fechaCompromisoRover: fmtFecha(guardado.fechaCompromisoRover),
+      fechaReflexionRuta: fmtFecha(guardado.fechaReflexionRuta),
+      fechaPartida: fmtFecha(guardado.fechaPartida),
+      notasReflexion: guardado.notasReflexion,
+      updatedAt: guardado.updatedAt.toISOString(),
+    };
+  }
+
+  async crearMetaRover(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    usuarioId: number,
+    dto: CrearMetaPlanPersonalDto,
+  ) {
+    const ctx = await this.resolverContextoMiembro(actor, alcance, usuarioId);
+    if (!ctx.puedeEditar) {
+      throw new ForbiddenException('No tenés permiso para agregar metas a este Plan Personal');
+    }
+
+    const creada = await this.prisma.metaPlanPersonal.create({
+      data: {
+        usuarioId,
+        ruta: dto.ruta,
+        competenciaCodigo: dto.competenciaCodigo?.trim() || null,
+        titulo: dto.titulo.trim(),
+        acciones: dto.acciones?.trim() || null,
+        plazo: dto.plazo?.trim() || null,
+        recursos: dto.recursos?.trim() || null,
+        estado: EstadoMetaRover.EN_CURSO,
+      },
+      include: {
+        validadoPor: { select: { id: true, nombre: true, apellido: true } },
+      },
+    });
+
+    return {
+      id: creada.id,
+      ruta: creada.ruta,
+      competenciaCodigo: creada.competenciaCodigo,
+      titulo: creada.titulo,
+      acciones: creada.acciones,
+      plazo: creada.plazo,
+      recursos: creada.recursos,
+      estado: creada.estado,
+      autoevaluacion: creada.autoevaluacion,
+      devolucionEducador: creada.devolucionEducador,
+      fechaLogro: fmtFecha(creada.fechaLogro),
+      validadoPor: creada.validadoPor,
+      updatedAt: creada.updatedAt.toISOString(),
+    };
+  }
+
+  async actualizarMetaRover(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    usuarioId: number,
+    metaId: number,
+    dto: ActualizarMetaPlanPersonalDto,
+  ) {
+    const ctx = await this.resolverContextoMiembro(actor, alcance, usuarioId);
+    if (!ctx.puedeEditar) {
+      throw new ForbiddenException('No tenés permiso para editar metas de este Plan Personal');
+    }
+    if ((dto.devolucionEducador !== undefined || dto.validado !== undefined) && !ctx.puedeValidar) {
+      throw new ForbiddenException(
+        'Solo los educadores pueden registrar devolución o validación en una meta',
+      );
+    }
+
+    const existente = await this.prisma.metaPlanPersonal.findUnique({ where: { id: metaId } });
+    if (!existente || existente.usuarioId !== usuarioId) {
+      throw new NotFoundException('Meta del Plan Personal no encontrada');
+    }
+
+    const nuevoEstado = dto.estado ?? existente.estado;
+    let fechaLogro = parsearFechaOpcional(dto.fechaLogro);
+    if (fechaLogro === undefined) {
+      if (dto.estado === EstadoMetaRover.LOGRADA && !existente.fechaLogro) {
+        fechaLogro = hoyUtc();
+      } else if (dto.estado && dto.estado !== EstadoMetaRover.LOGRADA) {
+        fechaLogro = null;
+      }
+    }
+
+    const guardada = await this.prisma.metaPlanPersonal.update({
+      where: { id: metaId },
+      data: {
+        ...(dto.ruta !== undefined ? { ruta: dto.ruta } : {}),
+        ...(dto.titulo !== undefined ? { titulo: dto.titulo.trim() } : {}),
+        ...(dto.acciones !== undefined ? { acciones: dto.acciones?.trim() || null } : {}),
+        ...(dto.plazo !== undefined ? { plazo: dto.plazo?.trim() || null } : {}),
+        ...(dto.recursos !== undefined ? { recursos: dto.recursos?.trim() || null } : {}),
+        estado: nuevoEstado,
+        ...(dto.autoevaluacion !== undefined
+          ? { autoevaluacion: dto.autoevaluacion?.trim() || null }
+          : {}),
+        ...(dto.devolucionEducador !== undefined
+          ? { devolucionEducador: dto.devolucionEducador?.trim() || null }
+          : {}),
+        ...(fechaLogro !== undefined ? { fechaLogro } : {}),
+        ...(dto.validado !== undefined ? { validadoPorId: dto.validado ? actor.sub : null } : {}),
+      },
+      include: {
+        validadoPor: { select: { id: true, nombre: true, apellido: true } },
+      },
+    });
+
+    return {
+      id: guardada.id,
+      ruta: guardada.ruta,
+      competenciaCodigo: guardada.competenciaCodigo,
+      titulo: guardada.titulo,
+      acciones: guardada.acciones,
+      plazo: guardada.plazo,
+      recursos: guardada.recursos,
+      estado: guardada.estado,
+      autoevaluacion: guardada.autoevaluacion,
+      devolucionEducador: guardada.devolucionEducador,
+      fechaLogro: fmtFecha(guardada.fechaLogro),
+      validadoPor: guardada.validadoPor,
+      updatedAt: guardada.updatedAt.toISOString(),
+    };
+  }
+
+  async eliminarMetaRover(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    usuarioId: number,
+    metaId: number,
+  ) {
+    const ctx = await this.resolverContextoMiembro(actor, alcance, usuarioId);
+    if (!ctx.puedeEditar) {
+      throw new ForbiddenException('No tenés permiso para eliminar metas de este Plan Personal');
+    }
+
+    const existente = await this.prisma.metaPlanPersonal.findUnique({ where: { id: metaId } });
+    if (!existente || existente.usuarioId !== usuarioId) {
+      throw new NotFoundException('Meta del Plan Personal no encontrada');
+    }
+    if (!ctx.puedeValidar && existente.validadoPorId !== null) {
+      throw new ForbiddenException('Esta meta ya fue validada por un educador');
+    }
+
+    await this.prisma.metaPlanPersonal.delete({ where: { id: metaId } });
+    return { id: metaId, eliminada: true };
+  }
+
+  // ---------------- Experiencias de Rama (Proyectos, Rallys, Raids, Descubiertas, Tutorías) ----------------
+
+  async listarExperienciasRama(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    usuarioId: number,
+    q: ListarExperienciasQueryDto,
+  ) {
+    const ctx = await this.resolverContextoMiembro(actor, alcance, usuarioId);
+
+    const experienciasDb = await this.prisma.experienciaRamaMiembro.findMany({
+      where: {
+        usuarioId,
+        ...(q.ramaCodigo ? { ramaCodigo: q.ramaCodigo } : {}),
+      },
+      include: {
+        validadoPor: { select: { id: true, nombre: true, apellido: true } },
+      },
+      orderBy: [{ fechaInicio: 'desc' }, { id: 'desc' }],
+    });
+
+    return {
+      usuarioId,
+      ramaCodigo: q.ramaCodigo ?? null,
+      esPropio: ctx.esPropio,
+      puedeEditar: ctx.puedeEditar,
+      puedeValidar: ctx.puedeValidar,
+      experiencias: experienciasDb.map((e) => ({
+        id: e.id,
+        ramaCodigo: e.ramaCodigo,
+        tipo: e.tipo,
+        campoAccion: e.campoAccion,
+        titulo: e.titulo,
+        rol: e.rol,
+        etapaProyecto: e.etapaProyecto,
+        fechaInicio: fmtFecha(e.fechaInicio),
+        fechaFin: fmtFecha(e.fechaFin),
+        notas: e.notas,
+        validadoPor: e.validadoPor,
+        fechaValidacion: fmtFecha(e.fechaValidacion),
+      })),
+    };
+  }
+
+  async crearExperienciaRama(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    usuarioId: number,
+    dto: CrearExperienciaRamaDto,
+  ) {
+    const ctx = await this.resolverContextoMiembro(actor, alcance, usuarioId);
+    if (!ctx.puedeEditar) {
+      throw new ForbiddenException('No tenés permiso para registrar experiencias en este perfil');
+    }
+
+    const creada = await this.prisma.experienciaRamaMiembro.create({
+      data: {
+        usuarioId,
+        ramaCodigo: dto.ramaCodigo,
+        tipo: dto.tipo,
+        campoAccion: dto.campoAccion ?? null,
+        titulo: dto.titulo.trim(),
+        rol: dto.rol,
+        etapaProyecto: dto.etapaProyecto ?? null,
+        fechaInicio: parsearFechaOpcional(dto.fechaInicio) ?? null,
+        fechaFin: parsearFechaOpcional(dto.fechaFin) ?? null,
+        notas: dto.notas?.trim() || null,
+      },
+      include: {
+        validadoPor: { select: { id: true, nombre: true, apellido: true } },
+      },
+    });
+
+    return {
+      id: creada.id,
+      ramaCodigo: creada.ramaCodigo,
+      tipo: creada.tipo,
+      campoAccion: creada.campoAccion,
+      titulo: creada.titulo,
+      rol: creada.rol,
+      etapaProyecto: creada.etapaProyecto,
+      fechaInicio: fmtFecha(creada.fechaInicio),
+      fechaFin: fmtFecha(creada.fechaFin),
+      notas: creada.notas,
+      validadoPor: creada.validadoPor,
+      fechaValidacion: fmtFecha(creada.fechaValidacion),
+    };
+  }
+
+  async actualizarExperienciaRama(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    usuarioId: number,
+    experienciaId: number,
+    dto: ActualizarExperienciaRamaDto,
+  ) {
+    const ctx = await this.resolverContextoMiembro(actor, alcance, usuarioId);
+    if (!ctx.puedeEditar) {
+      throw new ForbiddenException('No tenés permiso para editar experiencias de este perfil');
+    }
+    if (dto.validado !== undefined && !ctx.puedeValidar) {
+      throw new ForbiddenException('Solo los educadores pueden validar proyectos o experiencias');
+    }
+
+    const existente = await this.prisma.experienciaRamaMiembro.findUnique({
+      where: { id: experienciaId },
+    });
+    if (!existente || existente.usuarioId !== usuarioId) {
+      throw new NotFoundException('Experiencia no encontrada');
+    }
+
+    const fechaInicio = parsearFechaOpcional(dto.fechaInicio);
+    const fechaFin = parsearFechaOpcional(dto.fechaFin);
+
+    const guardada = await this.prisma.experienciaRamaMiembro.update({
+      where: { id: experienciaId },
+      data: {
+        ...(dto.tipo !== undefined ? { tipo: dto.tipo } : {}),
+        ...(dto.campoAccion !== undefined ? { campoAccion: dto.campoAccion } : {}),
+        ...(dto.titulo !== undefined ? { titulo: dto.titulo.trim() } : {}),
+        ...(dto.rol !== undefined ? { rol: dto.rol } : {}),
+        ...(dto.etapaProyecto !== undefined ? { etapaProyecto: dto.etapaProyecto } : {}),
+        ...(fechaInicio !== undefined ? { fechaInicio } : {}),
+        ...(fechaFin !== undefined ? { fechaFin } : {}),
+        ...(dto.notas !== undefined ? { notas: dto.notas?.trim() || null } : {}),
+        ...(dto.validado !== undefined
+          ? {
+              validadoPorId: dto.validado ? actor.sub : null,
+              fechaValidacion: dto.validado ? hoyUtc() : null,
+            }
+          : {}),
+      },
+      include: {
+        validadoPor: { select: { id: true, nombre: true, apellido: true } },
+      },
+    });
+
+    return {
+      id: guardada.id,
+      ramaCodigo: guardada.ramaCodigo,
+      tipo: guardada.tipo,
+      campoAccion: guardada.campoAccion,
+      titulo: guardada.titulo,
+      rol: guardada.rol,
+      etapaProyecto: guardada.etapaProyecto,
+      fechaInicio: fmtFecha(guardada.fechaInicio),
+      fechaFin: fmtFecha(guardada.fechaFin),
+      notas: guardada.notas,
+      validadoPor: guardada.validadoPor,
+      fechaValidacion: fmtFecha(guardada.fechaValidacion),
+    };
+  }
+
+  async eliminarExperienciaRama(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    usuarioId: number,
+    experienciaId: number,
+  ) {
+    const ctx = await this.resolverContextoMiembro(actor, alcance, usuarioId);
+    if (!ctx.puedeEditar) {
+      throw new ForbiddenException('No tenés permiso para eliminar experiencias de este perfil');
+    }
+
+    const existente = await this.prisma.experienciaRamaMiembro.findUnique({
+      where: { id: experienciaId },
+    });
+    if (!existente || existente.usuarioId !== usuarioId) {
+      throw new NotFoundException('Experiencia no encontrada');
+    }
+    if (!ctx.puedeValidar && existente.validadoPorId !== null) {
+      throw new ForbiddenException(
+        'Esta experiencia ya fue validada por un educador y no puede eliminarse',
+      );
+    }
+
+    await this.prisma.experienciaRamaMiembro.delete({ where: { id: experienciaId } });
+    return { id: experienciaId, eliminada: true };
+  }
+
+  // ---------------- Insignias, Promesa, Especialidades y Reconocimientos ----------------
+
+  async listarInsigniasMiembro(actor: AuthUser, alcance: AlcanceAcceso, usuarioId: number) {
+    const ctx = await this.resolverContextoMiembro(actor, alcance, usuarioId);
+
+    const insigniasDb = await this.prisma.insigniaMiembro.findMany({
+      where: { usuarioId },
+      include: {
+        rama: { select: { id: true, nombre: true } },
+        registradoPor: { select: { id: true, nombre: true, apellido: true } },
+      },
+      orderBy: [{ fechaEntrega: 'desc' }, { id: 'desc' }],
+    });
+
+    return {
+      usuarioId,
+      esPropio: ctx.esPropio,
+      puedeEditar: ctx.puedeValidar,
+      insignias: insigniasDb.map((i) => ({
+        id: i.id,
+        ramaId: i.ramaId,
+        rama: i.rama,
+        tipo: i.tipo,
+        nombre: i.nombre,
+        area: i.area,
+        fase: i.fase,
+        personaExperta: i.personaExperta,
+        fechaEntrega: fmtFecha(i.fechaEntrega),
+        observaciones: i.observaciones,
+        registradoPor: i.registradoPor,
+      })),
+    };
+  }
+
+  async crearInsigniaMiembro(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    usuarioId: number,
+    dto: CrearInsigniaMiembroDto,
+  ) {
+    const ctx = await this.resolverContextoMiembro(actor, alcance, usuarioId);
+    if (!ctx.puedeValidar) {
+      throw new ForbiddenException('Solo los educadores pueden registrar insignias o entregas');
+    }
+
+    if (dto.ramaId) {
+      const rama = await this.prisma.rama.findUnique({
+        where: { id: dto.ramaId },
+        select: { id: true },
+      });
+      if (!rama) throw new BadRequestException('La rama seleccionada no existe');
+    }
+
+    const creada = await this.prisma.insigniaMiembro.create({
+      data: {
+        usuarioId,
+        ramaId: dto.ramaId ?? null,
+        tipo: dto.tipo,
+        nombre: dto.nombre.trim(),
+        area: dto.area?.trim() || null,
+        fase: dto.fase ?? null,
+        personaExperta: dto.personaExperta?.trim() || null,
+        fechaEntrega: parsearFechaOpcional(dto.fechaEntrega) ?? null,
+        observaciones: dto.observaciones?.trim() || null,
+        registradoPorId: actor.sub,
+      },
+      include: {
+        rama: { select: { id: true, nombre: true } },
+        registradoPor: { select: { id: true, nombre: true, apellido: true } },
+      },
+    });
+
+    return {
+      id: creada.id,
+      ramaId: creada.ramaId,
+      rama: creada.rama,
+      tipo: creada.tipo,
+      nombre: creada.nombre,
+      area: creada.area,
+      fase: creada.fase,
+      personaExperta: creada.personaExperta,
+      fechaEntrega: fmtFecha(creada.fechaEntrega),
+      observaciones: creada.observaciones,
+      registradoPor: creada.registradoPor,
+    };
+  }
+
+  async actualizarInsigniaMiembro(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    usuarioId: number,
+    insigniaId: number,
+    dto: ActualizarInsigniaMiembroDto,
+  ) {
+    const ctx = await this.resolverContextoMiembro(actor, alcance, usuarioId);
+    if (!ctx.puedeValidar) {
+      throw new ForbiddenException('Solo los educadores pueden editar insignias o entregas');
+    }
+
+    const existente = await this.prisma.insigniaMiembro.findUnique({ where: { id: insigniaId } });
+    if (!existente || existente.usuarioId !== usuarioId) {
+      throw new NotFoundException('Insignia no encontrada');
+    }
+
+    if (dto.ramaId) {
+      const rama = await this.prisma.rama.findUnique({
+        where: { id: dto.ramaId },
+        select: { id: true },
+      });
+      if (!rama) throw new BadRequestException('La rama seleccionada no existe');
+    }
+
+    const fechaEntrega = parsearFechaOpcional(dto.fechaEntrega);
+
+    const guardada = await this.prisma.insigniaMiembro.update({
+      where: { id: insigniaId },
+      data: {
+        ...(dto.ramaId !== undefined ? { ramaId: dto.ramaId } : {}),
+        ...(dto.tipo !== undefined ? { tipo: dto.tipo } : {}),
+        ...(dto.nombre !== undefined ? { nombre: dto.nombre.trim() } : {}),
+        ...(dto.area !== undefined ? { area: dto.area?.trim() || null } : {}),
+        ...(dto.fase !== undefined ? { fase: dto.fase } : {}),
+        ...(dto.personaExperta !== undefined
+          ? { personaExperta: dto.personaExperta?.trim() || null }
+          : {}),
+        ...(fechaEntrega !== undefined ? { fechaEntrega } : {}),
+        ...(dto.observaciones !== undefined
+          ? { observaciones: dto.observaciones?.trim() || null }
+          : {}),
+      },
+      include: {
+        rama: { select: { id: true, nombre: true } },
+        registradoPor: { select: { id: true, nombre: true, apellido: true } },
+      },
+    });
+
+    return {
+      id: guardada.id,
+      ramaId: guardada.ramaId,
+      rama: guardada.rama,
+      tipo: guardada.tipo,
+      nombre: guardada.nombre,
+      area: guardada.area,
+      fase: guardada.fase,
+      personaExperta: guardada.personaExperta,
+      fechaEntrega: fmtFecha(guardada.fechaEntrega),
+      observaciones: guardada.observaciones,
+      registradoPor: guardada.registradoPor,
+    };
+  }
+
+  async eliminarInsigniaMiembro(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    usuarioId: number,
+    insigniaId: number,
+  ) {
+    const ctx = await this.resolverContextoMiembro(actor, alcance, usuarioId);
+    if (!ctx.puedeValidar) {
+      throw new ForbiddenException('Solo los educadores pueden eliminar insignias');
+    }
+
+    const existente = await this.prisma.insigniaMiembro.findUnique({ where: { id: insigniaId } });
+    if (!existente || existente.usuarioId !== usuarioId) {
+      throw new NotFoundException('Insignia no encontrada');
+    }
+
+    await this.prisma.insigniaMiembro.delete({ where: { id: insigniaId } });
+    return { id: insigniaId, eliminada: true };
   }
 }

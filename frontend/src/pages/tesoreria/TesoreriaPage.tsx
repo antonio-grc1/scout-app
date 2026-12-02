@@ -62,6 +62,8 @@ import {
   SegmentedTabs,
   type SegmentedTabItem,
 } from '../../components/ui';
+import { useTextoFiltroUrl } from '../../hooks/useTextoFiltroUrl';
+import { construirUrlLista, crearEstadoRetornoLista } from '../../lib/navegacionLista';
 
 type SubTabTesoreria = 'cobranzas' | 'comprobantes' | 'planes' | 'caja-gastos' | 'balance';
 
@@ -292,8 +294,9 @@ export const TesoreriaPage: React.FC = () => {
     [queryClient],
   );
 
-  // Buscador de Cobranzas y Miembros
-  const [busquedaCobranzas, setBusquedaCobranzas] = useState('');
+  // Buscador de Cobranzas y Miembros (persistido en URL ?q=)
+  const [busquedaCobranzas, setBusquedaCobranzas, { onBlur: onBlurBusquedaCobranzas }] =
+    useTextoFiltroUrl('q');
   const [miembrosBuscados, setMiembrosBuscados] = useState<any[]>([]);
   const [buscandoMiembros, setBuscandoMiembros] = useState(false);
 
@@ -793,6 +796,7 @@ export const TesoreriaPage: React.FC = () => {
                 type="text"
                 value={busquedaCobranzas}
                 onChange={(e) => setBusquedaCobranzas(e.target.value)}
+                onBlur={onBlurBusquedaCobranzas}
                 aria-label="Buscar familia, hermano o miembro por nombre, apellido o DNI" placeholder="Buscar familia o miembro..."
                 className="w-full min-h-[46px] pl-10 pr-10 py-2.5 rounded-xl border border-rule bg-paper-2 text-base sm:text-[15px] text-ink placeholder:text-ink-muted focus:border-brand focus:ring-2 focus:ring-brand/20 outline-none transition-colors"
               />
@@ -834,7 +838,15 @@ export const TesoreriaPage: React.FC = () => {
                             type="button"
                             onClick={() =>
                               caps.canViewMiembros
-                                ? navigate(`/miembros/${m.id}?tab=cuotas`)
+                                ? navigate(`/miembros/${m.id}?tab=cuotas`, {
+                                    state: crearEstadoRetornoLista(
+                                      construirUrlLista('/tesoreria', searchParams, {
+                                        sub: subTab,
+                                        q: busquedaCobranzas.trim() || null,
+                                      }),
+                                      'Tesorería',
+                                    ),
+                                  })
                                 : void abrirCobroMiembro(m)
                             }
                             className="min-w-0 text-left cursor-pointer group"
@@ -932,7 +944,17 @@ export const TesoreriaPage: React.FC = () => {
                           >
                             <button
                               type="button"
-                              onClick={() => navigate(`/miembros/${m.id}?tab=cuotas`)}
+                              onClick={() =>
+                                navigate(`/miembros/${m.id}?tab=cuotas`, {
+                                  state: crearEstadoRetornoLista(
+                                    construirUrlLista('/tesoreria', searchParams, {
+                                      sub: subTab,
+                                      q: busquedaCobranzas.trim() || null,
+                                    }),
+                                    'Tesorería',
+                                  ),
+                                })
+                              }
                               className="min-w-0 text-left flex-1 cursor-pointer group"
                               title="Ver cuenta corriente en ficha"
                             >

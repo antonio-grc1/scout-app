@@ -24,7 +24,7 @@ export interface GrillaAsistencia {
   hoy: string;
   personas: PersonaGrilla[];
   /** Días con asistencia cargada; `registros` va de usuarioId a presente. */
-  reuniones: Array<{ id: number; fecha: string; registros: Record<string, boolean> }>;
+  reuniones: Array<{ id: number; fecha: string; titulo: string | null; registros: Record<string, boolean> }>;
 }
 
 export interface MiAsistencia {
@@ -32,7 +32,7 @@ export interface MiAsistencia {
   presentes: number;
   total: number;
   porcentaje: number | null;
-  registros: Array<{ fecha: string; unidad: string; presente: boolean }>;
+  registros: Array<{ fecha: string; unidad: string; titulo: string | null; presente: boolean }>;
 }
 
 export const obtenerUnidadesAsistencia = async () =>
@@ -41,13 +41,24 @@ export const obtenerUnidadesAsistencia = async () =>
 export const obtenerGrillaAsistencia = async (unidadId: number, desde: string, hasta: string) =>
   (await api.get<GrillaAsistencia>(`/asistencia/unidades/${unidadId}/grilla`, { params: { desde, hasta } })).data;
 
-/** Cada fecha lleva la lista completa de marcas; una lista vacía borra ese día. */
+/** Cada fecha lleva título opcional y la lista completa de marcas; sin marcas ni título borra ese día. */
 export const guardarGrillaAsistencia = async (
   unidadId: number,
-  cambios: Array<{ fecha: string; registros: Array<{ usuarioId: number; presente: boolean }> }>,
+  cambios: Array<{
+    fecha: string;
+    titulo?: string | null;
+    registros: Array<{ usuarioId: number; presente: boolean }>;
+  }>,
 ) =>
   (await api.put<{ guardados: number; borrados: number }>(`/asistencia/unidades/${unidadId}/grilla`, { cambios }, { timeout: 30000 }))
     .data;
 
 export const obtenerMiAsistencia = async (anio?: number) =>
   (await api.get<MiAsistencia>('/asistencia/mia', { params: anio ? { anio } : undefined })).data;
+
+export const obtenerAsistenciaMiembro = async (usuarioId: number, anio?: number) =>
+  (
+    await api.get<MiAsistencia>(`/asistencia/miembros/${usuarioId}`, {
+      params: anio ? { anio } : undefined,
+    })
+  ).data;

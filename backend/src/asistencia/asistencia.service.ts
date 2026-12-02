@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { TipoUnidad } from '@prisma/client';
-import { assertUnidadEnAlcance, tipoMiembroEfectivo } from '../common/scope/alcance.util.js';
+import { assertUnidadEnAlcance, filtroUsuariosPorAlcance, tipoMiembroEfectivo } from '../common/scope/alcance.util.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import { anioActual, fechaIsoArgentinaHoy } from '../common/utils/fechas.util.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -125,14 +125,16 @@ export class AsistenciaService {
       reuniones: reuniones.map((r) => ({
         id: r.id,
         fecha: aIso(r.fecha),
+        titulo: r.titulo,
         registros: Object.fromEntries(r.registros.map((reg) => [reg.usuarioId, reg.presente])),
       })),
     };
   }
 
   /**
-   * Guarda los días modificados de la planilla en una sola transacción. Cada día lleva la lista
-   * completa de marcas; un día sin marcas se borra (por ejemplo, un sábado sin actividad).
+   * Guarda los días modificados de la planilla en una sola transacción. Cada día lleva un título
+   * opcional y la lista completa de marcas; un día sin marcas ni título se borra (por ejemplo, un
+   * sábado sin actividad).
    */
   async guardarGrilla(actor: AuthUser, alcance: AlcanceAcceso, unidadId: number, dto: GuardarGrillaDto) {
     await this.unidadVisible(alcance, unidadId);
@@ -164,20 +166,23 @@ export class AsistenciaService {
       let borrados = 0;
       for (const c of dto.cambios) {
         const fecha = aFechaDb(c.fecha);
-        if (c.registros.length === 0) {
+        const titulo = c.titulo === undefined ? undefined : c.titulo?.trim() || null;
+        if (c.registros.length === 0 && !titulo) {
           const { count } = await tx.reunionAsistencia.deleteMany({ where: { unidadId, fecha } });
           borrados += count;
           continue;
         }
         const reunion = await tx.reunionAsistencia.upsert({
           where: { unidadId_fecha: { unidadId, fecha } },
-          create: { unidadId, fecha, creadoPorUsuarioId: actor.sub },
-          update: {},
+          create: { unidadId, fecha, titulo: titulo ?? null, creadoPorUsuarioId: actor.sub },
+          update: titulo !== undefined ? { titulo } : {},
         });
         await tx.asistenciaRegistro.deleteMany({ where: { reunionId: reunion.id } });
-        await tx.asistenciaRegistro.createMany({
-          data: c.registros.map((r) => ({ reunionId: reunion.id, usuarioId: r.usuarioId, presente: r.presente })),
-        });
+        if (c.registros.length > 0) {
+          await tx.asistenciaRegistro.createMany({
+            data: c.registros.map((r) => ({ reunionId: reunion.id, usuarioId: r.usuarioId, presente: r.presente })),
+          });
+        }
         guardados += 1;
       }
       return { guardados, borrados };
@@ -186,13 +191,48 @@ export class AsistenciaService {
 
   /** Asistencia propia del año indicado (por defecto el año en curso). */
   async mia(user: AuthUser, anioParam?: number) {
+    return this.consultarPorUsuario(user.sub, anioParam);
+  }
+
+  /** Asistencia anual de un miembro específico, respetando el alcance del actor. */
+  async porMiembro(actor: AuthUser, alcance: AlcanceAcceso, usuarioId: number, anioParam?: number) {
+    const anio = anioParam ?? anioActual();
+    if (!Number.isInteger(anio) || anio < 2000 || anio > 2100) {
+      throw new BadRequestException('Año inválido');
+    }
+
+    if (usuarioId !== actor.sub) {
+      if (alcance.tipo === 'PROPIO') {
+        throw new ForbiddenException('No tiene permisos para ver la asistencia de este miembro');
+      }
+      const cicloHistorico = anio < anioActual() ? anio : undefined;
+      const visible = await this.prisma.usuario.findFirst({
+        where: {
+          AND: [{ id: usuarioId }, filtroUsuariosPorAlcance(alcance, cicloHistorico)],
+        },
+        select: { id: true },
+      });
+      if (!visible) {
+        const existe = await this.prisma.usuario.findUnique({
+          where: { id: usuarioId },
+          select: { id: true },
+        });
+        if (!existe) throw new NotFoundException('Miembro no encontrado');
+        throw new ForbiddenException('Este miembro está fuera de su alcance');
+      }
+    }
+
+    return this.consultarPorUsuario(usuarioId, anio);
+  }
+
+  private async consultarPorUsuario(usuarioId: number, anioParam?: number) {
     const anio = anioParam ?? anioActual();
     if (!Number.isInteger(anio) || anio < 2000 || anio > 2100) {
       throw new BadRequestException('Año inválido');
     }
     const registros = await this.prisma.asistenciaRegistro.findMany({
       where: {
-        usuarioId: user.sub,
+        usuarioId,
         reunion: {
           fecha: {
             gte: aFechaDb(`${anio}-01-01`),
@@ -200,7 +240,7 @@ export class AsistenciaService {
           },
         },
       },
-      include: { reunion: { select: { fecha: true, unidad: { select: { nombre: true } } } } },
+      include: { reunion: { select: { fecha: true, titulo: true, unidad: { select: { nombre: true } } } } },
       orderBy: { reunion: { fecha: 'desc' } },
     });
     const presentes = registros.filter((r) => r.presente).length;
@@ -212,6 +252,7 @@ export class AsistenciaService {
       registros: registros.map((r) => ({
         fecha: aIso(r.reunion.fecha),
         unidad: r.reunion.unidad.nombre,
+        titulo: r.reunion.titulo ?? null,
         presente: r.presente,
       })),
     };

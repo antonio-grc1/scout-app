@@ -152,6 +152,38 @@ export async function listarIdsCacheadosOffline(): Promise<Set<number>> {
   return ids;
 }
 
+export function esRecursoImagen(recurso: RecursoBibliotecaItem): boolean {
+  return (
+    recurso.tipo === 'ARCHIVO' &&
+    recurso.archivo !== null &&
+    recurso.archivo.mimeType.startsWith('image/')
+  );
+}
+
+export function separarRecursosBiblioteca(recursos: RecursoBibliotecaItem[]): {
+  imagenes: RecursoBibliotecaItem[];
+  documentos: RecursoBibliotecaItem[];
+} {
+  const imagenes: RecursoBibliotecaItem[] = [];
+  const documentos: RecursoBibliotecaItem[] = [];
+  for (const recurso of recursos) {
+    if (esRecursoImagen(recurso)) {
+      imagenes.push(recurso);
+    } else {
+      documentos.push(recurso);
+    }
+  }
+  return { imagenes, documentos };
+}
+
+export function bibliotecaArchivoBlobQueryKey(
+  usuarioId: number | undefined,
+  recursoId: number,
+  archivoId: number,
+) {
+  return ['biblioteca-archivo-blob', usuarioId ?? null, recursoId, archivoId] as const;
+}
+
 export function invalidarBibliotecaQueries(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: ['biblioteca'] });
 }

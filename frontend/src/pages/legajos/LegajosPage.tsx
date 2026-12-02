@@ -79,6 +79,14 @@ import {
   Select,
 } from '../../components/ui';
 import { VisualPdfEditorDrawer } from './VisualPdfEditorDrawer';
+import { useTextoFiltroUrl } from '../../hooks/useTextoFiltroUrl';
+import {
+  actualizarSearchParams,
+  construirUrlLista,
+  crearEstadoRetornoLista,
+  parsearEnteroPositivoParam,
+  parsearEnumParam,
+} from '../../lib/navegacionLista';
 
 const PdfViewerModal = lazy(() =>
   import('../../components/PdfViewerModal').then((m) => ({ default: m.PdfViewerModal })),
@@ -129,6 +137,46 @@ type FiltroDisciplina =
   | 'ADMIN'
   | 'SERVICIO';
 type FiltroMaterial = 'TODOS' | 'CAMPAMENTO' | 'CONSTRUCCION' | 'CUALQUIERA';
+
+const FILTROS_ESTADO_VALIDOS: readonly FiltroEstadoEntrega[] = [
+  'TODOS',
+  'PENDIENTES',
+  'SIN_FICHA',
+  'BORRADOR',
+  'LISTO_PARA_FIRMA',
+  'VALIDADO_FISICO',
+];
+const FILTROS_SALUD_CAT_VALIDOS: readonly FiltroSaludCategoria[] = [
+  'TODOS',
+  'DIETA',
+  'ALERGIA',
+  'MEDICACION_CRONICA',
+  'RESTRICCION_CUD',
+  'ALERGIA_ALIMENTOS',
+  'ALERGIA_MEDICAMENTOS',
+  'ALERGIA_PICADURAS',
+  'ALERGIA_AMBIENTALES',
+  'TOMA_MEDICACION',
+  'ENFERMEDAD_CRONICA',
+  'RESTRICCION_FISICA',
+  'TIENE_CUD',
+];
+const FILTROS_DISCIPLINA_VALIDOS: readonly FiltroDisciplina[] = [
+  'TODAS',
+  'COCINA',
+  'CAMPAMENTO',
+  'TRANSPORTE',
+  'MANTENIMIENTO',
+  'ENSENANZA',
+  'ADMIN',
+  'SERVICIO',
+];
+const FILTROS_MATERIAL_VALIDOS: readonly FiltroMaterial[] = [
+  'TODOS',
+  'CAMPAMENTO',
+  'CONSTRUCCION',
+  'CUALQUIERA',
+];
 
 export const LegajosPage: React.FC = () => {
   const navigate = useNavigate();
@@ -188,38 +236,175 @@ export const LegajosPage: React.FC = () => {
     );
   };
 
-  // Cumplimiento state
+  // Cumplimiento state (filtros persistidos en URL)
   const [miembros, setMiembros] = useState<any[]>([]);
   const [entregas, setEntregas] = useState<any[]>([]);
   const [plantillas, setPlantillas] = useState<any[]>([]);
   const [cargandoCumplimiento, setCargandoCumplimiento] = useState(true);
-  const [busquedaCumplimiento, setBusquedaCumplimiento] = useState('');
-  const [filtroEstado, setFiltroEstado] = useState<FiltroEstadoEntrega>('TODOS');
-  const [plantillaFiltroId, setPlantillaFiltroId] = useState<'PRINCIPAL' | number>('PRINCIPAL');
+  const [busquedaCumplimiento, setBusquedaCumplimiento, { onBlur: onBlurBusquedaCumplimiento }] =
+    useTextoFiltroUrl('q');
+  const filtroEstado = useMemo<FiltroEstadoEntrega>(
+    () => parsearEnumParam(searchParams.get('estado'), FILTROS_ESTADO_VALIDOS, 'TODOS'),
+    [searchParams],
+  );
+  const plantillaFiltroId = useMemo<'PRINCIPAL' | number>(
+    () => parsearEnteroPositivoParam(searchParams.get('plantilla')) ?? 'PRINCIPAL',
+    [searchParams],
+  );
+  const setFiltroEstado = useCallback(
+    (nuevo: FiltroEstadoEntrega) => {
+      actualizarSearchParams(
+        setSearchParams,
+        { estado: nuevo === 'TODOS' ? null : nuevo },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+  const setPlantillaFiltroId = useCallback(
+    (nueva: 'PRINCIPAL' | number) => {
+      actualizarSearchParams(
+        setSearchParams,
+        { plantilla: nueva === 'PRINCIPAL' ? null : String(nueva) },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
   const [validandoHash, setValidandoHash] = useState<string | null>(null);
   const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
   const [pdfPreviewTitle, setPdfPreviewTitle] = useState('Vista Previa PDF');
   const [pdfPreviewBytes, setPdfPreviewBytes] = useState<Uint8Array | null>(null);
 
-  // Salud y Alimentación state
-  const [busquedaSalud, setBusquedaSalud] = useState('');
-  const [filtroDietaSalud, setFiltroDietaSalud] = useState<string>('TODAS');
-  const [filtroSaludCat, setFiltroSaludCat] = useState<FiltroSaludCategoria>('TODOS');
-  const [filtroGrupoSanguineo, setFiltroGrupoSanguineo] = useState<string>('TODOS');
-  const [soloNovedadesSalud, setSoloNovedadesSalud] = useState(false);
+  // Salud y Alimentación state (filtros persistidos en URL)
+  const [
+    busquedaSalud,
+    setBusquedaSalud,
+    { onBlur: onBlurBusquedaSalud, sincronizarLocal: sincronizarBusquedaSaludLocal },
+  ] = useTextoFiltroUrl('qSalud');
+  const filtroDietaSalud = searchParams.get('dieta') || 'TODAS';
+  const filtroSaludCat = useMemo<FiltroSaludCategoria>(
+    () => parsearEnumParam(searchParams.get('catSalud'), FILTROS_SALUD_CAT_VALIDOS, 'TODOS'),
+    [searchParams],
+  );
+  const filtroGrupoSanguineo = searchParams.get('gs') || 'TODOS';
+  const soloNovedadesSalud = searchParams.get('novedades') === '1';
 
-  // Colaboradores state
+  const setFiltroDietaSalud = useCallback(
+    (updater: string | ((prev: string) => string)) => {
+      const next = typeof updater === 'function' ? updater(filtroDietaSalud) : updater;
+      actualizarSearchParams(
+        setSearchParams,
+        { dieta: next === 'TODAS' ? null : next },
+        { replace: true },
+      );
+    },
+    [filtroDietaSalud, setSearchParams],
+  );
+  const setFiltroSaludCat = useCallback(
+    (updater: FiltroSaludCategoria | ((prev: FiltroSaludCategoria) => FiltroSaludCategoria)) => {
+      const next = typeof updater === 'function' ? updater(filtroSaludCat) : updater;
+      actualizarSearchParams(
+        setSearchParams,
+        { catSalud: next === 'TODOS' ? null : next },
+        { replace: true },
+      );
+    },
+    [filtroSaludCat, setSearchParams],
+  );
+  const setFiltroGrupoSanguineo = useCallback(
+    (nuevo: string) => {
+      actualizarSearchParams(
+        setSearchParams,
+        { gs: nuevo === 'TODOS' ? null : nuevo },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+  const setSoloNovedadesSalud = useCallback(
+    (activo: boolean) => {
+      actualizarSearchParams(
+        setSearchParams,
+        { novedades: activo ? '1' : null },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+  const limpiarFiltrosSalud = useCallback(() => {
+    sincronizarBusquedaSaludLocal('');
+    actualizarSearchParams(
+      setSearchParams,
+      { dieta: null, catSalud: null, gs: null, novedades: null, qSalud: null },
+      { replace: true },
+    );
+  }, [sincronizarBusquedaSaludLocal, setSearchParams]);
+
+  // Colaboradores state (filtros persistidos en URL)
   const [colaboradores, setColaboradores] = useState<any[]>([]);
   const [cargandoColab, setCargandoColab] = useState(false);
-  const [busquedaColab, setBusquedaColab] = useState('');
-  const [filtroDisciplina, setFiltroDisciplina] = useState<FiltroDisciplina>('TODAS');
-  const [filtroMaterial, setFiltroMaterial] = useState<FiltroMaterial>('TODOS');
+  const [busquedaColab, setBusquedaColab, { onBlur: onBlurBusquedaColab }] =
+    useTextoFiltroUrl('qColab');
+  const filtroDisciplina = useMemo<FiltroDisciplina>(
+    () => parsearEnumParam(searchParams.get('disciplina'), FILTROS_DISCIPLINA_VALIDOS, 'TODAS'),
+    [searchParams],
+  );
+  const filtroMaterial = useMemo<FiltroMaterial>(
+    () => parsearEnumParam(searchParams.get('material'), FILTROS_MATERIAL_VALIDOS, 'TODOS'),
+    [searchParams],
+  );
+  const setFiltroDisciplina = useCallback(
+    (nueva: FiltroDisciplina) => {
+      actualizarSearchParams(
+        setSearchParams,
+        { disciplina: nueva === 'TODAS' ? null : nueva },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+  const setFiltroMaterial = useCallback(
+    (nuevo: FiltroMaterial) => {
+      actualizarSearchParams(
+        setSearchParams,
+        { material: nuevo === 'TODOS' ? null : nuevo },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
 
   // Plantillas CRUD + Editor state
   const [plantillasAdmin, setPlantillasAdmin] = useState<any[]>([]);
   const [cargandoPlantillas, setCargandoPlantillas] = useState(false);
   const [procesandoPlantillaId, setProcesandoPlantillaId] = useState<number | null>(null);
-  const [mostrarPlantillasPausadas, setMostrarPlantillasPausadas] = useState(false);
+  const mostrarPlantillasPausadas = searchParams.get('pausadas') === '1';
+  const setMostrarPlantillasPausadas = useCallback(
+    (updater: boolean | ((prev: boolean) => boolean)) => {
+      const next = typeof updater === 'function' ? updater(mostrarPlantillasPausadas) : updater;
+      actualizarSearchParams(
+        setSearchParams,
+        { pausadas: next ? '1' : null },
+        { replace: true },
+      );
+    },
+    [mostrarPlantillasPausadas, setSearchParams],
+  );
+
+  const estadoRetornoLegajos = useMemo(
+    () =>
+      crearEstadoRetornoLista(
+        construirUrlLista('/legajos', searchParams, {
+          tab,
+          q: busquedaCumplimiento.trim() || null,
+          qSalud: busquedaSalud.trim() || null,
+          qColab: busquedaColab.trim() || null,
+        }),
+        'Legajos',
+      ),
+    [searchParams, tab, busquedaCumplimiento, busquedaSalud, busquedaColab],
+  );
   const [editorDocumentoEstado, setEditorDocumentoEstado] = useState<{
     abierto: boolean;
     plantilla: any | null;
@@ -1001,7 +1186,7 @@ export const LegajosPage: React.FC = () => {
               type="button"
               variant="primary"
               size="sm"
-              onClick={() => navigate('/legajos/completar')}
+              onClick={() => navigate('/legajos/completar', { state: estadoRetornoLegajos })}
               leftIcon={<FileText className="w-4 h-4" />}
             >
               Completar mi legajo
@@ -1114,6 +1299,7 @@ export const LegajosPage: React.FC = () => {
                         type="text"
                         value={busquedaCumplimiento}
                         onChange={(e) => setBusquedaCumplimiento(e.target.value)}
+                        onBlur={onBlurBusquedaCumplimiento}
                         placeholder="Buscar miembro, DNI o sección..."
                         className="s-input w-full min-h-[44px] pl-10 pr-9 rounded-xl text-base sm:text-[15px]"
                       />
@@ -1187,6 +1373,7 @@ export const LegajosPage: React.FC = () => {
                           <div className="flex items-center gap-2 flex-wrap">
                             <Link
                               to={`/miembros/${miembro.id}?tab=ficha`}
+                              state={estadoRetornoLegajos}
                               className="text-[15px] font-black text-ink hover:text-brand-ink transition-colors"
                             >
                               {miembro.apellido}, {miembro.nombre}
@@ -1266,7 +1453,7 @@ export const LegajosPage: React.FC = () => {
                                 type="button"
                                 variant="secondary"
                                 size="sm"
-                                onClick={() => navigate(completarUrl)}
+                                onClick={() => navigate(completarUrl, { state: estadoRetornoLegajos })}
                                 leftIcon={<Edit2 className="w-4 h-4" />}
                               >
                                 {entrega ? 'Editar' : 'Completar'}
@@ -1399,6 +1586,7 @@ export const LegajosPage: React.FC = () => {
                       type="text"
                       value={busquedaSalud}
                       onChange={(e) => setBusquedaSalud(e.target.value)}
+                      onBlur={onBlurBusquedaSalud}
                       aria-label="Buscar miembro, dieta, alergia, medicación" placeholder="Buscar..."
                       className="s-input w-full min-h-[44px] pl-10 pr-8 rounded-xl text-base sm:text-[15px]"
                     />
@@ -1455,13 +1643,7 @@ export const LegajosPage: React.FC = () => {
                     busquedaSalud) && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setFiltroDietaSalud('TODAS');
-                        setFiltroSaludCat('TODOS');
-                        setFiltroGrupoSanguineo('TODOS');
-                        setSoloNovedadesSalud(false);
-                        setBusquedaSalud('');
-                      }}
+                      onClick={limpiarFiltrosSalud}
                       className="s-btn-sec min-h-[40px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -1508,6 +1690,7 @@ export const LegajosPage: React.FC = () => {
                       <div className="flex items-center gap-2 flex-wrap">
                         <Link
                           to={`/miembros/${miembro.id}`}
+                          state={estadoRetornoLegajos}
                           className="text-[15px] font-black text-ink hover:text-brand transition-colors"
                         >
                           {miembro.apellido}, {miembro.nombre}
@@ -1621,7 +1804,11 @@ export const LegajosPage: React.FC = () => {
                         type="button"
                         variant="secondary"
                         size="sm"
-                        onClick={() => navigate(`/miembros/${miembro.id}?tab=ficha`)}
+                        onClick={() =>
+                          navigate(`/miembros/${miembro.id}?tab=ficha`, {
+                            state: estadoRetornoLegajos,
+                          })
+                        }
                         leftIcon={<Edit2 className="w-4 h-4" />}
                       >
                         Ver ficha
@@ -1647,6 +1834,7 @@ export const LegajosPage: React.FC = () => {
                     type="text"
                     value={busquedaColab}
                     onChange={(e) => setBusquedaColab(e.target.value)}
+                    onBlur={onBlurBusquedaColab}
                     placeholder="Buscar adulto, profesión, scout..."
                     className="s-input w-full min-h-[46px] pl-10 pr-3 rounded-xl text-base sm:text-[15px]"
                   />

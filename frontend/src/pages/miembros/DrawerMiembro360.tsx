@@ -16,6 +16,10 @@ export interface DrawerMiembro360Props {
   totalLista?: number;
   onAnterior?: () => void;
   onSiguiente?: () => void;
+  onTabChange?: (tab: TabExpediente360) => void;
+  onAbrirCompleto?: (usuarioId: number, tab: TabExpediente360) => void;
+  /** false cuando la selección del drawer vive en la URL (React Router maneja el botón Atrás). */
+  manejarHistorial?: boolean;
   onCerrar: () => void;
   onActualizado?: () => void;
   onEliminado?: (mensaje: string) => void;
@@ -29,6 +33,9 @@ export const DrawerMiembro360: React.FC<DrawerMiembro360Props> = ({
   totalLista,
   onAnterior,
   onSiguiente,
+  onTabChange,
+  onAbrirCompleto,
+  manejarHistorial = true,
   onCerrar,
   onActualizado,
   onEliminado,
@@ -52,6 +59,14 @@ export const DrawerMiembro360: React.FC<DrawerMiembro360Props> = ({
   useEffect(() => {
     setTabActual(tabInicial);
   }, [tabInicial]);
+
+  const handleTabChange = useCallback(
+    (nextTab: TabExpediente360) => {
+      setTabActual(nextTab);
+      onTabChange?.(nextTab);
+    },
+    [onTabChange],
+  );
 
   const handleCambiosPendientes = useCallback((pendiente: boolean) => {
     cambiosPendientesRef.current = pendiente;
@@ -107,6 +122,7 @@ export const DrawerMiembro360: React.FC<DrawerMiembro360Props> = ({
       titulo="Expediente"
       mode="drawer"
       allowFullscreen={true}
+      manejarHistorial={manejarHistorial}
       maxWidthClass="sm:max-w-2xl md:max-w-4xl lg:max-w-[min(92vw,1120px)] xl:max-w-[min(90vw,1280px)] 2xl:max-w-[min(86vw,1400px)]"
       headerExtra={
         <div className="flex items-center gap-1.5 shrink-0">
@@ -142,8 +158,12 @@ export const DrawerMiembro360: React.FC<DrawerMiembro360Props> = ({
             type="button"
             onClick={() =>
               ejecutarConGuard(() => {
-                onCerrar();
-                navigate(`/miembros/${usuarioId}?tab=${tabActual}`);
+                if (onAbrirCompleto) {
+                  onAbrirCompleto(usuarioId, tabActual);
+                } else {
+                  onCerrar();
+                  navigate(`/miembros/${usuarioId}?tab=${tabActual}`);
+                }
               })
             }
             title="Abrir ficha completa en página dedicada"
@@ -159,7 +179,7 @@ export const DrawerMiembro360: React.FC<DrawerMiembro360Props> = ({
         usuarioId={usuarioId}
         tabInicial={tabActual}
         enDrawer={true}
-        onTabChange={setTabActual}
+        onTabChange={handleTabChange}
         onCambiosPendientesChange={handleCambiosPendientes}
         onCerrar={() => ejecutarConGuard(onCerrar)}
         onActualizado={onActualizado}

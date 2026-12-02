@@ -1,11 +1,12 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowDown,
   ArrowRightLeft,
   ArrowUp,
   ArrowUpDown,
+  Award,
   Calendar,
   CheckCircle2,
   ChevronDown,
@@ -45,6 +46,16 @@ import {
 } from '../../core/capabilities';
 import { useMenuKeyboard } from '../../hooks/useMenuKeyboard';
 import { useConfirmar } from '../../hooks/useConfirmar';
+import { useTextoFiltroUrl } from '../../hooks/useTextoFiltroUrl';
+import {
+  actualizarSearchParams,
+  construirUrlLista,
+  crearEstadoRetornoLista,
+  parsearEnteroPositivoParam,
+  parsearEnumParam,
+  parsearIdsParam,
+  serializarIdsParam,
+} from '../../lib/navegacionLista';
 import { useQrModalStore } from '../../core/qrModalStore';
 import { extraerInfoMedicaMiembro } from '../../lib/alertasMedicas';
 import { obtenerConfigRama, obtenerOrdenRama } from '../../lib/ramaColors';
@@ -95,12 +106,28 @@ const FILTROS_VALIDOS: readonly ChipFiltroMiembros[] = [
   'BAJAS',
 ];
 
-const parseFiltroParam = (valor: string | null): ChipFiltroMiembros => {
-  if (valor && (FILTROS_VALIDOS as readonly string[]).includes(valor)) {
-    return valor as ChipFiltroMiembros;
-  }
-  return 'TODOS';
-};
+const SUBFILTROS_MEDICOS_VALIDOS: readonly SubFiltroAlertaMedica[] = [
+  'TODAS',
+  'DIETA',
+  'ALERGIA',
+  'MEDICACION',
+  'RESTRICCION',
+];
+
+const CAMPOS_ORDEN_VALIDOS: readonly CampoOrden[] = ['miembro', 'edad', 'seccion', 'ficha'];
+const DIRECCIONES_ORDEN_VALIDAS: readonly DireccionOrden[] = ['asc', 'desc'];
+const TABS_EXPEDIENTE_VALIDAS: readonly TabExpediente360[] = [
+  'datos',
+  'cuotas',
+  'ficha',
+  'progresion',
+  'pase',
+  'seguridad',
+];
+const SECCIONES_TODAS_TOKEN = 'todas';
+
+const parseFiltroParam = (valor: string | null): ChipFiltroMiembros =>
+  parsearEnumParam(valor, FILTROS_VALIDOS, 'TODOS');
 
 // Solo cuenta lo vencido: las cuotas que todavía no vencieron no son deuda (ver lib/cuotas).
 const calcularDeudaMiembro = (m: any): number => separarDeuda(m?.cargos).vencida;
@@ -118,8 +145,8 @@ const obtenerTextoDireccion = (campo: CampoOrden, dir: DireccionOrden): string =
   }
 };
 
-// Última carga del padrón (por usuario), búsqueda y scroll: al volver desde /miembros/:id
-// (móvil) se pinta al instante en la misma posición y se refresca en segundo plano.
+// Última carga del padrón (por usuario) y scroll: al volver desde /miembros/:id
+// se pinta al instante en la misma posición y se refresca en segundo plano.
 type DatosPadron = {
   miembros: any[];
   candidatosPase: any[];
@@ -133,12 +160,12 @@ let cachePadron: {
   usuarioId: number;
   cicloAnio: number;
   datos: DatosPadron;
-  busqueda: string;
   scrollY: number;
 } | null = null;
 
 export const MiembrosPage: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const navigationType = useNavigationType();
   const [searchParams, setSearchParams] = useSearchParams();
   const { usuario: usuarioActual, asignaciones, tienePermisoGlobal } = useAuthStore();
@@ -163,6 +190,7 @@ export const MiembrosPage: React.FC = () => {
   // Una sola fuente para ver deudas (antes desktop sumaba canSeeTesoreriaGestion, que incluye padrón).
   const puedeVerCuotas = caps.canViewCuotas;
   const puedeVerFichas = caps.hasPermiso('legajos.ver');
+  const puedeVerProgresion = caps.canViewProgresionUnidad || caps.canEditProgresion;
   const puedeValidarFisico = caps.canValidateQr && !esHistorico;
   // ?filtro= de la URL no debe filtrar por datos que el usuario no puede ver
   // (p. ej. CON_DEUDA sin cuotas permitiría inferir quién debe).
@@ -192,20 +220,62 @@ export const MiembrosPage: React.FC = () => {
   const [modalAltaAbierto, setModalAltaAbierto] = useState(false);
   const [modalImportarAbierto, setModalImportarAbierto] = useState(false);
   const [importacionEnCurso, setImportacionEnCurso] = useState(false);
-  const [miembroDrawerId, setMiembroDrawerId] = useState<number | null>(null);
-  const [tabInicialDrawer, setTabInicialDrawer] = useState<TabExpediente360>('datos');
   const [drawerFamiliasAbierto, setDrawerFamiliasAbierto] = useState(false);
   const [familiasVoluntarias, setFamiliasVoluntarias] = useState<any[]>([]);
   const [errorVoluntarias, setErrorVoluntarias] = useState<string | null>(null);
   const [cargandoVoluntarias, setCargandoVoluntarias] = useState(false);
 
-  // Filtros y estado de URL
-  const [busqueda, setBusqueda] = useState(() => cacheInicial?.busqueda ?? '');
-  const [seccionesFiltro, setSeccionesFiltro] = useState<number[]>(() =>
-    typeof activeUnitId === 'number' ? [activeUnitId] : [],
+  // Selección de miembro en drawer y filtros persistidos en la URL
+  const miembroDrawerId = useMemo<number | null>(
+    () => parsearEnteroPositivoParam(searchParams.get('miembro')),
+    [searchParams],
   );
-  const [rolesFiltro, setRolesFiltro] = useState<number[]>([]);
-  const [camadasFiltro, setCamadasFiltro] = useState<number[]>([]);
+  const tabInicialDrawer = useMemo<TabExpediente360>(
+    () => parsearEnumParam(searchParams.get('tab'), TABS_EXPEDIENTE_VALIDAS, 'datos'),
+    [searchParams],
+  );
+
+  const [
+    busqueda,
+    setBusqueda,
+    { onBlur: onBlurBusqueda, sincronizarLocal: sincronizarBusquedaLocal },
+  ] = useTextoFiltroUrl('q');
+
+  const seccionesFiltro = useMemo<number[]>(() => {
+    const raw = searchParams.get('secciones');
+    if (raw === SECCIONES_TODAS_TOKEN) return [];
+    if (raw !== null) return parsearIdsParam(raw);
+    return typeof activeUnitId === 'number' ? [activeUnitId] : [];
+  }, [searchParams, activeUnitId]);
+
+  const rolesFiltro = useMemo<number[]>(
+    () => parsearIdsParam(searchParams.get('roles')),
+    [searchParams],
+  );
+  const camadasFiltro = useMemo<number[]>(
+    () => parsearIdsParam(searchParams.get('camadas')),
+    [searchParams],
+  );
+  const chipActivo = useMemo<ChipFiltroMiembros>(
+    () => normalizarChip(parseFiltroParam(searchParams.get('filtro'))),
+    [searchParams, puedeVerCuotas, puedeVerFichas, puedeVerPases],
+  );
+  const subFiltroMedico = useMemo<SubFiltroAlertaMedica>(
+    () =>
+      chipActivo === 'ALERTA_MEDICA'
+        ? parsearEnumParam(searchParams.get('medico'), SUBFILTROS_MEDICOS_VALIDOS, 'TODAS')
+        : 'TODAS',
+    [searchParams, chipActivo],
+  );
+  const campoOrden = useMemo<CampoOrden>(
+    () => parsearEnumParam(searchParams.get('orden'), CAMPOS_ORDEN_VALIDOS, 'seccion'),
+    [searchParams],
+  );
+  const direccionOrden = useMemo<DireccionOrden>(
+    () => parsearEnumParam(searchParams.get('dir'), DIRECCIONES_ORDEN_VALIDAS, 'asc'),
+    [searchParams],
+  );
+
   const [menuSeccionesAbierto, setMenuSeccionesAbierto] = useState(false);
   const [menuRolesAbierto, setMenuRolesAbierto] = useState(false);
   const [menuCamadasAbierto, setMenuCamadasAbierto] = useState(false);
@@ -214,20 +284,90 @@ export const MiembrosPage: React.FC = () => {
     menuAccionesAbierto,
     () => setMenuAccionesAbierto(false),
   );
-  const [chipActivo, setChipActivo] = useState<ChipFiltroMiembros>(() =>
-    normalizarChip(parseFiltroParam(searchParams.get('filtro'))),
-  );
-  const [subFiltroMedico, setSubFiltroMedico] = useState<SubFiltroAlertaMedica>('TODAS');
   const [mostrarFiltrosMovil, setMostrarFiltrosMovil] = useState(false);
   const [destinoPorCamada, setDestinoPorCamada] = useState<Record<string, number>>({});
   const [ejecutandoCamadaKey, setEjecutandoCamadaKey] = useState<string | null>(null);
 
-  // Ordenamiento
-  const [campoOrden, setCampoOrden] = useState<CampoOrden>('seccion');
-  const [direccionOrden, setDireccionOrden] = useState<DireccionOrden>('asc');
-
   const totalFiltrosAvanzados =
     seccionesFiltro.length + rolesFiltro.length + camadasFiltro.length;
+
+  const setSeccionesFiltro = useCallback(
+    (updater: number[] | ((prev: number[]) => number[])) => {
+      const next = typeof updater === 'function' ? updater(seccionesFiltro) : updater;
+      const serializado = serializarIdsParam(next);
+      const valorParam =
+        serializado ?? (typeof activeUnitId === 'number' ? SECCIONES_TODAS_TOKEN : null);
+      actualizarSearchParams(
+        setSearchParams,
+        { secciones: valorParam },
+        { replace: true, state: location.state },
+      );
+    },
+    [seccionesFiltro, activeUnitId, setSearchParams, location.state],
+  );
+
+  const setRolesFiltro = useCallback(
+    (updater: number[] | ((prev: number[]) => number[])) => {
+      const next = typeof updater === 'function' ? updater(rolesFiltro) : updater;
+      actualizarSearchParams(
+        setSearchParams,
+        { roles: serializarIdsParam(next) },
+        { replace: true, state: location.state },
+      );
+    },
+    [rolesFiltro, setSearchParams, location.state],
+  );
+
+  const setCamadasFiltro = useCallback(
+    (updater: number[] | ((prev: number[]) => number[])) => {
+      const next = typeof updater === 'function' ? updater(camadasFiltro) : updater;
+      actualizarSearchParams(
+        setSearchParams,
+        { camadas: serializarIdsParam(next) },
+        { replace: true, state: location.state },
+      );
+    },
+    [camadasFiltro, setSearchParams, location.state],
+  );
+
+  const setSubFiltroMedico = useCallback(
+    (nuevoSub: SubFiltroAlertaMedica) => {
+      actualizarSearchParams(
+        setSearchParams,
+        { medico: nuevoSub === 'TODAS' ? null : nuevoSub },
+        { replace: true, state: location.state },
+      );
+    },
+    [setSearchParams, location.state],
+  );
+
+  const limpiarFiltrosAvanzados = useCallback(() => {
+    actualizarSearchParams(
+      setSearchParams,
+      {
+        secciones: typeof activeUnitId === 'number' ? SECCIONES_TODAS_TOKEN : null,
+        roles: null,
+        camadas: null,
+      },
+      { replace: true, state: location.state },
+    );
+  }, [activeUnitId, setSearchParams, location.state]);
+
+  const limpiarTodosLosFiltros = useCallback(() => {
+    sincronizarBusquedaLocal('');
+    actualizarSearchParams(
+      setSearchParams,
+      {
+        q: null,
+        filtro: null,
+        medico: null,
+        secciones: typeof activeUnitId === 'number' ? SECCIONES_TODAS_TOKEN : null,
+        roles: null,
+        camadas: null,
+      },
+      { replace: true, state: location.state },
+    );
+  }, [sincronizarBusquedaLocal, activeUnitId, setSearchParams, location.state]);
 
   const notificarToastChild = useCallback(
     (texto: string, tipo: 'exito' | 'error' = 'exito') => {
@@ -236,41 +376,31 @@ export const MiembrosPage: React.FC = () => {
     [mostrarToast],
   );
 
-  // Sincronización con activeUnitId del TopBar
+  // Sincronización con activeUnitId del TopBar solo cuando cambia explícitamente tras montar
+  // (así no pisa `?secciones=...` al volver desde un expediente o recargar la página).
+  const prevActiveUnitIdRef = useRef(activeUnitId);
   useEffect(() => {
-    if (activeUnitId === 'ALL') {
-      setSeccionesFiltro([]);
-    } else if (typeof activeUnitId === 'number') {
-      setSeccionesFiltro([activeUnitId]);
-    }
-  }, [activeUnitId]);
-
-  // Sincronización desde URL ?filtro= (Back/Forward)
-  const filtroParam = searchParams.get('filtro');
-  useEffect(() => {
-    setChipActivo(normalizarChip(parseFiltroParam(filtroParam)));
-  }, [filtroParam]);
+    if (prevActiveUnitIdRef.current === activeUnitId) return;
+    prevActiveUnitIdRef.current = activeUnitId;
+    actualizarSearchParams(
+      setSearchParams,
+      { secciones: typeof activeUnitId === 'number' ? String(activeUnitId) : null },
+      { replace: true, state: location.state },
+    );
+  }, [activeUnitId, setSearchParams, location.state]);
 
   const seleccionarChip = useCallback(
     (nuevoChip: ChipFiltroMiembros) => {
-      setChipActivo(nuevoChip);
-      if (nuevoChip !== 'ALERTA_MEDICA') {
-        setSubFiltroMedico('TODAS');
-      }
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          if (nuevoChip === 'TODOS') {
-            next.delete('filtro');
-          } else {
-            next.set('filtro', nuevoChip);
-          }
-          return next;
+      actualizarSearchParams(
+        setSearchParams,
+        {
+          filtro: nuevoChip === 'TODOS' ? null : nuevoChip,
+          ...(nuevoChip !== 'ALERTA_MEDICA' ? { medico: null } : {}),
         },
-        { replace: false },
+        { replace: true, state: location.state },
       );
     },
-    [setSearchParams],
+    [setSearchParams, location.state],
   );
 
   const hayMenuDesplegableAbierto =
@@ -368,7 +498,6 @@ export const MiembrosPage: React.FC = () => {
               rolesRaw: resRoles.data || [],
               ramas: resRamas.data || [],
             },
-            busqueda: previo?.busqueda ?? '',
             scrollY: previo?.scrollY ?? 0,
           };
         }
@@ -411,9 +540,10 @@ export const MiembrosPage: React.FC = () => {
     void cargarDatos(cacheInicial !== null);
   }, [cargarDatos, cacheInicial]);
 
-  // Solo al volver atrás (POP) se restaura el scroll guardado.
+  // Al volver atrás (POP) o desde "Volver a miembros", se restaura el scroll guardado.
   useLayoutEffect(() => {
-    if (cacheInicial && navigationType === 'POP') {
+    const desdeDetalle = Boolean((location.state as { fromDetail?: boolean } | null)?.fromDetail);
+    if (cacheInicial && (navigationType === 'POP' || desdeDetalle)) {
       window.scrollTo(0, cacheInicial.scrollY);
     }
     // Solo al montar.
@@ -429,10 +559,6 @@ export const MiembrosPage: React.FC = () => {
     window.addEventListener('scroll', guardarScroll, { passive: true });
     return () => window.removeEventListener('scroll', guardarScroll);
   }, []);
-
-  useEffect(() => {
-    if (cachePadron) cachePadron.busqueda = busqueda;
-  }, [busqueda]);
 
   // Refresco automático tras validar QR desde el modal universal
   useEffect(() => {
@@ -556,12 +682,25 @@ export const MiembrosPage: React.FC = () => {
     }
   };
 
+  const actualizarOrden = useCallback(
+    (nuevoCampo: CampoOrden, nuevaDir: DireccionOrden) => {
+      actualizarSearchParams(
+        setSearchParams,
+        {
+          orden: nuevoCampo === 'seccion' ? null : nuevoCampo,
+          dir: nuevaDir === 'asc' ? null : nuevaDir,
+        },
+        { replace: true, state: location.state },
+      );
+    },
+    [setSearchParams, location.state],
+  );
+
   const handleOrdenar = (campo: CampoOrden) => {
     if (campoOrden === campo) {
-      setDireccionOrden(direccionOrden === 'asc' ? 'desc' : 'asc');
+      actualizarOrden(campo, direccionOrden === 'asc' ? 'desc' : 'asc');
     } else {
-      setCampoOrden(campo);
-      setDireccionOrden('asc');
+      actualizarOrden(campo, 'asc');
     }
   };
 
@@ -1014,19 +1153,100 @@ export const MiembrosPage: React.FC = () => {
     };
   }, [miembros, entregasPorUsuario, alertasPorUsuario]);
 
-  // En escritorio (md+) abre Drawer ; en móvil (< md) navega a /miembros/:id
+  const obtenerUrlListaLimpia = useCallback(
+    () =>
+      construirUrlLista(
+        '/miembros',
+        searchParams,
+        { q: busqueda.trim() || null },
+        ['miembro', 'tab'],
+      ),
+    [searchParams, busqueda],
+  );
+
+  // Mantener visible en escritorio la fila del miembro seleccionado (p. ej. tras recargar la página).
+  useEffect(() => {
+    if (miembroDrawerId === null || typeof document === 'undefined') return;
+    const fila = document.querySelector<HTMLElement>(`tr[data-miembro-id="${miembroDrawerId}"]`);
+    fila?.scrollIntoView({ block: 'nearest' });
+  }, [miembroDrawerId, miembrosFiltrados.length]);
+
+  // En escritorio (md+) abre Drawer (persistido en ?miembro=); en móvil (< md) navega a /miembros/:id
   const abrirMiembro = useCallback(
     (id: number, tab: TabExpediente360 = 'datos') => {
       const esEscritorio =
         typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches;
       if (esEscritorio) {
-        setMiembroDrawerId(id);
-        setTabInicialDrawer(tab);
+        const yaAbierto = miembroDrawerId !== null;
+        actualizarSearchParams(
+          setSearchParams,
+          {
+            q: busqueda.trim() || null,
+            miembro: String(id),
+            tab: tab === 'datos' ? null : tab,
+          },
+          {
+            replace: yaAbierto,
+            state: yaAbierto ? location.state : { fromMiembrosList: true },
+          },
+        );
       } else {
-        navigate(`/miembros/${id}?tab=${tab}`);
+        navigate(`/miembros/${id}?tab=${tab}`, {
+          state: crearEstadoRetornoLista(obtenerUrlListaLimpia(), 'Miembros'),
+        });
       }
     },
-    [navigate],
+    [
+      miembroDrawerId,
+      setSearchParams,
+      busqueda,
+      location.state,
+      navigate,
+      obtenerUrlListaLimpia,
+    ],
+  );
+
+  const seleccionarMiembroEnDrawer = useCallback(
+    (id: number) => {
+      actualizarSearchParams(
+        setSearchParams,
+        { miembro: String(id) },
+        { replace: true, state: location.state },
+      );
+    },
+    [setSearchParams, location.state],
+  );
+
+  const cambiarTabDrawer = useCallback(
+    (tab: TabExpediente360) => {
+      actualizarSearchParams(
+        setSearchParams,
+        { tab: tab === 'datos' ? null : tab },
+        { replace: true, state: location.state },
+      );
+    },
+    [setSearchParams, location.state],
+  );
+
+  const cerrarDrawerMiembro = useCallback(() => {
+    if ((location.state as { fromMiembrosList?: boolean } | null)?.fromMiembrosList) {
+      navigate(-1);
+      return;
+    }
+    actualizarSearchParams(
+      setSearchParams,
+      { miembro: null, tab: null },
+      { replace: true },
+    );
+  }, [location.state, navigate, setSearchParams]);
+
+  const abrirMiembroCompleto = useCallback(
+    (id: number, tab: TabExpediente360) => {
+      navigate(`/miembros/${id}?tab=${tab}`, {
+        state: crearEstadoRetornoLista(obtenerUrlListaLimpia(), 'Miembros'),
+      });
+    },
+    [navigate, obtenerUrlListaLimpia],
   );
 
   // Las columnas de salud y finanzas solo se exportan con el permiso correspondiente:
@@ -1528,6 +1748,7 @@ export const MiembrosPage: React.FC = () => {
             aria-label="Buscar por nombre, apellido, DNI, familia, sección o rol" placeholder="Buscar miembro..."
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
+            onBlur={onBlurBusqueda}
             className="s-input w-full min-h-[46px] pl-11 pr-10 py-2.5 rounded-2xl text-base sm:text-[15px] [&::-webkit-search-cancel-button]:hidden"
           />
           {busqueda && (
@@ -1592,11 +1813,7 @@ export const MiembrosPage: React.FC = () => {
             {totalFiltrosAvanzados > 0 && (
               <button
                 type="button"
-                onClick={() => {
-                  setSeccionesFiltro([]);
-                  setRolesFiltro([]);
-                  setCamadasFiltro([]);
-                }}
+                onClick={limpiarFiltrosAvanzados}
                 className="text-[13px] font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
               >
                 Limpiar
@@ -1981,10 +2198,7 @@ export const MiembrosPage: React.FC = () => {
             <div className="relative flex-1">
               <select
                 value={campoOrden}
-                onChange={(e) => {
-                  setCampoOrden(e.target.value as CampoOrden);
-                  setDireccionOrden('asc');
-                }}
+                onChange={(e) => actualizarOrden(e.target.value as CampoOrden, 'asc')}
                 aria-label="Criterio de ordenamiento"
                 className="s-input w-full min-h-[46px] px-3.5 py-2 rounded-xl text-sm font-semibold cursor-pointer"
               >
@@ -1997,7 +2211,9 @@ export const MiembrosPage: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => setDireccionOrden(direccionOrden === 'asc' ? 'desc' : 'asc')}
+              onClick={() =>
+                actualizarOrden(campoOrden, direccionOrden === 'asc' ? 'desc' : 'asc')
+              }
               title={
                 direccionOrden === 'asc'
                   ? 'Cambiar a orden descendente'
@@ -2082,11 +2298,7 @@ export const MiembrosPage: React.FC = () => {
           ))}
           <button
             type="button"
-            onClick={() => {
-              setSeccionesFiltro([]);
-              setRolesFiltro([]);
-              setCamadasFiltro([]);
-            }}
+            onClick={limpiarFiltrosAvanzados}
             className="text-[13px] font-bold text-rose-600 dark:text-rose-400 hover:underline px-1.5 py-0.5 cursor-pointer ml-0.5"
           >
             Limpiar
@@ -2442,14 +2654,7 @@ export const MiembrosPage: React.FC = () => {
             <Button
               type="button"
               variant="secondary"
-              onClick={() => {
-                setBusqueda('');
-                seleccionarChip('TODOS');
-                setSubFiltroMedico('TODAS');
-                setSeccionesFiltro([]);
-                setRolesFiltro([]);
-                setCamadasFiltro([]);
-              }}
+              onClick={limpiarTodosLosFiltros}
             >
               Mostrar todos
             </Button>
@@ -2468,14 +2673,7 @@ export const MiembrosPage: React.FC = () => {
               </span>
               <button
                 type="button"
-                onClick={() => {
-                  setBusqueda('');
-                  seleccionarChip('TODOS');
-                  setSubFiltroMedico('TODAS');
-                  setSeccionesFiltro([]);
-                  setRolesFiltro([]);
-                  setCamadasFiltro([]);
-                }}
+                onClick={limpiarTodosLosFiltros}
                 className="text-xs font-bold text-brand hover:underline cursor-pointer"
               >
                 Ver todos
@@ -2493,7 +2691,7 @@ export const MiembrosPage: React.FC = () => {
                 entrega={entregasPorUsuario.get(m.id)}
                 tienePaseSugerido={puedeVerPases && candidatosIds.has(m.id)}
                 validandoDirecto={validandoId === entregasPorUsuario.get(m.id)?.id}
-                onAbrirDetalle={(tab) => navigate(`/miembros/${m.id}?tab=${tab}`)}
+                onAbrirDetalle={(tab) => abrirMiembroCompleto(m.id, tab)}
                 onValidarFichaDirecto={handleValidarFichaDirecto}
               />
             ))}
@@ -2576,6 +2774,7 @@ export const MiembrosPage: React.FC = () => {
                   return (
                     <tr
                       key={m.id}
+                      data-miembro-id={m.id}
                       tabIndex={0}
                       aria-current={estaSeleccionado ? 'true' : undefined}
                       onClick={() => abrirMiembro(m.id, 'datos')}
@@ -2711,7 +2910,7 @@ export const MiembrosPage: React.FC = () => {
                             </button>
                           )}
 
-                          {tienePase && puedeEjecutarPases && (
+                          {tienePase && puedeEjecutarPases && !esHistorico && (
                             <button
                               type="button"
                               onClick={() => abrirMiembro(m.id, 'pase')}
@@ -2719,6 +2918,21 @@ export const MiembrosPage: React.FC = () => {
                             >
                               <Sparkles className="w-3.5 h-3.5 shrink-0" />
                               <span>Pasar de rama</span>
+                            </button>
+                          )}
+
+                          {puedeVerProgresion &&
+                            m.tipoMiembro !== 'EDUCADOR' &&
+                            !esRolDeEducador(asig?.rol) &&
+                            cfg.key !== 'adultos' && (
+                            <button
+                              type="button"
+                              onClick={() => abrirMiembro(m.id, 'progresion')}
+                              title="Ver o validar progresión"
+                              className="min-h-[38px] px-2.5 rounded-xl bg-paper-2 hover:bg-surface text-ink font-semibold text-[13px] inline-flex items-center gap-1.5 transition cursor-pointer border border-rule whitespace-nowrap shrink-0"
+                            >
+                              <Award className="w-4 h-4 text-brand shrink-0" />
+                              <span className="hidden xl:inline">Progresión</span>
                             </button>
                           )}
 
@@ -2775,17 +2989,20 @@ export const MiembrosPage: React.FC = () => {
             tabInicial={tabInicialDrawer}
             posicionActual={idxActual >= 0 ? idxActual + 1 : undefined}
             totalLista={idxActual >= 0 ? miembrosFiltrados.length : undefined}
+            manejarHistorial={false}
             onAnterior={
               idxActual > 0
-                ? () => setMiembroDrawerId(miembrosFiltrados[idxActual - 1].id)
+                ? () => seleccionarMiembroEnDrawer(miembrosFiltrados[idxActual - 1].id)
                 : undefined
             }
             onSiguiente={
               idxActual >= 0 && idxActual < miembrosFiltrados.length - 1
-                ? () => setMiembroDrawerId(miembrosFiltrados[idxActual + 1].id)
+                ? () => seleccionarMiembroEnDrawer(miembrosFiltrados[idxActual + 1].id)
                 : undefined
             }
-            onCerrar={() => setMiembroDrawerId(null)}
+            onTabChange={cambiarTabDrawer}
+            onAbrirCompleto={abrirMiembroCompleto}
+            onCerrar={cerrarDrawerMiembro}
             // El expediente ya confirma cada acción con su propio aviso: acá solo se refresca la lista.
             onActualizado={() => void cargarDatos(true)}
             onEliminado={(msg) => {

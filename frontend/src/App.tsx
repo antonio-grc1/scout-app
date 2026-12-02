@@ -62,6 +62,9 @@ const AvisosPage = lazy(() =>
 const AsistenciaPage = lazy(() =>
   import('./pages/asistencia/AsistenciaPage').then((m) => ({ default: m.AsistenciaPage })),
 );
+const ProgresionPage = lazy(() =>
+  import('./pages/progresion/ProgresionPage').then((m) => ({ default: m.ProgresionPage })),
+);
 const CampamentosPage = lazy(() =>
   import('./pages/campamentos/CampamentosPage').then((m) => ({ default: m.CampamentosPage })),
 );
@@ -131,6 +134,31 @@ const GlobalLegacyRedirect: React.FC = () => {
     return <Navigate to={sub ? `/tesoreria?sub=${sub}` : '/tesoreria'} replace />;
   }
   return <Navigate to="/inicio" replace />;
+};
+
+const OrganizacionRuta: React.FC = () => {
+  const [searchParams] = useSearchParams();
+  const caps = useCapabilities();
+  // Compatibilidad con enlaces viejos a /organizacion?tab=progresion → ahora vive en /progresion?tab=catalogo
+  if (searchParams.get('tab') === 'progresion') {
+    if (caps.canViewProgresionUnidad || caps.canEditProgresion) {
+      return <Navigate to="/progresion?tab=catalogo" replace />;
+    }
+    return <Navigate to="/inicio" replace />;
+  }
+  const tieneAccesoOrg =
+    caps.canViewOrganizacion ||
+    caps.canViewRoles ||
+    caps.canEditCorreo ||
+    caps.canViewAuditoria;
+  if (!tieneAccesoOrg) {
+    return <Navigate to="/inicio" replace />;
+  }
+  return (
+    <AppShell title="Organización">
+      <OrganizacionPage />
+    </AppShell>
+  );
 };
 
 const AuthNavigatorBridge: React.FC = () => {
@@ -265,6 +293,16 @@ const RaizApp: React.FC = () => {
             }
           />
           <Route
+            path="/progresion"
+            element={
+              <RutaProtegida allow={(c) => c.canViewProgresionUnidad || c.canEditProgresion}>
+                <AppShell title="Progresión">
+                  <ProgresionPage />
+                </AppShell>
+              </RutaProtegida>
+            }
+          />
+          <Route
             path="/campamentos"
             element={
               <RutaProtegida allow={(c) => c.canViewCampamentos}>
@@ -386,18 +424,8 @@ const RaizApp: React.FC = () => {
           <Route
             path="/organizacion"
             element={
-              <RutaProtegida
-                allow={(c) =>
-                  c.canViewOrganizacion ||
-                  c.canViewRoles ||
-                  c.canEditCorreo ||
-                  c.canViewAuditoria ||
-                  c.canEditProgresion
-                }
-              >
-                <AppShell title="Organización">
-                  <OrganizacionPage />
-                </AppShell>
+              <RutaProtegida>
+                <OrganizacionRuta />
               </RutaProtegida>
             }
           />

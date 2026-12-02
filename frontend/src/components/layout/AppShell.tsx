@@ -22,6 +22,7 @@ import {
   Calendar,
   Tent,
   ClipboardCheck,
+  Award,
   History,
   RotateCcw,
   PanelLeftClose,
@@ -50,7 +51,13 @@ import { QrScannerUniversalModal } from '../qr/QrScannerUniversalModal';
 import { useQrModalStore } from '../../core/qrModalStore';
 import { useAvisosNoLeidosCount } from '../../hooks/useAvisos';
 import { useCampamentosPendientesCount } from '../../hooks/useCampamentos';
+import {
+  useComprobantesPendientes,
+  useProgresionPendientes,
+  useSolicitudesPasePendientesCount,
+} from '../../hooks/usePendientesGestion';
 import { confirmarSalidaSiHayCambios } from '../../store/cambiosSinGuardarStore';
+import { leerEstadoRetornoLista } from '../../lib/navegacionLista';
 
 export const InsideAppShellContext = React.createContext(false);
 export const useInsideAppShell = () => React.useContext(InsideAppShellContext);
@@ -67,7 +74,7 @@ interface AppShellProps {
   breadcrumb?: AppShellBreadcrumb;
 }
 
-type NavGroup = 'Personal' | 'Operación scout' | 'Administración';
+type NavGroup = 'Personal' | 'Grupo y actividades' | 'Operación scout' | 'Administración';
 
 interface NavItem {
   id: string;
@@ -89,6 +96,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
   const { activeUnitId, setActiveUnitId } = useActiveUnitStore();
   const { data: avisosNoLeidos = 0 } = useAvisosNoLeidosCount();
   const campamentosPendientes = useCampamentosPendientesCount();
+  const { count: comprobantesPendientes } = useComprobantesPendientes();
+  const { totalPendientes: progresionPendientes } = useProgresionPendientes();
+  const solicitudesPasePendientes = useSolicitudesPasePendientesCount();
 
   const location = useLocation();
   const navigate = useNavigate();
@@ -179,6 +189,16 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
   }, [location.pathname, location.search]);
 
   if (!usuario) return null;
+  const esProtagonista = usuario.tipoMiembro !== 'EDUCADOR';
+  const esEducadorConAsistencia = caps.canTomarAsistencia || caps.canVerAsistenciaUnidad;
+  const puedeAccederOrganizacion =
+    caps.canViewOrganizacion ||
+    caps.canViewRoles ||
+    caps.canEditCorreo ||
+    caps.canViewAuditoria;
+  // Para familias/protagonistas (alcance PROPIO) evitamos la etiqueta técnica "Operación scout"
+  // y la duplicación del módulo /eventos (tienen Mis pedidos y vales en Mi espacio y en Inicio).
+  const grupoActividades: NavGroup = caps.esPropio ? 'Grupo y actividades' : 'Personal';
 
   const allNavItems: NavItem[] = [
     {
@@ -188,6 +208,14 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
       icon: <Home className="w-[18px] h-[18px] shrink-0" />,
       group: 'Personal',
       show: true,
+    },
+    {
+      id: 'mi-progresion',
+      to: '/mi-espacio?tab=progresion',
+      label: 'Mi progresión',
+      icon: <Award className="w-[18px] h-[18px] shrink-0" />,
+      group: 'Personal',
+      show: esProtagonista,
     },
     {
       id: 'mi-espacio',
@@ -211,16 +239,33 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
       to: '/calendario',
       label: 'Calendario',
       icon: <Calendar className="w-[18px] h-[18px] shrink-0" />,
-      group: 'Personal',
+      group: grupoActividades,
       show: caps.canViewCalendario,
+    },
+    {
+      id: 'campamentos-personal',
+      to: '/campamentos',
+      label: 'Campamentos',
+      icon: <Tent className="w-[18px] h-[18px] shrink-0" />,
+      group: 'Grupo y actividades',
+      show: caps.esPropio && caps.canViewCampamentos,
+      badge: campamentosPendientes > 0 ? campamentosPendientes : undefined,
     },
     {
       id: 'biblioteca',
       to: '/biblioteca',
       label: 'Biblioteca',
       icon: <BookOpen className="w-[18px] h-[18px] shrink-0" />,
-      group: 'Personal',
+      group: grupoActividades,
       show: caps.canViewBiblioteca,
+    },
+    {
+      id: 'asistencia',
+      to: '/asistencia',
+      label: 'Asistencia',
+      icon: <ClipboardCheck className="w-[18px] h-[18px] shrink-0" />,
+      group: 'Operación scout',
+      show: esEducadorConAsistencia,
     },
     {
       id: 'miembros',
@@ -229,6 +274,24 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
       icon: <Users className="w-[18px] h-[18px] shrink-0" />,
       group: 'Operación scout',
       show: caps.canViewMiembros,
+    },
+    {
+      id: 'progresion',
+      to: '/progresion',
+      label: 'Progresión',
+      icon: <Award className="w-[18px] h-[18px] shrink-0" />,
+      group: 'Operación scout',
+      show: caps.canViewProgresionUnidad || caps.canEditProgresion,
+      badge: progresionPendientes > 0 ? progresionPendientes : undefined,
+    },
+    {
+      id: 'campamentos',
+      to: '/campamentos',
+      label: 'Campamentos',
+      icon: <Tent className="w-[18px] h-[18px] shrink-0" />,
+      group: 'Operación scout',
+      show: !caps.esPropio && caps.canViewCampamentos,
+      badge: campamentosPendientes > 0 ? campamentosPendientes : undefined,
     },
     {
       id: 'legajos',
@@ -245,6 +308,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
       icon: <Repeat className="w-[18px] h-[18px] shrink-0" />,
       group: 'Operación scout',
       show: caps.canViewPases,
+      badge: solicitudesPasePendientes > 0 ? solicitudesPasePendientes : undefined,
     },
     {
       id: 'eventos',
@@ -252,24 +316,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
       label: 'Eventos',
       icon: <Ticket className="w-[18px] h-[18px] shrink-0" />,
       group: 'Operación scout',
-      show: caps.canViewEventos,
-    },
-    {
-      id: 'asistencia',
-      to: '/asistencia',
-      label: 'Asistencia',
-      icon: <ClipboardCheck className="w-[18px] h-[18px] shrink-0" />,
-      group: 'Operación scout',
-      show: caps.canTomarAsistencia || caps.canVerAsistenciaUnidad,
-    },
-    {
-      id: 'campamentos',
-      to: '/campamentos',
-      label: 'Campamentos',
-      icon: <Tent className="w-[18px] h-[18px] shrink-0" />,
-      group: 'Operación scout',
-      show: caps.canViewCampamentos,
-      badge: campamentosPendientes > 0 ? campamentosPendientes : undefined,
+      show: caps.canViewEventos && (!caps.esPropio || caps.canSellEventos),
     },
     {
       id: 'tesoreria',
@@ -278,6 +325,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
       icon: <Wallet className="w-[18px] h-[18px] shrink-0" />,
       group: 'Administración',
       show: caps.canSeeTesoreriaGestion,
+      badge: comprobantesPendientes > 0 ? comprobantesPendientes : undefined,
     },
     {
       id: 'organizacion',
@@ -285,22 +333,40 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
       label: 'Organización',
       icon: <Shield className="w-[18px] h-[18px] shrink-0" />,
       group: 'Administración',
-      // Misma condición que la ruta /organizacion (Ramas, Progresión, Roles, Correo o Historial)
-      show:
-        caps.canViewOrganizacion ||
-        caps.canViewRoles ||
-        caps.canEditCorreo ||
-        caps.canViewAuditoria ||
-        caps.canEditProgresion,
+      // Misma condición que /organizacion (Ramas, Roles, Correo/Recordatorios o Historial)
+      show: puedeAccederOrganizacion,
     },
   ];
   const navItems = allNavItems.filter((item) => item.show);
 
-  const isRouteActive = (to: string) =>
-    location.pathname === to || location.pathname.startsWith(`${to}/`);
+  const isRouteActive = (to: string) => {
+    if (to.includes('?')) {
+      const [path, query] = to.split('?');
+      if (location.pathname !== path) return false;
+      const expected = new URLSearchParams(query);
+      const current = new URLSearchParams(location.search);
+      return Array.from(expected.entries()).every(([k, v]) => current.get(k) === v);
+    }
+    if (
+      to === '/mi-espacio' &&
+      location.pathname === '/mi-espacio' &&
+      new URLSearchParams(location.search).get('tab') === 'progresion'
+    ) {
+      return false;
+    }
+    return location.pathname === to || location.pathname.startsWith(`${to}/`);
+  };
 
-  const isSameScreen = (to: string) =>
-    location.pathname === to || location.pathname === `${to}/`;
+  const isSameScreen = (to: string) => {
+    if (to.includes('?')) return isRouteActive(to);
+    if (
+      to === '/mi-espacio' &&
+      new URLSearchParams(location.search).get('tab') === 'progresion'
+    ) {
+      return false;
+    }
+    return location.pathname === to || location.pathname === `${to}/`;
+  };
 
   const scrollToTop = () => {
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -316,7 +382,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
   };
 
   const activeNav = navItems.find((it) => isRouteActive(it.to));
-  const currentTitle = title || activeNav?.label || 'Juan XXIII';
+  const currentTitle =
+    activeNav?.id === 'mi-progresion' ? activeNav.label : title || activeNav?.label || 'Juan XXIII';
   const mostrarSelectorUnidad = !caps.esPropio && visibleUnits.length > 1;
 
   const handleOpenQr = () => {
@@ -333,24 +400,115 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
   // para links, navigate() y el botón Atrás. Solo "Cerrar sesión" pregunta acá, porque limpia
   // la sesión antes de navegar.
 
-  // Barra inferior móvil (5 slots completos sin espacios vacíos; FAB central solo para escáner QR).
-  type SlotLink = { kind: 'link'; to: string; label: string; icon: React.ReactNode };
+  // Barra inferior móvil priorizada por uso semanal de cada perfil (5 slots sin huecos; FAB central solo QR).
+  type SlotLink = { kind: 'link'; to: string; label: string; icon: React.ReactNode; badge?: number };
   const showQrFab = caps.canUseQrScanner && !esHistorico;
+  const esPerfilSoloPropio = !caps.canViewMiembros && !esEducadorConAsistencia;
   const mobileLinkCandidates: Array<SlotLink & { show: boolean }> = [
-    { kind: 'link', to: '/miembros', label: 'Miembros', icon: <Users className="w-5 h-5" />, show: caps.canViewMiembros },
-    { kind: 'link', to: '/mi-espacio', label: 'Mi espacio', icon: <User className="w-5 h-5" />, show: !caps.canViewMiembros },
-    { kind: 'link', to: '/tesoreria', label: 'Tesorería', icon: <Wallet className="w-5 h-5" />, show: caps.canSeeTesoreriaGestion },
-    { kind: 'link', to: '/eventos', label: 'Eventos', icon: <Ticket className="w-5 h-5" />, show: caps.canViewEventos },
-    { kind: 'link', to: '/legajos', label: 'Legajos', icon: <FileText className="w-5 h-5" />, show: caps.canViewLegajosModule },
-    { kind: 'link', to: '/asistencia', label: 'Asistencia', icon: <ClipboardCheck className="w-5 h-5" />, show: caps.canTomarAsistencia || caps.canVerAsistenciaUnidad },
-    { kind: 'link', to: '/campamentos', label: 'Campamentos', icon: <Tent className="w-5 h-5" />, show: caps.canViewCampamentos },
-    { kind: 'link', to: '/avisos', label: 'Avisos', icon: <Bell className="w-5 h-5" />, show: caps.canViewAvisos },
-    { kind: 'link', to: '/mi-espacio', label: 'Mi espacio', icon: <User className="w-5 h-5" />, show: caps.canViewMiembros },
+    // Educador en sábado: Asistencia + Miembros
+    {
+      kind: 'link',
+      to: '/asistencia',
+      label: 'Asistencia',
+      icon: <ClipboardCheck className="w-5 h-5" />,
+      show: esEducadorConAsistencia,
+    },
+    {
+      kind: 'link',
+      to: '/miembros',
+      label: 'Miembros',
+      icon: <Users className="w-5 h-5" />,
+      show: caps.canViewMiembros,
+    },
+    // Tesorero sin asistencia: Tesorería a mano
+    {
+      kind: 'link',
+      to: '/tesoreria',
+      label: 'Tesorería',
+      icon: <Wallet className="w-5 h-5" />,
+      badge: comprobantesPendientes > 0 ? comprobantesPendientes : undefined,
+      show: caps.canSeeTesoreriaGestion,
+    },
+    // Protagonista / Familia: Mi progresión + Mi espacio + Calendario
+    {
+      kind: 'link',
+      to: '/mi-espacio?tab=progresion',
+      label: 'Progresión',
+      icon: <Award className="w-5 h-5" />,
+      show: esProtagonista && esPerfilSoloPropio,
+    },
+    {
+      kind: 'link',
+      to: '/mi-espacio',
+      label: 'Mi espacio',
+      icon: <User className="w-5 h-5" />,
+      show: esPerfilSoloPropio,
+    },
+    {
+      kind: 'link',
+      to: '/calendario',
+      label: 'Calendario',
+      icon: <Calendar className="w-5 h-5" />,
+      show: esPerfilSoloPropio && caps.canViewCalendario,
+    },
+    {
+      kind: 'link',
+      to: '/campamentos',
+      label: 'Campamentos',
+      icon: <Tent className="w-5 h-5" />,
+      badge: campamentosPendientes > 0 ? campamentosPendientes : undefined,
+      show: caps.canViewCampamentos,
+    },
+    {
+      kind: 'link',
+      to: '/progresion',
+      label: 'Progresión',
+      icon: <Award className="w-5 h-5" />,
+      badge: progresionPendientes > 0 ? progresionPendientes : undefined,
+      show: caps.canViewProgresionUnidad || caps.canEditProgresion,
+    },
+    {
+      kind: 'link',
+      to: '/eventos',
+      label: 'Eventos',
+      icon: <Ticket className="w-5 h-5" />,
+      show: caps.canSellEventos,
+    },
+    {
+      kind: 'link',
+      to: '/legajos',
+      label: 'Legajos',
+      icon: <FileText className="w-5 h-5" />,
+      show: caps.canViewLegajosModule,
+    },
+    {
+      kind: 'link',
+      to: '/avisos',
+      label: 'Avisos',
+      icon: <Bell className="w-5 h-5" />,
+      badge: avisosNoLeidos > 0 ? avisosNoLeidos : undefined,
+      show: caps.canViewAvisos,
+    },
+    {
+      kind: 'link',
+      to: '/mi-espacio',
+      label: 'Mi espacio',
+      icon: <User className="w-5 h-5" />,
+      show: !esPerfilSoloPropio,
+    },
   ];
   const extraMobileLinks: SlotLink[] = mobileLinkCandidates
     .filter((c) => c.show)
     .slice(0, showQrFab ? 2 : 3)
-    .map(({ kind, to, label, icon }) => ({ kind, to, label, icon }));
+    .map(({ kind, to, label, icon, badge }) => ({ kind, to, label, icon, badge }));
+
+  const mobileBottomRutas = new Set(['/inicio', ...extraMobileLinks.map((s) => s.to)]);
+  // Pendientes de módulos dentro de "Más" (excluimos avisos porque ya tienen su badge en la campana superior)
+  const morePendingCount = navItems.reduce(
+    (acc, it) =>
+      it.id !== 'avisos' && !mobileBottomRutas.has(it.to) && it.badge ? acc + it.badge : acc,
+    0,
+  );
 
   const inicioSlot: SlotLink = {
     kind: 'link',
@@ -372,7 +530,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
           ? 'grid-cols-4'
           : 'grid-cols-5';
 
-  const navGroupsVisibles = (['Personal', 'Operación scout', 'Administración'] as NavGroup[])
+  const navGroupsVisibles = (
+    ['Personal', 'Grupo y actividades', 'Operación scout', 'Administración'] as NavGroup[]
+  )
     .map((group) => ({ group, items: navItems.filter((n) => n.group === group) }))
     .filter((g) => g.items.length > 0);
 
@@ -704,23 +864,29 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
             key={location.pathname}
             className={`${sidebarCompacta ? 'max-w-[1440px]' : 'max-w-7xl'} mx-auto s-anim-view`}
           >
-            {breadcrumb && (
-              <nav
-                aria-label="Ruta de navegación"
-                className="mb-3 flex items-center gap-1.5 text-xs font-semibold text-ink-muted"
-              >
-                <Link
-                  to={breadcrumb.parentTo}
-                  className="hover:text-brand transition-colors inline-flex items-center gap-1"
+            {breadcrumb && (() => {
+              const retorno = leerEstadoRetornoLista(location.state);
+              const parentTo = retorno?.returnTo ?? breadcrumb.parentTo;
+              const parentLabel = retorno?.returnLabel ?? breadcrumb.parentLabel;
+              return (
+                <nav
+                  aria-label="Ruta de navegación"
+                  className="mb-3 flex items-center gap-1.5 text-xs font-semibold text-ink-muted"
                 >
-                  {breadcrumb.parentLabel}
-                </Link>
-                <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-60" aria-hidden="true" />
-                <span className="text-ink font-bold truncate">
-                  {breadcrumb.currentLabel || currentTitle}
-                </span>
-              </nav>
-            )}
+                  <Link
+                    to={parentTo}
+                    state={retorno ? { fromDetail: true } : undefined}
+                    className="hover:text-brand transition-colors inline-flex items-center gap-1"
+                  >
+                    {parentLabel}
+                  </Link>
+                  <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-60" aria-hidden="true" />
+                  <span className="text-ink font-bold truncate">
+                    {breadcrumb.currentLabel || currentTitle}
+                  </span>
+                </nav>
+              );
+            })()}
             <ErrorBoundary compacto key={location.pathname}>
             <Suspense fallback={<SkeletonPagina />}>
               {children}
@@ -757,12 +923,23 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
                 key="more"
                 type="button"
                 onClick={() => setMobileMoreOpen(true)}
-                aria-label="Más módulos y ajustes"
+                aria-label={
+                  morePendingCount > 0
+                    ? `Más módulos y ajustes (${morePendingCount} pendientes)`
+                    : 'Más módulos y ajustes'
+                }
                 className={`s-mob-tab min-w-0 flex flex-col items-center justify-center py-1 text-xs font-semibold cursor-pointer ${
                   mobileMoreOpen ? 'is-active text-brand' : 'text-ink-muted hover:text-ink'
                 }`}
               >
-                <Menu className="w-5 h-5" />
+                <span className="relative inline-flex">
+                  <Menu className="w-5 h-5" />
+                  {morePendingCount > 0 && (
+                    <span className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-600 text-white text-[9.5px] font-extrabold s-tabular flex items-center justify-center leading-none">
+                      {morePendingCount > 99 ? '99+' : morePendingCount}
+                    </span>
+                  )}
+                </span>
                 <span className="mt-0.5 truncate max-w-full px-1">Más</span>
               </button>
             );
@@ -779,14 +956,21 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
                 active ? 'is-active text-brand font-bold' : 'text-ink-muted hover:text-ink'
               }`}
             >
-              {slot.icon}
+              <span className="relative inline-flex">
+                {slot.icon}
+                {slot.badge !== undefined && slot.badge > 0 && (
+                  <span className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-600 text-white text-[9.5px] font-extrabold s-tabular flex items-center justify-center leading-none">
+                    {slot.badge > 99 ? '99+' : slot.badge}
+                  </span>
+                )}
+              </span>
               <span className="mt-0.5 truncate max-w-full px-1">{slot.label}</span>
             </Link>
           );
         })}
       </nav>
 
-      {/* Sheet Móvil "Más" */}
+      {/* Sheet Móvil "Más" (agrupado por sección y con contadores de pendientes) */}
       <Drawer
         abierto={mobileMoreOpen}
         onCerrar={() => setMobileMoreOpen(false)}
@@ -795,30 +979,48 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
         mode="sheet"
         maxWidthClass="sm:max-w-md"
       >
-        <div className="grid grid-cols-2 gap-2.5">
-          {navItems.map((it) => {
-            const active = isRouteActive(it.to);
-            return (
-              <button
-                key={it.id}
-                type="button"
-                onClick={() => {
-                  setMobileMoreOpen(false);
-                  if (isSameScreen(it.to)) {
-                    requestAnimationFrame(() => requestAnimationFrame(scrollToTop));
-                  } else {
-                    navigate(it.to);
-                  }
-                }}
-                className={`s-touch px-3.5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2.5 min-w-0 cursor-pointer ${
-                  active ? 's-btn-brand' : 's-btn-sec'
-                }`}
-              >
-                {it.icon}
-                <span className="truncate">{it.label}</span>
-              </button>
-            );
-          })}
+        <div className="space-y-4">
+          {navGroupsVisibles.map(({ group, items }) => (
+            <div key={group} className="space-y-2">
+              <div className="px-1 text-[11px] uppercase font-extrabold tracking-wider text-ink-muted">
+                {group}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {items.map((it) => {
+                  const active = isRouteActive(it.to);
+                  return (
+                    <button
+                      key={it.id}
+                      type="button"
+                      onClick={() => {
+                        setMobileMoreOpen(false);
+                        if (isSameScreen(it.to)) {
+                          requestAnimationFrame(() => requestAnimationFrame(scrollToTop));
+                        } else {
+                          navigate(it.to);
+                        }
+                      }}
+                      className={`s-touch px-3 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 min-w-0 cursor-pointer ${
+                        active ? 's-btn-brand' : 's-btn-sec'
+                      }`}
+                    >
+                      {it.icon}
+                      <span className="truncate flex-1 text-left">{it.label}</span>
+                      {it.badge !== undefined && it.badge > 0 && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full text-[10.5px] font-extrabold s-tabular leading-none shrink-0 ${
+                            active ? 'bg-black/20 text-inherit' : 'bg-rose-600 text-white'
+                          }`}
+                        >
+                          {it.badge > 99 ? '99+' : it.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </div>
 
         {/* B7-09: "Instalar app" queda en la barra superior y en Mi perfil. */}

@@ -4,7 +4,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   AlarmClock,
   AlertTriangle,
-  Award,
   GitBranch,
   History,
   Layers,
@@ -22,7 +21,6 @@ import { PanelGestorRoles } from '../../components/PanelGestorRoles';
 import { PanelConfiguracionCorreo } from '../../components/PanelConfiguracionCorreo';
 import { PanelHistorialCambios } from '../../components/PanelHistorialCambios';
 import { PanelRecordatorios } from '../../components/PanelRecordatorios';
-import { PanelCatalogoProgresion } from '../../components/progresion/PanelCatalogoProgresion';
 import {
   Button,
   KpiCard,
@@ -30,7 +28,7 @@ import {
   type SegmentedTabItem,
 } from '../../components/ui';
 
-type TabOrganizacion = 'ramas' | 'progresion' | 'roles' | 'correo' | 'recordatorios' | 'historial';
+type TabOrganizacion = 'ramas' | 'roles' | 'correo' | 'recordatorios' | 'historial';
 
 export const OrganizacionPage: React.FC = () => {
   const caps = useCapabilities();
@@ -46,13 +44,6 @@ export const OrganizacionPage: React.FC = () => {
         id: 'ramas',
         label: 'Ramas y unidades',
         icon: <Layers className="w-3.5 h-3.5" />,
-      });
-    }
-    if (caps.canEditProgresion || caps.canEditOrganizacion) {
-      items.push({
-        id: 'progresion',
-        label: 'Progresión',
-        icon: <Award className="w-3.5 h-3.5" />,
       });
     }
     if (caps.canViewRoles) {
@@ -84,8 +75,6 @@ export const OrganizacionPage: React.FC = () => {
     return items;
   }, [
     caps.canViewOrganizacion,
-    caps.canEditProgresion,
-    caps.canEditOrganizacion,
     caps.canViewRoles,
     caps.canEditCorreo,
     caps.canViewAuditoria,
@@ -219,11 +208,11 @@ export const OrganizacionPage: React.FC = () => {
               Organización
             </h1>
             <p className="text-sm text-ink-muted">
-              Administrá ramas pedagógicas, secciones e historial, roles y correo institucional.
+              Administrá ramas, secciones, roles, correo institucional, recordatorios automáticos e historial de cambios.
             </p>
           </div>
 
-          {tab !== 'progresion' && tab !== 'correo' && tab !== 'recordatorios' && tab !== 'historial' && (
+          {(tab === 'ramas' || tab === 'roles') && (
             <Button
               type="button"
               variant="secondary"
@@ -246,8 +235,8 @@ export const OrganizacionPage: React.FC = () => {
         />
       </section>
 
-      {/* KPIs compactos */}
-      {(caps.canViewOrganizacion || caps.canViewRoles) && (
+      {/* KPIs compactos (solo en pestañas de estructura y roles) */}
+      {(tab === 'ramas' || tab === 'roles') && (caps.canViewOrganizacion || caps.canViewRoles) && (
       <section className="grid grid-cols-2 lg:grid-cols-3 gap-3">
         {caps.canViewOrganizacion && (
         <KpiCard
@@ -308,10 +297,6 @@ export const OrganizacionPage: React.FC = () => {
             }}
             onToast={mostrarToast}
           />
-        )}
-
-        {tab === 'progresion' && (caps.canEditProgresion || caps.canEditOrganizacion) && (
-          <PanelCatalogoProgresion />
         )}
 
         {tab === 'roles' && caps.canViewRoles && (

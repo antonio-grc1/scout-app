@@ -25,12 +25,14 @@ import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import {
   ActivarSuscripcionCalendarioSchema,
   ActualizarConfiguracionCalendarioSchema,
+  ActualizarPreferenciaCumpleanosSchema,
   ActualizarSuscripcionCalendarioSchema,
   ConsultarCalendarioSchema,
   CrearActividadCalendarioSchema,
   EditarActividadCalendarioSchema,
   type ActivarSuscripcionCalendarioDto,
   type ActualizarConfiguracionCalendarioDto,
+  type ActualizarPreferenciaCumpleanosDto,
   type ActualizarSuscripcionCalendarioDto,
   type ConsultarCalendarioDto,
   type CrearActividadCalendarioDto,
@@ -69,6 +71,25 @@ export class CalendarioController {
     dto: ActualizarConfiguracionCalendarioDto,
   ) {
     return this.calendario.actualizarConfiguracion(a, dto);
+  }
+
+  @RequirePermission('calendario.ver')
+  @PermitirAutogestionPropia()
+  @Get('preferencias-cumpleanos')
+  obtenerPreferenciaCumpleanos(@CurrentUser() u: AuthUser, @Alcance() a: AlcanceAcceso) {
+    return this.calendario.obtenerPreferenciaCumpleanos(u, a);
+  }
+
+  @RequirePermission('calendario.ver')
+  @PermitirAutogestionPropia()
+  @Patch('preferencias-cumpleanos')
+  actualizarPreferenciaCumpleanos(
+    @CurrentUser() u: AuthUser,
+    @Alcance() a: AlcanceAcceso,
+    @Body(new ZodValidationPipe(ActualizarPreferenciaCumpleanosSchema))
+    dto: ActualizarPreferenciaCumpleanosDto,
+  ) {
+    return this.calendario.actualizarPreferenciaCumpleanos(u, a, dto);
   }
 
   @RequirePermission('calendario.ver')
