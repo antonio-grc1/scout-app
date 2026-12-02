@@ -255,6 +255,8 @@
 
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+/* Barra de scroll fina: se ve que hay más contenido sin ocupar espacio (p. ej. la barra lateral en pantallas bajas) */
+.s-scroll-fino { scrollbar-width: thin; scrollbar-color: var(--color-rule-strong) transparent; }
 
 /* GPU Animations (Mount-time transitions, never triggered on typing) */
 @keyframes s-toast-shrink {

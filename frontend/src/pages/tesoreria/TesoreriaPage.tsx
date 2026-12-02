@@ -748,8 +748,8 @@ export const TesoreriaPage: React.FC = () => {
         />
       </section>
 
-      {/* Resumen compacto de indicadores */}
-      {(puedeVerCobranzas || puedeVerPlanesYConceptos) && (
+      {/* Resumen compacto de indicadores (familias y planes): solo en las pestañas a las que se refieren */}
+      {(puedeVerCobranzas || puedeVerPlanesYConceptos) && (subTab === 'cobranzas' || subTab === 'planes') && (
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           {puedeVerCobranzas && (
           <KpiCard

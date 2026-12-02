@@ -550,7 +550,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
         <div
           className={`${
             sidebarCompacta ? 'space-y-3' : 'space-y-5'
-          } overflow-y-auto no-scrollbar pr-0.5`}
+          } overflow-y-auto s-scroll-fino pr-0.5`}
         >
           <div
             className={
