@@ -9,12 +9,7 @@ import { ThemeToggle } from '../components/ThemeToggle';
 import { BotonInstalarPwa } from '../components/BotonInstalarPwa';
 import { Button } from '../components/ui/Button';
 import { BrandLogo } from '../components/ui/BrandLogo';
-import { AlertCircle, CheckCircle2, Mail, Clock, Fingerprint } from 'lucide-react';
-import {
-  iniciarSesionConPasskey,
-  soportaBiometria,
-  traducirErrorBiometria,
-} from '../services/passkeys.service';
+import { AlertCircle, CheckCircle2, Mail, Clock } from 'lucide-react';
 
 export const Login: React.FC = () => {
   const [dni, setDni] = useState('');
@@ -22,9 +17,7 @@ export const Login: React.FC = () => {
   const [mostrarPassword, setMostrarPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(false);
-  const [cargandoPasskey, setCargandoPasskey] = useState(false);
   const [rateLimitSecs, setRateLimitSecs] = useState(0);
-  const biometriaDisponible = soportaBiometria();
   const [modoRecuperar, setModoRecuperar] = useState(false);
   const [enviandoRecupero, setEnviandoRecupero] = useState(false);
   const [mensajeRecupero, setMensajeRecupero] = useState<string | null>(null);
@@ -103,39 +96,6 @@ export const Login: React.FC = () => {
       }
     } finally {
       setCargando(false);
-    }
-  };
-
-  const handleLoginBiometrico = async () => {
-    if (rateLimitSecs > 0 || cargandoPasskey) return;
-    setError(null);
-    setCargandoPasskey(true);
-    try {
-      const data = await iniciarSesionConPasskey(dni.trim() || undefined);
-      setSesion(data);
-      const estadoAuth = useAuthStore.getState();
-      const destino = obtenerRutaInicialUsuario({
-        autenticado: estadoAuth.autenticado,
-        requiereCambioClave: Boolean(data?.requiereCambioClave),
-      });
-      navigate(destino, { replace: true });
-    } catch (err: any) {
-      const status = err?.response?.status;
-      if (status === 429) {
-        setRateLimitSecs(30);
-        setError('Demasiados intentos seguidos. Esperá unos segundos antes de volver a intentar.');
-      } else {
-        const msgBio = traducirErrorBiometria(err);
-        setError(
-          msgBio ||
-            traducirErrorAmigable(
-              err,
-              'No se pudo iniciar sesión con huella o FaceID. Podés ingresar con tu DNI y contraseña.',
-            ),
-        );
-      }
-    } finally {
-      setCargandoPasskey(false);
     }
   };
 
@@ -358,7 +318,7 @@ export const Login: React.FC = () => {
 
                 <Button
                   type="submit"
-                  disabled={cargando || cargandoPasskey || rateLimitSecs > 0}
+                  disabled={cargando || rateLimitSecs > 0}
                   loading={cargando}
                   variant="primary"
                   size="lg"
@@ -366,33 +326,6 @@ export const Login: React.FC = () => {
                 >
                   {cargando ? 'Ingresando…' : 'Ingresar'}
                 </Button>
-
-                {biometriaDisponible && (
-                  <>
-                    <div className="relative flex items-center justify-center py-0.5">
-                      <div className="border-t border-rule w-full" />
-                      <span className="px-3 text-xs font-bold uppercase tracking-wider text-ink-muted bg-surface">
-                        o
-                      </span>
-                      <div className="border-t border-rule w-full" />
-                    </div>
-
-                    <Button
-                      type="button"
-                      disabled={cargando || cargandoPasskey || rateLimitSecs > 0}
-                      loading={cargandoPasskey}
-                      onClick={() => void handleLoginBiometrico()}
-                      variant="secondary"
-                      size="lg"
-                      className="w-full"
-                    >
-                      <Fingerprint className="w-5 h-5 text-brand shrink-0" />
-                      <span>
-                        {cargandoPasskey ? 'Verificando…' : 'Ingresar con huella / FaceID'}
-                      </span>
-                    </Button>
-                  </>
-                )}
               </form>
             )}
           </div>

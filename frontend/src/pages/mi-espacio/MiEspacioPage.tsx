@@ -38,7 +38,6 @@ import {
 } from 'lucide-react';
 import { PestanaMiAsistencia } from '../../components/PestanaMiAsistencia';
 import { VistaProgresionMiembro } from '../../components/progresion/VistaProgresionMiembro';
-import { SeccionBiometriaPerfil } from '../../components/SeccionBiometriaPerfil';
 import { ModalInformarTransferencia } from '../../components/tesoreria/ModalInformarTransferencia';
 import {
   listarMisComprobantes,
@@ -2330,8 +2329,6 @@ export const MiEspacioPage: React.FC = () => {
                   </button>
                 </div>
               </form>
-
-              <SeccionBiometriaPerfil />
             </>
           )}
         </div>

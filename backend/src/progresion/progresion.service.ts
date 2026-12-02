@@ -9,7 +9,10 @@ import { resolverAlcance } from '../common/scope/alcance.util.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import { hoyUtc, validarFechaCalendarioIso } from '../common/utils/fechas.util.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { esCartaValida, esDesafioValido } from './cartas-exploracion.catalogo.js';
 import type {
+  ActualizarCartaMiembroDto,
+  ActualizarDesafioCartaDto,
   ActualizarProgresoMiembroDto,
   CrearEtapaProgresionDto,
   CrearHitoProgresionDto,
@@ -467,6 +470,248 @@ export class ProgresionService {
     return {
       ...guardado,
       fechaLogro: guardado.fechaLogro ? guardado.fechaLogro.toISOString().slice(0, 10) : null,
+    };
+  }
+
+  // ---------------- Cartas de Exploración (Rama Scout) ----------------
+
+  private async resolverContextoCartasMiembro(
+    actor: AuthUser,
+    alcanceVer: AlcanceAcceso,
+    usuarioId: number,
+  ): Promise<{
+    esPropio: boolean;
+    puedeEditar: boolean;
+    puedeValidar: boolean;
+  }> {
+    const miembro = await this.prisma.usuario.findUnique({
+      where: { id: usuarioId },
+      select: {
+        id: true,
+        asignaciones: { where: { activo: true }, select: { unidadId: true } },
+      },
+    });
+    if (!miembro) throw new NotFoundException('Miembro no encontrado');
+
+    const unidadesMiembro = miembro.asignaciones.map((a) => a.unidadId);
+    const esPropio = actor.sub === usuarioId;
+    if (!esPropio) {
+      this.assertMiembroEnAlcance(alcanceVer, unidadesMiembro);
+    }
+
+    const alcanceEdicion = resolverAlcance(actor, 'progresion.editar');
+    const puedeValidar =
+      alcanceEdicion?.tipo === 'GLOBAL' ||
+      (alcanceEdicion?.tipo === 'UNIDAD' &&
+        unidadesMiembro.some((id) => alcanceEdicion.unidadIds.includes(id)));
+
+    return {
+      esPropio,
+      puedeEditar: esPropio || puedeValidar,
+      puedeValidar,
+    };
+  }
+
+  async obtenerCartasMiembro(actor: AuthUser, alcance: AlcanceAcceso, usuarioId: number) {
+    const ctx = await this.resolverContextoCartasMiembro(actor, alcance, usuarioId);
+
+    const [cartasDb, desafiosDb] = await Promise.all([
+      this.prisma.cartaExploracionMiembro.findMany({
+        where: { usuarioId },
+        orderBy: { cartaNumero: 'asc' },
+      }),
+      this.prisma.progresoDesafioCarta.findMany({
+        where: { usuarioId },
+        include: {
+          validadoPor: { select: { id: true, nombre: true, apellido: true } },
+        },
+        orderBy: [{ cartaNumero: 'asc' }, { desafioCodigo: 'asc' }],
+      }),
+    ]);
+
+    return {
+      usuarioId,
+      esPropio: ctx.esPropio,
+      puedeEditar: ctx.puedeEditar,
+      puedeValidar: ctx.puedeValidar,
+      cartas: cartasDb.map((c) => ({
+        cartaNumero: c.cartaNumero,
+        elegida: c.elegida,
+        notas: c.notas,
+        updatedAt: c.updatedAt.toISOString(),
+      })),
+      desafios: desafiosDb.map((d) => ({
+        cartaNumero: d.cartaNumero,
+        desafioCodigo: d.desafioCodigo,
+        cumplidoPorMiembro: d.cumplidoPorMiembro,
+        fechaCumplido: d.fechaCumplido ? d.fechaCumplido.toISOString().slice(0, 10) : null,
+        validadoPor: d.validadoPor,
+        fechaValidacion: d.fechaValidacion ? d.fechaValidacion.toISOString().slice(0, 10) : null,
+      })),
+    };
+  }
+
+  async actualizarCartaMiembro(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    usuarioId: number,
+    cartaNumero: number,
+    dto: ActualizarCartaMiembroDto,
+  ) {
+    if (!esCartaValida(cartaNumero)) {
+      throw new BadRequestException('Número de carta de exploración inválido');
+    }
+
+    const ctx = await this.resolverContextoCartasMiembro(actor, alcance, usuarioId);
+    if (!ctx.puedeEditar) {
+      throw new ForbiddenException('No tenés permiso para modificar las cartas de este miembro');
+    }
+
+    const existente = await this.prisma.cartaExploracionMiembro.findUnique({
+      where: { usuarioId_cartaNumero: { usuarioId, cartaNumero } },
+    });
+
+    const nuevaElegida = dto.elegida !== undefined ? dto.elegida : (existente?.elegida ?? false);
+    const nuevasNotas =
+      dto.notas !== undefined ? (dto.notas?.trim() ? dto.notas : null) : (existente?.notas ?? null);
+
+    if (!nuevaElegida && nuevasNotas === null) {
+      await this.prisma.cartaExploracionMiembro.deleteMany({
+        where: { usuarioId, cartaNumero },
+      });
+      return {
+        cartaNumero,
+        elegida: false,
+        notas: null,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+
+    const guardada = await this.prisma.cartaExploracionMiembro.upsert({
+      where: { usuarioId_cartaNumero: { usuarioId, cartaNumero } },
+      create: {
+        usuarioId,
+        cartaNumero,
+        elegida: nuevaElegida,
+        notas: nuevasNotas,
+      },
+      update: {
+        elegida: nuevaElegida,
+        notas: nuevasNotas,
+      },
+    });
+
+    return {
+      cartaNumero: guardada.cartaNumero,
+      elegida: guardada.elegida,
+      notas: guardada.notas,
+      updatedAt: guardada.updatedAt.toISOString(),
+    };
+  }
+
+  async actualizarDesafioCarta(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    usuarioId: number,
+    cartaNumero: number,
+    desafioCodigo: string,
+    dto: ActualizarDesafioCartaDto,
+  ) {
+    if (!esCartaValida(cartaNumero) || !esDesafioValido(cartaNumero, desafioCodigo)) {
+      throw new BadRequestException('Desafío de carta de exploración inválido');
+    }
+
+    const ctx = await this.resolverContextoCartasMiembro(actor, alcance, usuarioId);
+    if (!ctx.puedeEditar) {
+      throw new ForbiddenException('No tenés permiso para actualizar desafíos de este miembro');
+    }
+    if (dto.validado !== undefined && !ctx.puedeValidar) {
+      throw new ForbiddenException('Solo los educadores pueden validar desafíos de progresión');
+    }
+
+    const existente = await this.prisma.progresoDesafioCarta.findUnique({
+      where: { usuarioId_desafioCodigo: { usuarioId, desafioCodigo } },
+    });
+
+    if (
+      !ctx.puedeValidar &&
+      existente?.validadoPorId !== null &&
+      existente?.validadoPorId !== undefined &&
+      dto.cumplido === false
+    ) {
+      throw new ForbiddenException(
+        'Este desafío ya fue validado por un educador y no puede desmarcarse',
+      );
+    }
+
+    const nuevoCumplido =
+      dto.validado === true
+        ? true
+        : dto.cumplido !== undefined
+          ? dto.cumplido
+          : (existente?.cumplidoPorMiembro ?? false);
+
+    const nuevoValidado =
+      dto.validado !== undefined
+        ? dto.validado
+        : dto.cumplido === false
+          ? false
+          : Boolean(existente?.validadoPorId);
+
+    if (!nuevoCumplido && !nuevoValidado) {
+      await this.prisma.progresoDesafioCarta.deleteMany({
+        where: { usuarioId, desafioCodigo },
+      });
+      return {
+        cartaNumero,
+        desafioCodigo,
+        cumplidoPorMiembro: false,
+        fechaCumplido: null,
+        validadoPor: null,
+        fechaValidacion: null,
+      };
+    }
+
+    const hoy = hoyUtc();
+    const fechaCumplido = nuevoCumplido ? (existente?.fechaCumplido ?? hoy) : null;
+    const validadoPorId = nuevoValidado
+      ? dto.validado === true
+        ? actor.sub
+        : (existente?.validadoPorId ?? actor.sub)
+      : null;
+    const fechaValidacion = nuevoValidado ? (existente?.fechaValidacion ?? hoy) : null;
+
+    const guardado = await this.prisma.progresoDesafioCarta.upsert({
+      where: { usuarioId_desafioCodigo: { usuarioId, desafioCodigo } },
+      create: {
+        usuarioId,
+        cartaNumero,
+        desafioCodigo,
+        cumplidoPorMiembro: nuevoCumplido,
+        fechaCumplido,
+        validadoPorId,
+        fechaValidacion,
+      },
+      update: {
+        cumplidoPorMiembro: nuevoCumplido,
+        fechaCumplido,
+        validadoPorId,
+        fechaValidacion,
+      },
+      include: {
+        validadoPor: { select: { id: true, nombre: true, apellido: true } },
+      },
+    });
+
+    return {
+      cartaNumero: guardado.cartaNumero,
+      desafioCodigo: guardado.desafioCodigo,
+      cumplidoPorMiembro: guardado.cumplidoPorMiembro,
+      fechaCumplido: guardado.fechaCumplido ? guardado.fechaCumplido.toISOString().slice(0, 10) : null,
+      validadoPor: guardado.validadoPor,
+      fechaValidacion: guardado.fechaValidacion
+        ? guardado.fechaValidacion.toISOString().slice(0, 10)
+        : null,
     };
   }
 }

@@ -362,13 +362,8 @@ export class AuthService {
 
   /** Datos actualizados del usuario autenticado. */
   async perfil(user: AuthUser) {
-    return this.emitirSesionPorUsuarioId(user.sub);
-  }
-
-  /** Emite una sesión JWT completa para un usuario activo ya autenticado (p. ej. vía WebAuthn). */
-  async emitirSesionPorUsuarioId(usuarioId: number): Promise<SesionResponse> {
     const usuario = await this.prisma.usuario.findUnique({
-      where: { id: usuarioId },
+      where: { id: user.sub },
       include: INCLUDE_ASIGNACIONES,
     });
     if (!usuario || !usuario.activo) throw new UnauthorizedException();

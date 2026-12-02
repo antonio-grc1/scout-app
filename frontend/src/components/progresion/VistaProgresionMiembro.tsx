@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Award,
@@ -6,6 +6,7 @@ import {
   Circle,
   Clock,
   Compass,
+  Layers,
   Loader2,
   MessageSquare,
   RefreshCw,
@@ -23,6 +24,14 @@ import { useOfflineStore } from '../../store/offlineStore';
 import { useToastStore } from '../../store/toastStore';
 import { traducirErrorAmigable } from '../../lib/formatters';
 import { Button } from '../ui';
+
+const VistaCartasExploracion = lazy(() =>
+  import('./VistaCartasExploracion').then((m) => ({ default: m.VistaCartasExploracion })),
+);
+
+function esRamaScout(ramaNombre: string): boolean {
+  return ramaNombre.toLowerCase().includes('scout');
+}
 
 export interface VistaProgresionMiembroProps {
   usuarioId: number;
@@ -57,6 +66,7 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
   const mostrarToast = useToastStore((s) => s.mostrarToast);
 
   const [ramaSeleccionadaId, setRamaSeleccionadaId] = useState<number | null>(null);
+  const [subVistaScout, setSubVistaScout] = useState<'cartas' | 'etapas'>('cartas');
   const [guardandoHitoId, setGuardandoHitoId] = useState<number | null>(null);
   const [notaEditandoHitoId, setNotaEditandoHitoId] = useState<number | null>(null);
   const [notaTexto, setNotaTexto] = useState('');
@@ -71,6 +81,7 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
 
   useEffect(() => {
     setRamaSeleccionadaId(null);
+    setSubVistaScout('cartas');
     setNotaEditandoHitoId(null);
   }, [usuarioId]);
 
@@ -80,6 +91,9 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
     ramas.find((r) => r.esActual) ??
     ramas[0] ??
     null;
+
+  const tieneCartasScout = Boolean(ramaActiva && esRamaScout(ramaActiva.ramaNombre));
+  const mostrandoCartasScout = tieneCartasScout && subVistaScout === 'cartas';
 
   const puedeEditarEfectivo = Boolean(data?.puedeEditar && !modoSoloLectura && !esHistorico);
 
@@ -204,39 +218,86 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
               </span>
             </div>
             <p className="text-xs sm:text-[13px] text-ink-muted">
-              {puedeEditarEfectivo
-                ? 'Marcá los hitos en progreso o logrados; cada validación queda registrada automáticamente.'
-                : 'Seguimiento de etapas e hitos validados por el equipo de educadores.'}
+              {mostrandoCartasScout
+                ? 'Progresión personal por Cartas de Exploración interactivas y etapas de la rama.'
+                : puedeEditarEfectivo
+                  ? 'Marcá los hitos en progreso o logrados; cada validación queda registrada automáticamente.'
+                  : 'Seguimiento de etapas e hitos validados por el equipo de educadores.'}
             </p>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
-            <div className="text-right">
-              <div className="text-xl font-extrabold text-ink s-tabular leading-tight">
-                {ramaActiva.porcentaje}%
-              </div>
-              <div className="text-xs text-ink-muted font-semibold s-tabular">
-                {ramaActiva.logrados}/{ramaActiva.totalHitos} logrados
-                {ramaActiva.enProgreso > 0 ? ` · ${ramaActiva.enProgreso} en curso` : ''}
+          {!mostrandoCartasScout && (
+            <div className="flex items-center gap-3 shrink-0">
+              <div className="text-right">
+                <div className="text-xl font-extrabold text-ink s-tabular leading-tight">
+                  {ramaActiva.porcentaje}%
+                </div>
+                <div className="text-xs text-ink-muted font-semibold s-tabular">
+                  {ramaActiva.logrados}/{ramaActiva.totalHitos} logrados
+                  {ramaActiva.enProgreso > 0 ? ` · ${ramaActiva.enProgreso} en curso` : ''}
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </div>
 
-        {/* Barra de progreso global de la rama seleccionada */}
-        <div
-          className="h-2.5 w-full rounded-full bg-paper-3 overflow-hidden"
-          role="progressbar"
-          aria-valuenow={ramaActiva.porcentaje}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-label={`Avance en rama ${ramaActiva.ramaNombre}`}
-        >
+        {/* Barra de progreso global de etapas (oculta cuando se ven Cartas de Exploración) */}
+        {!mostrandoCartasScout && (
           <div
-            className="h-full rounded-full bg-brand transition-all duration-300"
-            style={{ width: `${Math.min(100, Math.max(0, ramaActiva.porcentaje))}%` }}
-          />
-        </div>
+            className="h-2.5 w-full rounded-full bg-paper-3 overflow-hidden"
+            role="progressbar"
+            aria-valuenow={ramaActiva.porcentaje}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label={`Avance en rama ${ramaActiva.ramaNombre}`}
+          >
+            <div
+              className="h-full rounded-full bg-brand transition-all duration-300"
+              style={{ width: `${Math.min(100, Math.max(0, ramaActiva.porcentaje))}%` }}
+            />
+          </div>
+        )}
+
+        {/* Sub-pestañas exclusivas de Rama Scout: Cartas de Exploración + Etapas e hitos */}
+        {tieneCartasScout && (
+          <div
+            className="inline-flex rounded-xl border border-rule bg-paper-2 p-1 gap-1"
+            role="tablist"
+            aria-label="Vistas de progresión de Rama Scout"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subVistaScout === 'cartas'}
+              onClick={() => setSubVistaScout('cartas')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs sm:text-[13px] font-extrabold transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                subVistaScout === 'cartas'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-ink-2 hover:text-ink hover:bg-paper-3'
+              }`}
+            >
+              <Compass className="w-3.5 h-3.5" />
+              <span>Cartas de Exploración</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subVistaScout === 'etapas'}
+              onClick={() => setSubVistaScout('etapas')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs sm:text-[13px] font-extrabold transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                subVistaScout === 'etapas'
+                  ? 'bg-surface text-ink shadow-xs'
+                  : 'text-ink-2 hover:text-ink hover:bg-paper-3'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Etapas e hitos</span>
+              <span className="opacity-70 s-tabular">
+                ({ramaActiva.logrados}/{ramaActiva.totalHitos})
+              </span>
+            </button>
+          </div>
+        )}
 
         {ramas.length > 1 && (
           <div className="flex items-center gap-2 flex-wrap pt-1 border-t border-rule">
@@ -266,8 +327,19 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
         )}
       </section>
 
-      {/* Etapas e hitos */}
-      {ramaActiva.etapas.length === 0 ? (
+      {/* Contenido según sub-vista activa */}
+      {mostrandoCartasScout ? (
+        <Suspense
+          fallback={
+            <div className="s-card rounded-2xl p-8 flex flex-col items-center justify-center gap-2.5 text-ink-muted">
+              <Loader2 className="w-6 h-6 animate-spin text-brand" />
+              <span className="text-sm font-bold">Cargando Cartas de Exploración…</span>
+            </div>
+          }
+        >
+          <VistaCartasExploracion usuarioId={usuarioId} esHistorico={esHistorico} />
+        </Suspense>
+      ) : ramaActiva.etapas.length === 0 ? (
         <div className="s-panel rounded-2xl p-6 text-center space-y-1.5">
           <p className="text-sm font-bold text-ink">
             Todavía no hay etapas configuradas para la rama {ramaActiva.ramaNombre}.
