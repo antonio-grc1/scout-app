@@ -2,8 +2,17 @@ import type { QueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 
 export type EstadoHitoProgreso = 'PENDIENTE' | 'EN_PROGRESO' | 'LOGRADO';
+export type MazoCartas = 'LOBATOS' | 'SCOUT' | 'CAMINANTES';
+export type EstadoMetaRover = 'EN_CURSO' | 'LOGRADA' | 'PAUSADA';
+export type RamaExperienciaCodigo = 'CAMINANTES' | 'ROVERS';
 
 export const AREAS_CRECIMIENTO_SUGERIDAS = [
+  // 4 Áreas de Desarrollo APJ (Lobatos, Scouts, Caminantes)
+  'Salud y bienestar',
+  'Paz y Desarrollo',
+  'Ambiente',
+  'Habilidades para la vida',
+  // 6 Áreas de Crecimiento / Rutas (Rovers y catálogo clásico)
   'Corporalidad',
   'Creatividad',
   'Carácter',
@@ -11,6 +20,12 @@ export const AREAS_CRECIMIENTO_SUGERIDAS = [
   'Sociabilidad',
   'Espiritualidad',
 ] as const;
+
+export interface UsuarioResumenCorto {
+  id: number;
+  nombre: string;
+  apellido: string;
+}
 
 export interface HitoProgresoMiembro {
   id: number;
@@ -21,7 +36,7 @@ export interface HitoProgresoMiembro {
   estado: EstadoHitoProgreso;
   fechaLogro: string | null;
   observaciones: string | null;
-  validadoPor: { id: number; nombre: string; apellido: string } | null;
+  validadoPor: UsuarioResumenCorto | null;
 }
 
 export interface EtapaProgresoMiembro {
@@ -103,18 +118,158 @@ export interface DesafioCartaEstado {
   desafioCodigo: string;
   cumplidoPorMiembro: boolean;
   fechaCumplido: string | null;
-  validadoPor: { id: number; nombre: string; apellido: string } | null;
+  validadoPor: UsuarioResumenCorto | null;
+  fechaValidacion: string | null;
+}
+
+export interface AccionPropiaCartaEstado {
+  id: number;
+  cartaNumero: number;
+  texto: string;
+  cumplidoPorMiembro: boolean;
+  fechaCumplido: string | null;
+  validadoPor: UsuarioResumenCorto | null;
   fechaValidacion: string | null;
 }
 
 export interface RespuestaCartasMiembro {
   usuarioId: number;
+  mazo: MazoCartas;
   esPropio: boolean;
   puedeEditar: boolean;
   puedeValidar: boolean;
   cartas: CartaMiembroEstado[];
   desafios: DesafioCartaEstado[];
+  accionesPropias: AccionPropiaCartaEstado[];
 }
+
+export interface PlanPersonalRoverEstado {
+  visionFuturo: string | null;
+  etapaActual: string;
+  fechaCompromisoRover: string | null;
+  fechaReflexionRuta: string | null;
+  fechaPartida: string | null;
+  notasReflexion: string | null;
+  updatedAt: string | null;
+}
+
+export interface MetaPlanPersonalEstado {
+  id: number;
+  ruta: string;
+  competenciaCodigo: string | null;
+  titulo: string;
+  acciones: string | null;
+  plazo: string | null;
+  recursos: string | null;
+  estado: EstadoMetaRover;
+  autoevaluacion: string | null;
+  devolucionEducador: string | null;
+  fechaLogro: string | null;
+  validadoPor: UsuarioResumenCorto | null;
+  updatedAt: string;
+}
+
+export interface RespuestaPlanRover {
+  usuarioId: number;
+  esPropio: boolean;
+  puedeEditar: boolean;
+  puedeValidar: boolean;
+  plan: PlanPersonalRoverEstado;
+  metas: MetaPlanPersonalEstado[];
+}
+
+export interface ExperienciaRamaEstado {
+  id: number;
+  ramaCodigo: RamaExperienciaCodigo;
+  tipo: string;
+  campoAccion: string | null;
+  titulo: string;
+  rol: 'PARTICIPANTE' | 'LIDER';
+  etapaProyecto: string | null;
+  fechaInicio: string | null;
+  fechaFin: string | null;
+  notas: string | null;
+  validadoPor: UsuarioResumenCorto | null;
+  fechaValidacion: string | null;
+}
+
+export interface RespuestaExperienciasRama {
+  usuarioId: number;
+  ramaCodigo: RamaExperienciaCodigo | null;
+  esPropio: boolean;
+  puedeEditar: boolean;
+  puedeValidar: boolean;
+  experiencias: ExperienciaRamaEstado[];
+}
+
+export interface InsigniaMiembroEstado {
+  id: number;
+  ramaId: number | null;
+  rama: { id: number; nombre: string } | null;
+  tipo: string;
+  nombre: string;
+  area: string | null;
+  fase: string | null;
+  personaExperta: string | null;
+  fechaEntrega: string | null;
+  observaciones: string | null;
+  registradoPor: UsuarioResumenCorto | null;
+}
+
+export interface RespuestaInsigniasMiembro {
+  usuarioId: number;
+  esPropio: boolean;
+  puedeEditar: boolean;
+  insignias: InsigniaMiembroEstado[];
+}
+
+export interface UnidadPanelProgresion {
+  id: number;
+  nombre: string;
+  ramaId: number;
+  ramaNombre: string;
+}
+
+export interface MiembroPanelProgresion {
+  usuarioId: number;
+  nombre: string;
+  apellido: string;
+  dni: string;
+  unidadId: number;
+  unidadNombre: string;
+  ramaId: number;
+  ramaNombre: string;
+  hitosTotal: number;
+  hitosLogrados: number;
+  porcentajeHitos: number;
+  cartasElegidas: number;
+  desafiosCumplidos: number;
+  desafiosValidados: number;
+  pendientesValidar: number;
+  etapaRoverActual: string | null;
+  metasRoverTotal: number;
+  metasRoverLogradas: number;
+  camposCubiertos: number;
+  insigniasTotal: number;
+}
+
+export interface RespuestaPanelProgresion {
+  unidades: UnidadPanelProgresion[];
+  miembros: MiembroPanelProgresion[];
+  puedeEditarCatalogo: boolean;
+}
+
+// ---------------- Panel de Rama (Educadores) ----------------
+
+export async function obtenerPanelProgresion(
+  unidadId?: number,
+): Promise<RespuestaPanelProgresion> {
+  const qs = unidadId ? `?unidadId=${unidadId}` : '';
+  const { data } = await api.get<RespuestaPanelProgresion>(`/progresion/panel${qs}`);
+  return data;
+}
+
+// ---------------- Etapas e Hitos ----------------
 
 export async function obtenerProgresoMiembro(
   usuarioId: number,
@@ -208,11 +363,14 @@ export async function eliminarHitoProgresion(id: number) {
   return data;
 }
 
+// ---------------- Mazos interactivos (Lobatos · Scout · Caminantes) ----------------
+
 export async function obtenerCartasMiembro(
   usuarioId: number,
+  mazo: MazoCartas = 'SCOUT',
 ): Promise<RespuestaCartasMiembro> {
   const { data } = await api.get<RespuestaCartasMiembro>(
-    `/progresion/miembros/${usuarioId}/cartas`,
+    `/progresion/miembros/${usuarioId}/cartas?mazo=${encodeURIComponent(mazo)}`,
   );
   return data;
 }
@@ -221,9 +379,10 @@ export async function actualizarCartaMiembro(
   usuarioId: number,
   cartaNumero: number,
   payload: { elegida?: boolean; notas?: string | null },
+  mazo: MazoCartas = 'SCOUT',
 ): Promise<CartaMiembroEstado> {
   const { data } = await api.put<CartaMiembroEstado>(
-    `/progresion/miembros/${usuarioId}/cartas/${cartaNumero}`,
+    `/progresion/miembros/${usuarioId}/cartas/${cartaNumero}?mazo=${encodeURIComponent(mazo)}`,
     payload,
   );
   return data;
@@ -234,21 +393,254 @@ export async function actualizarDesafioCarta(
   cartaNumero: number,
   desafioCodigo: string,
   payload: { cumplido?: boolean; validado?: boolean },
+  mazo: MazoCartas = 'SCOUT',
 ): Promise<DesafioCartaEstado> {
   const { data } = await api.put<DesafioCartaEstado>(
-    `/progresion/miembros/${usuarioId}/cartas/${cartaNumero}/desafios/${encodeURIComponent(desafioCodigo)}`,
+    `/progresion/miembros/${usuarioId}/cartas/${cartaNumero}/desafios/${encodeURIComponent(desafioCodigo)}?mazo=${encodeURIComponent(mazo)}`,
     payload,
+  );
+  return data;
+}
+
+export async function crearAccionPropiaCarta(
+  usuarioId: number,
+  cartaNumero: number,
+  payload: { texto: string },
+  mazo: MazoCartas = 'CAMINANTES',
+): Promise<AccionPropiaCartaEstado> {
+  const { data } = await api.post<AccionPropiaCartaEstado>(
+    `/progresion/miembros/${usuarioId}/cartas/${cartaNumero}/acciones-propias?mazo=${encodeURIComponent(mazo)}`,
+    payload,
+  );
+  return data;
+}
+
+export async function actualizarAccionPropiaCarta(
+  usuarioId: number,
+  accionId: number,
+  payload: { texto?: string; cumplido?: boolean; validado?: boolean },
+): Promise<AccionPropiaCartaEstado> {
+  const { data } = await api.patch<AccionPropiaCartaEstado>(
+    `/progresion/miembros/${usuarioId}/acciones-propias/${accionId}`,
+    payload,
+  );
+  return data;
+}
+
+export async function eliminarAccionPropiaCarta(usuarioId: number, accionId: number) {
+  const { data } = await api.delete(
+    `/progresion/miembros/${usuarioId}/acciones-propias/${accionId}`,
+  );
+  return data;
+}
+
+// ---------------- Plan Personal Rover y Metas ----------------
+
+export async function obtenerPlanRover(usuarioId: number): Promise<RespuestaPlanRover> {
+  const { data } = await api.get<RespuestaPlanRover>(`/progresion/miembros/${usuarioId}/rover`);
+  return data;
+}
+
+export async function actualizarPlanRover(
+  usuarioId: number,
+  payload: Partial<{
+    visionFuturo: string | null;
+    etapaActual: string;
+    fechaCompromisoRover: string | null;
+    fechaReflexionRuta: string | null;
+    fechaPartida: string | null;
+    notasReflexion: string | null;
+  }>,
+): Promise<PlanPersonalRoverEstado> {
+  const { data } = await api.put<PlanPersonalRoverEstado>(
+    `/progresion/miembros/${usuarioId}/rover/plan`,
+    payload,
+  );
+  return data;
+}
+
+export async function crearMetaRover(
+  usuarioId: number,
+  payload: {
+    ruta: string;
+    competenciaCodigo?: string | null;
+    titulo: string;
+    acciones?: string | null;
+    plazo?: string | null;
+    recursos?: string | null;
+  },
+): Promise<MetaPlanPersonalEstado> {
+  const { data } = await api.post<MetaPlanPersonalEstado>(
+    `/progresion/miembros/${usuarioId}/rover/metas`,
+    payload,
+  );
+  return data;
+}
+
+export async function actualizarMetaRover(
+  usuarioId: number,
+  metaId: number,
+  payload: Partial<{
+    ruta: string;
+    titulo: string;
+    acciones: string | null;
+    plazo: string | null;
+    recursos: string | null;
+    estado: EstadoMetaRover;
+    autoevaluacion: string | null;
+    devolucionEducador: string | null;
+    fechaLogro: string | null;
+    validado: boolean;
+  }>,
+): Promise<MetaPlanPersonalEstado> {
+  const { data } = await api.patch<MetaPlanPersonalEstado>(
+    `/progresion/miembros/${usuarioId}/rover/metas/${metaId}`,
+    payload,
+  );
+  return data;
+}
+
+export async function eliminarMetaRover(usuarioId: number, metaId: number) {
+  const { data } = await api.delete(`/progresion/miembros/${usuarioId}/rover/metas/${metaId}`);
+  return data;
+}
+
+// ---------------- Experiencias de Rama (Caminantes y Rovers) ----------------
+
+export async function listarExperienciasRama(
+  usuarioId: number,
+  ramaCodigo?: RamaExperienciaCodigo,
+): Promise<RespuestaExperienciasRama> {
+  const qs = ramaCodigo ? `?ramaCodigo=${encodeURIComponent(ramaCodigo)}` : '';
+  const { data } = await api.get<RespuestaExperienciasRama>(
+    `/progresion/miembros/${usuarioId}/experiencias${qs}`,
+  );
+  return data;
+}
+
+export async function crearExperienciaRama(
+  usuarioId: number,
+  payload: {
+    ramaCodigo: RamaExperienciaCodigo;
+    tipo: string;
+    campoAccion?: string | null;
+    titulo: string;
+    rol?: 'PARTICIPANTE' | 'LIDER';
+    etapaProyecto?: string | null;
+    fechaInicio?: string | null;
+    fechaFin?: string | null;
+    notas?: string | null;
+  },
+): Promise<ExperienciaRamaEstado> {
+  const { data } = await api.post<ExperienciaRamaEstado>(
+    `/progresion/miembros/${usuarioId}/experiencias`,
+    payload,
+  );
+  return data;
+}
+
+export async function actualizarExperienciaRama(
+  usuarioId: number,
+  experienciaId: number,
+  payload: Partial<{
+    tipo: string;
+    campoAccion: string | null;
+    titulo: string;
+    rol: 'PARTICIPANTE' | 'LIDER';
+    etapaProyecto: string | null;
+    fechaInicio: string | null;
+    fechaFin: string | null;
+    notas: string | null;
+    validado: boolean;
+  }>,
+): Promise<ExperienciaRamaEstado> {
+  const { data } = await api.patch<ExperienciaRamaEstado>(
+    `/progresion/miembros/${usuarioId}/experiencias/${experienciaId}`,
+    payload,
+  );
+  return data;
+}
+
+export async function eliminarExperienciaRama(usuarioId: number, experienciaId: number) {
+  const { data } = await api.delete(
+    `/progresion/miembros/${usuarioId}/experiencias/${experienciaId}`,
+  );
+  return data;
+}
+
+// ---------------- Insignias, Promesa, Especialidades y Reconocimientos ----------------
+
+export async function listarInsigniasMiembro(
+  usuarioId: number,
+): Promise<RespuestaInsigniasMiembro> {
+  const { data } = await api.get<RespuestaInsigniasMiembro>(
+    `/progresion/miembros/${usuarioId}/insignias`,
+  );
+  return data;
+}
+
+export async function crearInsigniaMiembro(
+  usuarioId: number,
+  payload: {
+    ramaId?: number | null;
+    tipo: string;
+    nombre: string;
+    area?: string | null;
+    fase?: string | null;
+    personaExperta?: string | null;
+    fechaEntrega?: string | null;
+    observaciones?: string | null;
+  },
+): Promise<InsigniaMiembroEstado> {
+  const { data } = await api.post<InsigniaMiembroEstado>(
+    `/progresion/miembros/${usuarioId}/insignias`,
+    payload,
+  );
+  return data;
+}
+
+export async function actualizarInsigniaMiembro(
+  usuarioId: number,
+  insigniaId: number,
+  payload: Partial<{
+    ramaId: number | null;
+    tipo: string;
+    nombre: string;
+    area: string | null;
+    fase: string | null;
+    personaExperta: string | null;
+    fechaEntrega: string | null;
+    observaciones: string | null;
+  }>,
+): Promise<InsigniaMiembroEstado> {
+  const { data } = await api.patch<InsigniaMiembroEstado>(
+    `/progresion/miembros/${usuarioId}/insignias/${insigniaId}`,
+    payload,
+  );
+  return data;
+}
+
+export async function eliminarInsigniaMiembro(usuarioId: number, insigniaId: number) {
+  const { data } = await api.delete(
+    `/progresion/miembros/${usuarioId}/insignias/${insigniaId}`,
   );
   return data;
 }
 
 export function invalidarProgresionQueries(queryClient: QueryClient, usuarioId?: number) {
   void queryClient.invalidateQueries({ queryKey: ['progresion-catalogo'] });
+  void queryClient.invalidateQueries({ queryKey: ['progresion-panel'] });
   if (usuarioId) {
     void queryClient.invalidateQueries({ queryKey: ['progresion-miembro', usuarioId] });
     void queryClient.invalidateQueries({ queryKey: ['progresion-cartas', usuarioId] });
+    void queryClient.invalidateQueries({ queryKey: ['progresion-rover', usuarioId] });
+    void queryClient.invalidateQueries({ queryKey: ['progresion-experiencias', usuarioId] });
+    void queryClient.invalidateQueries({ queryKey: ['progresion-insignias', usuarioId] });
   } else {
     void queryClient.invalidateQueries({ queryKey: ['progresion-miembro'] });
     void queryClient.invalidateQueries({ queryKey: ['progresion-cartas'] });
+    void queryClient.invalidateQueries({ queryKey: ['progresion-rover'] });
+    void queryClient.invalidateQueries({ queryKey: ['progresion-experiencias'] });
+    void queryClient.invalidateQueries({ queryKey: ['progresion-insignias'] });
   }
 }

@@ -2,6 +2,17 @@ import { z } from 'zod';
 
 const fecha = z.iso.date('Fecha inválida (AAAA-MM-DD)');
 
+const tituloOpcional = z
+  .union([
+    z
+      .string()
+      .trim()
+      .max(150, 'El título no puede superar los 150 caracteres')
+      .transform((v) => (v.length > 0 ? v : null)),
+    z.null(),
+  ])
+  .optional();
+
 export const GrillaQuerySchema = z
   .object({ desde: fecha, hasta: fecha })
   .refine((q) => q.desde <= q.hasta, { message: '"Desde" no puede ser posterior a "Hasta"', path: ['desde'] })
@@ -11,12 +22,13 @@ export const GrillaQuerySchema = z
   });
 export type GrillaQueryDto = z.infer<typeof GrillaQuerySchema>;
 
-/** Cambios de la planilla: por cada fecha, la lista completa marcada (vacía = borrar ese día). */
+/** Cambios de la planilla: por cada fecha, título opcional y la lista completa marcada (sin marcas ni título = borrar ese día). */
 export const GuardarGrillaSchema = z.object({
   cambios: z
     .array(
       z.object({
         fecha,
+        titulo: tituloOpcional,
         registros: z
           .array(z.object({ usuarioId: z.number().int().positive(), presente: z.boolean() }))
           .max(300)

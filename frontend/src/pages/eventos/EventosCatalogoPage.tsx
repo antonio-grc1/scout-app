@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Calendar,
   Camera,
@@ -18,6 +19,7 @@ import {
 import { api } from '../../api/client';
 import { useActiveUnitStore, useCapabilities } from '../../core/capabilities';
 import { useQrModalStore } from '../../core/qrModalStore';
+import { useCicloActivo } from '../../store/cicloStore';
 import { useToastStore } from '../../store/toastStore';
 import {
   esErrorOffline,
@@ -27,6 +29,12 @@ import {
 } from '../../lib/formatters';
 import { Button, KpiCard, SegmentedTabs } from '../../components/ui';
 import { ModalCrearEventoEconomico } from '../../components/ModalCrearEventoEconomico';
+import {
+  actualizarSearchParams,
+  construirUrlLista,
+  crearEstadoRetornoLista,
+  parsearEnumParam,
+} from '../../lib/navegacionLista';
 
 export interface EventoCatalogoItem {
   id: number;
@@ -57,10 +65,20 @@ export interface EventoCatalogoItem {
 
 type FiltroEstadoEvento = 'TODOS' | 'PUBLICADOS' | 'FINALIZADOS' | 'BORRADORES';
 
+const FILTROS_EVENTO_VALIDOS: readonly FiltroEstadoEvento[] = [
+  'TODOS',
+  'PUBLICADOS',
+  'FINALIZADOS',
+  'BORRADORES',
+];
+
 export const EventosCatalogoPage: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const queryClient = useQueryClient();
   const caps = useCapabilities();
   const activeUnitId = useActiveUnitStore((s) => s.activeUnitId);
+  const { esHistorico } = useCicloActivo();
   const abrirQr = useQrModalStore((s) => s.abrirQr);
   const lastValidationAt = useQrModalStore((s) => s.lastValidationAt);
   const mostrarToast = useToastStore((s) => s.mostrarToast);
@@ -68,7 +86,25 @@ export const EventosCatalogoPage: React.FC = () => {
   const [eventos, setEventos] = useState<EventoCatalogoItem[]>([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [filtro, setFiltro] = useState<FiltroEstadoEvento>('TODOS');
+  const filtro = useMemo<FiltroEstadoEvento>(() => {
+    const parsed = parsearEnumParam(
+      searchParams.get('filtro'),
+      FILTROS_EVENTO_VALIDOS,
+      'TODOS',
+    );
+    if (parsed === 'BORRADORES' && !caps.canConfigureEventos) return 'TODOS';
+    return parsed;
+  }, [searchParams, caps.canConfigureEventos]);
+  const setFiltro = useCallback(
+    (nuevo: FiltroEstadoEvento) => {
+      actualizarSearchParams(
+        setSearchParams,
+        { filtro: nuevo === 'TODOS' ? null : nuevo },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
   const [modalCrearAbierto, setModalCrearAbierto] = useState(false);
 
   const cargarEventos = useCallback(async () => {
@@ -216,7 +252,7 @@ export const EventosCatalogoPage: React.FC = () => {
             Refrescar
           </Button>
 
-          {caps.canSellEventos && (
+          {caps.canSellEventos && !esHistorico && (
             <Button
               type="button"
               variant="secondary"
@@ -228,7 +264,7 @@ export const EventosCatalogoPage: React.FC = () => {
             </Button>
           )}
 
-          {caps.canConfigureEventos && (
+          {caps.canConfigureEventos && !esHistorico && (
             <Button
               type="button"
               variant="primary"
@@ -325,7 +361,7 @@ export const EventosCatalogoPage: React.FC = () => {
               ? 'Organizá ventas de recaudación, festivales con entradas QR y acreditá las ganancias directamente en el Saldo a Favor de cada familia.'
               : 'Probá seleccionando otro filtro para ver el resto de los eventos registrados.'}
           </p>
-          {eventos.length === 0 && caps.canConfigureEventos && (
+          {eventos.length === 0 && caps.canConfigureEventos && !esHistorico && (
             <div className="pt-1">
               <Button
                 type="button"
@@ -349,7 +385,14 @@ export const EventosCatalogoPage: React.FC = () => {
               <button
                 key={ev.id}
                 type="button"
-                onClick={() => navigate(`/eventos/${ev.id}`)}
+                onClick={() =>
+                  navigate(`/eventos/${ev.id}`, {
+                    state: crearEstadoRetornoLista(
+                      construirUrlLista('/eventos', searchParams),
+                      'Eventos',
+                    ),
+                  })
+                }
                 className="s-card s-card-hover s-event-card rounded-2xl p-5 text-left flex flex-col justify-between gap-4 cursor-pointer min-w-0"
               >
                 <div className="space-y-3 min-w-0">
@@ -461,6 +504,8 @@ export const EventosCatalogoPage: React.FC = () => {
         onCerrar={() => setModalCrearAbierto(false)}
         onGuardado={() => {
           void cargarEventos();
+          void queryClient.invalidateQueries({ queryKey: ['calendario'] });
+          void queryClient.invalidateQueries({ queryKey: ['inicio-calendario'] });
         }}
         onToast={(texto, tipo) => mostrarToast(texto, tipo === 'error' ? 'error' : 'exito')}
       />

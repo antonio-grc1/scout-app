@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Clock,
   CreditCard,
+  DownloadCloud,
   ExternalLink,
   Loader2,
   MapPin,
@@ -16,12 +17,15 @@ import {
   Tent,
   Trash2,
   Users,
+  WifiOff,
   XCircle,
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useActiveUnitStore, useCapabilities } from '../../core/capabilities';
+import { sincronizarParaCampamento } from '../../core/offline/campamentoSync';
 import { invalidarCampamentosQueries, useMisCampamentos } from '../../hooks/useCampamentos';
 import { useConfirmar } from '../../hooks/useConfirmar';
+import { useOfflineStore } from '../../store/offlineStore';
 import {
   ESTADO_CARGO_CONFIG,
   formatearFechaHora,
@@ -59,22 +63,58 @@ export const CampamentosPage: React.FC = () => {
   const usuario = useAuthStore((s) => s.usuario);
   const caps = useCapabilities();
   const activeUnitId = useActiveUnitStore((s) => s.activeUnitId);
+  const isOnline = useOfflineStore((s) => s.isOnline);
   const queryClient = useQueryClient();
   const mostrarToast = useToastStore((s) => s.mostrarToast);
   const { cicloAnio, esHistorico } = useCicloActivo();
   const [searchParams, setSearchParams] = useSearchParams();
   const { pedir: pedirConfirmacion, dialogo: dialogoConfirmacion } = useConfirmar();
 
+  const tabParam = searchParams.get('tab');
+  // Para educadores/Jefatura que gestionan salidas, abrir "Gestión" por defecto salvo que vengan
+  // explícitamente a confirmar una invitación (?tab=mios).
   const [tab, setTab] = useState<TabCampamentos>(() =>
-    caps.canManageCampamentos && searchParams.get('tab') === 'gestion' ? 'gestion' : 'mios',
+    caps.canManageCampamentos && tabParam !== 'mios' ? 'gestion' : 'mios',
   );
   const [modalAbierto, setModalAbierto] = useState(false);
   const [campamentoAEditar, setCampamentoAEditar] = useState<CampamentoGestionItem | null>(null);
   const [detalleCampId, setDetalleCampId] = useState<number | null>(null);
   const [respondiendoId, setRespondiendoId] = useState<number | null>(null);
+  const [sincronizandoOffline, setSincronizandoOffline] = useState(false);
 
   useEffect(() => {
-    if (searchParams.get('nuevo') === '1' && caps.canEditCampamentos) {
+    if (tabParam === 'mios') {
+      setTab('mios');
+    } else if (tabParam === 'gestion' && caps.canManageCampamentos) {
+      setTab('gestion');
+    }
+  }, [tabParam, caps.canManageCampamentos]);
+
+  const handleGuardarOfflineCampamento = async () => {
+    if (!isOnline) {
+      mostrarToast(
+        'Necesitás conexión a internet para guardar el padrón y las fichas en este dispositivo.',
+        'advertencia',
+      );
+      return;
+    }
+    if (sincronizandoOffline) return;
+    setSincronizandoOffline(true);
+    try {
+      const resumen = await sincronizarParaCampamento({ usuarioId: usuario?.id });
+      mostrarToast(
+        `Listo para acampar sin señal: ${resumen.totalMiembros} miembros y ${resumen.totalEntregas} fichas guardadas.`,
+        'exito',
+      );
+    } catch (err) {
+      mostrarToast(traducirErrorAmigable(err, 'No se pudieron guardar los datos sin conexión.'), 'error');
+    } finally {
+      setSincronizandoOffline(false);
+    }
+  };
+
+  useEffect(() => {
+    if (searchParams.get('nuevo') === '1' && caps.canEditCampamentos && !esHistorico) {
       setCampamentoAEditar(null);
       setModalAbierto(true);
       if (caps.canManageCampamentos) setTab('gestion');
@@ -82,7 +122,7 @@ export const CampamentosPage: React.FC = () => {
       next.delete('nuevo');
       setSearchParams(next, { replace: true });
     }
-  }, [searchParams, setSearchParams, caps.canEditCampamentos, caps.canManageCampamentos]);
+  }, [searchParams, setSearchParams, caps.canEditCampamentos, caps.canManageCampamentos, esHistorico]);
 
   useEffect(() => {
     if (tab === 'gestion' && !caps.canManageCampamentos) {
@@ -266,18 +306,40 @@ export const CampamentosPage: React.FC = () => {
           </p>
         </div>
 
-        {caps.canEditCampamentos && !esHistorico && (
-          <button
-            type="button"
-            onClick={() => {
-              setCampamentoAEditar(null);
-              setModalAbierto(true);
-            }}
-            className="s-btn-brand s-touch px-4.5 py-2.5 rounded-xl text-sm inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Nuevo campamento</span>
-          </button>
+        {!esHistorico && (caps.canEditCampamentos || caps.canViewMiembros) && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {caps.canViewMiembros && !caps.esPropio && (
+              <button
+                type="button"
+                disabled={sincronizandoOffline}
+                onClick={() => void handleGuardarOfflineCampamento()}
+                title="Descargar padrón y fichas médicas en este dispositivo antes de salir de campamento"
+                className="s-btn-sec s-touch px-3.5 py-2.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer disabled:opacity-60"
+              >
+                {sincronizandoOffline ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-brand" />
+                ) : !isOnline ? (
+                  <WifiOff className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                ) : (
+                  <DownloadCloud className="w-4 h-4 text-brand" />
+                )}
+                <span>{sincronizandoOffline ? 'Guardando…' : 'Guardar sin conexión'}</span>
+              </button>
+            )}
+            {caps.canEditCampamentos && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCampamentoAEditar(null);
+                  setModalAbierto(true);
+                }}
+                className="s-btn-brand s-touch px-4.5 py-2.5 rounded-xl text-sm inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Nuevo campamento</span>
+              </button>
+            )}
+          </div>
         )}
       </section>
 

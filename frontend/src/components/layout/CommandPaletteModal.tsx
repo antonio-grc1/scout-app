@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import {
+  AlarmClock,
   Search,
   QrCode,
   Wallet,
@@ -17,14 +18,21 @@ import {
   Bell,
   BookOpen,
   Calendar,
+  ClipboardCheck,
+  History,
   Plus,
+  Receipt,
   Tent,
   CreditCard,
   Award,
+  UploadCloud,
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useCapabilities, useActiveUnitStore } from '../../core/capabilities';
 import { useModalOverlay } from '../../hooks/useModalOverlay';
+import { tienePermisoConAlcance } from '../../lib/permisos';
+import { useAuthStore } from '../../store/authStore';
+import { useCicloActivo } from '../../store/cicloStore';
 import { useThemeStore } from '../../store/themeStore';
 import { normalizarTextoBusqueda } from '../../lib/formatters';
 
@@ -58,8 +66,22 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   const inputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const caps = useCapabilities();
+  const usuario = useAuthStore((s) => s.usuario);
+  const asignaciones = useAuthStore((s) => s.asignaciones);
+  const { esHistorico } = useCicloActivo();
+  const esProtagonista = usuario?.tipoMiembro !== 'EDUCADOR';
   const activeUnitId = useActiveUnitStore((s) => s.activeUnitId);
   const openCustomizer = useThemeStore((s) => s.openCustomizer);
+  const puedeVerComprobantes = tienePermisoConAlcance(
+    asignaciones,
+    ['cobranzas.ver', 'cobranzas.editar', 'caja.ver', 'caja.editar'],
+    'UNIDAD',
+  );
+  const puedeAccederOrganizacion =
+    caps.canViewOrganizacion ||
+    caps.canViewRoles ||
+    caps.canEditCorreo ||
+    caps.canViewAuditoria;
 
   const { backdropProps, contentProps } = useModalOverlay({
     abierto,
@@ -140,15 +162,41 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       });
     }
 
+    if (caps.canTomarAsistencia || caps.canVerAsistenciaUnidad) {
+      items.push({
+        id: 'asistencia',
+        label: caps.canTomarAsistencia && !esHistorico ? 'Tomar asistencia' : 'Ver asistencia de rama',
+        hint: 'Pase de lista del sábado y planilla de reuniones',
+        icon: <ClipboardCheck className="w-4 h-4 text-brand shrink-0" />,
+        onSelect: () => {
+          onCerrar();
+          navigate('/asistencia');
+        },
+      });
+    }
+
     if (caps.canViewCalendario) {
       items.push({
         id: 'calendario',
         label: 'Ir al calendario unificado',
-        hint: 'Actividades, campamentos, eventos y Google Calendar',
+        hint: 'Actividades, campamentos, eventos, cumpleaños y Google Calendar',
         icon: <Calendar className="w-4 h-4 text-brand shrink-0" />,
         onSelect: () => {
           onCerrar();
           navigate('/calendario');
+        },
+      });
+    }
+
+    if (caps.canEditCalendario && !esHistorico) {
+      items.push({
+        id: 'calendario-nuevo',
+        label: 'Crear nueva actividad en calendario',
+        hint: 'Agendar reunión, salida o actividad para tu sección o grupo',
+        icon: <Plus className="w-4 h-4 text-brand shrink-0" />,
+        onSelect: () => {
+          onCerrar();
+          navigate('/calendario?nuevo=1');
         },
       });
     }
@@ -170,7 +218,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       items.push({
         id: 'tesoreria',
         label: 'Ir a tesorería y cobranzas',
-        hint: 'Familias, cuotas, planes y caja',
+        hint: 'Caja, balance, planes, cobranzas y familias',
         icon: <Wallet className="w-4 h-4 text-brand shrink-0" />,
         onSelect: () => {
           onCerrar();
@@ -179,15 +227,31 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       });
     }
 
+    if (puedeVerComprobantes && !esHistorico) {
+      items.push({
+        id: 'tesoreria-comprobantes',
+        label: 'Revisar comprobantes de transferencia',
+        hint: 'Aprobar o rechazar pagos informados por las familias',
+        icon: <Receipt className="w-4 h-4 text-brand shrink-0" />,
+        onSelect: () => {
+          onCerrar();
+          navigate('/tesoreria?sub=comprobantes');
+        },
+      });
+    }
+
     if (caps.canViewEventos) {
+      const soloPedidosPropios = caps.esPropio && !caps.canSellEventos;
       items.push({
         id: 'eventos',
-        label: 'Ir a eventos del grupo',
-        hint: 'Catálogo en tarjetas, POS y vales',
+        label: soloPedidosPropios ? 'Ir a mis eventos y vales QR' : 'Ir a eventos del grupo',
+        hint: soloPedidosPropios
+          ? 'Campañas habilitadas, pedidos y vales QR'
+          : 'Catálogo en tarjetas, POS y vales QR',
         icon: <Ticket className="w-4 h-4 text-brand shrink-0" />,
         onSelect: () => {
           onCerrar();
-          navigate('/eventos');
+          navigate(soloPedidosPropios ? '/mi-espacio?tab=pedidos' : '/eventos');
         },
       });
     }
@@ -196,7 +260,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       items.push({
         id: 'miembros',
         label: 'Ir al padrón de miembros',
-        hint: 'Filtros por sección, bajas y ficha',
+        hint: 'Filtros por sección, bajas, Cruz del Sur y expediente 360°',
         icon: <Users className="w-4 h-4 text-brand shrink-0" />,
         onSelect: () => {
           onCerrar();
@@ -205,11 +269,24 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       });
     }
 
+    if (caps.canViewProgresionUnidad || caps.canEditProgresion) {
+      items.push({
+        id: 'progresion',
+        label: 'Ir a progresión de rama',
+        hint: 'Rastros, Cartas, Fichas, Plan Rover, insignias y validaciones',
+        icon: <Award className="w-4 h-4 text-brand shrink-0" />,
+        onSelect: () => {
+          onCerrar();
+          navigate('/progresion');
+        },
+      });
+    }
+
     if (caps.canViewLegajosModule) {
       items.push({
         id: 'legajos',
         label: 'Ir a legajos y plantillas',
-        hint: 'Cumplimiento anual y editor PDF',
+        hint: 'Cumplimiento anual, salud, colaboradores y editor PDF',
         icon: <FileText className="w-4 h-4 text-brand shrink-0" />,
         onSelect: () => {
           onCerrar();
@@ -221,8 +298,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     if (caps.canViewPases) {
       items.push({
         id: 'pases',
-        label: 'Ir a pases y camadas',
-        hint: 'Progresión anual y solicitudes',
+        label: 'Ir a pases de rama',
+        hint: 'Pases por camada y solicitudes entre secciones',
         icon: <Repeat className="w-4 h-4 text-brand shrink-0" />,
         onSelect: () => {
           onCerrar();
@@ -231,11 +308,11 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       });
     }
 
-    if (caps.canViewOrganizacion) {
+    if (puedeAccederOrganizacion) {
       items.push({
         id: 'organizacion',
         label: 'Ir a organización y roles',
-        hint: 'Ramas, unidades, roles y correo',
+        hint: 'Ramas, secciones, roles, correo, recordatorios e historial',
         icon: <Shield className="w-4 h-4 text-brand shrink-0" />,
         onSelect: () => {
           onCerrar();
@@ -244,16 +321,78 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       });
     }
 
+    if (caps.canEditCorreo) {
+      items.push({
+        id: 'recordatorios',
+        label: 'Configurar recordatorios automáticos',
+        hint: 'Avisos programados de cuotas por vencer y legajos pendientes',
+        icon: <AlarmClock className="w-4 h-4 text-brand shrink-0" />,
+        onSelect: () => {
+          onCerrar();
+          navigate('/organizacion?tab=recordatorios');
+        },
+      });
+    }
+
+    if (caps.canViewAuditoria) {
+      items.push({
+        id: 'auditoria',
+        label: 'Ver historial de cambios (auditoría)',
+        hint: 'Registro de cobros, cargos, caja, roles y contraseñas',
+        icon: <History className="w-4 h-4 text-brand shrink-0" />,
+        onSelect: () => {
+          onCerrar();
+          navigate('/organizacion?tab=historial');
+        },
+      });
+    }
+
+    if (esProtagonista) {
+      items.push({
+        id: 'mi-progresion',
+        label: 'Ir a mi progresión personal',
+        hint: 'Mis etapas, Rastros, Cartas, Fichas, Plan Rover e insignias',
+        icon: <Award className="w-4 h-4 text-brand shrink-0" />,
+        onSelect: () => {
+          onCerrar();
+          navigate('/mi-espacio?tab=progresion');
+        },
+      });
+      items.push({
+        id: 'mi-asistencia',
+        label: 'Ver mi asistencia',
+        hint: 'Porcentaje y listado de reuniones del ciclo',
+        icon: <ClipboardCheck className="w-4 h-4 text-brand shrink-0" />,
+        onSelect: () => {
+          onCerrar();
+          navigate('/mi-espacio?tab=asistencia');
+        },
+      });
+    }
+
     items.push({
       id: 'mi-espacio',
       label: 'Ir a mi espacio personal',
-      hint: 'Mi legajo, cuotas, vales y perfil',
+      hint: 'Mi legajo, cuotas, recibos, vales y perfil',
       icon: <User className="w-4 h-4 text-brand shrink-0" />,
       onSelect: () => {
         onCerrar();
         navigate('/mi-espacio');
       },
     });
+
+    if (!esHistorico) {
+      items.push({
+        id: 'informar-transferencia',
+        label: 'Informar transferencia de cuotas',
+        hint: 'Subir comprobante de pago en Mi espacio → Mis cuotas',
+        icon: <UploadCloud className="w-4 h-4 text-brand shrink-0" />,
+        onSelect: () => {
+          onCerrar();
+          navigate('/mi-espacio?tab=cuotas');
+        },
+      });
+    }
 
     if (caps.canViewAvisos) {
       items.push({
@@ -268,7 +407,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       });
     }
 
-    if (caps.canSendAvisos) {
+    if (caps.canSendAvisos && !esHistorico) {
       items.push({
         id: 'avisos-nuevo',
         label: 'Enviar nuevo aviso',
@@ -294,7 +433,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       });
     }
 
-    if (caps.canEditCampamentos) {
+    if (caps.canEditCampamentos && !esHistorico) {
       items.push({
         id: 'campamentos-nuevo',
         label: 'Crear nuevo campamento',
@@ -321,7 +460,18 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     const q = normalizarTextoBusqueda(query);
     if (!q) return items;
     return items.filter((it) => normalizarTextoBusqueda(`${it.label} ${it.hint}`).includes(q));
-  }, [caps, query, onAbrirQr, onCerrar, navigate, openCustomizer]);
+  }, [
+    caps,
+    esProtagonista,
+    esHistorico,
+    puedeVerComprobantes,
+    puedeAccederOrganizacion,
+    query,
+    onAbrirQr,
+    onCerrar,
+    navigate,
+    openCustomizer,
+  ]);
 
   // Navegación con teclado: ↑/↓ mueven la opción activa y Enter la ejecuta (patrón combobox/listbox)
   const offsetAcciones = caps.canViewMiembros ? miembrosFiltrados.length : 0;

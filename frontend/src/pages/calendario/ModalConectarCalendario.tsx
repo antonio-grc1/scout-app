@@ -64,7 +64,7 @@ const OPCIONES_CATEGORIAS: readonly {
   {
     id: 'CUMPLEANOS',
     label: 'Cumpleaños',
-    detalle: 'Cumpleaños visibles según el alcance configurado para tu rol',
+    detalle: 'Cumpleaños visibles según tu configuración personal de cumpleaños',
     icon: <Cake className="w-4 h-4 text-pink-600 dark:text-pink-400 shrink-0" />,
   },
   {

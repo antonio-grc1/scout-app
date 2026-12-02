@@ -147,7 +147,7 @@ export const MiEspacioPage: React.FC = () => {
   // de tabActiva, volvería a la pestaña anterior un instante tras cada clic (parpadeo).
   useEffect(() => {
     setTabActiva(resolverTabPermitida(searchParams));
-  }, [searchParams, puedeVerPedidos, puedeVerAsistencia]);
+  }, [searchParams, puedeVerPedidos, puedeVerAsistencia, puedeVerProgresion]);
 
   const cambiarTab = async (nuevoTab: TabMiEspacio) => {
     if (nuevoTab === tabActiva) return;

@@ -31,6 +31,8 @@ const CAMPAMENTOS_PREFIXES = new Set([
   'campamentos-mios',
   'campamentos-gestion',
   'campamentos-detalle',
+  'calendario',
+  'inicio-calendario',
   'inicio-personal',
   'avisos-no-leidos',
   'avisos-bandeja',

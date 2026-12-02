@@ -103,6 +103,7 @@ export interface Capabilities {
 
   // Progresión personal
   canViewProgresion: boolean;
+  canViewProgresionUnidad: boolean;
   canEditProgresion: boolean;
 
   // Asistencia a reuniones
@@ -334,6 +335,11 @@ export function computeCapabilities(asignaciones: readonly AsignacionUsuario[]):
 
   // 15. Progresión personal
   const canViewProgresion = asignaciones.length > 0;
+  const canViewProgresionUnidad = tienePermisoConAlcance(
+    asignaciones,
+    ['progresion.ver', 'progresion.editar'],
+    'UNIDAD',
+  );
   const canEditProgresion = tienePermisoConAlcance(asignaciones, ['progresion.editar'], 'UNIDAD');
 
   const canUseQrScanner = canValidateQr || canSellEventos;
@@ -397,6 +403,7 @@ export function computeCapabilities(asignaciones: readonly AsignacionUsuario[]):
     canEditBiblioteca,
     canCreateGlobalBiblioteca,
     canViewProgresion,
+    canViewProgresionUnidad,
     canEditProgresion,
     canTomarAsistencia,
     canVerAsistenciaUnidad,

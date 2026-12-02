@@ -4,6 +4,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   ArrowRight,
+  Award,
+  BookOpen,
   CheckCircle2,
   ClipboardCheck,
   Clock,
@@ -12,6 +14,8 @@ import {
   FileText,
   HeartPulse,
   Phone,
+  Plus,
+  Receipt,
   Repeat,
   Shield,
   Sparkles,
@@ -45,6 +49,11 @@ import { useQrModalStore } from '../../core/qrModalStore';
 import { useConfirmar } from '../../hooks/useConfirmar';
 import { invalidarAvisosQueries } from '../../hooks/useAvisos';
 import { useMisCampamentos } from '../../hooks/useCampamentos';
+import {
+  useComprobantesPendientes,
+  useProgresionPendientes,
+} from '../../hooks/usePendientesGestion';
+import { obtenerMiAsistencia } from '../../services/asistencia.service';
 import { marcarAvisoLeido, obtenerBandejaAvisos } from '../../services/avisos.service';
 import { obtenerCalendario } from '../../services/calendario.service';
 import { PRIORIDAD_AVISO_CONFIG } from '../../components/avisos/avisosUi';
@@ -250,6 +259,26 @@ export const InicioPage: React.FC = () => {
     [misCampamentosQuery.data],
   );
 
+  const {
+    puedeVer: puedeVerComprobantes,
+    count: comprobantesPendientes,
+    isLoading: cargandoComprobantes,
+  } = useComprobantesPendientes();
+  const {
+    puedeVer: puedeVerProgresionPend,
+    totalPendientes: progresionPendientesTotal,
+    conPendientes: progresionConPendientes,
+    isLoading: cargandoProgresionPend,
+  } = useProgresionPendientes();
+
+  const esProtagonista = usuario?.tipoMiembro !== 'EDUCADOR';
+  const miAsistenciaQuery = useQuery({
+    queryKey: ['asistencia-mia', usuarioId, ciclo],
+    enabled: Boolean(usuarioId) && esProtagonista && (caps.esPropio || !caps.canViewMiembros),
+    staleTime: 60_000,
+    queryFn: () => obtenerMiAsistencia(ciclo),
+  });
+
   const hoyCalendario = obtenerHoyLocalISO();
   const hastaCalendario = sumarDiasLocalISO(14);
   const calendarioInicioQuery = useQuery({
@@ -295,10 +324,14 @@ export const InicioPage: React.FC = () => {
     const prefijos = [
       'inicio-personal',
       'inicio-miembros-activos',
+      'inicio-calendario',
       'legajos-entregas',
       'pases-candidatos',
       'pases-solicitudes',
       'tesoreria-cuadro-resultados',
+      'comprobantes-gestion',
+      'progresion-panel',
+      'asistencia-mia',
       'avisos-bandeja',
       'avisos-no-leidos',
       'campamentos-mios',
@@ -531,13 +564,61 @@ export const InicioPage: React.FC = () => {
     }
   };
 
+  const puedeAccederOrganizacion =
+    caps.canViewOrganizacion ||
+    caps.canViewRoles ||
+    caps.canEditCorreo ||
+    caps.canViewAuditoria;
+
   const accesosRapidos = [
+    {
+      to: '/mi-espacio?tab=progresion',
+      title: 'Mi progresión',
+      desc: 'Mis etapas, Rastros, Cartas, Fichas, Plan Rover e insignias.',
+      icon: <Award className="w-5 h-5 text-brand" />,
+      show: esProtagonista,
+    },
     {
       to: '/mi-espacio',
       title: 'Mi espacio personal',
-      desc: 'Mi legajo anual, cuotas, vales QR y perfil.',
+      desc: 'Mi legajo anual, cuotas, recibos, vales QR y perfil.',
       icon: <User className="w-5 h-5 text-brand" />,
       show: true,
+    },
+    {
+      to: '/asistencia',
+      title: 'Asistencia',
+      desc: 'Pase de lista de los sábados, días extra y planilla de rama.',
+      icon: <ClipboardCheck className="w-5 h-5 text-brand" />,
+      show: caps.canTomarAsistencia || caps.canVerAsistenciaUnidad,
+    },
+    {
+      to: '/miembros',
+      title: 'Padrón de miembros',
+      desc: 'Listado operativo, filtros, expediente 360°, Cruz del Sur y altas.',
+      icon: <Users className="w-5 h-5 text-brand" />,
+      show: caps.canViewMiembros,
+    },
+    {
+      to: '/progresion',
+      title: 'Progresión personal',
+      desc: 'Seguimiento de rama, validaciones, etapas e insignias.',
+      icon: <Award className="w-5 h-5 text-brand" />,
+      show: caps.canViewProgresionUnidad || caps.canEditProgresion,
+    },
+    {
+      to: '/calendario',
+      title: 'Calendario',
+      desc: 'Actividades, campamentos, eventos, cumpleaños y Google Calendar.',
+      icon: <Calendar className="w-5 h-5 text-brand" />,
+      show: caps.canViewCalendario,
+    },
+    {
+      to: '/campamentos',
+      title: 'Campamentos y salidas',
+      desc: 'Confirmar asistencia, ver información y gestionar salidas.',
+      icon: <Tent className="w-5 h-5 text-brand" />,
+      show: caps.canViewCampamentos,
     },
     {
       to: '/avisos',
@@ -547,53 +628,46 @@ export const InicioPage: React.FC = () => {
       show: caps.canViewAvisos,
     },
     {
-      to: '/miembros',
-      title: 'Padrón de miembros',
-      desc: 'Listado operativo, filtros, ficha y altas.',
-      icon: <Users className="w-5 h-5 text-brand" />,
-      show: caps.canViewMiembros,
+      to: '/biblioteca',
+      title: 'Biblioteca de recursos',
+      desc: 'Listas de equipo, reglamentos, cancioneros y enlaces útiles.',
+      icon: <BookOpen className="w-5 h-5 text-brand" />,
+      show: caps.canViewBiblioteca,
     },
     {
       to: '/legajos',
       title: 'Legajos y plantillas',
-      desc: 'Cumplimiento del ciclo, adultos colaboradores y PDFs.',
+      desc: 'Cumplimiento del ciclo, salud, colaboradores y PDFs.',
       icon: <FileText className="w-5 h-5 text-brand" />,
       show: caps.canViewLegajosModule,
     },
     {
       to: '/pases',
-      title: 'Progresiones y pases',
-      desc: 'Pases por camada y bandeja de solicitudes.',
+      title: 'Pases de rama',
+      desc: 'Pases por camada y bandeja de solicitudes entre secciones.',
       icon: <Repeat className="w-5 h-5 text-brand" />,
       show: caps.canViewPases,
     },
     {
       to: '/eventos',
       title: 'Eventos y vales QR',
-      desc: 'Campañas del grupo, ventas y control en puerta.',
+      desc: 'Campañas del grupo, ventas POS y control en puerta.',
       icon: <Ticket className="w-5 h-5 text-brand" />,
-      show: caps.canViewEventos,
-    },
-    {
-      to: '/campamentos',
-      title: 'Campamentos y salidas',
-      desc: 'Confirmar asistencia, ver información y estado de pago.',
-      icon: <Tent className="w-5 h-5 text-brand" />,
-      show: caps.canViewCampamentos,
+      show: caps.canViewEventos && (!caps.esPropio || caps.canSellEventos),
     },
     {
       to: '/tesoreria',
       title: 'Tesorería y cobranzas',
-      desc: 'Cobros familiares, planes, caja y balance.',
+      desc: 'Caja, balance, planes, cobranzas familiares y comprobantes.',
       icon: <Wallet className="w-5 h-5 text-brand" />,
       show: caps.canSeeTesoreriaGestion,
     },
     {
       to: '/organizacion',
       title: 'Organización y roles',
-      desc: 'Ramas, unidades, roles y correo institucional.',
+      desc: 'Ramas, unidades, roles, correo, recordatorios e historial.',
       icon: <Shield className="w-5 h-5 text-brand" />,
-      show: caps.canViewOrganizacion,
+      show: puedeAccederOrganizacion,
     },
   ].filter((a) => a.show);
 
@@ -700,6 +774,25 @@ export const InicioPage: React.FC = () => {
               <Users className="w-[18px] h-[18px]" />
               <span>Abrir padrón</span>
             </Link>
+          ) : esProtagonista ? (
+            <>
+              <Link
+                to="/mi-espacio?tab=progresion"
+                className="s-btn-brand s-touch px-5 py-2.5 rounded-xl text-sm inline-flex items-center justify-center gap-2"
+              >
+                <Award className="w-[18px] h-[18px]" />
+                <span>Mi progresión</span>
+              </Link>
+              <Link
+                to={miEstadoFichaKey !== 'VALIDADO_FISICAMENTE' ? '/mi-espacio?tab=legajo' : '/mi-espacio'}
+                className="s-btn-sec s-touch px-4 py-2.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2"
+              >
+                <span>
+                  {miEstadoFichaKey !== 'VALIDADO_FISICAMENTE' ? 'Completar mi ficha' : 'Ir a mi espacio'}
+                </span>
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+            </>
           ) : (
             <Link
               to={miEstadoFichaKey !== 'VALIDADO_FISICAMENTE' ? '/mi-espacio?tab=legajo' : '/mi-espacio'}
@@ -712,32 +805,42 @@ export const InicioPage: React.FC = () => {
             </Link>
           )}
 
-          {!caps.esPropio && caps.canViewMiembros && (
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={handleSincronizarCampamento}
-              loading={sincronizando}
-              disabled={sincronizando}
-              leftIcon={
-                !isOnline ? (
-                  <WifiOff className="w-[18px] h-[18px]" />
-                ) : (
-                  <DownloadCloud className="w-[18px] h-[18px]" />
-                )
-              }
+          {!caps.esPropio && (caps.canViewProgresionUnidad || caps.canEditProgresion) && (
+            <Link
+              to="/progresion"
+              className="s-btn-sec s-touch px-4 py-2.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2"
             >
-              {sincronizando ? 'Guardando…' : 'Guardar datos sin conexión'}
-            </Button>
+              <Award className="w-[18px] h-[18px] text-brand" />
+              <span>Progresión</span>
+              {progresionPendientesTotal > 0 && !esHistorico && (
+                <span className="px-1.5 py-0.5 rounded-full text-[11px] font-extrabold s-tabular bg-amber-500/20 text-amber-800 dark:text-amber-300">
+                  {progresionPendientesTotal}
+                </span>
+              )}
+            </Link>
+          )}
+
+          {!caps.esPropio && caps.canSendAvisos && !esHistorico && (
+            <Link
+              to="/avisos?nuevo=1"
+              className="s-btn-sec s-touch px-4 py-2.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2"
+            >
+              <Plus className="w-4 h-4 text-brand" />
+              <span>Nuevo aviso</span>
+            </Link>
           )}
         </div>
       </section>
 
-      {/* Progreso o estado de sincronización offline */}
-      {!caps.esPropio && (progresoSync || ultimoSync) && (
+      {/* Progreso o estado de sincronización offline (se muestra en barra compacta para no recargar la cabecera) */}
+      {!caps.esPropio && caps.canViewMiembros && (progresoSync || ultimoSync || !esHistorico) && (
         <div className="s-panel rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-sm">
           <div className="flex items-start gap-2.5 min-w-0">
-            <DownloadCloud className="w-4 h-4 text-brand shrink-0 mt-0.5" />
+            {!isOnline ? (
+              <WifiOff className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            ) : (
+              <DownloadCloud className="w-4 h-4 text-brand shrink-0 mt-0.5" />
+            )}
             {sincronizando && progresoSync ? (
               <span className="font-bold text-ink truncate">
                 {progresoSync.mensaje} ({progresoSync.porcentaje}%)
@@ -771,10 +874,15 @@ export const InicioPage: React.FC = () => {
                   </p>
                 </details>
               </div>
-            ) : null}
+            ) : (
+              <div className="text-ink-muted min-w-0 text-xs sm:text-sm">
+                <strong className="text-ink">Modo campamento sin señal:</strong> guardá el padrón y las
+                fichas médicas en este dispositivo antes de salir.
+              </div>
+            )}
           </div>
 
-          {sincronizando && progresoSync && (
+          {sincronizando && progresoSync ? (
             <div
               role="progressbar"
               aria-label="Progreso de sincronización"
@@ -788,35 +896,52 @@ export const InicioPage: React.FC = () => {
                 style={{ width: `${Math.min(100, Math.max(5, progresoSync.porcentaje))}%` }}
               />
             </div>
-          )}
-
-          {/* En lugar de cifrar (la clave quedaría en el mismo dispositivo), se puede borrar todo. */}
-          {!sincronizando && ultimoSync && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() =>
-                pedirConfirmacion(
-                  {
-                    titulo: 'Borrar datos de este dispositivo',
-                    mensaje:
-                      'Se borran el padrón, las fichas y los documentos guardados para usar sin conexión. Las fichas sin enviar se conservan.',
-                    textoConfirmar: 'Borrar datos',
-                  },
-                  () => {
-                    limpiarCacheApi();
-                    limpiarSyncCampamento(usuarioId);
-                    setUltimoSync(null);
-                    void refrescarInicio();
-                    mostrarToast('Se borraron los datos guardados en este dispositivo.');
-                  },
-                )
-              }
-              className="shrink-0"
-            >
-              Borrar datos locales
-            </Button>
+          ) : (
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={handleSincronizarCampamento}
+                loading={sincronizando}
+                disabled={sincronizando}
+                leftIcon={
+                  !isOnline ? (
+                    <WifiOff className="w-3.5 h-3.5" />
+                  ) : (
+                    <DownloadCloud className="w-3.5 h-3.5 text-brand" />
+                  )
+                }
+              >
+                {ultimoSync ? 'Actualizar copia offline' : 'Guardar datos sin conexión'}
+              </Button>
+              {ultimoSync && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    pedirConfirmacion(
+                      {
+                        titulo: 'Borrar datos de este dispositivo',
+                        mensaje:
+                          'Se borran el padrón, las fichas y los documentos guardados para usar sin conexión. Las fichas sin enviar se conservan.',
+                        textoConfirmar: 'Borrar datos',
+                      },
+                      () => {
+                        limpiarCacheApi();
+                        limpiarSyncCampamento(usuarioId);
+                        setUltimoSync(null);
+                        void refrescarInicio();
+                        mostrarToast('Se borraron los datos guardados en este dispositivo.');
+                      },
+                    )
+                  }
+                >
+                  Borrar
+                </Button>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -885,48 +1010,58 @@ export const InicioPage: React.FC = () => {
                 </div>
 
                 <div className={dosColumnas ? 'space-y-2.5' : 'grid grid-cols-1 md:grid-cols-2 gap-3'}>
-                  {proximasActividades.map((item) => (
-                    <div
-                      key={item.id}
-                      className="s-card rounded-2xl p-3.5 flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          {item.origen === 'CUMPLEANOS' && (
-                            <Cake className="w-3.5 h-3.5 text-pink-600 dark:text-pink-400 shrink-0" />
+                  {proximasActividades.map((item) => {
+                    const horaInicio =
+                      !item.todoElDia && item.fechaInicio
+                        ? new Intl.DateTimeFormat('es-AR', {
+                            timeZone: 'America/Argentina/Buenos_Aires',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            hour12: false,
+                          }).format(new Date(item.fechaInicio))
+                        : null;
+                    return (
+                      <Link
+                        key={item.id}
+                        to={item.rutaInterna ?? '/calendario'}
+                        className="s-card s-card-hover rounded-2xl p-3.5 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {item.origen === 'CUMPLEANOS' && (
+                              <Cake className="w-3.5 h-3.5 text-pink-600 dark:text-pink-400 shrink-0" />
+                            )}
+                            <span className="text-[11px] font-extrabold uppercase tracking-wide text-brand">
+                              {item.fechaInicioLocal === hoyCalendario
+                                ? 'Hoy'
+                                : formatearFechaLargaUTC(item.fechaInicioLocal)}
+                              {horaInicio ? ` · ${horaInicio} hs` : ''}
+                            </span>
+                            <span className="text-[11px] font-semibold text-ink-muted">
+                              · {item.unidadNombre ?? 'Todo el grupo'}
+                            </span>
+                          </div>
+                          <p className="text-sm font-extrabold text-ink truncate">{item.titulo}</p>
+                          {item.origen === 'CUMPLEANOS' && item.descripcion && (
+                            <p className="text-xs text-ink-muted truncate">{item.descripcion}</p>
                           )}
-                          <span className="text-[11px] font-extrabold uppercase tracking-wide text-brand">
-                            {item.fechaInicioLocal === hoyCalendario
-                              ? 'Hoy'
-                              : formatearFechaLargaUTC(item.fechaInicioLocal)}
-                          </span>
-                          <span className="text-[11px] font-semibold text-ink-muted">
-                            · {item.unidadNombre ?? 'Todo el grupo'}
-                          </span>
+                          {item.lugar && (
+                            <p className="text-xs text-ink-muted inline-flex items-center gap-1 truncate max-w-full">
+                              <MapPin className="w-3 h-3 text-brand shrink-0" />
+                              <span className="truncate">{item.lugar}</span>
+                            </p>
+                          )}
                         </div>
-                        <p className="text-sm font-extrabold text-ink truncate">{item.titulo}</p>
-                        {item.origen === 'CUMPLEANOS' && item.descripcion && (
-                          <p className="text-xs text-ink-muted truncate">{item.descripcion}</p>
-                        )}
-                        {item.lugar && (
-                          <p className="text-xs text-ink-muted inline-flex items-center gap-1 truncate max-w-full">
-                            <MapPin className="w-3 h-3 text-brand shrink-0" />
-                            <span className="truncate">{item.lugar}</span>
-                          </p>
-                        )}
-                      </div>
 
-                      {item.rutaInterna && (
-                        <Link
-                          to={item.rutaInterna}
-                          aria-label={`Abrir ${item.titulo}`}
+                        <span
+                          aria-hidden="true"
                           className="s-btn-sec w-9 h-9 rounded-xl inline-flex items-center justify-center text-brand shrink-0"
                         >
                           <ArrowRight className="w-4 h-4" />
-                        </Link>
-                      )}
-                    </div>
-                  ))}
+                        </span>
+                      </Link>
+                    );
+                  })}
                 </div>
               </section>
             )}
@@ -946,7 +1081,7 @@ export const InicioPage: React.FC = () => {
                         <span>Campamentos por confirmar ({campamentosPendientes.length})</span>
                       </h2>
                       <Link
-                        to="/campamentos"
+                        to="/campamentos?tab=mios"
                         className="text-sm font-bold text-brand hover:underline inline-flex items-center gap-1 shrink-0"
                       >
                         <span>Ver campamentos</span>
@@ -958,7 +1093,7 @@ export const InicioPage: React.FC = () => {
                       {campamentosPendientes.slice(0, 2).map((item) => (
                         <Link
                           key={item.inscripcionId}
-                          to="/campamentos"
+                          to="/campamentos?tab=mios"
                           className="s-card s-card-hover rounded-2xl p-4 ring-1 ring-brand/40 flex flex-col justify-between gap-2.5"
                         >
                           <div className="space-y-1.5">
@@ -1072,7 +1207,11 @@ export const InicioPage: React.FC = () => {
             Mi checklist del ciclo {ciclo}
           </h2>
 
-          <div className="s-stagger grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          <div
+            className={`s-stagger grid grid-cols-1 sm:grid-cols-2 gap-3.5 ${
+              esProtagonista && caps.canViewEventos ? 'xl:grid-cols-4' : 'md:grid-cols-3'
+            }`}
+          >
             {/* 1. Legajo anual */}
             <Link
               to="/mi-espacio?tab=legajo"
@@ -1132,7 +1271,7 @@ export const InicioPage: React.FC = () => {
                     {miCuentaError
                       ? 'No pudimos consultar tus cuotas en este momento.'
                       : miSaldoPendiente > 0
-                        ? `Deuda vencida: ${formatearMoneda(miSaldoPendiente)}.`
+                        ? `Deuda vencida: ${formatearMoneda(miSaldoPendiente)}. Podés informar transferencia.`
                         : miSaldoProximo > 0
                           ? `Al día. Próximas cuotas: ${formatearMoneda(miSaldoProximo)}.`
                           : 'No registrás cuotas pendientes.'}
@@ -1143,7 +1282,7 @@ export const InicioPage: React.FC = () => {
                 </div>
               </div>
               <span className="text-sm font-bold text-brand inline-flex items-center gap-1.5">
-                <span>Ver estado de cuenta</span>
+                <span>{miSaldoPendiente > 0 ? 'Ver cuotas o informar pago' : 'Ver estado de cuenta'}</span>
                 <ArrowRight className="w-4 h-4" />
               </span>
             </Link>
@@ -1176,18 +1315,69 @@ export const InicioPage: React.FC = () => {
               </span>
             </Link>
             )}
+
+            {/* 4. Mi asistencia (protagonistas y familias) */}
+            {esProtagonista && (
+            <Link
+              to="/mi-espacio?tab=asistencia"
+              className="s-card s-card-hover rounded-2xl p-5 flex flex-col justify-between gap-3.5 min-w-0"
+            >
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="w-10 h-10 rounded-xl bg-brand-soft flex items-center justify-center shrink-0">
+                    <ClipboardCheck className="w-5 h-5 text-brand" />
+                  </div>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 s-tabular ${
+                      miAsistenciaQuery.data?.porcentaje == null
+                        ? 'bg-paper-2 text-ink-muted border border-rule'
+                        : miAsistenciaQuery.data.porcentaje >= 75
+                          ? 's-badge-ok'
+                          : miAsistenciaQuery.data.porcentaje >= 50
+                            ? 's-badge-warn'
+                            : 's-badge-err'
+                    }`}
+                  >
+                    {miAsistenciaQuery.data?.porcentaje != null
+                      ? `${miAsistenciaQuery.data.porcentaje}%`
+                      : `Ciclo ${ciclo}`}
+                  </span>
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-ink">
+                    {caps.canViewEventos ? '4. Mi asistencia' : '3. Mi asistencia'}
+                  </h3>
+                  <p className="text-sm text-ink-muted mt-1 leading-snug">
+                    {miAsistenciaQuery.data && miAsistenciaQuery.data.total > 0
+                      ? `Vino a ${miAsistenciaQuery.data.presentes} de ${miAsistenciaQuery.data.total} reuniones registradas en ${ciclo}.`
+                      : `Consultá tu historial y porcentaje de asistencia a los sábados del ciclo ${ciclo}.`}
+                  </p>
+                </div>
+              </div>
+              <span className="text-sm font-bold text-brand inline-flex items-center gap-1.5">
+                <span>Ver mi asistencia</span>
+                <ArrowRight className="w-4 h-4" />
+              </span>
+            </Link>
+            )}
           </div>
         </section>
       )}
 
       {/* Tarjetas de acción directa en campo (para perfiles con alcance UNIDAD o GLOBAL) */}
-      {!caps.esPropio && caps.canViewMiembros && (
+      {!caps.esPropio &&
+        (caps.canViewMiembros ||
+          (puedeVerComprobantes && !esHistorico) ||
+          (puedeVerProgresionPend && !esHistorico) ||
+          caps.canViewPases) && (
         <section className="space-y-3">
           <div className="flex items-center justify-between gap-2 px-0.5">
             <h2 className="text-[13px] font-bold uppercase tracking-wider text-ink-muted">
-              Resumen actual ({cargandoGestion ? '…' : statsGestion.totalActivos} activos)
+              {caps.canViewMiembros
+                ? `Resumen actual (${cargandoGestion ? '…' : statsGestion.totalActivos} activos)`
+                : 'Resumen de pendientes'}
             </h2>
-            {cargandoGestion && (
+            {(cargandoGestion || cargandoComprobantes || cargandoProgresionPend) && (
               <span className="text-xs font-semibold text-ink-muted inline-flex items-center gap-1.5">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 Actualizando…
@@ -1210,7 +1400,61 @@ export const InicioPage: React.FC = () => {
           )}
 
           <div className="s-stagger grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
-            {caps.canViewLegajosModule && (
+            {puedeVerComprobantes && !esHistorico && (
+              <Link
+                to="/tesoreria?sub=comprobantes"
+                className={`s-card s-card-hover rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-2.5 min-w-0 ${
+                  comprobantesPendientes > 0 ? 'ring-1 ring-brand/45' : ''
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-ink-muted truncate">
+                    Comprobantes
+                  </span>
+                  <Receipt className="w-[18px] h-[18px] text-brand shrink-0" />
+                </div>
+                <div className="text-2xl sm:text-[1.75rem] font-extrabold s-tabular text-ink">
+                  {cargandoComprobantes ? '—' : comprobantesPendientes}
+                </div>
+                <div className="text-xs sm:text-[13px] text-ink-muted flex items-center justify-between gap-2">
+                  <span className="truncate">
+                    {comprobantesPendientes > 0
+                      ? 'Transferencias por aprobar'
+                      : 'Sin transferencias pendientes'}
+                  </span>
+                  <span className="font-bold text-brand shrink-0">Revisar →</span>
+                </div>
+              </Link>
+            )}
+
+            {puedeVerProgresionPend && !esHistorico && (
+              <Link
+                to={progresionPendientesTotal > 0 ? '/progresion?filtro=pendientes' : '/progresion'}
+                className={`s-card s-card-hover rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-2.5 min-w-0 ${
+                  progresionPendientesTotal > 0 ? 'ring-1 ring-amber-500/45' : ''
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-ink-muted truncate">
+                    Progresión por validar
+                  </span>
+                  <Award className="w-[18px] h-[18px] text-amber-500 shrink-0" />
+                </div>
+                <div className="text-2xl sm:text-[1.75rem] font-extrabold s-tabular text-ink">
+                  {cargandoProgresionPend ? '—' : progresionPendientesTotal}
+                </div>
+                <div className="text-xs sm:text-[13px] text-ink-muted flex items-center justify-between gap-2">
+                  <span className="truncate">
+                    {progresionConPendientes > 0
+                      ? `En ${progresionConPendientes} protagonista${progresionConPendientes === 1 ? '' : 's'}`
+                      : 'Sin desafíos pendientes'}
+                  </span>
+                  <span className="font-bold text-brand shrink-0">Validar →</span>
+                </div>
+              </Link>
+            )}
+
+            {caps.canViewMiembros && caps.canViewLegajosModule && (
               <Link
                 to="/miembros?filtro=FALTA_FICHA"
                 className="s-card s-card-hover rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-2.5 min-w-0"
@@ -1231,7 +1475,7 @@ export const InicioPage: React.FC = () => {
               </Link>
             )}
 
-            {caps.canViewCuotas && (
+            {caps.canViewMiembros && caps.canViewCuotas && (
               <Link
                 to="/miembros?filtro=CON_DEUDA"
                 className="s-card s-card-hover rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-2.5 min-w-0"
@@ -1259,7 +1503,7 @@ export const InicioPage: React.FC = () => {
             {caps.canViewPases && (
               <Link
                 to={
-                  statsGestion.solicitudesPendientes > 0
+                  statsGestion.solicitudesPendientes > 0 || !caps.canViewMiembros
                     ? '/pases'
                     : '/miembros?filtro=PASE_SUGERIDO'
                 }
@@ -1267,7 +1511,7 @@ export const InicioPage: React.FC = () => {
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-ink-muted truncate">
-                    Pases sugeridos
+                    Pases de rama
                   </span>
                   <Repeat className="w-[18px] h-[18px] text-brand shrink-0" />
                 </div>
@@ -1285,9 +1529,8 @@ export const InicioPage: React.FC = () => {
               </Link>
             )}
 
-            {/* Tarjeta interactiva de Alertas Médicas: solo con acceso a fichas (si no, mostraría
-                "sin alertas" sin haberlas consultado) */}
-            {caps.canViewLegajosModule && caps.hasAnyPermiso('legajos.ver', 'legajos.editar') && (
+            {/* Tarjeta interactiva de Alertas Médicas: solo con acceso a padrón y fichas */}
+            {caps.canViewMiembros && caps.canViewLegajosModule && caps.hasAnyPermiso('legajos.ver', 'legajos.editar') && (
             <button
               type="button"
               onClick={() => {

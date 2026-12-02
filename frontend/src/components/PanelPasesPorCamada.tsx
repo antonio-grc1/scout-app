@@ -13,6 +13,7 @@ interface Props {
   candidatos: any[];
   solicitudes: any[];
   unidades: any[];
+  esHistorico?: boolean;
   onRecargar: () => Promise<void>;
   onToast: (texto: string, tipo?: 'exito' | 'error') => void;
   onAbrirMiembro?: (usuarioId: number) => void;
@@ -22,6 +23,7 @@ export const PanelPasesPorCamada: React.FC<Props> = ({
   candidatos,
   solicitudes,
   unidades,
+  esHistorico = false,
   onRecargar,
   onToast,
   onAbrirMiembro,
@@ -29,11 +31,11 @@ export const PanelPasesPorCamada: React.FC<Props> = ({
   const { tienePermisoGlobal, tienePermisoUnidadOGlobal } = useAuthStore();
   // El egreso a educador exige pases.editar GLOBAL (antes bastaba pases.ver GLOBAL).
   const esGlobal = tienePermisoGlobal('pases.editar');
-  const puedeEjecutarPases = tienePermisoUnidadOGlobal('pases.editar');
+  const puedeEjecutarPases = !esHistorico && tienePermisoUnidadOGlobal('pases.editar');
   const asignacionesActor = useAuthStore((s) => s.asignaciones);
   // Ejecutar un pase exige pases.editar sobre la sección de origen de la camada.
   const puedeEjecutarEn = (g: { unidadActualId: number | null }) =>
-    tienePermisoSobreUnidades(asignacionesActor, 'pases.editar', [g.unidadActualId]);
+    !esHistorico && tienePermisoSobreUnidades(asignacionesActor, 'pases.editar', [g.unidadActualId]);
   const { pedir: pedirConfirmacion, dialogo: dialogoConfirmacion } = useConfirmar();
   const [destinoPorCamada, setDestinoPorCamada] = useState<Record<string, number>>({});
   const [destinoIndividual, setDestinoIndividual] = useState<Record<number, number>>({});

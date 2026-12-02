@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useMenuKeyboard } from '../../hooks/useMenuKeyboard';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -32,6 +33,7 @@ import { api } from '../../api/client';
 import { useCapabilities } from '../../core/capabilities';
 import { useQrModalStore } from '../../core/qrModalStore';
 import { useAuthStore } from '../../store/authStore';
+import { useCicloActivo } from '../../store/cicloStore';
 import { mostrarToastConDeshacer, useToastStore } from '../../store/toastStore';
 import {
   esErrorOffline,
@@ -61,6 +63,7 @@ import { ModalCrearEventoEconomico } from '../../components/ModalCrearEventoEcon
 import { ModalCargarPedidoEvento } from '../../components/ModalCargarPedidoEvento';
 import { ModalTicketQR, type TicketData } from '../../components/ModalTicketQR';
 import { agruparValesPorQr, tieneRetiro } from '../../lib/valesQr';
+import { resolverRetornoLista } from '../../lib/navegacionLista';
 
 type TabWorkspace = 'pos' | 'pedidos' | 'liquidacion';
 type FiltroPedidos = 'TODOS' | 'PENDIENTES' | 'PENDIENTE_RETIRADO' | 'PAGADOS';
@@ -118,19 +121,33 @@ interface MiembroBusqueda {
 export const EventoWorkspacePage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const eventoId = Number(id);
+  const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const retorno = useMemo(
+    () => resolverRetornoLista(location.state, '/eventos', 'Eventos'),
+    [location.state],
+  );
+  const queryClient = useQueryClient();
   const caps = useCapabilities();
+  const { esHistorico } = useCicloActivo();
   const usuarioActual = useAuthStore((s) => s.usuario);
   const abrirQr = useQrModalStore((s) => s.abrirQr);
   const lastValidationAt = useQrModalStore((s) => s.lastValidationAt);
   const mostrarToast = useToastStore((s) => s.mostrarToast);
 
+  const invalidarCalendario = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['calendario'] });
+    void queryClient.invalidateQueries({ queryKey: ['inicio-calendario'] });
+  }, [queryClient]);
+
   const tabUrl = searchParams.get('tab') as TabWorkspace | null;
   const tabInicial: TabWorkspace =
     tabUrl === 'pedidos' || tabUrl === 'liquidacion' || tabUrl === 'pos'
       ? tabUrl
-      : 'pos';
+      : esHistorico
+        ? 'pedidos'
+        : 'pos';
   const [tab, setTab] = useState<TabWorkspace>(tabInicial);
 
   const cambiarTab = (next: TabWorkspace) => {
@@ -141,7 +158,7 @@ export const EventoWorkspacePage: React.FC = () => {
         p.set('tab', next);
         return p;
       },
-      { replace: true },
+      { replace: true, state: location.state },
     );
   };
 
@@ -638,7 +655,7 @@ export const EventoWorkspacePage: React.FC = () => {
 
   const handleRegistrarPos = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!evento || evento.estado !== 'PUBLICADO') return;
+    if (!evento || esHistorico || evento.estado !== 'PUBLICADO') return;
 
     if (!posCompradorNombre.trim() || posCompradorNombre.trim().length < 2) {
       mostrarToast('Indicá el nombre del comprador (mínimo 2 caracteres).', 'error');
@@ -805,8 +822,9 @@ export const EventoWorkspacePage: React.FC = () => {
     setEliminandoEvento(true);
     try {
       await api.delete(`/tesoreria/eventos/${copia.id}`);
+      invalidarCalendario();
       setConfirmEliminarEvento(false);
-      navigate('/eventos', { replace: true });
+      navigate(retorno.to, { replace: true });
 
       const sinPedidos = (copia.metricas?.cantidadPedidos || copia.pedidos?.length || 0) === 0;
       if (sinPedidos) {
@@ -831,6 +849,7 @@ export const EventoWorkspacePage: React.FC = () => {
                 stockTotal: it.stockTotal ?? it.stockDisponible ?? null,
               })),
             });
+            invalidarCalendario();
             mostrarToast(`Evento "${copia.titulo}" restaurado.`);
           } catch (err) {
             mostrarToast(traducirErrorAmigable(err, 'No se pudo restaurar el evento.'), 'error');
@@ -870,9 +889,9 @@ export const EventoWorkspacePage: React.FC = () => {
         <h2 className="text-lg font-black text-ink">
           {error || 'No se encontró el evento solicitado'}
         </h2>
-        <Button type="button" variant="secondary" onClick={() => navigate('/eventos')}>
+        <Button type="button" variant="secondary" onClick={() => navigate(retorno.to)}>
           <ArrowLeft className="w-4 h-4 mr-1.5" />
-          Volver al catálogo de eventos
+          {retorno.esPersonalizado ? `Volver a ${retorno.label.toLowerCase()}` : 'Volver al catálogo de eventos'}
         </Button>
       </div>
     );
@@ -904,6 +923,8 @@ export const EventoWorkspacePage: React.FC = () => {
         },
       ];
 
+  const posBloqueado = esHistorico || evento.estado !== 'PUBLICADO';
+
   const estadoClass =
     evento.estado === 'PUBLICADO'
       ? 's-badge-ok'
@@ -919,11 +940,11 @@ export const EventoWorkspacePage: React.FC = () => {
       <div className="s-card rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <Link
-            to="/eventos"
+            to={retorno.to}
             className="s-btn-sec min-h-[40px] px-3.5 py-2 rounded-xl text-[13px] font-bold inline-flex items-center gap-1.5"
           >
             <ArrowLeft className="w-4 h-4 shrink-0" />
-            <span>Volver a eventos</span>
+            <span>Volver a {retorno.label.toLowerCase()}</span>
           </Link>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -936,7 +957,7 @@ export const EventoWorkspacePage: React.FC = () => {
             >
               Refrescar
             </Button>
-            {caps.canSellEventos && (
+            {caps.canSellEventos && !esHistorico && (
               <Button
                 type="button"
                 variant="secondary"
@@ -947,7 +968,7 @@ export const EventoWorkspacePage: React.FC = () => {
                 Escáner QR
               </Button>
             )}
-            {caps.canConfigureEventos && (
+            {caps.canConfigureEventos && !esHistorico && (
               <>
                 <Button
                   type="button"
@@ -1122,7 +1143,14 @@ export const EventoWorkspacePage: React.FC = () => {
       {/* SUB-TAB 1: POS VENTA RÁPIDA */}
       {tab === 'pos' && (
         <form onSubmit={handleRegistrarPos} className="grid grid-cols-1 lg:grid-cols-12 gap-4 s-anim-tab">
-          {evento.estado !== 'PUBLICADO' && (
+          {esHistorico ? (
+            <div className="lg:col-span-12 s-badge-info rounded-2xl p-4 text-[13px] font-semibold flex items-center gap-2">
+              <Clock className="w-4 h-4 shrink-0" />
+              <span>
+                Estás consultando un ciclo histórico en modo solo lectura. No se pueden registrar ni modificar pedidos.
+              </span>
+            </div>
+          ) : evento.estado !== 'PUBLICADO' && (
             <div className="lg:col-span-12 s-badge-warn rounded-2xl p-4 text-[13px] font-semibold flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>
@@ -1200,7 +1228,7 @@ export const EventoWorkspacePage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => handlePosCantidad(it, -1)}
-                          disabled={evento.estado !== 'PUBLICADO' || cant <= 0}
+                          disabled={posBloqueado || cant <= 0}
                           aria-label={`Quitar ${it.nombre}`}
                           className="s-btn-sec w-11 h-11 rounded-xl flex items-center justify-center disabled:opacity-35 cursor-pointer"
                         >
@@ -1213,7 +1241,7 @@ export const EventoWorkspacePage: React.FC = () => {
                           type="button"
                           onClick={() => handlePosCantidad(it, 1)}
                           disabled={
-                            evento.estado !== 'PUBLICADO' ||
+                            posBloqueado ||
                             sinStock ||
                             (stockMax !== null && cant >= stockMax)
                           }
@@ -1239,7 +1267,7 @@ export const EventoWorkspacePage: React.FC = () => {
               value={posCompradorNombre}
               onChange={(e) => setPosCompradorNombre(e.target.value)}
               placeholder="Ej: Familia Gómez"
-              disabled={evento.estado !== 'PUBLICADO'}
+              disabled={posBloqueado}
               required
             />
 
@@ -1248,7 +1276,7 @@ export const EventoWorkspacePage: React.FC = () => {
               value={posCompradorContacto}
               onChange={(e) => setPosCompradorContacto(e.target.value)}
               placeholder="Ej: 351-155555555"
-              disabled={evento.estado !== 'PUBLICADO'}
+              disabled={posBloqueado}
             />
 
             {caps.canSellEventos ? (
@@ -1287,7 +1315,7 @@ export const EventoWorkspacePage: React.FC = () => {
                         posDropdownAbierto ? `pos-vendedor-opcion-${posVendedorActivo}` : undefined
                       }
                       value={posBusquedaVendedor}
-                      disabled={evento.estado !== 'PUBLICADO'}
+                      disabled={posBloqueado}
                       onFocus={() => setPosDropdownAbierto(true)}
                       onBlur={() => setTimeout(() => setPosDropdownAbierto(false), 180)}
                       onChange={(e) => {
@@ -1381,7 +1409,7 @@ export const EventoWorkspacePage: React.FC = () => {
               value={posObservaciones}
               onChange={(e) => setPosObservaciones(e.target.value)}
               placeholder="Ej: Retira al mediodía"
-              disabled={evento.estado !== 'PUBLICADO'}
+              disabled={posBloqueado}
             />
 
             {caps.canCreateGlobalEventos && (
@@ -1401,7 +1429,7 @@ export const EventoWorkspacePage: React.FC = () => {
                         aria-pressed={active}
                         key={op.id}
                         type="button"
-                        disabled={evento.estado !== 'PUBLICADO'}
+                        disabled={posBloqueado}
                         onClick={() => setPosMetodoPago(op.id)}
                         className={`min-h-[44px] px-2.5 rounded-xl text-[13px] font-bold cursor-pointer border transition ${
                           active ? 's-btn-brand border-brand' : 's-btn-sec text-ink-2'
@@ -1418,7 +1446,7 @@ export const EventoWorkspacePage: React.FC = () => {
                     label="Cuenta de ingreso *"
                     value={posCuentaId}
                     onChange={(e) => setPosCuentaId(e.target.value)}
-                    disabled={evento.estado !== 'PUBLICADO'}
+                    disabled={posBloqueado}
                   >
                     {cuentasParaMetodo.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -1461,7 +1489,7 @@ export const EventoWorkspacePage: React.FC = () => {
               size="lg"
               className="w-full"
               loading={posGuardando}
-              disabled={evento.estado !== 'PUBLICADO' || posTotals.unidades <= 0 || posGuardando}
+              disabled={posBloqueado || posTotals.unidades <= 0 || posGuardando}
               leftIcon={<QrCode className="w-4 h-4" />}
             >
               Registrar pedido y generar QR
@@ -1699,7 +1727,8 @@ export const EventoWorkspacePage: React.FC = () => {
                               ))}
                             </div>
                           </td>
-                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                            {!esHistorico ? (
                             <div className="inline-flex items-center gap-1.5">
                               {caps.canCreateGlobalEventos && p.estado === 'PENDIENTE' && (
                                 <Button
@@ -1753,6 +1782,9 @@ export const EventoWorkspacePage: React.FC = () => {
                                   </Button>
                                 )}
                             </div>
+                            ) : (
+                              <span className="text-xs text-ink-muted">Solo lectura</span>
+                            )}
                           </td>
                         </tr>
                       );
@@ -1832,6 +1864,7 @@ export const EventoWorkspacePage: React.FC = () => {
                           ))}
                         </div>
 
+                        {!esHistorico && (
                         <div className="flex items-center gap-1.5 ml-auto">
                           {caps.canCreateGlobalEventos && p.estado === 'PENDIENTE' && (
                             <Button
@@ -1883,6 +1916,7 @@ export const EventoWorkspacePage: React.FC = () => {
                             </Button>
                           )}
                         </div>
+                        )}
                       </div>
                     </div>
                   );
@@ -1907,7 +1941,7 @@ export const EventoWorkspacePage: React.FC = () => {
               </p>
             </div>
 
-            {caps.canConfigureEventos && (
+            {caps.canConfigureEventos && !esHistorico && (
               <Button
                 type="button"
                 variant="primary"
@@ -1990,10 +2024,14 @@ export const EventoWorkspacePage: React.FC = () => {
         abierto={modalEditarEventoAbierto}
         onCerrar={() => setModalEditarEventoAbierto(false)}
         onGuardado={() => {
+          invalidarCalendario();
           void cargarTodo();
         }}
         // Recargar un evento eliminado dejaba una pantalla de error: se vuelve al catálogo.
-        onEliminado={() => navigate('/eventos', { replace: true })}
+        onEliminado={() => {
+          invalidarCalendario();
+          navigate(retorno.to, { replace: true });
+        }}
         eventoAEditar={evento}
         onToast={(texto, tipo) => mostrarToast(texto, tipo === 'error' ? 'error' : 'exito')}
       />

@@ -1,5 +1,7 @@
 import React from 'react';
 import { useAuthStore } from '../store/authStore';
+import { useCicloActivo } from '../store/cicloStore';
+import { separarDeuda } from '../lib/cuotas';
 import { obtenerConfigRama } from '../lib/ramaColors';
 import {
   ESTADO_FICHA_CONFIG,
@@ -13,6 +15,7 @@ import {
 } from '../lib/formatters';
 import { BotonLlamarMiembro } from './BotonLlamarMiembro';
 import {
+  Award,
   CheckCircle2,
   Clock,
   AlertTriangle,
@@ -31,7 +34,7 @@ export interface MiembroCardProps {
   entrega?: any;
   tienePaseSugerido: boolean;
   validandoDirecto?: boolean;
-  onAbrirDetalle: (tab: 'datos' | 'pase' | 'seguridad' | 'ficha' | 'cuotas') => void;
+  onAbrirDetalle: (tab: 'datos' | 'pase' | 'seguridad' | 'ficha' | 'cuotas' | 'progresion') => void;
   onValidarFichaDirecto?: (entrega: any) => void;
 }
 
@@ -45,11 +48,13 @@ export const MiembroCard: React.FC<MiembroCardProps> = ({
   onValidarFichaDirecto,
 }) => {
   const { usuario: usuarioActual, tienePermisoUnidadOGlobal } = useAuthStore();
+  const { esHistorico } = useCicloActivo();
   const puedeVerFicha = tienePermisoUnidadOGlobal('legajos.ver');
   const puedeValidarFisico =
-    tienePermisoUnidadOGlobal('legajos.editar') && miembro?.id !== usuarioActual?.id;
-  const puedeEjecutarPases = tienePermisoUnidadOGlobal('pases.editar');
+    !esHistorico && tienePermisoUnidadOGlobal('legajos.editar') && miembro?.id !== usuarioActual?.id;
+  const puedeEjecutarPases = !esHistorico && tienePermisoUnidadOGlobal('pases.editar');
   const puedeVerCuotas = tienePermisoUnidadOGlobal(['cobranzas.ver', 'caja.ver']);
+  const puedeVerProgresion = tienePermisoUnidadOGlobal(['progresion.ver', 'progresion.editar']);
 
   const asig = obtenerRolPrincipal(miembro);
   const rolesSecundarios = obtenerRolesSecundarios(miembro);
@@ -63,13 +68,8 @@ export const MiembroCard: React.FC<MiembroCardProps> = ({
   const esPendienteFirma = entrega?.estado === 'PENDIENTE_FIRMA_FISICA';
   const esValidada = entrega?.estado === 'VALIDADO_FISICAMENTE';
 
-  const deudaTotal = Math.round(
-    (miembro.cargos || []).reduce(
-      (acc: number, c: any) =>
-        c.estado === 'ANULADO' ? acc : acc + Math.max(0, Number(c.montoFinal) - Number(c.montoPagado)),
-      0,
-    ) * 100,
-  ) / 100;
+  // Solo cuenta lo vencido: las cuotas futuras aún no son deuda (consistente con escritorio e Inicio).
+  const deudaTotal = separarDeuda(miembro?.cargos).vencida;
 
   return (
     <div
@@ -228,6 +228,18 @@ export const MiembroCard: React.FC<MiembroCardProps> = ({
           >
             <FileText className="w-4 h-4 text-brand" />
             <span>Ver ficha</span>
+          </button>
+        )}
+
+        {/* 1-Tap: Progresión del protagonista */}
+        {!esEducador && puedeVerProgresion && (
+          <button
+            type="button"
+            onClick={() => onAbrirDetalle('progresion')}
+            className="min-h-[44px] px-3.5 rounded-xl bg-paper-2 hover:bg-surface text-ink font-semibold text-[13px] flex items-center gap-1.5 transition cursor-pointer border border-rule"
+          >
+            <Award className="w-4 h-4 text-brand" />
+            <span>Progresión</span>
           </button>
         )}
 

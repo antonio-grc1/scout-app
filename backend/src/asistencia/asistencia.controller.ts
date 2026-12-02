@@ -30,6 +30,19 @@ export class AsistenciaController {
     return this.asistencia.mia(u, anio);
   }
 
+  /** Asistencia anual de un miembro específico (Expediente 360°). */
+  @RequirePermission('asistencia.ver')
+  @PermitirAutogestionPropia()
+  @Get('miembros/:usuarioId')
+  porMiembro(
+    @CurrentUser() u: AuthUser,
+    @Alcance() a: AlcanceAcceso,
+    @Param('usuarioId', ParseIntPipe) usuarioId: number,
+    @Query('anio', new ParseIntPipe({ optional: true })) anio?: number,
+  ) {
+    return this.asistencia.porMiembro(u, a, usuarioId, anio);
+  }
+
   @RequirePermission('asistencia.ver')
   @Get('unidades')
   unidades(@CurrentUser() u: AuthUser, @Alcance() a: AlcanceAcceso) {

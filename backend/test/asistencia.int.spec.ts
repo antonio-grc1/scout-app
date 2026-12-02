@@ -83,14 +83,22 @@ describe('Asistencia en planilla de sábados (PostgreSQL real)', () => {
     const alcance = { tipo: 'UNIDAD' as const, unidadIds: [unidadId] };
     await service.guardarGrilla(actor, alcance, unidadId, {
       cambios: [
-        { fecha: '2026-11-21', registros: [{ usuarioId: ana, presente: true }, { usuarioId: educadora, presente: true }] },
+        {
+          fecha: '2026-11-21',
+          titulo: 'Día de nudos',
+          registros: [{ usuarioId: ana, presente: true }, { usuarioId: educadora, presente: true }],
+        },
         { fecha: '2026-11-25', registros: [{ usuarioId: beto, presente: false }] }, // día extra (miércoles)
         { fecha: '2026-11-28', registros: [{ usuarioId: ana, presente: false }, { usuarioId: beto, presente: true }] },
       ],
     });
     const res = await service.guardarGrilla(actor, alcance, unidadId, {
       cambios: [
-        { fecha: '2026-11-21', registros: [{ usuarioId: ana, presente: true }, { usuarioId: beto, presente: true }] },
+        {
+          fecha: '2026-11-21',
+          titulo: 'Día de nudos y amarres',
+          registros: [{ usuarioId: ana, presente: true }, { usuarioId: beto, presente: true }],
+        },
         { fecha: '2026-11-25', registros: [] },
       ],
     });
@@ -98,11 +106,50 @@ describe('Asistencia en planilla de sábados (PostgreSQL real)', () => {
 
     const grilla = await service.grilla(alcance, unidadId, '2026-11-01', '2026-11-30');
     expect(grilla.reuniones.map((r) => r.fecha)).toEqual(['2026-11-21', '2026-11-28']);
+    expect(grilla.reuniones[0].titulo).toBe('Día de nudos y amarres');
+    expect(grilla.reuniones[1].titulo).toBeNull();
     expect(grilla.reuniones[0].registros).toEqual({ [ana]: true, [beto]: true });
     expect(await prisma.reunionAsistencia.count({ where: { unidadId } })).toBe(2);
 
     const mia = await service.mia({ sub: beto, dni: 'x', requiereCambioClave: false, asignaciones: [] });
     expect(mia).toMatchObject({ presentes: 2, total: 2, porcentaje: 100 });
+    expect(mia.registros.find((r) => r.fecha === '2026-11-21')?.titulo).toBe('Día de nudos y amarres');
+    expect(mia.registros.find((r) => r.fecha === '2026-11-28')?.titulo).toBeNull();
+  });
+
+  it('permite guardar solo título en un día, editarlo, quitarlo y borrar el día al vaciarlo', async () => {
+    const alcance = { tipo: 'UNIDAD' as const, unidadIds: [unidadId] };
+    // Guardar día solo con título (sin marcas todavía)
+    const soloTitulo = await service.guardarGrilla(actor, alcance, unidadId, {
+      cambios: [{ fecha: '2026-11-07', titulo: 'Jornada de cocina', registros: [] }],
+    });
+    expect(soloTitulo).toEqual({ guardados: 1, borrados: 0 });
+
+    const grilla1 = await service.grilla(alcance, unidadId, '2026-11-01', '2026-11-10');
+    expect(grilla1.reuniones).toEqual([
+      expect.objectContaining({ fecha: '2026-11-07', titulo: 'Jornada de cocina', registros: {} }),
+    ]);
+
+    // Agregar marcas sin mandar título preserva el título existente
+    await service.guardarGrilla(actor, alcance, unidadId, {
+      cambios: [{ fecha: '2026-11-07', registros: [{ usuarioId: ana, presente: true }] }],
+    });
+    const grilla2 = await service.grilla(alcance, unidadId, '2026-11-01', '2026-11-10');
+    expect(grilla2.reuniones[0].titulo).toBe('Jornada de cocina');
+
+    // Quitar el título explícitamente con null lo borra conservando las marcas
+    await service.guardarGrilla(actor, alcance, unidadId, {
+      cambios: [{ fecha: '2026-11-07', titulo: null, registros: [{ usuarioId: ana, presente: true }] }],
+    });
+    const grilla3 = await service.grilla(alcance, unidadId, '2026-11-01', '2026-11-10');
+    expect(grilla3.reuniones[0].titulo).toBeNull();
+    expect(grilla3.reuniones[0].registros).toEqual({ [ana]: true });
+
+    // Vaciar marcas y título elimina la reunión
+    const borrado = await service.guardarGrilla(actor, alcance, unidadId, {
+      cambios: [{ fecha: '2026-11-07', titulo: null, registros: [] }],
+    });
+    expect(borrado).toEqual({ guardados: 0, borrados: 1 });
   });
 
   it('rechaza fechas futuras, personas de otra sección y secciones fuera del alcance', async () => {

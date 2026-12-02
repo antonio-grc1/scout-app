@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   CheckCircle2,
   Clock,
   CreditCard,
+  ExternalLink,
   Loader2,
   UserCheck,
   UserX,
@@ -260,9 +262,22 @@ export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = (
                   <div key={ins.id} className="s-panel rounded-2xl p-3.5 space-y-2">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="text-sm font-extrabold text-ink">
-                          {ins.usuario.apellido}, {ins.usuario.nombre}
-                        </div>
+                        {caps.canViewMiembros ? (
+                          <Link
+                            to={`/miembros/${ins.usuarioId}`}
+                            onClick={onCerrar}
+                            className="text-sm font-extrabold text-ink hover:text-brand inline-flex items-center gap-1 transition-colors"
+                          >
+                            <span>
+                              {ins.usuario.apellido}, {ins.usuario.nombre}
+                            </span>
+                            <ExternalLink className="w-3 h-3 opacity-60 shrink-0" />
+                          </Link>
+                        ) : (
+                          <div className="text-sm font-extrabold text-ink">
+                            {ins.usuario.apellido}, {ins.usuario.nombre}
+                          </div>
+                        )}
                         <div className="text-xs text-ink-muted flex items-center gap-2 flex-wrap">
                           <span>DNI {ins.usuario.dni}</span>
                           {ins.usuario.unidadNombre && <span>· {ins.usuario.unidadNombre}</span>}
@@ -292,7 +307,24 @@ export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = (
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-rule text-xs">
                       <div className="flex flex-wrap items-center gap-2">
-                        {ins.fichaValidada ? (
+                        {caps.canViewMiembros && caps.hasPermiso('legajos.ver') ? (
+                          <Link
+                            to={`/miembros/${ins.usuarioId}?tab=ficha`}
+                            onClick={onCerrar}
+                            className={`inline-flex items-center gap-1 font-semibold hover:underline ${
+                              ins.fichaValidada
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-amber-700 dark:text-amber-400'
+                            }`}
+                          >
+                            {ins.fichaValidada ? (
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                            ) : (
+                              <AlertTriangle className="w-3.5 h-3.5" />
+                            )}
+                            <span>{ins.fichaValidada ? 'Ficha médica al día' : 'Sin ficha validada'}</span>
+                          </Link>
+                        ) : ins.fichaValidada ? (
                           <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400">
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             <span>Ficha médica al día</span>
@@ -305,15 +337,29 @@ export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = (
                         )}
 
                         {ins.cargo && cargoCfg && (
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-bold border ${cargoCfg.badgeClass}`}
-                          >
-                            <CreditCard className="w-3 h-3" />
-                            <span>
-                              {cargoCfg.label} · {formatearMoneda(ins.cargo.montoPagado)} /{' '}
-                              {formatearMoneda(ins.cargo.montoFinal)}
+                          caps.canViewMiembros && caps.canViewCuotas ? (
+                            <Link
+                              to={`/miembros/${ins.usuarioId}?tab=cuotas`}
+                              onClick={onCerrar}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-bold border hover:opacity-85 transition-opacity ${cargoCfg.badgeClass}`}
+                            >
+                              <CreditCard className="w-3 h-3" />
+                              <span>
+                                {cargoCfg.label} · {formatearMoneda(ins.cargo.montoPagado)} /{' '}
+                                {formatearMoneda(ins.cargo.montoFinal)}
+                              </span>
+                            </Link>
+                          ) : (
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-bold border ${cargoCfg.badgeClass}`}
+                            >
+                              <CreditCard className="w-3 h-3" />
+                              <span>
+                                {cargoCfg.label} · {formatearMoneda(ins.cargo.montoPagado)} /{' '}
+                                {formatearMoneda(ins.cargo.montoFinal)}
+                              </span>
                             </span>
-                          </span>
+                          )
                         )}
                       </div>
 

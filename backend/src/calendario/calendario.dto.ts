@@ -1,6 +1,7 @@
 import {
   AlcanceCumpleanosCalendario,
   DestinatarioAvisoTipo,
+  ModoCumpleanosUsuario,
   TipoActividadCalendario,
 } from '@prisma/client';
 import { z } from 'zod';
@@ -96,4 +97,27 @@ export const ActualizarConfiguracionCalendarioSchema = z
   .strict();
 export type ActualizarConfiguracionCalendarioDto = z.infer<
   typeof ActualizarConfiguracionCalendarioSchema
+>;
+
+export const ActualizarPreferenciaCumpleanosSchema = z
+  .object({
+    /** null = volver a usar la regla por defecto del grupo. */
+    modo: z.nativeEnum(ModoCumpleanosUsuario).nullable(),
+    unidadIds: z.array(z.number().int().positive()).max(50).optional(),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    if (
+      data.modo === ModoCumpleanosUsuario.SECCIONES &&
+      (!data.unidadIds || data.unidadIds.length === 0)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['unidadIds'],
+        message: 'Elegí al menos una sección para ver sus cumpleaños',
+      });
+    }
+  });
+export type ActualizarPreferenciaCumpleanosDto = z.infer<
+  typeof ActualizarPreferenciaCumpleanosSchema
 >;

@@ -17,12 +17,28 @@ export type CategoriaFeedCalendario =
   | 'VENCIMIENTO_CUOTA';
 
 export type AlcanceCumpleanosCalendario = 'NADIE' | 'PROPIO' | 'UNIDAD' | 'GLOBAL';
+export type ModoCumpleanosUsuario = 'NADIE' | 'PROPIO' | 'UNIDAD' | 'SECCIONES' | 'GLOBAL';
 
 export interface ConfiguracionCalendario {
   alcanceCumpleanosProtagonistas: AlcanceCumpleanosCalendario;
   alcanceCumpleanosEducadores: AlcanceCumpleanosCalendario;
   alcanceCumpleanosGlobales: AlcanceCumpleanosCalendario;
   mostrarEdadAProtagonistas: boolean;
+}
+
+export interface UnidadCumpleanosOpcion {
+  id: number;
+  nombre: string;
+  tipo: 'SECCION_RAMA' | 'JEFATURA' | 'SIN_RAMA_APOYO';
+  ramaNombre: string | null;
+}
+
+export interface PreferenciaCumpleanosUsuario {
+  modo: ModoCumpleanosUsuario | null;
+  modoEfectivo: ModoCumpleanosUsuario;
+  modoPorDefecto: AlcanceCumpleanosCalendario;
+  unidadIds: number[];
+  unidadesDisponibles: UnidadCumpleanosOpcion[];
 }
 
 export type TipoActividadCalendario =
@@ -132,6 +148,22 @@ export async function actualizarConfiguracionCalendario(
   return res.data;
 }
 
+export async function obtenerPreferenciaCumpleanos(): Promise<PreferenciaCumpleanosUsuario> {
+  const res = await api.get<PreferenciaCumpleanosUsuario>('/calendario/preferencias-cumpleanos');
+  return res.data;
+}
+
+export async function actualizarPreferenciaCumpleanos(payload: {
+  modo: ModoCumpleanosUsuario | null;
+  unidadIds?: number[];
+}): Promise<PreferenciaCumpleanosUsuario> {
+  const res = await api.patch<PreferenciaCumpleanosUsuario>(
+    '/calendario/preferencias-cumpleanos',
+    payload,
+  );
+  return res.data;
+}
+
 export async function obtenerSuscripcionCalendario(): Promise<EstadoSuscripcionCalendario> {
   const res = await api.get<EstadoSuscripcionCalendario>('/calendario/suscripcion');
   return res.data;
@@ -162,5 +194,6 @@ export function invalidarCalendarioQueries(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: ['calendario'] });
   void queryClient.invalidateQueries({ queryKey: ['inicio-calendario'] });
   void queryClient.invalidateQueries({ queryKey: ['calendario-configuracion'] });
+  void queryClient.invalidateQueries({ queryKey: ['calendario-preferencias-cumpleanos'] });
   void queryClient.invalidateQueries({ queryKey: ['calendario-suscripcion'] });
 }

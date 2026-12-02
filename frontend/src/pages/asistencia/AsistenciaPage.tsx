@@ -8,12 +8,14 @@ import {
   ClipboardCheck,
   ListChecks,
   Minus,
+  Pencil,
   Plus,
   Table2,
+  Tag,
   Users,
   X,
 } from 'lucide-react';
-import { useCapabilities } from '../../core/capabilities';
+import { useActiveUnitStore, useCapabilities } from '../../core/capabilities';
 import { hoyArgentinaIso } from '../../lib/cuotas';
 import { traducirErrorAmigable } from '../../lib/formatters';
 import { pedirConfirmacionDescarte, useCambiosSinGuardarStore } from '../../store/cambiosSinGuardarStore';
@@ -65,8 +67,14 @@ const columnasIguales = (a: Columna, b: Columna) => {
   return true;
 };
 
+const normalizarTitulo = (t?: string | null) => {
+  const limpio = (t ?? '').trim();
+  return limpio.length > 0 ? limpio : null;
+};
+
 export const AsistenciaPage: React.FC = () => {
   const caps = useCapabilities();
+  const activeUnitId = useActiveUnitStore((s) => s.activeUnitId);
   const { cicloAnio, esHistorico } = useCicloActivo();
   const editable = caps.canTomarAsistencia && !esHistorico;
   const mostrarToast = useToastStore((s) => s.mostrarToast);
@@ -98,9 +106,12 @@ export const AsistenciaPage: React.FC = () => {
       : ultimoSabado,
   );
   const [editado, setEditado] = useState<Record<string, Columna>>({});
+  const [editadoTitulos, setEditadoTitulos] = useState<Record<string, string>>({});
   const [extras, setExtras] = useState<string[]>([]);
   const [agregandoExtra, setAgregandoExtra] = useState(false);
   const [fechaExtra, setFechaExtra] = useState('');
+  const [tituloExtra, setTituloExtra] = useState('');
+  const [fechaEditandoTitulo, setFechaEditandoTitulo] = useState<string | null>(null);
   const [vista, setVista] = useState<'lista' | 'planilla'>(() =>
     typeof window !== 'undefined' && window.innerWidth < 768 ? 'lista' : 'planilla',
   );
@@ -108,8 +119,12 @@ export const AsistenciaPage: React.FC = () => {
 
   useEffect(() => {
     setEditado({});
+    setEditadoTitulos({});
     setExtras([]);
     setAgregandoExtra(false);
+    setFechaExtra('');
+    setTituloExtra('');
+    setFechaEditandoTitulo(null);
     if (esHistorico) {
       const delAnio = sabadosEntre(`${cicloAnio}-01-01`, `${cicloAnio}-12-31`);
       setDesde(delAnio[0] ?? `${cicloAnio}-01-01`);
@@ -122,9 +137,20 @@ export const AsistenciaPage: React.FC = () => {
 
   const unidadesQ = useQuery({ queryKey: ['asistencia-unidades'], queryFn: obtenerUnidadesAsistencia });
   const tablaRef = useRef<HTMLDivElement>(null);
+  const hayCambiosRef = useRef(false);
   useEffect(() => {
-    if (unidadId === null && unidadesQ.data?.length) setUnidadId(unidadesQ.data[0].id);
-  }, [unidadesQ.data, unidadId]);
+    const lista = unidadesQ.data;
+    if (!lista?.length) return;
+    if (typeof activeUnitId === 'number' && lista.some((u) => u.id === activeUnitId)) {
+      if (unidadId !== activeUnitId && !hayCambiosRef.current) {
+        setUnidadId(activeUnitId);
+      }
+      return;
+    }
+    if (unidadId === null) {
+      setUnidadId(lista[0].id);
+    }
+  }, [unidadesQ.data, activeUnitId, unidadId]);
 
   const grillaQ = useQuery({
     queryKey: ['asistencia-grilla', unidadId, desde, hasta],
@@ -133,11 +159,19 @@ export const AsistenciaPage: React.FC = () => {
     queryFn: () => obtenerGrillaAsistencia(unidadId!, desde, hasta),
   });
 
-  // Base guardada: fecha -> (usuarioId -> presente).
+  // Base guardada: fecha -> (usuarioId -> presente) y fecha -> título.
   const base = useMemo(() => {
     const m: Record<string, Columna> = {};
     for (const r of grillaQ.data?.reuniones ?? []) {
       m[r.fecha] = Object.fromEntries(Object.entries(r.registros).map(([id, v]) => [Number(id), v]));
+    }
+    return m;
+  }, [grillaQ.data]);
+
+  const baseTitulos = useMemo(() => {
+    const m: Record<string, string> = {};
+    for (const r of grillaQ.data?.reuniones ?? []) {
+      if (r.titulo) m[r.fecha] = r.titulo;
     }
     return m;
   }, [grillaQ.data]);
@@ -147,14 +181,29 @@ export const AsistenciaPage: React.FC = () => {
     return [...set].filter((f) => f >= desde && f <= hasta).sort();
   }, [desde, hasta, base, extras]);
 
+  const columnaDe = (fecha: string): Columna => editado[fecha] ?? base[fecha] ?? {};
+
   const valor = (fecha: string, usuarioId: number): Marca =>
     (editado[fecha] ? editado[fecha][usuarioId] : base[fecha]?.[usuarioId]) ?? null;
 
-  const fechasModificadas = useMemo(
-    () => Object.keys(editado).filter((f) => !columnasIguales(editado[f], base[f] ?? {})),
-    [editado, base],
-  );
+  const tituloDe = (fecha: string): string =>
+    fecha in editadoTitulos ? editadoTitulos[fecha] : (baseTitulos[fecha] ?? '');
+
+  const editarTitulo = (fecha: string, valorTitulo: string) =>
+    setEditadoTitulos((prev) => ({ ...prev, [fecha]: valorTitulo }));
+
+  const fechasModificadas = useMemo(() => {
+    const candidatas = new Set([...Object.keys(editado), ...Object.keys(editadoTitulos)]);
+    return [...candidatas].filter((f) => {
+      const cambioMarcas = f in editado && !columnasIguales(editado[f], base[f] ?? {});
+      const cambioTitulo =
+        f in editadoTitulos &&
+        normalizarTitulo(editadoTitulos[f]) !== normalizarTitulo(baseTitulos[f]);
+      return cambioMarcas || cambioTitulo;
+    });
+  }, [editado, base, editadoTitulos, baseTitulos]);
   const hayCambios = fechasModificadas.length > 0;
+  hayCambiosRef.current = hayCambios;
   useEffect(() => {
     setPendiente(hayCambios);
   }, [hayCambios, setPendiente]);
@@ -205,7 +254,9 @@ export const AsistenciaPage: React.FC = () => {
 
   const descartar = () => {
     setEditado({});
+    setEditadoTitulos({});
     setExtras([]);
+    setFechaEditandoTitulo(null);
   };
 
   /** Cambiar de sección o de rango con cambios sin guardar pide confirmación. */
@@ -221,13 +272,18 @@ export const AsistenciaPage: React.FC = () => {
         unidadId!,
         fechasModificadas.map((fecha) => ({
           fecha,
-          registros: Object.entries(editado[fecha])
+          titulo: normalizarTitulo(tituloDe(fecha)),
+          registros: Object.entries(columnaDe(fecha))
             .filter(([, v]) => v !== null && v !== undefined)
             .map(([id, v]) => ({ usuarioId: Number(id), presente: v as boolean })),
         })),
       ),
     onSuccess: async (r) => {
-      await queryClient.invalidateQueries({ queryKey: ['asistencia-grilla', unidadId] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['asistencia-grilla', unidadId] }),
+        queryClient.invalidateQueries({ queryKey: ['asistencia-miembro'] }),
+        queryClient.invalidateQueries({ queryKey: ['asistencia-mia'] }),
+      ]);
       descartar();
       const partes = [`${r.guardados} día(s) guardado(s)`];
       if (r.borrados) partes.push(`${r.borrados} día(s) vaciado(s)`);
@@ -238,9 +294,14 @@ export const AsistenciaPage: React.FC = () => {
 
   const agregarExtra = () => {
     if (!fechaExtra) return;
+    const maxFecha = hasta < hoy ? hasta : hoy;
+    if (fechaExtra < desde || fechaExtra > maxFecha) return;
     if (!columnas.includes(fechaExtra)) setExtras((prev) => [...prev, fechaExtra]);
+    const tituloLimpio = tituloExtra.trim();
+    if (tituloLimpio) editarTitulo(fechaExtra, tituloLimpio);
     setFechaLista(fechaExtra);
     setFechaExtra('');
+    setTituloExtra('');
     setAgregandoExtra(false);
   };
 
@@ -387,12 +448,36 @@ export const AsistenciaPage: React.FC = () => {
                   max={hasta < hoy ? hasta : hoy}
                   value={fechaExtra}
                   onChange={(e) => setFechaExtra(e.target.value)}
-                  containerClassName="w-full sm:w-64"
+                  containerClassName="w-full sm:w-56"
+                />
+                <Input
+                  label="Título del día (opcional)"
+                  type="text"
+                  maxLength={150}
+                  placeholder="Ej. Día de nudos, Salida…"
+                  value={tituloExtra}
+                  onChange={(e) => setTituloExtra(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && fechaExtra) {
+                      e.preventDefault();
+                      agregarExtra();
+                    }
+                  }}
+                  containerClassName="w-full sm:w-72"
                 />
                 <Button type="button" variant="primary" size="sm" disabled={!fechaExtra} onClick={agregarExtra}>
                   Agregar
                 </Button>
-                <Button type="button" variant="ghost" size="sm" onClick={() => setAgregandoExtra(false)}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setAgregandoExtra(false);
+                    setFechaExtra('');
+                    setTituloExtra('');
+                  }}
+                >
                   Cancelar
                 </Button>
               </>
@@ -434,6 +519,7 @@ export const AsistenciaPage: React.FC = () => {
           (() => {
             const futura = fechaListaActiva > hoy;
             const habilitada = editable && !futura;
+            const tituloActual = tituloDe(fechaListaActiva);
             const presentesCount = personas.filter((p) => valor(fechaListaActiva, p.id) === true).length;
             const ausentesCount = personas.filter((p) => valor(fechaListaActiva, p.id) === false).length;
             const sinMarcarCount = personas.length - presentesCount - ausentesCount;
@@ -441,78 +527,121 @@ export const AsistenciaPage: React.FC = () => {
             return (
               <div className="space-y-4 s-anim-tab">
                 {/* Selector rápido de reunión + conteo en vivo */}
-                <div className="s-panel rounded-2xl p-3.5 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
-                  <div className="flex items-center justify-between md:justify-start gap-2">
-                    <button
-                      type="button"
-                      disabled={idxFechaLista <= 0}
-                      onClick={() => setFechaLista(columnas[idxFechaLista - 1])}
-                      aria-label="Fecha anterior"
-                      className="s-btn-sec w-10 h-10 rounded-xl inline-flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-default shrink-0"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
-                    <div className="text-center md:text-left px-1 min-w-0">
-                      <div className="flex items-center justify-center md:justify-start gap-1.5 flex-wrap">
-                        <span className="text-sm sm:text-base font-extrabold text-ink capitalize">
-                          {etiquetaLarga(fechaListaActiva)}
-                        </span>
-                        {fechaListaActiva === hoy && (
-                          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold s-badge-brand">
-                            Hoy
-                          </span>
-                        )}
-                        {!esSabado(fechaListaActiva) && (
-                          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold s-badge-info">
-                            Día extra
-                          </span>
-                        )}
-                        {futura && (
-                          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-paper-3 text-ink-muted">
-                            Fecha futura
-                          </span>
-                        )}
-                      </div>
-                      <span className="text-xs text-ink-muted s-tabular">
-                        Reunión {idxFechaLista + 1} de {columnas.length}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={idxFechaLista < 0 || idxFechaLista >= columnas.length - 1}
-                      onClick={() => setFechaLista(columnas[idxFechaLista + 1])}
-                      aria-label="Fecha siguiente"
-                      className="s-btn-sec w-10 h-10 rounded-xl inline-flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-default shrink-0"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between md:justify-end gap-2">
-                    <div className="flex items-center gap-1.5 flex-wrap text-xs font-bold s-tabular">
-                      <span className="px-2.5 py-1 rounded-full s-badge-ok">
-                        Presentes: {presentesCount}
-                      </span>
-                      <span className="px-2.5 py-1 rounded-full s-badge-err">
-                        Ausentes: {ausentesCount}
-                      </span>
-                      <span className="px-2.5 py-1 rounded-full bg-surface border border-rule text-ink-muted">
-                        Sin marcar: {sinMarcarCount}
-                      </span>
-                    </div>
-
-                    {habilitada && (
-                      <Button
+                <div className="s-panel rounded-2xl p-3.5 sm:p-4 space-y-3">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div className="flex items-center justify-between md:justify-start gap-2">
+                      <button
                         type="button"
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => marcarTodos(fechaListaActiva, true)}
-                        leftIcon={<Check className="w-4 h-4 text-brand" />}
+                        disabled={idxFechaLista <= 0}
+                        onClick={() => setFechaLista(columnas[idxFechaLista - 1])}
+                        aria-label="Fecha anterior"
+                        className="s-btn-sec w-10 h-10 rounded-xl inline-flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-default shrink-0"
                       >
-                        Todos presentes
-                      </Button>
-                    )}
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <div className="text-center md:text-left px-1 min-w-0">
+                        <div className="flex items-center justify-center md:justify-start gap-1.5 flex-wrap">
+                          <span className="text-sm sm:text-base font-extrabold text-ink capitalize">
+                            {etiquetaLarga(fechaListaActiva)}
+                          </span>
+                          {fechaListaActiva === hoy && (
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold s-badge-brand">
+                              Hoy
+                            </span>
+                          )}
+                          {!esSabado(fechaListaActiva) && (
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold s-badge-info">
+                              Día extra
+                            </span>
+                          )}
+                          {futura && (
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-paper-3 text-ink-muted">
+                              Fecha futura
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-xs text-ink-muted s-tabular">
+                          Reunión {idxFechaLista + 1} de {columnas.length}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={idxFechaLista < 0 || idxFechaLista >= columnas.length - 1}
+                        onClick={() => setFechaLista(columnas[idxFechaLista + 1])}
+                        aria-label="Fecha siguiente"
+                        className="s-btn-sec w-10 h-10 rounded-xl inline-flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-default shrink-0"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between md:justify-end gap-2">
+                      <div className="flex items-center gap-1.5 flex-wrap text-xs font-bold s-tabular">
+                        <span className="px-2.5 py-1 rounded-full s-badge-ok">
+                          Presentes: {presentesCount}
+                        </span>
+                        <span className="px-2.5 py-1 rounded-full s-badge-err">
+                          Ausentes: {ausentesCount}
+                        </span>
+                        <span className="px-2.5 py-1 rounded-full bg-surface border border-rule text-ink-muted">
+                          Sin marcar: {sinMarcarCount}
+                        </span>
+                      </div>
+
+                      {habilitada && (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => marcarTodos(fechaListaActiva, true)}
+                          leftIcon={<Check className="w-4 h-4 text-brand" />}
+                        >
+                          Todos presentes
+                        </Button>
+                      )}
+                    </div>
                   </div>
+
+                  {(habilitada || tituloActual.trim()) && (
+                    <div className="pt-2.5 border-t border-rule/70">
+                      {habilitada ? (
+                        <div className="relative max-w-md">
+                          <label htmlFor="asistencia-titulo-lista" className="sr-only">
+                            Título opcional del día
+                          </label>
+                          <Tag
+                            className="w-4 h-4 text-ink-muted pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
+                            aria-hidden="true"
+                          />
+                          <input
+                            id="asistencia-titulo-lista"
+                            type="text"
+                            maxLength={150}
+                            value={tituloActual}
+                            onChange={(e) => editarTitulo(fechaListaActiva, e.target.value)}
+                            placeholder="Título del día (opcional, ej. Día de nudos)"
+                            className="w-full min-h-[40px] pl-9 pr-8 py-1.5 rounded-xl border border-rule bg-surface text-sm text-ink placeholder:text-ink-muted focus:border-[var(--color-focus)] focus:ring-2 focus:ring-[var(--color-focus)]/25 outline-none transition-colors"
+                          />
+                          {tituloActual && (
+                            <button
+                              type="button"
+                              onClick={() => editarTitulo(fechaListaActiva, '')}
+                              aria-label="Quitar título del día"
+                              title="Quitar título"
+                              className="absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-paper-2 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+                          <Tag className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
+                          <span>{tituloActual}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Lista vertical ergonómica para toma de lista con una mano */}
@@ -585,41 +714,133 @@ export const AsistenciaPage: React.FC = () => {
             );
           })()
         ) : (
-          <div ref={tablaRef} className="overflow-x-auto s-anim-tab">
-            <table className="border-separate border-spacing-0 text-sm">
-              <thead>
-                <tr>
-                  <th className="sticky left-0 z-10 bg-surface text-left px-2 py-2 min-w-[120px] sm:min-w-[200px] align-bottom">
-                    <span className="text-xs font-bold text-ink-muted">{columnas.length} día(s)</span>
-                  </th>
-                  {columnas.map((f) => {
-                    const futura = f > hoy;
-                    return (
-                      <th key={f} className="px-1 py-2 text-center align-bottom min-w-[52px]">
-                        <div className={`text-[11px] font-bold ${esSabado(f) ? 'text-ink-muted' : 'text-brand'}`}>
-                          {esSabado(f) ? DIAS[6] : `${DIAS[diaSemana(f)]} · extra`}
-                        </div>
-                        <div className={`font-extrabold s-tabular ${futura ? 'text-ink-muted' : 'text-ink'}`}>
-                          {etiquetaCorta(f)}
-                        </div>
-                        {editable && !futura && (
-                          <button
-                            type="button"
-                            onClick={() => marcarTodos(f, true)}
-                            className="mt-1 min-h-[32px] px-1.5 rounded-md text-[11px] font-bold text-brand hover:bg-paper-2 cursor-pointer whitespace-nowrap"
-                            title={`Marcar a todos presentes el ${etiquetaCorta(f)}`}
-                          >
-                            Todos ✓
-                          </button>
-                        )}
-                      </th>
-                    );
-                  })}
-                  <th className="px-2 py-2 text-right align-bottom text-xs font-bold text-ink-muted whitespace-nowrap">
-                    Total
-                  </th>
-                </tr>
-              </thead>
+          <div className="s-anim-tab">
+            {editable &&
+              fechaEditandoTitulo &&
+              columnas.includes(fechaEditandoTitulo) &&
+              fechaEditandoTitulo <= hoy && (
+                <div className="mb-3 p-3 rounded-xl bg-paper-2 border border-rule flex flex-col sm:flex-row sm:items-center gap-2.5">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-ink shrink-0">
+                    <Tag className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
+                    <span className="capitalize">Título · {etiquetaLarga(fechaEditandoTitulo)}</span>
+                  </div>
+                  <div className="relative flex-1 min-w-0">
+                    <label htmlFor="asistencia-titulo-planilla" className="sr-only">
+                      Título opcional del día {etiquetaLarga(fechaEditandoTitulo)}
+                    </label>
+                    <input
+                      id="asistencia-titulo-planilla"
+                      key={fechaEditandoTitulo}
+                      autoFocus
+                      type="text"
+                      maxLength={150}
+                      value={tituloDe(fechaEditandoTitulo)}
+                      onChange={(e) => editarTitulo(fechaEditandoTitulo, e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === 'Escape') {
+                          e.preventDefault();
+                          setFechaEditandoTitulo(null);
+                        }
+                      }}
+                      placeholder="Ej. Día de nudos, Salida al parque…"
+                      className="w-full min-h-[38px] px-3 pr-8 py-1.5 rounded-xl border border-rule bg-surface text-sm text-ink placeholder:text-ink-muted focus:border-[var(--color-focus)] focus:ring-2 focus:ring-[var(--color-focus)]/25 outline-none transition-colors"
+                    />
+                    {tituloDe(fechaEditandoTitulo) && (
+                      <button
+                        type="button"
+                        onClick={() => editarTitulo(fechaEditandoTitulo, '')}
+                        aria-label="Quitar título del día"
+                        title="Quitar título"
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-paper-2 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <Button type="button" variant="secondary" size="sm" onClick={() => setFechaEditandoTitulo(null)}>
+                    Listo
+                  </Button>
+                </div>
+              )}
+            <div ref={tablaRef} className="overflow-x-auto">
+              <table className="border-separate border-spacing-0 text-sm">
+                <thead>
+                  <tr>
+                    <th className="sticky left-0 z-10 bg-surface text-left px-2 py-2 min-w-[120px] sm:min-w-[200px] align-bottom">
+                      <span className="text-xs font-bold text-ink-muted">{columnas.length} día(s)</span>
+                    </th>
+                    {columnas.map((f) => {
+                      const futura = f > hoy;
+                      const tituloDia = tituloDe(f).trim();
+                      const editandoEste = fechaEditandoTitulo === f;
+                      return (
+                        <th key={f} className="px-1 py-2 text-center align-bottom min-w-[68px]">
+                          <div className={`text-[11px] font-bold ${esSabado(f) ? 'text-ink-muted' : 'text-brand'}`}>
+                            {esSabado(f) ? DIAS[6] : `${DIAS[diaSemana(f)]} · extra`}
+                          </div>
+                          <div className={`font-extrabold s-tabular ${futura ? 'text-ink-muted' : 'text-ink'}`}>
+                            {etiquetaCorta(f)}
+                          </div>
+                          {editable && !futura ? (
+                            <button
+                              type="button"
+                              onClick={() => setFechaEditandoTitulo(editandoEste ? null : f)}
+                              title={
+                                tituloDia
+                                  ? `${tituloDia} (clic para editar)`
+                                  : `Agregar título al ${etiquetaCorta(f)}`
+                              }
+                              aria-label={
+                                tituloDia
+                                  ? `Editar título del ${etiquetaLarga(f)}: ${tituloDia}`
+                                  : `Agregar título al ${etiquetaLarga(f)}`
+                              }
+                              aria-pressed={editandoEste}
+                              className={`mt-1 mx-auto max-w-[92px] min-h-[24px] px-1.5 py-0.5 rounded-md text-[11px] inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                                editandoEste
+                                  ? 's-badge-brand font-bold'
+                                  : tituloDia
+                                    ? 'bg-paper-2 text-ink font-semibold hover:bg-paper-3'
+                                    : 'text-ink-muted/80 font-medium hover:text-ink hover:bg-paper-2'
+                              }`}
+                            >
+                              {tituloDia ? (
+                                <span className="truncate">{tituloDia}</span>
+                              ) : (
+                                <>
+                                  <Pencil className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                  <span>Título</span>
+                                </>
+                              )}
+                            </button>
+                          ) : (
+                            tituloDia && (
+                              <div
+                                title={tituloDia}
+                                className="mt-1 mx-auto max-w-[92px] px-1.5 py-0.5 rounded-md bg-paper-2 text-[11px] font-semibold text-ink truncate"
+                              >
+                                {tituloDia}
+                              </div>
+                            )
+                          )}
+                          {editable && !futura && (
+                            <button
+                              type="button"
+                              onClick={() => marcarTodos(f, true)}
+                              className="mt-0.5 block mx-auto min-h-[28px] px-1.5 rounded-md text-[11px] font-bold text-brand hover:bg-paper-2 cursor-pointer whitespace-nowrap"
+                              title={`Marcar a todos presentes el ${etiquetaCorta(f)}`}
+                            >
+                              Todos ✓
+                            </button>
+                          )}
+                        </th>
+                      );
+                    })}
+                    <th className="px-2 py-2 text-right align-bottom text-xs font-bold text-ink-muted whitespace-nowrap">
+                      Total
+                    </th>
+                  </tr>
+                </thead>
               <tbody>
                 {grupos.map((g) => (
                   <React.Fragment key={g.titulo}>
@@ -698,6 +919,7 @@ export const AsistenciaPage: React.FC = () => {
                 </tr>
               </tbody>
             </table>
+          </div>
           </div>
         )}
       </section>

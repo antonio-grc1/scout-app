@@ -68,6 +68,7 @@ model Rama {
   activa           Boolean              @default(true)
   unidades         UnidadOrganizativa[]
   etapasProgresion EtapaProgresion[]
+  insigniasMiembro InsigniaMiembro[]
 
   @@map("ramas")
 }
@@ -127,7 +128,11 @@ model Usuario {
   /// Token secreto revocable para suscripción iCal (Google Calendar / Apple Calendar / Outlook).
   calendarioFeedToken   String?             @unique @map("calendario_feed_token") @db.VarChar(80)
   /// Categorías elegidas por el usuario para incluir en su suscripción de calendario externo.
-  calendarioFeedOrigenes Json?              @map("calendario_feed_origenes")
+  calendarioFeedOrigenes       Json?                  @map("calendario_feed_origenes")
+  /// Preferencia personal de visibilidad de cumpleaños en calendario (null = usa regla del grupo).
+  calendarioCumpleanosModo     ModoCumpleanosUsuario? @map("calendario_cumpleanos_modo")
+  /// IDs de unidades elegidas cuando calendarioCumpleanosModo = SECCIONES.
+  calendarioCumpleanosUnidadIds Json?                 @map("calendario_cumpleanos_unidad_ids")
   activo              Boolean             @default(true)
   saldoAFavor         Decimal             @default(0.00) @map("saldo_a_favor") @db.Decimal(12, 2)
   createdAt           DateTime            @default(now()) @map("created_at")
@@ -175,6 +180,15 @@ model Usuario {
   cartasExploracion                  CartaExploracionMiembro[]  @relation("CartasExploracionMiembro")
   desafiosCartaMiembro               ProgresoDesafioCarta[]     @relation("DesafiosCartaMiembro")
   desafiosCartaValidados             ProgresoDesafioCarta[]     @relation("DesafiosCartaValidados")
+  accionesPropiasCartaMiembro        AccionPropiaCarta[]        @relation("AccionesPropiasCartaMiembro")
+  accionesPropiasCartaValidadas      AccionPropiaCarta[]        @relation("AccionesPropiasCartaValidadas")
+  planPersonalRover                  PlanPersonalRover?         @relation("PlanPersonalRoverMiembro")
+  metasPlanPersonalMiembro           MetaPlanPersonal[]         @relation("MetasPlanPersonalMiembro")
+  metasPlanPersonalValidadas         MetaPlanPersonal[]         @relation("MetasPlanPersonalValidadas")
+  experienciasRamaMiembro            ExperienciaRamaMiembro[]   @relation("ExperienciasRamaMiembro")
+  experienciasRamaValidadas          ExperienciaRamaMiembro[]   @relation("ExperienciasRamaValidadas")
+  insigniasRecibidas                 InsigniaMiembro[]          @relation("InsigniasDelMiembro")
+  insigniasRegistradas               InsigniaMiembro[]          @relation("InsigniasRegistradas")
 
   @@index([grupoFamiliarId])
   @@map("usuarios")
@@ -888,6 +902,7 @@ model ReunionAsistencia {
   id                 Int      @id @default(autoincrement())
   unidadId           Int      @map("unidad_id")
   fecha              DateTime @db.Date
+  titulo             String?  @db.VarChar(150)
   creadoPorUsuarioId Int      @map("creado_por_usuario_id")
   createdAt          DateTime @default(now()) @map("created_at")
   updatedAt          DateTime @updatedAt @map("updated_at")
@@ -989,6 +1004,14 @@ enum AlcanceCumpleanosCalendario {
   NADIE
   PROPIO
   UNIDAD
+  GLOBAL
+}
+
+enum ModoCumpleanosUsuario {
+  NADIE
+  PROPIO
+  UNIDAD
+  SECCIONES
   GLOBAL
 }
 
@@ -1193,12 +1216,13 @@ model ProgresoMiembro {
 }
 
 // -------------------------------------------------------------
-// CARTAS DE EXPLORACIÓN (RAMA SCOUT — CATÁLOGO EN CÓDIGO)
+// MAZOS INTERACTIVOS DE PROGRESIÓN (LOBATOS RASTROS · SCOUT CARTAS · CAMINANTES FICHAS)
 // -------------------------------------------------------------
 
 model CartaExploracionMiembro {
   id          Int      @id @default(autoincrement())
   usuarioId   Int      @map("usuario_id")
+  mazo        String   @default("SCOUT") @db.VarChar(24)
   cartaNumero Int      @map("carta_numero")
   elegida     Boolean  @default(false)
   notas       String?  @db.Text
@@ -1207,14 +1231,15 @@ model CartaExploracionMiembro {
 
   usuario Usuario @relation("CartasExploracionMiembro", fields: [usuarioId], references: [id], onDelete: Cascade)
 
-  @@unique([usuarioId, cartaNumero])
-  @@index([usuarioId, elegida])
+  @@unique([usuarioId, mazo, cartaNumero])
+  @@index([usuarioId, mazo, elegida])
   @@map("cartas_exploracion_miembro")
 }
 
 model ProgresoDesafioCarta {
   id                 Int       @id @default(autoincrement())
   usuarioId          Int       @map("usuario_id")
+  mazo               String    @default("SCOUT") @db.VarChar(24)
   cartaNumero        Int       @map("carta_numero")
   desafioCodigo      String    @map("desafio_codigo") @db.VarChar(24)
   cumplidoPorMiembro Boolean   @default(false) @map("cumplido_por_miembro")
@@ -1227,7 +1252,134 @@ model ProgresoDesafioCarta {
   usuario     Usuario  @relation("DesafiosCartaMiembro", fields: [usuarioId], references: [id], onDelete: Cascade)
   validadoPor Usuario? @relation("DesafiosCartaValidados", fields: [validadoPorId], references: [id], onDelete: SetNull)
 
-  @@unique([usuarioId, desafioCodigo])
-  @@index([usuarioId, cartaNumero])
+  @@unique([usuarioId, mazo, desafioCodigo])
+  @@index([usuarioId, mazo, cartaNumero])
   @@map("progreso_desafios_carta")
+}
+
+model AccionPropiaCarta {
+  id                 Int       @id @default(autoincrement())
+  usuarioId          Int       @map("usuario_id")
+  mazo               String    @default("CAMINANTES") @db.VarChar(24)
+  cartaNumero        Int       @map("carta_numero")
+  texto              String    @db.VarChar(400)
+  cumplidoPorMiembro Boolean   @default(false) @map("cumplido_por_miembro")
+  fechaCumplido      DateTime? @map("fecha_cumplido") @db.Date
+  validadoPorId      Int?      @map("validado_por_id")
+  fechaValidacion    DateTime? @map("fecha_validacion") @db.Date
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  usuario     Usuario  @relation("AccionesPropiasCartaMiembro", fields: [usuarioId], references: [id], onDelete: Cascade)
+  validadoPor Usuario? @relation("AccionesPropiasCartaValidadas", fields: [validadoPorId], references: [id], onDelete: SetNull)
+
+  @@index([usuarioId, mazo, cartaNumero])
+  @@map("acciones_propias_carta")
+}
+
+// -------------------------------------------------------------
+// PLAN PERSONAL ROVER (6 RUTAS, VISIÓN Y METAS)
+// -------------------------------------------------------------
+
+enum EstadoMetaRover {
+  EN_CURSO
+  LOGRADA
+  PAUSADA
+}
+
+model PlanPersonalRover {
+  id                   Int       @id @default(autoincrement())
+  usuarioId            Int       @unique @map("usuario_id")
+  visionFuturo         String?   @map("vision_futuro") @db.Text
+  etapaActual          String    @default("AMBIENTACION") @map("etapa_actual") @db.VarChar(40)
+  fechaCompromisoRover DateTime? @map("fecha_compromiso_rover") @db.Date
+  fechaReflexionRuta   DateTime? @map("fecha_reflexion_ruta") @db.Date
+  fechaPartida         DateTime? @map("fecha_partida") @db.Date
+  notasReflexion       String?   @map("notas_reflexion") @db.Text
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  usuario Usuario @relation("PlanPersonalRoverMiembro", fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@map("planes_personales_rover")
+}
+
+model MetaPlanPersonal {
+  id                 Int             @id @default(autoincrement())
+  usuarioId          Int             @map("usuario_id")
+  ruta               String          @db.VarChar(40)
+  competenciaCodigo  String?         @map("competencia_codigo") @db.VarChar(32)
+  titulo             String          @db.VarChar(400)
+  acciones           String?         @db.Text
+  plazo              String?         @db.VarChar(120)
+  recursos           String?         @db.VarChar(300)
+  estado             EstadoMetaRover @default(EN_CURSO)
+  autoevaluacion     String?         @db.Text
+  devolucionEducador String?         @map("devolucion_educador") @db.Text
+  fechaLogro         DateTime?       @map("fecha_logro") @db.Date
+  validadoPorId      Int?            @map("validado_por_id")
+  createdAt          DateTime        @default(now()) @map("created_at")
+  updatedAt          DateTime        @updatedAt @map("updated_at")
+
+  usuario     Usuario  @relation("MetasPlanPersonalMiembro", fields: [usuarioId], references: [id], onDelete: Cascade)
+  validadoPor Usuario? @relation("MetasPlanPersonalValidadas", fields: [validadoPorId], references: [id], onDelete: SetNull)
+
+  @@index([usuarioId, ruta])
+  @@map("metas_plan_personal")
+}
+
+// -------------------------------------------------------------
+// PROYECTOS, DESCUBIERTAS, RALLYS, RAIDS Y TUTORÍAS (CAMINANTES Y ROVERS)
+// -------------------------------------------------------------
+
+model ExperienciaRamaMiembro {
+  id              Int       @id @default(autoincrement())
+  usuarioId       Int       @map("usuario_id")
+  ramaCodigo      String    @map("rama_codigo") @db.VarChar(24)
+  tipo            String    @db.VarChar(32)
+  campoAccion     String?   @map("campo_accion") @db.VarChar(32)
+  titulo          String    @db.VarChar(200)
+  rol             String    @default("PARTICIPANTE") @db.VarChar(24)
+  etapaProyecto   String?   @map("etapa_proyecto") @db.VarChar(24)
+  fechaInicio     DateTime? @map("fecha_inicio") @db.Date
+  fechaFin        DateTime? @map("fecha_fin") @db.Date
+  notas           String?   @db.Text
+  validadoPorId   Int?      @map("validado_por_id")
+  fechaValidacion DateTime? @map("fecha_validacion") @db.Date
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  usuario     Usuario  @relation("ExperienciasRamaMiembro", fields: [usuarioId], references: [id], onDelete: Cascade)
+  validadoPor Usuario? @relation("ExperienciasRamaValidadas", fields: [validadoPorId], references: [id], onDelete: SetNull)
+
+  @@index([usuarioId, ramaCodigo])
+  @@map("experiencias_rama_miembro")
+}
+
+// -------------------------------------------------------------
+// INSIGNIAS, PROMESA, ESPECIALIDADES Y RECONOCIMIENTOS (TRANSVERSAL)
+// -------------------------------------------------------------
+
+model InsigniaMiembro {
+  id              Int       @id @default(autoincrement())
+  usuarioId       Int       @map("usuario_id")
+  ramaId          Int?      @map("rama_id")
+  tipo            String    @db.VarChar(32)
+  nombre          String    @db.VarChar(160)
+  area            String?   @db.VarChar(80)
+  fase            String?   @db.VarChar(24)
+  personaExperta  String?   @map("persona_experta") @db.VarChar(120)
+  fechaEntrega    DateTime? @map("fecha_entrega") @db.Date
+  observaciones   String?   @db.VarChar(500)
+  registradoPorId Int?      @map("registrado_por_id")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  usuario       Usuario  @relation("InsigniasDelMiembro", fields: [usuarioId], references: [id], onDelete: Cascade)
+  rama          Rama?    @relation(fields: [ramaId], references: [id], onDelete: SetNull)
+  registradoPor Usuario? @relation("InsigniasRegistradas", fields: [registradoPorId], references: [id], onDelete: SetNull)
+
+  @@index([usuarioId, tipo])
+  @@index([usuarioId, ramaId])
+  @@map("insignias_miembro")
 }

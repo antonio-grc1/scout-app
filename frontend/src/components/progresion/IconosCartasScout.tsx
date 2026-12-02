@@ -139,8 +139,61 @@ export const EmblemaBrujulaArea: React.FC<{
   </div>
 );
 
+export const EmblemaHuellaArea: React.FC<{
+  area: AreaCartaScoutId;
+  className?: string;
+}> = ({ area, className = 'w-16 h-16' }) => (
+  <div className={`relative inline-flex items-center justify-center shrink-0 ${className}`}>
+    <svg
+      viewBox="0 0 88 88"
+      fill="none"
+      className="absolute inset-0 w-full h-full text-white"
+      aria-hidden="true"
+    >
+      {/* Cuatro dedos de huella de lobo */}
+      <ellipse cx="22" cy="30" rx="7.5" ry="10.5" transform="rotate(-18 22 30)" fill="currentColor" opacity="0.28" />
+      <ellipse cx="37" cy="19" rx="7.5" ry="11" transform="rotate(-6 37 19)" fill="currentColor" opacity="0.28" />
+      <ellipse cx="53" cy="19" rx="7.5" ry="11" transform="rotate(6 53 19)" fill="currentColor" opacity="0.28" />
+      <ellipse cx="67" cy="30" rx="7.5" ry="10.5" transform="rotate(18 67 30)" fill="currentColor" opacity="0.28" />
+      {/* Almohadilla central */}
+      <circle cx="44" cy="54" r="22" stroke="currentColor" strokeWidth="3" fill="currentColor" fillOpacity="0.16" />
+    </svg>
+    <IconoAreaCarta area={area} className="w-[40%] h-[40%] text-white relative z-10 mt-3" />
+  </div>
+);
+
+export const EmblemaElementosArea: React.FC<{
+  area: AreaCartaScoutId;
+  className?: string;
+}> = ({ area, className = 'w-16 h-16' }) => (
+  <div className={`relative inline-flex items-center justify-center shrink-0 ${className}`}>
+    <svg
+      viewBox="0 0 88 88"
+      fill="none"
+      className="absolute inset-0 w-full h-full text-white"
+      aria-hidden="true"
+    >
+      {/* Rombo de los 4 Elementos (Tierra, Agua, Fuego, Aire) */}
+      <rect
+        x="44"
+        y="8"
+        width="50.9"
+        height="50.9"
+        rx="8"
+        transform="rotate(45 44 8)"
+        stroke="currentColor"
+        strokeWidth="3"
+        fill="currentColor"
+        fillOpacity="0.16"
+      />
+      <circle cx="44" cy="44" r="21" stroke="currentColor" strokeWidth="2" strokeDasharray="4 4" opacity="0.7" />
+    </svg>
+    <IconoAreaCarta area={area} className="w-[42%] h-[42%] text-white relative z-10" />
+  </div>
+);
+
 interface FormaCheckDesafioProps {
-  tipo: TipoDesafioCarta;
+  tipo: TipoDesafioCarta | 'sugerida';
   marcado: boolean;
   validado: boolean;
   color: string;
@@ -172,7 +225,7 @@ export const FormaCheckDesafio: React.FC<FormaCheckDesafioProps> = ({
       : 'transparent';
   const checkColor = validado ? '#ffffff' : invertido ? color : '#ffffff';
 
-  if (tipo === 'requerido') {
+  if (tipo === 'requerido' || tipo === 'sugerida') {
     return (
       <svg
         width={size}

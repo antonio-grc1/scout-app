@@ -214,6 +214,49 @@ describe('Fase 4: capabilities.ts (multi-rol, alcance UNIDAD y cero hardcoding p
     assert.equal(capsGlobalEdicion.canCreateGlobalCampamentos, true);
   });
 
+  it('habilita el panel de progresión de rama solo con alcance UNIDAD o GLOBAL', async () => {
+    const { computeCapabilities } = await vite.ssrLoadModule('/src/core/capabilities.ts');
+
+    const capsPropio = computeCapabilities([
+      {
+        unidadId: 2,
+        unidadNombre: 'Manada',
+        rol: 'Protagonista',
+        tipoMiembro: 'PROTAGONISTA',
+        alcance: 'PROPIO',
+        permisos: ['progresion.ver'],
+      },
+    ]);
+    assert.equal(capsPropio.canViewProgresionUnidad, false);
+    assert.equal(capsPropio.canEditProgresion, false);
+
+    const capsEducador = computeCapabilities([
+      {
+        unidadId: 3,
+        unidadNombre: 'Unidad Scout',
+        rol: 'Educador',
+        tipoMiembro: 'EDUCADOR',
+        alcance: 'UNIDAD',
+        permisos: ['progresion.ver', 'progresion.editar'],
+      },
+    ]);
+    assert.equal(capsEducador.canViewProgresionUnidad, true);
+    assert.equal(capsEducador.canEditProgresion, true);
+
+    const capsSoloLectura = computeCapabilities([
+      {
+        unidadId: 3,
+        unidadNombre: 'Unidad Scout',
+        rol: 'Colaborador',
+        tipoMiembro: 'EDUCADOR',
+        alcance: 'UNIDAD',
+        permisos: ['progresion.ver'],
+      },
+    ]);
+    assert.equal(capsSoloLectura.canViewProgresionUnidad, true);
+    assert.equal(capsSoloLectura.canEditProgresion, false);
+  });
+
   it('aisla capacidades GLOBAL-only en perfiles multi-rol UNIDAD + PROPIO y habilita al combinar GLOBAL', async () => {
     const { computeCapabilities } = await vite.ssrLoadModule('/src/core/capabilities.ts');
 
