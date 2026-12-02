@@ -162,12 +162,10 @@ const ROLES: {
       'avisos.editar',
       'campamentos.ver',
       'campamentos.editar',
-      'asistencia.ver',
       'calendario.ver',
       'calendario.editar',
       'biblioteca.ver',
       'biblioteca.editar',
-      'progresion.ver',
     ],
   },
   {
@@ -199,7 +197,6 @@ const ROLES: {
       'biblioteca.ver',
       'biblioteca.editar',
       'progresion.ver',
-      'progresion.editar',
     ],
   },
   {
@@ -221,12 +218,10 @@ const ROLES: {
       'avisos.editar',
       'campamentos.ver',
       'campamentos.editar',
-      'asistencia.ver',
       'calendario.ver',
       'calendario.editar',
       'biblioteca.ver',
       'biblioteca.editar',
-      'progresion.ver',
     ],
   },
 ];

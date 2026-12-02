@@ -57,7 +57,17 @@ describe('Asistencia en planilla de sábados (PostgreSQL real)', () => {
       sub: admin.id,
       dni: admin.dni,
       requiereCambioClave: false,
-      asignaciones: [{ unidadId, unidadNombre: 'x', rol: 'x', alcance: AlcanceRol.UNIDAD, permisos: [] }],
+      // Ve todo el padrón: así el alcance que recibe cada prueba es el que manda.
+      asignaciones: [
+        {
+          unidadId,
+          unidadNombre: 'x',
+          rol: 'x',
+          alcance: AlcanceRol.UNIDAD,
+          permisos: ['padron.ver'],
+          permisosAlcance: { 'padron.ver': AlcanceRol.GLOBAL },
+        },
+      ],
     };
   });
 
@@ -70,7 +80,7 @@ describe('Asistencia en planilla de sábados (PostgreSQL real)', () => {
   });
 
   it('la planilla trae protagonistas y educadores de la sección, y nada de otras secciones', async () => {
-    const grilla = await service.grilla({ tipo: 'UNIDAD', unidadIds: [unidadId] }, unidadId, '2026-11-01', '2026-11-30');
+    const grilla = await service.grilla(actor, { tipo: 'UNIDAD', unidadIds: [unidadId] }, unidadId, '2026-11-01', '2026-11-30');
     expect(Object.fromEntries(grilla.personas.map((p) => [p.id, p.tipo]))).toEqual({
       [ana]: 'PROTAGONISTA',
       [beto]: 'PROTAGONISTA',
@@ -104,7 +114,7 @@ describe('Asistencia en planilla de sábados (PostgreSQL real)', () => {
     });
     expect(res).toEqual({ guardados: 1, borrados: 1 });
 
-    const grilla = await service.grilla(alcance, unidadId, '2026-11-01', '2026-11-30');
+    const grilla = await service.grilla(actor, alcance, unidadId, '2026-11-01', '2026-11-30');
     expect(grilla.reuniones.map((r) => r.fecha)).toEqual(['2026-11-21', '2026-11-28']);
     expect(grilla.reuniones[0].titulo).toBe('Día de nudos y amarres');
     expect(grilla.reuniones[1].titulo).toBeNull();
@@ -125,7 +135,7 @@ describe('Asistencia en planilla de sábados (PostgreSQL real)', () => {
     });
     expect(soloTitulo).toEqual({ guardados: 1, borrados: 0 });
 
-    const grilla1 = await service.grilla(alcance, unidadId, '2026-11-01', '2026-11-10');
+    const grilla1 = await service.grilla(actor, alcance, unidadId, '2026-11-01', '2026-11-10');
     expect(grilla1.reuniones).toEqual([
       expect.objectContaining({ fecha: '2026-11-07', titulo: 'Jornada de cocina', registros: {} }),
     ]);
@@ -134,14 +144,14 @@ describe('Asistencia en planilla de sábados (PostgreSQL real)', () => {
     await service.guardarGrilla(actor, alcance, unidadId, {
       cambios: [{ fecha: '2026-11-07', registros: [{ usuarioId: ana, presente: true }] }],
     });
-    const grilla2 = await service.grilla(alcance, unidadId, '2026-11-01', '2026-11-10');
+    const grilla2 = await service.grilla(actor, alcance, unidadId, '2026-11-01', '2026-11-10');
     expect(grilla2.reuniones[0].titulo).toBe('Jornada de cocina');
 
     // Quitar el título explícitamente con null lo borra conservando las marcas
     await service.guardarGrilla(actor, alcance, unidadId, {
       cambios: [{ fecha: '2026-11-07', titulo: null, registros: [{ usuarioId: ana, presente: true }] }],
     });
-    const grilla3 = await service.grilla(alcance, unidadId, '2026-11-01', '2026-11-10');
+    const grilla3 = await service.grilla(actor, alcance, unidadId, '2026-11-01', '2026-11-10');
     expect(grilla3.reuniones[0].titulo).toBeNull();
     expect(grilla3.reuniones[0].registros).toEqual({ [ana]: true });
 
@@ -166,7 +176,7 @@ describe('Asistencia en planilla de sábados (PostgreSQL real)', () => {
       }),
     ).rejects.toThrow(/no son de esta sección/);
     await expect(
-      service.grilla({ tipo: 'UNIDAD', unidadIds: [unidadId] }, otraUnidadId, '2026-11-01', '2026-11-30'),
+      service.grilla(actor, { tipo: 'UNIDAD', unidadIds: [unidadId] }, otraUnidadId, '2026-11-01', '2026-11-30'),
     ).rejects.toThrow(ForbiddenException);
   });
 
@@ -174,5 +184,37 @@ describe('Asistencia en planilla de sábados (PostgreSQL real)', () => {
     const unidades = await service.unidades(actor, { tipo: 'GLOBAL' });
     expect(unidades[0]).toMatchObject({ id: unidadId, propia: true });
     expect(unidades.find((u) => u.id === otraUnidadId)?.propia).toBe(false);
+  });
+
+  it('sin padrón sobre una sección no se ve ni se toma su asistencia, aunque el permiso sea global', async () => {
+    const soloPadronPropio: AuthUser = {
+      ...actor,
+      asignaciones: [
+        { unidadId, unidadNombre: 'x', rol: 'x', alcance: AlcanceRol.UNIDAD, permisos: ['padron.ver'] },
+      ],
+    };
+    const unidades = await service.unidades(soloPadronPropio, { tipo: 'GLOBAL' });
+    expect(unidades.map((u) => u.id)).toContain(unidadId);
+    expect(unidades.map((u) => u.id)).not.toContain(otraUnidadId);
+    await expect(
+      service.grilla(soloPadronPropio, { tipo: 'GLOBAL' }, otraUnidadId, '2026-11-01', '2026-11-30'),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      service.porMiembro(soloPadronPropio, { tipo: 'GLOBAL' }, ajeno, 2026),
+    ).rejects.toThrow(ForbiddenException);
+
+    // Un rol administrativo con asistencia global pero sin padrón (p. ej. Tesorería) no ve a nadie.
+    const sinPadron: AuthUser = {
+      ...actor,
+      asignaciones: [
+        { unidadId, unidadNombre: 'x', rol: 'x', alcance: AlcanceRol.GLOBAL, permisos: ['asistencia.editar'] },
+      ],
+    };
+    expect(await service.unidades(sinPadron, { tipo: 'GLOBAL' })).toEqual([]);
+    await expect(
+      service.guardarGrilla(sinPadron, { tipo: 'GLOBAL' }, unidadId, {
+        cambios: [{ fecha: '2026-11-14', registros: [{ usuarioId: ana, presente: true }] }],
+      }),
+    ).rejects.toThrow(ForbiddenException);
   });
 });

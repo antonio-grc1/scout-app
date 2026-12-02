@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { EstadoMetaRover, EstadoProgresoMiembro, TipoUnidad } from '@prisma/client';
 import {
+  alcanceSobreMiembros,
   assertUnidadEnAlcance,
   resolverAlcance,
   tipoMiembroEfectivo,
@@ -85,10 +86,13 @@ export class ProgresionService {
     }
   }
 
+  /** El miembro debe estar en el alcance del módulo y, además, en el padrón visible del actor. */
   private assertMiembroEnAlcance(
-    alcance: AlcanceAcceso,
+    actor: AuthUser,
+    alcanceModulo: AlcanceAcceso,
     unidadesMiembro: readonly number[],
   ): void {
+    const alcance = alcanceSobreMiembros(actor, alcanceModulo);
     if (alcance.tipo === 'GLOBAL') return;
     if (alcance.tipo === 'UNIDAD') {
       if (unidadesMiembro.some((id) => alcance.unidadIds.includes(id))) return;
@@ -98,7 +102,9 @@ export class ProgresionService {
 
   // ---------------- Panel de Rama para Educadores ----------------
 
-  async obtenerPanelRama(actor: AuthUser, alcance: AlcanceAcceso, q: PanelProgresionQueryDto) {
+  async obtenerPanelRama(actor: AuthUser, alcanceModulo: AlcanceAcceso, q: PanelProgresionQueryDto) {
+    // El panel lista protagonistas: solo los de secciones que el actor también ve en el padrón.
+    const alcance = alcanceSobreMiembros(actor, alcanceModulo);
     if (alcance.tipo === 'PROPIO') {
       throw new ForbiddenException('El panel de progresión por rama es solo para educadores');
     }
@@ -576,7 +582,7 @@ export class ProgresionService {
 
     const unidadesMiembro = miembro.asignaciones.map((a) => a.unidadId);
     if (usuarioId !== actor.sub) {
-      this.assertMiembroEnAlcance(alcance, unidadesMiembro);
+      this.assertMiembroEnAlcance(actor, alcance, unidadesMiembro);
     }
 
     const asigRama = miembro.asignaciones.find(
@@ -746,6 +752,7 @@ export class ProgresionService {
     if (!hito) throw new NotFoundException('Hito de progresión no encontrado');
 
     this.assertMiembroEnAlcance(
+      actor,
       alcance,
       miembro.asignaciones.map((a) => a.unidadId),
     );
@@ -820,7 +827,7 @@ export class ProgresionService {
     const unidadesMiembro = miembro.asignaciones.map((a) => a.unidadId);
     const esPropio = actor.sub === usuarioId;
     if (!esPropio) {
-      this.assertMiembroEnAlcance(alcanceVer, unidadesMiembro);
+      this.assertMiembroEnAlcance(actor, alcanceVer, unidadesMiembro);
     }
 
     const alcanceEdicion = resolverAlcance(actor, 'progresion.editar');

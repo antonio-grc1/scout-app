@@ -53,11 +53,12 @@ export class AsistenciaController {
   @RequirePermission('asistencia.ver')
   @Get('unidades/:unidadId/grilla')
   grilla(
+    @CurrentUser() u: AuthUser,
     @Alcance() a: AlcanceAcceso,
     @Param('unidadId', ParseIntPipe) unidadId: number,
     @Query(new ZodValidationPipe(GrillaQuerySchema)) q: GrillaQueryDto,
   ) {
-    return this.asistencia.grilla(a, unidadId, q.desde, q.hasta);
+    return this.asistencia.grilla(u, a, unidadId, q.desde, q.hasta);
   }
 
   @RequirePermission('asistencia.editar')

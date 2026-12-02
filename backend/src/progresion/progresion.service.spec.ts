@@ -31,7 +31,7 @@ const educadorScout: AuthUser = {
       rol: 'Educador de Rama',
       tipoMiembro: 'EDUCADOR',
       alcance: 'UNIDAD',
-      permisos: ['progresion.ver', 'progresion.editar'],
+      permisos: ['padron.ver', 'progresion.ver', 'progresion.editar'],
     },
   ],
 };
@@ -457,10 +457,10 @@ describe('ProgresionService', () => {
         {
           unidadId: 1,
           unidadNombre: 'Jefatura',
-          rol: 'Tesorero',
+          rol: 'Educador Sin Rama',
           tipoMiembro: 'EDUCADOR',
           alcance: 'GLOBAL',
-          permisos: ['progresion.ver'],
+          permisos: ['padron.ver', 'progresion.ver'],
         },
       ],
     };
@@ -479,6 +479,38 @@ describe('ProgresionService', () => {
     await expect(
       service.actualizarCartaMiembro(soloLectura, { tipo: 'GLOBAL' }, 50, 1, { elegida: true }),
     ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('sin ver al miembro en el padrón no se ve su progresión, aunque progresion.ver sea global', async () => {
+    const prisma = crearPrisma();
+    const service = new ProgresionService(prisma as any);
+    const tesorero: AuthUser = {
+      sub: 31,
+      dni: '20111223',
+      requiereCambioClave: false,
+      asignaciones: [
+        { unidadId: 1, unidadNombre: 'Jefatura', rol: 'Tesorero', alcance: 'GLOBAL', permisos: ['progresion.ver'] },
+      ],
+    };
+    // Padrón solo de la Rama Scout (2) y progresión global por otro rol: un lobato (unidad 1) queda afuera.
+    const educadorConOtroRol: AuthUser = {
+      ...educadorScout,
+      asignaciones: [
+        { unidadId: 2, unidadNombre: 'Rama Scout', rol: 'x', alcance: 'UNIDAD', permisos: ['padron.ver'] },
+        { unidadId: 1, unidadNombre: 'Jefatura', rol: 'y', alcance: 'GLOBAL', permisos: ['progresion.ver'] },
+      ],
+    };
+    prisma.usuario.findUnique.mockResolvedValue({ id: 60, asignaciones: [{ unidadId: 1 }] });
+
+    await expect(service.obtenerCartasMiembro(tesorero, { tipo: 'GLOBAL' }, 60)).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(
+      service.obtenerCartasMiembro(educadorConOtroRol, { tipo: 'GLOBAL' }, 60),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(service.obtenerPanelRama(tesorero, { tipo: 'GLOBAL' }, {})).rejects.toThrow(
+      ForbiddenException,
+    );
   });
 
   // ---------------- Multi-mazo (Lobatos / Caminantes), Acciones Propias, Rover e Insignias ----------------
