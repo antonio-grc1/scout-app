@@ -19,6 +19,8 @@ import {
   Calendar,
   Plus,
   Tent,
+  CreditCard,
+  Award,
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useCapabilities, useActiveUnitStore } from '../../core/capabilities';
@@ -38,10 +40,11 @@ interface MiembroQuickItem {
   apellido: string;
   dni: string;
   activo?: boolean;
+  tipoMiembro?: string | null;
   asignaciones?: Array<{
     activo?: boolean;
     unidad?: { id: number; nombre: string } | null;
-    rol?: { nombre: string } | null;
+    rol?: { nombre: string; tipoMiembro?: string } | null;
   }>;
 }
 
@@ -360,7 +363,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label="Buscador rápido"
-        className="s-anim-modal-pop w-full sm:max-w-lg rounded-2xl overflow-hidden bg-surface text-ink border border-rule shadow-2xl"
+        className="s-anim-modal-pop w-full sm:max-w-xl rounded-2xl overflow-hidden bg-surface text-ink border border-rule shadow-2xl"
         {...contentProps}
       >
         <div className="px-4 py-3.5 border-b border-rule flex items-center gap-3">
@@ -412,35 +415,85 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                 miembrosFiltrados.map((m, idxM) => {
                   const asigActiva =
                     m.asignaciones?.find((a) => a.activo !== false) ?? m.asignaciones?.[0];
+                  const esEducador =
+                    m.tipoMiembro === 'EDUCADOR' || asigActiva?.rol?.tipoMiembro === 'EDUCADOR';
+                  const puedeVerFicha = caps.hasPermiso('legajos.ver');
+                  const puedeVerProgresion =
+                    !esEducador && caps.hasAnyPermiso('progresion.ver', 'progresion.editar');
+                  const abrirTab = (tab?: 'cuotas' | 'ficha' | 'progresion') => {
+                    onCerrar();
+                    navigate(tab ? `/miembros/${m.id}?tab=${tab}` : `/miembros/${m.id}`);
+                  };
                   return (
-                    <button
+                    <div
                       key={m.id}
                       id={`cmdk-opcion-${idxM}`}
-                      type="button"
                       role="option"
                       tabIndex={-1}
                       aria-selected={activo === idxM}
-                      onClick={() => {
-                        onCerrar();
-                        navigate(`/miembros/${m.id}`);
-                      }}
-                      className={`w-full px-3 py-2.5 rounded-xl text-left text-sm flex items-center justify-between gap-2.5 hover:bg-brand-soft/45 transition-colors cursor-pointer ${activo === idxM ? 'bg-brand-soft/45' : ''}`}
+                      onMouseEnter={() => setActivo(idxM)}
+                      onClick={() => abrirTab()}
+                      className={`group w-full px-3 py-2 rounded-xl text-left text-sm flex items-center justify-between gap-2 hover:bg-brand-soft/45 transition-colors cursor-pointer ${activo === idxM ? 'bg-brand-soft/45' : ''}`}
                     >
-                      <div className="min-w-0 flex-1 flex items-center gap-2 flex-wrap">
-                        <span className="font-bold text-ink truncate">
-                          {m.apellido}, {m.nombre}
-                        </span>
-                        <span className="text-ink-muted s-tabular text-[13px]">DNI {m.dni}</span>
-                        {m.activo === false && (
-                          <span className="s-badge-err px-2 py-0.5 rounded text-xs font-bold">
-                            BAJA
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-bold text-ink truncate">
+                            {m.apellido}, {m.nombre}
                           </span>
+                          <span className="text-ink-muted s-tabular text-[13px]">DNI {m.dni}</span>
+                          {m.activo === false && (
+                            <span className="s-badge-err px-2 py-0.5 rounded text-xs font-bold">
+                              BAJA
+                            </span>
+                          )}
+                        </div>
+                        <span className="block text-xs text-ink-muted truncate">
+                          {asigActiva?.unidad?.nombre ?? asigActiva?.rol?.nombre ?? 'Sin unidad'}
+                        </span>
+                      </div>
+
+                      <div
+                        className="hidden sm:flex items-center gap-1 shrink-0"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {caps.canViewCuotas && (
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            onClick={() => abrirTab('cuotas')}
+                            title="Abrir cuotas del miembro"
+                            className="px-2 py-1 rounded-lg bg-surface hover:bg-paper-2 border border-rule text-[11px] font-bold text-ink-2 hover:text-ink inline-flex items-center gap-1 transition-colors cursor-pointer"
+                          >
+                            <CreditCard className="w-3 h-3 text-brand" />
+                            <span>Cuotas</span>
+                          </button>
+                        )}
+                        {puedeVerFicha && (
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            onClick={() => abrirTab('ficha')}
+                            title="Abrir ficha médica del miembro"
+                            className="px-2 py-1 rounded-lg bg-surface hover:bg-paper-2 border border-rule text-[11px] font-bold text-ink-2 hover:text-ink inline-flex items-center gap-1 transition-colors cursor-pointer"
+                          >
+                            <FileText className="w-3 h-3 text-brand" />
+                            <span>Ficha</span>
+                          </button>
+                        )}
+                        {puedeVerProgresion && (
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            onClick={() => abrirTab('progresion')}
+                            title="Abrir progresión del miembro"
+                            className="px-2 py-1 rounded-lg bg-surface hover:bg-paper-2 border border-rule text-[11px] font-bold text-ink-2 hover:text-ink inline-flex items-center gap-1 transition-colors cursor-pointer"
+                          >
+                            <Award className="w-3 h-3 text-brand" />
+                            <span>Progresión</span>
+                          </button>
                         )}
                       </div>
-                      <span className="text-xs text-ink-muted shrink-0 truncate max-w-[150px]">
-                        {asigActiva?.unidad?.nombre ?? asigActiva?.rol?.nombre ?? 'Sin unidad'}
-                      </span>
-                    </button>
+                    </div>
                   );
                 })
               ) : (

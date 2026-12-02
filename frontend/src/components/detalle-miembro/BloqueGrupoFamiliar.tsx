@@ -32,8 +32,8 @@ export const BloqueGrupoFamiliar: React.FC<BloqueGrupoFamiliarProps> = ({
   onDesvincularRapido,
 }) => (
   <div className="p-4 rounded-2xl bg-brand/10 border border-brand/30 space-y-3">
-    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-      <div className="flex items-center gap-2 flex-wrap">
+    <div className="flex flex-wrap items-center justify-between gap-2.5">
+      <div className="flex items-center gap-2 flex-wrap min-w-0">
         <Users className="w-[18px] h-[18px] text-brand shrink-0" />
         <span className="font-bold text-[15px] text-ink">
           {familiar ? familiar.nombreFamilia : 'Sin grupo familiar'}
@@ -46,7 +46,7 @@ export const BloqueGrupoFamiliar: React.FC<BloqueGrupoFamiliarProps> = ({
       </div>
 
       {(habilitarVincularHermano || habilitarEditarDescuento) && (
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {familiar && habilitarEditarDescuento && (
             <button
               type="button"

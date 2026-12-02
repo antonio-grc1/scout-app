@@ -308,7 +308,10 @@ const RaizApp: React.FC = () => {
             path="/miembros/:id"
             element={
               <RutaProtegida allow={(c) => c.canViewMiembros}>
-                <AppShell title="Miembro">
+                <AppShell
+                  title="Miembro"
+                  breadcrumb={{ parentLabel: 'Miembros', parentTo: '/miembros', currentLabel: 'Expediente' }}
+                >
                   <MiembroDetallePage />
                 </AppShell>
               </RutaProtegida>
@@ -328,7 +331,10 @@ const RaizApp: React.FC = () => {
             path="/legajos/completar"
             element={
               <RutaProtegida allow={(c) => c.canCompleteLegajos || c.canViewLegajosModule}>
-                <AppShell title="Completar legajo">
+                <AppShell
+                  title="Completar legajo"
+                  breadcrumb={{ parentLabel: 'Legajos', parentTo: '/legajos', currentLabel: 'Completar legajo' }}
+                >
                   <CompletarLegajoPage />
                 </AppShell>
               </RutaProtegida>
@@ -368,7 +374,10 @@ const RaizApp: React.FC = () => {
             path="/eventos/:id"
             element={
               <RutaProtegida allow={(c) => c.canViewEventos}>
-                <AppShell title="Evento">
+                <AppShell
+                  title="Evento"
+                  breadcrumb={{ parentLabel: 'Eventos', parentTo: '/eventos', currentLabel: 'Panel del evento' }}
+                >
                   <EventoWorkspacePage />
                 </AppShell>
               </RutaProtegida>

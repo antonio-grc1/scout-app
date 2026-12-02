@@ -9,6 +9,8 @@ import {
   HeartPulse,
   KeyRound,
   Loader2,
+  PanelLeftClose,
+  PanelLeftOpen,
   Phone,
   ShieldAlert,
   User,
@@ -20,6 +22,10 @@ import { useAuthStore } from '../../store/authStore';
 import { useCicloActivo } from '../../store/cicloStore';
 import { useOfflineStore } from '../../store/offlineStore';
 import { useToastStore } from '../../store/toastStore';
+import {
+  pedirConfirmacionDescarte,
+  useCambiosSinGuardarStore,
+} from '../../store/cambiosSinGuardarStore';
 import { avisarCobroConRecibo } from '../../lib/reciboPago';
 import { computeCapabilities } from '../../core/capabilities';
 import { ModalCobrarDeuda } from '../../components/ModalCobrarDeuda';
@@ -40,7 +46,7 @@ import { PestanaLegajosFichas } from '../../components/detalle-miembro/PestanaLe
 import { PestanaPaseRol } from '../../components/detalle-miembro/PestanaPaseRol';
 import { PestanaSeguridad } from '../../components/detalle-miembro/PestanaSeguridad';
 import { VistaProgresionMiembro } from '../../components/progresion/VistaProgresionMiembro';
-import { SegmentedTabs, type SegmentedTabItem } from '../../components/ui';
+import { SegmentedTabs, SkeletonExpediente, type SegmentedTabItem } from '../../components/ui';
 import { extraerInfoMedicaMiembro } from '../../lib/alertasMedicas';
 import { obtenerConfigRama } from '../../lib/ramaColors';
 import {
@@ -86,6 +92,13 @@ const PdfViewerModal = lazy(() =>
 
 export type TabExpediente360 = 'datos' | 'cuotas' | 'ficha' | 'progresion' | 'pase' | 'seguridad';
 
+type GrupoTabExpediente = 'expediente' | 'gestion';
+
+interface ItemTabExpediente extends SegmentedTabItem<TabExpediente360> {
+  grupo: GrupoTabExpediente;
+  badgeTone?: 'err' | 'warn';
+}
+
 type SubVistaExpediente =
   | null
   | 'cobrar'
@@ -111,6 +124,7 @@ export interface ExpedienteMiembro360Props {
   tabInicial?: TabExpediente360;
   enDrawer?: boolean;
   onTabChange?: (tab: TabExpediente360) => void;
+  onCambiosPendientesChange?: (pendiente: boolean) => void;
   onCerrar?: () => void;
   onActualizado?: () => void;
   onEliminado?: (mensaje: string) => void;
@@ -119,12 +133,48 @@ export interface ExpedienteMiembro360Props {
 }
 
 const CARGOS_VACIOS: any[] = [];
+const EXPEDIENTE_SIDEBAR_COMPACTA_KEY = 'scout_expediente_sidebar_compacta';
+
+function sonArraysIguales(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const sa = [...a].sort();
+  const sb = [...b].sort();
+  return sa.every((v, i) => v === sb[i]);
+}
+
+function sonDatosMiembroIguales(a: FormDatosMiembro, b: FormDatosMiembro): boolean {
+  return (
+    a.nombre === b.nombre &&
+    a.apellido === b.apellido &&
+    a.dni === b.dni &&
+    a.fechaNacimiento === b.fechaNacimiento &&
+    a.fechaIngreso === b.fechaIngreso &&
+    a.tipoMiembro === b.tipoMiembro &&
+    a.emailContacto === b.emailContacto &&
+    a.telefonoContacto === b.telefonoContacto &&
+    a.madreNombres === b.madreNombres &&
+    a.madreTelefono === b.madreTelefono &&
+    a.padreNombres === b.padreNombres &&
+    a.padreTelefono === b.padreTelefono &&
+    a.tutorNombres === b.tutorNombres &&
+    a.tutorTelefono === b.tutorTelefono &&
+    a.domicilio === b.domicilio &&
+    a.obraSocial === b.obraSocial &&
+    a.telefonoUrgencias === b.telefonoUrgencias &&
+    a.alergias === b.alergias &&
+    a.regimenDietarioDetalle === b.regimenDietarioDetalle &&
+    a.activo === b.activo &&
+    sonArraysIguales(a.alergiasTipos, b.alergiasTipos) &&
+    sonArraysIguales(a.regimenDietarioTipos, b.regimenDietarioTipos)
+  );
+}
 
 export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
   usuarioId,
   tabInicial = 'datos',
   enDrawer = false,
   onTabChange,
+  onCambiosPendientesChange,
   onCerrar,
   onActualizado,
   onEliminado,
@@ -179,12 +229,26 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
   const [tab, setTab] = useState<TabExpediente360>(tabInicial);
   useEffect(() => {
     setTab(tabInicial);
-  }, [tabInicial, usuarioId]);
+  }, [tabInicial]);
 
-  const cambiarTab = (next: TabExpediente360) => {
-    setTab(next);
-    setSubVista(null);
-    onTabChange?.(next);
+  const [sidebarCompacta, setSidebarCompacta] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(EXPEDIENTE_SIDEBAR_COMPACTA_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleSidebarCompacta = () => {
+    setSidebarCompacta((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(EXPEDIENTE_SIDEBAR_COMPACTA_KEY, next ? '1' : '0');
+      } catch {
+        // localStorage bloqueado (navegación privada)
+      }
+      return next;
+    });
   };
 
   const [miembro, setMiembro] = useState<any | null>(null);
@@ -263,6 +327,7 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
     regimenDietarioDetalle: '',
     activo: true,
   });
+  const [formDataInicial, setFormDataInicial] = useState<FormDatosMiembro | null>(null);
 
   // Formulario de pase
   const [categoriaDestino, setCategoriaDestino] = useState<'RAMA' | 'SIN_RAMA' | 'JEFATURA'>('RAMA');
@@ -305,6 +370,54 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
     !(!esGlobalPases && (esMismoUsuario || targetEsEducador));
   const puedeResetearClave =
     canEdit('miembro', 'clave') && (!targetEsGlobal || esGlobalPadron) && !esMismoUsuario; // la propia clave se cambia en Mi Espacio
+
+  const hayCambiosDatos = useMemo(
+    () =>
+      Boolean(
+        miembro &&
+          puedeEditarMiembro &&
+          formDataInicial &&
+          !sonDatosMiembroIguales(formData, formDataInicial),
+      ),
+    [miembro, puedeEditarMiembro, formData, formDataInicial],
+  );
+
+  const setPendienteGlobal = useCambiosSinGuardarStore((s) => s.setPendiente);
+  useEffect(() => {
+    setPendienteGlobal(hayCambiosDatos);
+    onCambiosPendientesChange?.(hayCambiosDatos);
+  }, [hayCambiosDatos, setPendienteGlobal, onCambiosPendientesChange]);
+
+  useEffect(() => {
+    return () => {
+      setPendienteGlobal(false);
+      onCambiosPendientesChange?.(false);
+    };
+  }, [setPendienteGlobal, onCambiosPendientesChange]);
+
+  const descartarCambiosDatos = useCallback(() => {
+    if (formDataInicial) setFormData(formDataInicial);
+  }, [formDataInicial]);
+
+  const cambiarTab = (next: TabExpediente360) => {
+    if (next === tab) return;
+    if (tab === 'datos' && hayCambiosDatos) {
+      void (async () => {
+        const ok = await pedirConfirmacionDescarte(
+          'Tenés cambios sin guardar en los datos del miembro. ¿Querés cambiar de sección y descartarlos?',
+        );
+        if (!ok) return;
+        descartarCambiosDatos();
+        setTab(next);
+        setSubVista(null);
+        onTabChange?.(next);
+      })();
+      return;
+    }
+    setTab(next);
+    setSubVista(null);
+    onTabChange?.(next);
+  };
 
   const ramaSeleccionadaObj = useMemo(
     () => ramas.find((r) => r.id === ramaSeleccionadaId),
@@ -535,7 +648,7 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
         const fechaNac = m.fechaNacimiento
           ? new Date(m.fechaNacimiento).toISOString().split('T')[0]
           : '';
-        setFormData({
+        const datosIniciales: FormDatosMiembro = {
           nombre: m.nombre || '',
           apellido: m.apellido || '',
           dni: m.dni || '',
@@ -568,7 +681,9 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
             m.datosFijosJson?.dieta_especial_detalle ||
             '',
           activo: m.activo ?? true,
-        });
+        };
+        setFormData(datosIniciales);
+        setFormDataInicial(datosIniciales);
 
         const asig = obtenerRolPrincipal(m) ?? m.asignaciones?.[0];
         const asigUnidadId = asig?.unidad?.id ?? asig?.unidadId;
@@ -660,6 +775,7 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
     // previa mientras cargaba (o para siempre si la carga fallaba).
     usuarioIdEnCursoRef.current = usuarioId;
     setMiembro(null);
+    setFormDataInicial(null);
     setEstadoCuenta(null);
     setEntregas([]);
     setNotas([]);
@@ -813,6 +929,7 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
       }
 
       await api.patch(`/miembros/${miembro.id}`, payload);
+      setFormDataInicial(formData);
       setAlerta({ tipo: 'exito', texto: 'Datos guardados.' });
       onActualizado?.();
       void cargarDatos(miembro.id);
@@ -1598,45 +1715,59 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
     [miembro, entregas, plantillasAplicables],
   );
 
-  const tabsItems = useMemo<SegmentedTabItem<TabExpediente360>[]>(() => {
-    const items: SegmentedTabItem<TabExpediente360>[] = [
-      { id: 'datos', label: 'Datos', icon: <User className="w-3.5 h-3.5" /> },
+  const sidebarTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  const tabsItems = useMemo<ItemTabExpediente[]>(() => {
+    const items: ItemTabExpediente[] = [
+      {
+        id: 'datos',
+        label: 'Datos',
+        icon: <User className="w-4 h-4" />,
+        grupo: 'expediente',
+      },
     ];
     if (puedeVerCuotas) {
       items.push({
         id: 'cuotas',
         label: 'Cuotas',
-        icon: <CreditCard className="w-3.5 h-3.5" />,
+        icon: <CreditCard className="w-4 h-4" />,
         badge: saldoVencido > 0 ? formatearMoneda(saldoVencido) : undefined,
+        badgeTone: 'err',
+        grupo: 'expediente',
       });
     }
     if (puedeVerFicha) {
       items.push({
         id: 'ficha',
         label: 'Ficha',
-        icon: <FileCheck2 className="w-3.5 h-3.5" />,
+        icon: <FileCheck2 className="w-4 h-4" />,
+        grupo: 'expediente',
       });
     }
     if (puedeVerProgresion) {
       items.push({
         id: 'progresion',
         label: 'Progresión',
-        icon: <Award className="w-3.5 h-3.5" />,
+        icon: <Award className="w-4 h-4" />,
+        grupo: 'expediente',
       });
     }
     if (puedeHacerPases) {
       items.push({
         id: 'pase',
         label: 'Pase',
-        icon: <ArrowRightLeft className="w-3.5 h-3.5" />,
+        icon: <ArrowRightLeft className="w-4 h-4" />,
         badge: candidatoPase ? 'Sugerido' : undefined,
+        badgeTone: 'warn',
+        grupo: 'gestion',
       });
     }
     if (puedeResetearClave) {
       items.push({
         id: 'seguridad',
         label: 'Contraseña',
-        icon: <KeyRound className="w-3.5 h-3.5" />,
+        icon: <KeyRound className="w-4 h-4" />,
+        grupo: 'gestion',
       });
     }
     return items;
@@ -1650,9 +1781,44 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
     candidatoPase,
   ]);
 
+  const gruposSidebar = useMemo(() => {
+    const grupos: { id: GrupoTabExpediente; titulo: string; items: ItemTabExpediente[] }[] = [
+      {
+        id: 'expediente',
+        titulo: 'Expediente',
+        items: tabsItems.filter((t) => t.grupo === 'expediente'),
+      },
+      {
+        id: 'gestion',
+        titulo: 'Gestión',
+        items: tabsItems.filter((t) => t.grupo === 'gestion'),
+      },
+    ];
+    return grupos.filter((g) => g.items.length > 0);
+  }, [tabsItems]);
+
   // La pestaña pedida (URL o prop) solo se muestra si el usuario tiene permiso para verla;
   // si no, cae en "Datos" (evita ver acciones con ?tab=seguridad|pase|cuotas sin permiso).
   const tabVisible: TabExpediente360 = tabsItems.some((t) => t.id === tab) ? tab : 'datos';
+
+  const onSidebarKeyDown = (e: React.KeyboardEvent) => {
+    if (tabsItems.length === 0) return;
+    const idx = Math.max(0, tabsItems.findIndex((i) => i.id === tabVisible));
+    let destino: ItemTabExpediente | undefined;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+      destino = tabsItems[(idx + 1) % tabsItems.length];
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+      destino = tabsItems[(idx - 1 + tabsItems.length) % tabsItems.length];
+    } else if (e.key === 'Home') {
+      destino = tabsItems[0];
+    } else if (e.key === 'End') {
+      destino = tabsItems[tabsItems.length - 1];
+    }
+    if (!destino) return;
+    e.preventDefault();
+    cambiarTab(destino.id);
+    sidebarTabRefs.current[destino.id]?.focus();
+  };
 
   const titulosSubVista: Record<Exclude<SubVistaExpediente, null>, string> = {
     cobrar: 'Registrar cobro',
@@ -1664,10 +1830,19 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
     confirmar: confirmInline?.titulo || 'Confirmar Acción',
   };
 
+  const mostrarSeguridadVital = Boolean(miembro && infoMedica && puedeVerFicha);
+
   return (
-    <div className="space-y-4 text-ink min-w-0">
-      {/* Cabecera Identidad del Expediente */}
-      <div className="s-panel rounded-2xl p-4 sm:p-5 flex items-start justify-between gap-3.5 min-w-0">
+    <div className="@container space-y-4 text-ink min-w-0">
+      {/* Cabecera Identidad + Seguridad Vital (lado a lado en pantallas anchas) */}
+      <div
+        className={
+          mostrarSeguridadVital
+            ? 'grid grid-cols-1 @4xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-3.5 items-stretch min-w-0'
+            : 'min-w-0'
+        }
+      >
+        <div className="s-panel rounded-2xl p-4 sm:p-5 flex items-start justify-between gap-3.5 min-w-0">
         <div className="flex items-center gap-3.5 min-w-0">
           <div
             className={`w-12 h-12 rounded-2xl flex items-center justify-center font-extrabold text-base shrink-0 ${
@@ -1737,9 +1912,9 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
       </div>
 
       {/* Tira de Seguridad Vital fija arriba */}
-      {miembro && infoMedica && puedeVerFicha && (
+      {mostrarSeguridadVital && infoMedica && (
         <div
-          className={`rounded-2xl p-3.5 sm:p-4 border text-[13px] space-y-2 ${
+          className={`rounded-2xl p-3.5 sm:p-4 border text-[13px] space-y-2 flex flex-col justify-center ${
             infoMedica.criticasCount > 0
               ? 's-badge-err'
               : infoMedica.tieneAlertas
@@ -1796,6 +1971,7 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
           )}
         </div>
       )}
+      </div>
 
       {/* Alerta interna */}
       {alerta && (
@@ -2014,8 +2190,10 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
         </div>
       )}
 
-      <div className={subVista ? 'hidden' : 'space-y-4'}>
-        <div className="pb-1 border-b border-rule">
+      <div className={subVista ? 'hidden' : 'space-y-4 md:space-y-0'}>
+        {/* Móvil y pantallas angostas: franja horizontal de pestañas */}
+        {tabsItems.length > 1 && (
+          <div className="md:hidden pb-1 border-b border-rule">
             <SegmentedTabs
               items={tabsItems}
               activeId={tabVisible}
@@ -2023,14 +2201,166 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
               ariaLabel="Pestañas del expediente del miembro"
             />
           </div>
+        )}
 
-          {cargando ? (
-            <div className="py-12 text-center text-ink-muted space-y-2">
-              <Loader2 className="w-6 h-6 animate-spin text-brand mx-auto" />
-              <p className="text-sm font-semibold">Cargando expediente…</p>
-            </div>
-          ) : miembro ? (
-            <div className="s-anim-tab text-sm">
+        <div
+          className={
+            tabsItems.length > 1 ? 'md:flex md:items-start md:gap-4 lg:gap-5 min-w-0' : 'min-w-0'
+          }
+        >
+          {/* Escritorio (md+): navegación vertical agrupada (expandida o mini-rail comprimido) */}
+          {tabsItems.length > 1 && (
+            <nav
+              aria-label="Secciones del expediente del miembro"
+              className={`hidden md:block shrink-0 md:sticky transition-[width] duration-200 ease-out ${
+                sidebarCompacta ? 'w-[84px]' : 'w-[196px] lg:w-[216px]'
+              } ${enDrawer ? 'md:top-0' : 'md:top-[84px]'}`}
+            >
+              <div
+                className={`s-panel rounded-2xl relative ${
+                  sidebarCompacta ? 'p-1.5 space-y-2' : 'p-2'
+                }`}
+              >
+                <div
+                  className={
+                    sidebarCompacta
+                      ? 'pb-1.5 border-b border-rule'
+                      : 'absolute top-2 right-2 z-10'
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={toggleSidebarCompacta}
+                    aria-expanded={!sidebarCompacta}
+                    aria-label={
+                      sidebarCompacta
+                        ? 'Expandir barra lateral del expediente'
+                        : 'Comprimir barra lateral del expediente'
+                    }
+                    title={sidebarCompacta ? 'Expandir menú' : 'Comprimir menú'}
+                    className={`s-btn-sec rounded-lg flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer ${
+                      sidebarCompacta ? 'w-full min-h-[32px]' : 'w-7 h-7'
+                    }`}
+                  >
+                    {sidebarCompacta ? (
+                      <PanelLeftOpen className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <PanelLeftClose className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                  </button>
+                </div>
+
+                <div
+                  role="tablist"
+                  aria-orientation="vertical"
+                  onKeyDown={onSidebarKeyDown}
+                  className={sidebarCompacta ? 'space-y-2' : 'space-y-3'}
+                >
+                  {gruposSidebar.map((grupo, idx) => (
+                    <div
+                      key={grupo.id}
+                      className={
+                        idx > 0
+                          ? sidebarCompacta
+                            ? 'pt-2 border-t border-rule space-y-1'
+                            : 'pt-2.5 border-t border-rule space-y-1'
+                          : 'space-y-1'
+                      }
+                    >
+                      {!sidebarCompacta && (
+                        <div
+                          className={`px-2.5 pb-0.5 text-[11px] uppercase font-bold tracking-wider text-ink-muted ${
+                            idx === 0 ? 'pr-9 min-h-[28px] flex items-center' : ''
+                          }`}
+                        >
+                          {grupo.titulo}
+                        </div>
+                      )}
+                      {grupo.items.map((item) => {
+                        const active = item.id === tabVisible;
+                        const tieneBadge = item.badge !== undefined && item.badge !== null;
+                        const tooltip = tieneBadge
+                          ? `${item.label} · ${String(item.badge)}`
+                          : item.label;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            ref={(el) => {
+                              sidebarTabRefs.current[item.id] = el;
+                            }}
+                            role="tab"
+                            aria-selected={active}
+                            aria-label={sidebarCompacta && tieneBadge ? tooltip : undefined}
+                            title={sidebarCompacta ? tooltip : undefined}
+                            tabIndex={active ? 0 : -1}
+                            onClick={() => cambiarTab(item.id)}
+                            className={
+                              sidebarCompacta
+                                ? `relative w-full py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-1 cursor-pointer select-none transition-colors ${
+                                    active
+                                      ? 's-btn-brand is-active'
+                                      : 'text-ink-2 hover:text-ink hover:bg-brand-soft/45'
+                                  }`
+                                : `s-nav-item w-full min-h-[40px] px-2.5 py-2 rounded-xl text-sm font-semibold flex items-center gap-2.5 text-left cursor-pointer select-none ${
+                                    active
+                                      ? 's-btn-brand is-active'
+                                      : 'text-ink-2 hover:text-ink hover:bg-brand-soft/45'
+                                  }`
+                            }
+                          >
+                            {item.icon && <span className="shrink-0 inline-flex">{item.icon}</span>}
+                            <span
+                              className={
+                                sidebarCompacta
+                                  ? 'text-[10.5px] font-bold leading-tight text-center truncate max-w-full'
+                                  : 'truncate flex-1'
+                              }
+                            >
+                              {item.label}
+                            </span>
+                            {tieneBadge &&
+                              (sidebarCompacta ? (
+                                <span
+                                  aria-hidden="true"
+                                  className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ${
+                                    active
+                                      ? 'bg-current opacity-80'
+                                      : item.badgeTone === 'err'
+                                        ? 'bg-rose-500'
+                                        : 'bg-amber-500'
+                                  }`}
+                                />
+                              ) : (
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold s-tabular leading-none whitespace-nowrap shrink-0 ${
+                                    active
+                                      ? 'bg-black/15 text-inherit'
+                                      : item.badgeTone === 'err'
+                                        ? 's-badge-err'
+                                        : item.badgeTone === 'warn'
+                                          ? 's-badge-warn'
+                                          : 'bg-paper-3 text-ink-muted'
+                                  }`}
+                                >
+                                  {item.badge}
+                                </span>
+                              ))}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </nav>
+          )}
+
+          <div role="tabpanel" className="@container flex-1 min-w-0">
+            {cargando ? (
+              <SkeletonExpediente />
+            ) : miembro ? (
+              <div key={tabVisible} className="s-anim-tab text-sm">
               {tabVisible === 'datos' && (
                 <PestanaDatosMiembro
                   miembro={miembro}
@@ -2038,6 +2368,8 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
                   formData={formData}
                   setFormData={setFormData}
                   guardando={guardando}
+                  hayCambios={hayCambiosDatos}
+                  onDescartarCambios={descartarCambiosDatos}
                   desvinculandoMiembroId={desvinculandoMiembroId}
                   puedeEditarIdentidad={puedeEditarIdentidad}
                   puedeEditarContacto={puedeEditarContacto}
@@ -2216,8 +2548,10 @@ export const ExpedienteMiembro360: React.FC<ExpedienteMiembro360Props> = ({
                   onResetClave={handleResetClave}
                 />
               )}
-            </div>
-          ) : null}
+              </div>
+            ) : null}
+          </div>
+        </div>
       </div>
     </div>
   );

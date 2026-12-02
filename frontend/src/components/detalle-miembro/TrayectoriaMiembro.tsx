@@ -3,6 +3,7 @@ import { formatearFecha as formatearFechaCompartida } from '../../lib/formatters
 import { History, ChevronDown, Calendar, Clock } from 'lucide-react';
 import type { AsignacionHistorial } from '../../types/miembro';
 import { obtenerConfigRama } from '../../lib/ramaColors';
+import { EmptyState } from '../ui';
 
 export interface TrayectoriaMiembroProps {
   asignaciones?: AsignacionHistorial[];
@@ -57,10 +58,13 @@ export const TrayectoriaMiembro: React.FC<TrayectoriaMiembroProps> = ({ asignaci
       {abierto && (
         <div className="p-4 sm:p-4.5 pt-2.5 border-t border-rule">
           {totalEtapas === 0 ? (
-            <div className="p-6 text-center rounded-xl bg-surface border border-rule/60 text-ink-muted flex flex-col items-center justify-center gap-2">
-              <Clock className="w-7 h-7 text-ink-muted/70" />
-              <p className="text-sm font-semibold">Sin historial de asignaciones registrado.</p>
-            </div>
+            <EmptyState
+              compact
+              icon={<Clock className="w-5 h-5" />}
+              title="Sin historial de asignaciones"
+              description="Cuando el miembro pase de rama o reciba un rol, su recorrido aparecerá acá."
+              className="bg-surface"
+            />
           ) : (
             <div className="relative border-l-2 border-rule ml-3.5 sm:ml-4 my-2 pl-4 sm:pl-6 space-y-4">
               {historial.map((asig) => {

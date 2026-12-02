@@ -12,3 +12,5 @@ export { Drawer, type DrawerProps } from './Drawer';
 export { ConfirmImpactDialog, type ConfirmImpactDialogProps } from './ConfirmImpactDialog';
 export { KpiCard, type KpiCardProps } from './KpiCard';
 export { SegmentedTabs, type SegmentedTabsProps, type SegmentedTabItem } from './SegmentedTabs';
+export { Skeleton, SkeletonPagina, SkeletonExpediente, type SkeletonProps } from './Skeleton';
+export { EmptyState, type EmptyStateProps } from './EmptyState';
