@@ -20,6 +20,17 @@ const updateSW = registerSW({
         20000,
       );
   },
+  // Busca versiones nuevas también con la app abierta: cada hora y al volver a la pestaña/app
+  onRegisteredSW(_swUrl, registration) {
+    if (!registration) return;
+    const buscarActualizacion = () => {
+      if (navigator.onLine) registration.update().catch(() => {});
+    };
+    setInterval(buscarActualizacion, 60 * 60 * 1000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') buscarActualizacion();
+    });
+  },
 });
 
 void iniciarMonitoreo();
