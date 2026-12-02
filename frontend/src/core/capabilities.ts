@@ -335,11 +335,11 @@ export function computeCapabilities(asignaciones: readonly AsignacionUsuario[]):
 
   // 15. Progresión personal
   const canViewProgresion = asignaciones.length > 0;
-  const canViewProgresionUnidad = tienePermisoConAlcance(
-    asignaciones,
-    ['progresion.ver', 'progresion.editar'],
-    'UNIDAD',
-  );
+  // El panel por rama lista protagonistas: sin padrón de alguna sección no hay a quién mostrar.
+  const veAlgunPadron = tienePermisoConAlcance(asignaciones, ['padron.ver', 'padron.editar'], 'UNIDAD');
+  const canViewProgresionUnidad =
+    veAlgunPadron &&
+    tienePermisoConAlcance(asignaciones, ['progresion.ver', 'progresion.editar'], 'UNIDAD');
   const canEditProgresion = tienePermisoConAlcance(asignaciones, ['progresion.editar'], 'UNIDAD');
 
   const canUseQrScanner = canValidateQr || canSellEventos;

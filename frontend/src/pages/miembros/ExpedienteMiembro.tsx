@@ -79,6 +79,7 @@ import {
   miembroTieneAlcanceGlobal,
   puedeCerrarAsignacionPorAlcance,
   puedeEditarFamiliaPorAlcance,
+  puedeVerDatosDeMiembro,
   usePermisosUI,
 } from '../../lib/permisos';
 import {
@@ -350,9 +351,11 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
   const puedeVerFicha = canView('ficha');
   const puedeVerProgresion =
     !targetEsEducador &&
-    (esMismoUsuario || tienePermisoUnidadOGlobal(['progresion.ver', 'progresion.editar']));
+    (esMismoUsuario ||
+      puedeVerDatosDeMiembro(asignacionesActuales, ['progresion.ver', 'progresion.editar'], miembro));
   const puedeVerAsistencia =
-    esMismoUsuario || tienePermisoUnidadOGlobal(['asistencia.ver', 'asistencia.editar']);
+    esMismoUsuario ||
+    puedeVerDatosDeMiembro(asignacionesActuales, ['asistencia.ver', 'asistencia.editar'], miembro);
   const puedeCompletarFicha = canEdit('ficha', 'completar');
   const puedeValidarFisico = canEdit('ficha', 'validarFisico') && !esMismoUsuario;
   const puedeEditarIdentidad =

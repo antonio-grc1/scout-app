@@ -61,7 +61,7 @@ import {
 import { useQrModalStore } from '../../core/qrModalStore';
 import { extraerInfoMedicaMiembro } from '../../lib/alertasMedicas';
 import { obtenerConfigRama, obtenerOrdenRama } from '../../lib/ramaColors';
-import { filtrarUnidadesPorAlcance } from '../../lib/permisos';
+import { filtrarUnidadesPorAlcance, puedeVerDatosDeMiembro } from '../../lib/permisos';
 import {
   ESTADO_FICHA_CONFIG,
   calcularCamada,
@@ -2927,6 +2927,7 @@ export const MiembrosPage: React.FC = () => {
                           )}
 
                           {puedeVerProgresion &&
+                            puedeVerDatosDeMiembro(asignaciones, ['progresion.ver', 'progresion.editar'], m) &&
                             m.tipoMiembro !== 'EDUCADOR' &&
                             !esRolDeEducador(asig?.rol) &&
                             cfg.key !== 'adultos' && (

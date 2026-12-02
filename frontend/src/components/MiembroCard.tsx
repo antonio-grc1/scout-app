@@ -3,6 +3,7 @@ import { useAuthStore } from '../store/authStore';
 import { useCicloActivo } from '../store/cicloStore';
 import { separarDeuda } from '../lib/cuotas';
 import { obtenerConfigRama } from '../lib/ramaColors';
+import { puedeVerDatosDeMiembro } from '../lib/permisos';
 import {
   ESTADO_FICHA_CONFIG,
   calcularCamada,
@@ -47,14 +48,18 @@ export const MiembroCard: React.FC<MiembroCardProps> = ({
   onAbrirDetalle,
   onValidarFichaDirecto,
 }) => {
-  const { usuario: usuarioActual, tienePermisoUnidadOGlobal } = useAuthStore();
+  const { usuario: usuarioActual, asignaciones, tienePermisoUnidadOGlobal } = useAuthStore();
   const { esHistorico } = useCicloActivo();
   const puedeVerFicha = tienePermisoUnidadOGlobal('legajos.ver');
   const puedeValidarFisico =
     !esHistorico && tienePermisoUnidadOGlobal('legajos.editar') && miembro?.id !== usuarioActual?.id;
   const puedeEjecutarPases = !esHistorico && tienePermisoUnidadOGlobal('pases.editar');
   const puedeVerCuotas = tienePermisoUnidadOGlobal(['cobranzas.ver', 'caja.ver']);
-  const puedeVerProgresion = tienePermisoUnidadOGlobal(['progresion.ver', 'progresion.editar']);
+  const puedeVerProgresion = puedeVerDatosDeMiembro(
+    asignaciones,
+    ['progresion.ver', 'progresion.editar'],
+    miembro,
+  );
 
   const asig = obtenerRolPrincipal(miembro);
   const rolesSecundarios = obtenerRolesSecundarios(miembro);
