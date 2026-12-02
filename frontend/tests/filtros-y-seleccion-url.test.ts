@@ -257,7 +257,7 @@ describe('Persistencia de filtros al volver y selección de miembro al recargar'
     assert.ok(htmlDesdeLegajos.includes('Volver a legajos'));
   });
 
-  it('MiembrosPage hidrata filtros desde la URL al volver/recargar y desactiva historial duplicado en DrawerMiembro360', async () => {
+  it('MiembrosPage hidrata filtros desde la URL al volver/recargar y desactiva historial duplicado en DrawerMiembro', async () => {
     const React = (await import('react')).default;
     const { renderToStaticMarkup } = await import('react-dom/server');
     const { MemoryRouter } = await import('react-router-dom');

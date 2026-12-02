@@ -3,9 +3,9 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { AlertCircle, ArrowLeft } from 'lucide-react';
 import { useToastStore } from '../../store/toastStore';
 import { quitarParamsDeUrl, resolverRetornoLista } from '../../lib/navegacionLista';
-import { ExpedienteMiembro360, type TabExpediente360 } from './ExpedienteMiembro360';
+import { ExpedienteMiembro, type TabExpediente } from './ExpedienteMiembro';
 
-const TABS_VALIDAS: readonly TabExpediente360[] = [
+const TABS_VALIDAS: readonly TabExpediente[] = [
   'datos',
   'cuotas',
   'ficha',
@@ -37,12 +37,12 @@ export const MiembroDetallePage: React.FC = () => {
     window.scrollTo(0, 0);
   }, [usuarioId]);
 
-  const tabInicial = useMemo<TabExpediente360>(() => {
-    const t = searchParams.get('tab') as TabExpediente360 | null;
+  const tabInicial = useMemo<TabExpediente>(() => {
+    const t = searchParams.get('tab') as TabExpediente | null;
     return t && TABS_VALIDAS.includes(t) ? t : 'datos';
   }, [searchParams]);
 
-  const handleTabChange = (nuevoTab: TabExpediente360) => {
+  const handleTabChange = (nuevoTab: TabExpediente) => {
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
@@ -93,7 +93,7 @@ export const MiembroDetallePage: React.FC = () => {
       </div>
 
       <div className="s-card rounded-2xl p-5 sm:p-6">
-        <ExpedienteMiembro360
+        <ExpedienteMiembro
           usuarioId={usuarioId}
           tabInicial={tabInicial}
           onTabChange={handleTabChange}

@@ -586,7 +586,7 @@ describe('Integración Real PostgreSQL - Concurrencia, Constraints, SQL y Búsqu
     created.cuentaIds.push(cuentaCuadro.id);
 
     const rubroIng = await prisma.rubroContable.create({
-      data: { nombre: `${runTag}_CuotaSocialTest`, tipo: TipoRubro.INGRESO, activo: true },
+      data: { nombre: `${runTag}_CuotaTest`, tipo: TipoRubro.INGRESO, activo: true },
     });
     const rubroEgr = await prisma.rubroContable.create({
       data: { nombre: `${runTag}_EgresoTest`, tipo: TipoRubro.EGRESO, activo: true },

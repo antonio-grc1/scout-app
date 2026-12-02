@@ -30,7 +30,7 @@ export class AsistenciaController {
     return this.asistencia.mia(u, anio);
   }
 
-  /** Asistencia anual de un miembro específico (Expediente 360°). */
+  /** Asistencia anual de un miembro específico. */
   @RequirePermission('asistencia.ver')
   @PermitirAutogestionPropia()
   @Get('miembros/:usuarioId')

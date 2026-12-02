@@ -564,7 +564,7 @@ describe('Mejoras arquitectónicas: offlineCache memoria/IDB, deduplicación GET
       'src/pages/inicio/InicioPage.tsx',
       'src/pages/legajos/CompletarLegajoPage.tsx',
       'src/pages/mi-espacio/MiEspacioPage.tsx',
-      'src/pages/miembros/ExpedienteMiembro360.tsx',
+      'src/pages/miembros/ExpedienteMiembro.tsx',
     ];
     for (const rel of archivosLegajos) {
       const src = fs.readFileSync(path.join(process.cwd(), rel), 'utf8');

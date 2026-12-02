@@ -474,7 +474,7 @@ async function seedCuentasFinancieras(): Promise<number> {
 // ---------------------------------------------------------------------------
 const RUBROS_BASE = [
   // Rubros de Ingreso (Categorías de Cobro)
-  { nombre: 'Cuota Social', tipo: TipoRubro.INGRESO, permiteDescuentoDefault: true },
+  { nombre: 'Cuota', tipo: TipoRubro.INGRESO, permiteDescuentoDefault: true },
   { nombre: 'Campamento', tipo: TipoRubro.INGRESO, permiteDescuentoDefault: false },
   { nombre: 'Afiliación Nacional', tipo: TipoRubro.INGRESO, permiteDescuentoDefault: false },
   { nombre: 'Inscripción y Matrícula', tipo: TipoRubro.INGRESO, permiteDescuentoDefault: false },

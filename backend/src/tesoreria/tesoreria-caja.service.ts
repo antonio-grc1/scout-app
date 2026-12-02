@@ -1407,7 +1407,7 @@ export class TesoreriaCajaService {
         const rCuota = Array.from(ingresosMap.values()).find((r) =>
           r.rubroNombre.toLowerCase().includes('cuota'),
         );
-        rubroNombre = rCuota ? rCuota.rubroNombre : 'Cuota Social';
+        rubroNombre = rCuota ? rCuota.rubroNombre : 'Cuota';
       }
     }
 

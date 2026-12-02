@@ -6,18 +6,18 @@ import {
   pedirConfirmacionDescarte,
   useCambiosSinGuardarStore,
 } from '../../store/cambiosSinGuardarStore';
-import { ExpedienteMiembro360, type TabExpediente360 } from './ExpedienteMiembro360';
+import { ExpedienteMiembro, type TabExpediente } from './ExpedienteMiembro';
 
-export interface DrawerMiembro360Props {
+export interface DrawerMiembroProps {
   usuarioId: number | null;
-  tabInicial?: TabExpediente360;
+  tabInicial?: TabExpediente;
   /** Posición 1-indexada dentro de la lista filtrada actual (para navegación Anterior/Siguiente). */
   posicionActual?: number;
   totalLista?: number;
   onAnterior?: () => void;
   onSiguiente?: () => void;
-  onTabChange?: (tab: TabExpediente360) => void;
-  onAbrirCompleto?: (usuarioId: number, tab: TabExpediente360) => void;
+  onTabChange?: (tab: TabExpediente) => void;
+  onAbrirCompleto?: (usuarioId: number, tab: TabExpediente) => void;
   /** false cuando la selección del drawer vive en la URL (React Router maneja el botón Atrás). */
   manejarHistorial?: boolean;
   onCerrar: () => void;
@@ -26,7 +26,7 @@ export interface DrawerMiembro360Props {
   onClaveReseteada?: (mensaje: string) => void;
 }
 
-export const DrawerMiembro360: React.FC<DrawerMiembro360Props> = ({
+export const DrawerMiembro: React.FC<DrawerMiembroProps> = ({
   usuarioId,
   tabInicial = 'datos',
   posicionActual,
@@ -42,7 +42,7 @@ export const DrawerMiembro360: React.FC<DrawerMiembro360Props> = ({
   onClaveReseteada,
 }) => {
   const navigate = useNavigate();
-  const [tabActual, setTabActual] = useState<TabExpediente360>(tabInicial);
+  const [tabActual, setTabActual] = useState<TabExpediente>(tabInicial);
   const estabaAbiertoRef = useRef(false);
   const cambiosPendientesRef = useRef(false);
 
@@ -61,7 +61,7 @@ export const DrawerMiembro360: React.FC<DrawerMiembro360Props> = ({
   }, [tabInicial]);
 
   const handleTabChange = useCallback(
-    (nextTab: TabExpediente360) => {
+    (nextTab: TabExpediente) => {
       setTabActual(nextTab);
       onTabChange?.(nextTab);
     },
@@ -175,7 +175,7 @@ export const DrawerMiembro360: React.FC<DrawerMiembro360Props> = ({
         </div>
       }
     >
-      <ExpedienteMiembro360
+      <ExpedienteMiembro
         usuarioId={usuarioId}
         tabInicial={tabActual}
         enDrawer={true}

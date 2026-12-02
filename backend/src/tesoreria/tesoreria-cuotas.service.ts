@@ -793,10 +793,7 @@ export class TesoreriaCuotasService {
         const rubroCuota = await tx.rubroContable.findFirst({
           where: {
             tipo: TipoRubro.INGRESO,
-            OR: [
-              { nombre: { contains: 'Cuota', mode: 'insensitive' } },
-              { nombre: { contains: 'Social', mode: 'insensitive' } },
-            ],
+            nombre: { contains: 'Cuota', mode: 'insensitive' },
           },
         });
         if (rubroCuota) rubroIdPlan = rubroCuota.id;

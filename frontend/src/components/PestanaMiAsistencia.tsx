@@ -7,11 +7,11 @@ import { useAuthStore } from '../store/authStore';
 import { useCicloActivo } from '../store/cicloStore';
 
 export interface PestanaMiAsistenciaProps {
-  /** Si se indica, consulta la asistencia de ese miembro (Expediente 360°); si no, la del usuario actual. */
+  /** Si se indica, consulta la asistencia de ese miembro; si no, la del usuario actual. */
   usuarioId?: number;
 }
 
-/** Asistencia anual del ciclo seleccionado (Mi espacio → Mi asistencia o Expediente 360°). */
+/** Asistencia anual del ciclo seleccionado (Mi espacio → Mi asistencia o Expediente). */
 export const PestanaMiAsistencia: React.FC<PestanaMiAsistenciaProps> = ({ usuarioId }) => {
   const usuarioActualId = useAuthStore((s) => s.usuario?.id);
   const { cicloAnio } = useCicloActivo();
