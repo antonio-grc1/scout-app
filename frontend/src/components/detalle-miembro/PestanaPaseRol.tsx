@@ -209,10 +209,26 @@ export const PestanaPaseRol: React.FC<PestanaPaseRolProps> = ({
     }
   };
 
+  const tieneColumnaActual = asignacionesActivas.length > 0 || Boolean(candidatoPase);
+
   return (
-    <div className="space-y-4">
-      {/* Listado de Roles Activos (Multirrol) */}
-      {asignacionesActivas.length > 0 && (
+    <div
+      className={
+        tieneColumnaActual
+          ? 'grid grid-cols-1 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] gap-6 items-start'
+          : 'space-y-4'
+      }
+    >
+      {tieneColumnaActual && (
+        <div className="space-y-4 min-w-0">
+          <div className="flex items-center gap-2 pb-2 border-b border-rule">
+            <ShieldCheck className="w-4 h-4 text-brand shrink-0" />
+            <h3 className="text-xs uppercase font-extrabold tracking-wider text-ink-muted">
+              Situación actual
+            </h3>
+          </div>
+          {/* Listado de Roles Activos (Multirrol) */}
+          {asignacionesActivas.length > 0 && (
         <div className="bg-paper-2 border border-rule p-4 rounded-2xl space-y-2.5">
           <span className="text-[13px] font-bold text-ink-2 block">
             Roles y funciones activas ({asignacionesActivas.length}):
@@ -304,7 +320,22 @@ export const PestanaPaseRol: React.FC<PestanaPaseRolProps> = ({
           </div>
         </div>
       )}
+        </div>
+      )}
 
+      <div
+        className={`space-y-4 min-w-0 ${
+          tieneColumnaActual
+            ? 'pt-5 border-t border-rule @3xl:pt-0 @3xl:border-t-0 @3xl:border-l @3xl:pl-6'
+            : ''
+        }`}
+      >
+        <div className="flex items-center gap-2 pb-2 border-b border-rule">
+          <ArrowRightLeft className="w-4 h-4 text-brand shrink-0" />
+          <h3 className="text-xs uppercase font-extrabold tracking-wider text-ink-muted">
+            Nueva asignación o pase
+          </h3>
+        </div>
       {/* Selector de Modo: Mudar Rol vs Asignar Rol Adicional */}
       {onAgregarAsignacion && (
         <div className="flex rounded-xl p-1 bg-paper-2 border border-rule gap-1">
@@ -518,6 +549,7 @@ export const PestanaPaseRol: React.FC<PestanaPaseRolProps> = ({
               : 'Asignar rol adicional al miembro'}
         </span>
       </button>
+      </div>
     </div>
   );
 };

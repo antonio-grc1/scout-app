@@ -24,6 +24,9 @@ import {
   ClipboardCheck,
   History,
   RotateCcw,
+  PanelLeftClose,
+  PanelLeftOpen,
+  ChevronRight,
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuthStore } from '../../store/authStore';
@@ -37,6 +40,7 @@ import {
 import { obtenerCiclosDisponibles, useCicloActivo } from '../../store/cicloStore';
 import { BrandLogo } from '../ui/BrandLogo';
 import { Drawer } from '../ui/Drawer';
+import { SkeletonPagina } from '../ui/Skeleton';
 import { ThemeToggle } from '../ThemeToggle';
 import { BotonInstalarPwa } from '../BotonInstalarPwa';
 import { CampanaAvisos } from '../CampanaAvisos';
@@ -51,9 +55,16 @@ import { confirmarSalidaSiHayCambios } from '../../store/cambiosSinGuardarStore'
 export const InsideAppShellContext = React.createContext(false);
 export const useInsideAppShell = () => React.useContext(InsideAppShellContext);
 
+export interface AppShellBreadcrumb {
+  parentLabel: string;
+  parentTo: string;
+  currentLabel?: string;
+}
+
 interface AppShellProps {
   children: React.ReactNode;
   title?: string;
+  breadcrumb?: AppShellBreadcrumb;
 }
 
 type NavGroup = 'Personal' | 'Operación scout' | 'Administración';
@@ -68,7 +79,9 @@ interface NavItem {
   badge?: number;
 }
 
-export const AppShell: React.FC<AppShellProps> = ({ children, title }) => {
+const SIDEBAR_COMPACTA_KEY = 'scout_sidebar_compacta';
+
+export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb }) => {
   const { usuario, logout } = useAuthStore();
   const isOnline = useOfflineStore((s) => s.isOnline);
   const openCustomizer = useThemeStore((s) => s.openCustomizer);
@@ -82,6 +95,25 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title }) => {
 
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [sidebarCompacta, setSidebarCompacta] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_COMPACTA_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleSidebarCompacta = () => {
+    setSidebarCompacta((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SIDEBAR_COMPACTA_KEY, next ? '1' : '0');
+      } catch {
+        // localStorage bloqueado (navegación privada)
+      }
+      return next;
+    });
+  };
 
   const { cicloAnio, cicloActual, esHistorico, setCicloAnio, resetCicloAnio } = useCicloActivo();
   const ciclosDisponibles = useMemo(() => obtenerCiclosDisponibles(cicloActual), [cicloActual]);
@@ -340,81 +372,180 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title }) => {
           ? 'grid-cols-4'
           : 'grid-cols-5';
 
+  const navGroupsVisibles = (['Personal', 'Operación scout', 'Administración'] as NavGroup[])
+    .map((group) => ({ group, items: navItems.filter((n) => n.group === group) }))
+    .filter((g) => g.items.length > 0);
+
   return (
     <InsideAppShellContext.Provider value={true}>
       <div className="min-h-screen flex bg-paper text-ink">
-      {/* Sidebar Desktop */}
-      <aside className="hidden md:flex w-64 lg:w-[272px] shrink-0 border-r border-rule bg-paper-2 flex-col justify-between p-3.5 sticky top-0 h-screen">
-        <div className="space-y-5 overflow-y-auto no-scrollbar pr-0.5">
-          <Link to="/inicio" className="flex items-center gap-3 px-2 py-1.5 rounded-xl hover:bg-surface/60 transition-colors">
-            <BrandLogo variant="icon" size="sm" className="m-0 shrink-0" />
-            <div className="min-w-0">
-              <div className="text-sm font-extrabold leading-tight tracking-tight truncate">
-                Juan XXIII N° 196
-              </div>
-              <div className="text-xs text-ink-muted truncate">Gestión Scout {cicloAnio}</div>
-            </div>
-          </Link>
+      {/* Sidebar Desktop (expandible / modo mini-rail comprimido) */}
+      <aside
+        className={`hidden md:flex shrink-0 border-r border-rule bg-paper-2 flex-col justify-between sticky top-0 h-screen transition-[width] duration-200 ease-out ${
+          sidebarCompacta ? 'w-[92px] px-1.5 py-3' : 'w-64 lg:w-[272px] p-3.5'
+        }`}
+      >
+        <div
+          className={`${
+            sidebarCompacta ? 'space-y-3' : 'space-y-5'
+          } overflow-y-auto no-scrollbar pr-0.5`}
+        >
+          <div
+            className={
+              sidebarCompacta
+                ? 'flex flex-col items-center gap-2'
+                : 'flex items-center justify-between gap-2'
+            }
+          >
+            <Link
+              to="/inicio"
+              title={sidebarCompacta ? `Juan XXIII N° 196 · Gestión Scout ${cicloAnio}` : undefined}
+              className={`flex items-center rounded-xl hover:bg-surface/60 transition-colors min-w-0 ${
+                sidebarCompacta ? 'justify-center p-1.5' : 'gap-3 px-2 py-1.5 flex-1'
+              }`}
+            >
+              <BrandLogo variant="icon" size="sm" className="m-0 shrink-0" />
+              {!sidebarCompacta && (
+                <div className="min-w-0">
+                  <div className="text-sm font-extrabold leading-tight tracking-tight truncate">
+                    Juan XXIII N° 196
+                  </div>
+                  <div className="text-xs text-ink-muted truncate">Gestión Scout {cicloAnio}</div>
+                </div>
+              )}
+            </Link>
 
-          {(['Personal', 'Operación scout', 'Administración'] as NavGroup[]).map((group) => {
-            const items = navItems.filter((n) => n.group === group);
-            if (!items.length) return null;
-            return (
-              <div key={group} className="space-y-1">
+            <button
+              type="button"
+              onClick={toggleSidebarCompacta}
+              aria-expanded={!sidebarCompacta}
+              aria-label={sidebarCompacta ? 'Expandir barra lateral' : 'Comprimir barra lateral'}
+              title={sidebarCompacta ? 'Expandir barra lateral' : 'Comprimir barra lateral'}
+              className={`s-btn-sec rounded-xl flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer shrink-0 ${
+                sidebarCompacta ? 'w-full min-h-[34px]' : 'w-9 h-9'
+              }`}
+            >
+              {sidebarCompacta ? (
+                <PanelLeftOpen className="w-4 h-4 shrink-0" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4 shrink-0" />
+              )}
+            </button>
+          </div>
+
+          {navGroupsVisibles.map(({ group, items }, groupIdx) => (
+            <div
+              key={group}
+              className={
+                sidebarCompacta && groupIdx > 0
+                  ? 'space-y-1 pt-2 border-t border-rule'
+                  : 'space-y-1'
+              }
+            >
+              {!sidebarCompacta && (
                 <div className="px-3 pb-0.5 text-xs uppercase font-bold tracking-wider text-ink-muted">
                   {group}
                 </div>
-                {items.map((it) => {
-                  const active = isRouteActive(it.to);
-                  return (
-                    <Link
-                      key={it.id}
-                      to={it.to}
-                      aria-current={active ? 'page' : undefined}
-                      className={`s-nav-item w-full min-h-[42px] px-3 py-2 rounded-xl text-sm font-semibold flex items-center gap-3 ${
-                        active
-                          ? 's-btn-brand is-active'
-                          : 'text-ink-2 hover:text-ink hover:bg-brand-soft/45'
-                      }`}
+              )}
+              {items.map((it) => {
+                const active = isRouteActive(it.to);
+                return (
+                  <Link
+                    key={it.id}
+                    to={it.to}
+                    aria-current={active ? 'page' : undefined}
+                    title={sidebarCompacta ? it.label : undefined}
+                    className={
+                      sidebarCompacta
+                        ? `relative w-full py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-1 transition-colors ${
+                            active
+                              ? 's-btn-brand is-active'
+                              : 'text-ink-2 hover:text-ink hover:bg-brand-soft/45'
+                          }`
+                        : `s-nav-item w-full min-h-[42px] px-3 py-2 rounded-xl text-sm font-semibold flex items-center gap-3 ${
+                            active
+                              ? 's-btn-brand is-active'
+                              : 'text-ink-2 hover:text-ink hover:bg-brand-soft/45'
+                          }`
+                    }
+                  >
+                    {it.icon}
+                    <span
+                      className={
+                        sidebarCompacta
+                          ? 'text-[10.5px] font-bold leading-tight text-center truncate max-w-full'
+                          : 'truncate flex-1'
+                      }
                     >
-                      {it.icon}
-                      <span className="truncate flex-1">{it.label}</span>
-                      {it.badge !== undefined && it.badge > 0 && (
-                        <span
-                          className={`px-1.5 py-0.5 rounded-full text-[11px] font-extrabold s-tabular leading-none ${
-                            active ? 'bg-black/15 text-inherit' : 'bg-rose-600 text-white'
-                          }`}
-                        >
-                          {it.badge > 99 ? '99+' : it.badge}
-                        </span>
-                      )}
-                    </Link>
-                  );
-                })}
-              </div>
-            );
-          })}
+                      {it.label}
+                    </span>
+                    {it.badge !== undefined && it.badge > 0 && (
+                      <span
+                        className={
+                          sidebarCompacta
+                            ? `absolute top-1 right-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold s-tabular leading-none ${
+                                active ? 'bg-black/20 text-inherit' : 'bg-rose-600 text-white'
+                              }`
+                            : `px-1.5 py-0.5 rounded-full text-[11px] font-extrabold s-tabular leading-none ${
+                                active ? 'bg-black/15 text-inherit' : 'bg-rose-600 text-white'
+                              }`
+                        }
+                      >
+                        {it.badge > 99 ? '99+' : it.badge}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
+          ))}
         </div>
 
-        <div className="space-y-2.5 pt-3.5 border-t border-rule shrink-0">
-          <Link
-            to="/mi-espacio?tab=perfil"
-            className="s-card s-card-hover block rounded-xl p-3 text-xs space-y-0.5"
-          >
-            <div className="text-[13px] font-bold text-ink truncate">
-              {usuario.nombre} {usuario.apellido}
-            </div>
-            <div className="text-ink-muted truncate">{caps.rolPrincipalLabel}</div>
-            <div className="text-xs font-bold text-brand pt-0.5">Ver mi perfil →</div>
-          </Link>
+        <div
+          className={`border-t border-rule shrink-0 ${
+            sidebarCompacta ? 'space-y-1.5 pt-2.5' : 'space-y-2.5 pt-3.5'
+          }`}
+        >
+          {sidebarCompacta ? (
+            <Link
+              to="/mi-espacio?tab=perfil"
+              title={`${usuario.nombre} ${usuario.apellido} · ${caps.rolPrincipalLabel}`}
+              className="w-full py-2 px-1 rounded-xl text-ink-2 hover:text-ink hover:bg-surface border border-transparent hover:border-rule flex flex-col items-center justify-center gap-1 transition-colors"
+            >
+              <span className="w-7 h-7 rounded-lg bg-brand/15 text-brand-ink font-extrabold text-[11px] flex items-center justify-center shrink-0">
+                {`${usuario.nombre?.[0] || ''}${usuario.apellido?.[0] || ''}`.toUpperCase() || 'U'}
+              </span>
+              <span className="text-[10.5px] font-bold leading-tight truncate max-w-full">
+                Perfil
+              </span>
+            </Link>
+          ) : (
+            <Link
+              to="/mi-espacio?tab=perfil"
+              className="s-card s-card-hover block rounded-xl p-3 text-xs space-y-0.5"
+            >
+              <div className="text-[13px] font-bold text-ink truncate">
+                {usuario.nombre} {usuario.apellido}
+              </div>
+              <div className="text-ink-muted truncate">{caps.rolPrincipalLabel}</div>
+              <div className="text-xs font-bold text-brand pt-0.5">Ver mi perfil →</div>
+            </Link>
+          )}
 
           <button
             type="button"
             onClick={handleLogout}
-            className="w-full min-h-[42px] px-3 py-2 rounded-xl text-sm font-semibold text-ink-muted hover:text-rose-600 dark:hover:text-rose-400 hover:bg-surface border border-transparent hover:border-rule flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            title={sidebarCompacta ? 'Cerrar sesión' : undefined}
+            className={
+              sidebarCompacta
+                ? 'w-full py-2 px-1 rounded-xl text-ink-muted hover:text-rose-600 dark:hover:text-rose-400 hover:bg-surface border border-transparent hover:border-rule flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer'
+                : 'w-full min-h-[42px] px-3 py-2 rounded-xl text-sm font-semibold text-ink-muted hover:text-rose-600 dark:hover:text-rose-400 hover:bg-surface border border-transparent hover:border-rule flex items-center justify-center gap-2 transition-colors cursor-pointer'
+            }
           >
-            <LogOut className="w-4 h-4" />
-            <span>Cerrar sesión</span>
+            <LogOut className="w-4 h-4 shrink-0" />
+            <span className={sidebarCompacta ? 'text-[10.5px] font-bold leading-tight' : ''}>
+              {sidebarCompacta ? 'Salir' : 'Cerrar sesión'}
+            </span>
           </button>
         </div>
       </aside>
@@ -569,15 +700,29 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title }) => {
 
         {/* Contenido de Vista */}
         <main className="flex-1 min-w-0 p-4 sm:p-6 pb-26 md:pb-8">
-          <div key={location.pathname} className="max-w-7xl mx-auto s-anim-view">
+          <div
+            key={location.pathname}
+            className={`${sidebarCompacta ? 'max-w-[1440px]' : 'max-w-7xl'} mx-auto s-anim-view`}
+          >
+            {breadcrumb && (
+              <nav
+                aria-label="Ruta de navegación"
+                className="mb-3 flex items-center gap-1.5 text-xs font-semibold text-ink-muted"
+              >
+                <Link
+                  to={breadcrumb.parentTo}
+                  className="hover:text-brand transition-colors inline-flex items-center gap-1"
+                >
+                  {breadcrumb.parentLabel}
+                </Link>
+                <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-60" aria-hidden="true" />
+                <span className="text-ink font-bold truncate">
+                  {breadcrumb.currentLabel || currentTitle}
+                </span>
+              </nav>
+            )}
             <ErrorBoundary compacto key={location.pathname}>
-            <Suspense
-              fallback={
-                <div className="py-24 text-center text-ink-muted text-sm font-semibold" role="status">
-                  Cargando…
-                </div>
-              }
-            >
+            <Suspense fallback={<SkeletonPagina />}>
               {children}
             </Suspense>
             </ErrorBoundary>

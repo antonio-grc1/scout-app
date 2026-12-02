@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  ClipboardCheck,
   Clock,
   Compass,
   CreditCard,
@@ -29,7 +30,6 @@ import {
   MapPin,
   Cake,
   Calendar,
-  CalendarPlus,
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuthStore } from '../../store/authStore';
@@ -47,7 +47,6 @@ import { invalidarAvisosQueries } from '../../hooks/useAvisos';
 import { useMisCampamentos } from '../../hooks/useCampamentos';
 import { marcarAvisoLeido, obtenerBandejaAvisos } from '../../services/avisos.service';
 import { obtenerCalendario } from '../../services/calendario.service';
-import { construirUrlGoogleCalendar } from '../../utils/exportadorIcs';
 import { PRIORIDAD_AVISO_CONFIG } from '../../components/avisos/avisosUi';
 import { limpiarCacheApi } from '../../lib/offlineCache';
 import {
@@ -76,7 +75,7 @@ import { separarDeuda } from '../../lib/cuotas';
 import { extraerInfoMedicaMiembro } from '../../lib/alertasMedicas';
 import { obtenerConfigRama } from '../../lib/ramaColors';
 import { BotonLlamarMiembro } from '../../components/BotonLlamarMiembro';
-import { Drawer, KpiCard } from '../../components/ui';
+import { Button, Drawer, KpiCard } from '../../components/ui';
 
 interface ResumenBalance {
   resumen?: {
@@ -676,49 +675,75 @@ export const InicioPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {/* B7-09: el escáner QR queda en la barra superior y en el botón central del celular. */}
-
-          {!caps.esPropio && caps.canViewMiembros && (
-            <button
-              type="button"
-              onClick={handleSincronizarCampamento}
-              disabled={sincronizando}
-              className="s-btn-brand s-touch px-4.5 py-2.5 rounded-xl text-sm inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-            >
-              {sincronizando ? (
-                <Loader2 className="w-[18px] h-[18px] animate-spin" />
-              ) : !isOnline ? (
-                <WifiOff className="w-[18px] h-[18px]" />
-              ) : (
-                <DownloadCloud className="w-[18px] h-[18px]" />
-              )}
-              <span>{sincronizando ? 'Guardando…' : 'Guardar datos sin conexión'}</span>
-            </button>
-          )}
-
-          {(caps.esPropio || !caps.canViewMiembros) && (
+          {/* Acción principal según el rol del usuario (el escáner QR vive en la barra superior / FAB móvil) */}
+          {!caps.esPropio && caps.canTomarAsistencia && !esHistorico ? (
             <Link
-              to="/mi-espacio"
+              to="/asistencia"
+              className="s-btn-brand s-touch px-4.5 py-2.5 rounded-xl text-sm inline-flex items-center justify-center gap-2"
+            >
+              <ClipboardCheck className="w-[18px] h-[18px]" />
+              <span>Tomar asistencia</span>
+            </Link>
+          ) : !caps.esPropio && caps.canSeeTesoreriaGestion ? (
+            <Link
+              to="/tesoreria"
+              className="s-btn-brand s-touch px-4.5 py-2.5 rounded-xl text-sm inline-flex items-center justify-center gap-2"
+            >
+              <Wallet className="w-[18px] h-[18px]" />
+              <span>Ir a Tesorería</span>
+            </Link>
+          ) : !caps.esPropio && caps.canViewMiembros ? (
+            <Link
+              to="/miembros"
+              className="s-btn-brand s-touch px-4.5 py-2.5 rounded-xl text-sm inline-flex items-center justify-center gap-2"
+            >
+              <Users className="w-[18px] h-[18px]" />
+              <span>Abrir padrón</span>
+            </Link>
+          ) : (
+            <Link
+              to={miEstadoFichaKey !== 'VALIDADO_FISICAMENTE' ? '/mi-espacio?tab=legajo' : '/mi-espacio'}
               className="s-btn-brand s-touch px-5 py-2.5 rounded-xl text-sm inline-flex items-center justify-center gap-2"
             >
-              <span>Ir a mi espacio</span>
+              <span>
+                {miEstadoFichaKey !== 'VALIDADO_FISICAMENTE' ? 'Completar mi ficha' : 'Ir a mi espacio'}
+              </span>
               <ArrowRight className="w-4 h-4" />
             </Link>
+          )}
+
+          {!caps.esPropio && caps.canViewMiembros && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={handleSincronizarCampamento}
+              loading={sincronizando}
+              disabled={sincronizando}
+              leftIcon={
+                !isOnline ? (
+                  <WifiOff className="w-[18px] h-[18px]" />
+                ) : (
+                  <DownloadCloud className="w-[18px] h-[18px]" />
+                )
+              }
+            >
+              {sincronizando ? 'Guardando…' : 'Guardar datos sin conexión'}
+            </Button>
           )}
         </div>
       </section>
 
       {/* Progreso o estado de sincronización offline */}
       {!caps.esPropio && (progresoSync || ultimoSync) && (
-        <div className="s-panel rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <DownloadCloud className="w-4 h-4 text-brand shrink-0" />
+        <div className="s-panel rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-sm">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <DownloadCloud className="w-4 h-4 text-brand shrink-0 mt-0.5" />
             {sincronizando && progresoSync ? (
               <span className="font-bold text-ink truncate">
                 {progresoSync.mensaje} ({progresoSync.porcentaje}%)
               </span>
             ) : ultimoSync ? (
-              <span className="text-ink-muted min-w-0">
+              <div className="text-ink-muted min-w-0">
                 {Date.now() > venceSyncCampamento(ultimoSync) ? (
                   // Vencieron (15 días): ya no se usan sin conexión aunque el resumen siga guardado.
                   <span className="block font-semibold text-[var(--s-warn-ink)]">
@@ -735,12 +760,17 @@ export const InicioPage: React.FC = () => {
                   </span>
                 )}
                 {/* B7-15: incluye datos personales y de salud guardados en este dispositivo. */}
-                <span className="block text-xs mt-0.5">
-                  Incluye padrón, fichas de salud y documentos (datos personales y de salud);
-                  Tesorería y Eventos necesitan conexión. Quedan en este dispositivo hasta 15 días y
-                  se borran al cerrar sesión: cerrala si el equipo es compartido.
-                </span>
-              </span>
+                <details className="mt-1 text-xs">
+                  <summary className="cursor-pointer font-semibold text-ink-2 hover:text-ink select-none">
+                    Qué incluye y cuánto dura
+                  </summary>
+                  <p className="mt-1 leading-relaxed">
+                    Incluye padrón, fichas de salud y documentos (datos personales y de salud);
+                    Tesorería y Eventos necesitan conexión. Quedan en este dispositivo hasta 15 días y
+                    se borran al cerrar sesión: cerrala si el equipo es compartido.
+                  </p>
+                </details>
+              </div>
             ) : null}
           </div>
 
@@ -762,8 +792,10 @@ export const InicioPage: React.FC = () => {
 
           {/* En lugar de cifrar (la clave quedaría en el mismo dispositivo), se puede borrar todo. */}
           {!sincronizando && ultimoSync && (
-            <button
+            <Button
               type="button"
+              variant="secondary"
+              size="sm"
               onClick={() =>
                 pedirConfirmacion(
                   {
@@ -781,10 +813,10 @@ export const InicioPage: React.FC = () => {
                   },
                 )
               }
-              className="s-btn-sec min-h-[40px] px-3.5 rounded-xl text-xs font-bold shrink-0 cursor-pointer"
+              className="shrink-0"
             >
-              Borrar datos de este dispositivo
-            </button>
+              Borrar datos locales
+            </Button>
           )}
         </div>
       )}
@@ -806,229 +838,232 @@ export const InicioPage: React.FC = () => {
             </span>
           </div>
           {isOnline && (
-            <button
+            <Button
               type="button"
+              size="sm"
               onClick={handleSincronizarBorradores}
+              loading={sincronizandoBorradores}
               disabled={sincronizandoBorradores}
-              className="s-btn-brand min-h-[38px] px-3.5 py-1.5 rounded-xl text-[13px] font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60"
+              leftIcon={<UploadCloud className="w-4 h-4" />}
+              className="shrink-0"
             >
-              {sincronizandoBorradores ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <UploadCloud className="w-4 h-4" />
-              )}
-              <span>{sincronizandoBorradores ? 'Sincronizando…' : 'Sincronizar ahora'}</span>
-            </button>
+              {sincronizandoBorradores ? 'Sincronizando…' : 'Sincronizar ahora'}
+            </Button>
           )}
         </div>
       )}
 
-      {/* Campamentos pendientes de confirmar */}
-      {campamentosPendientes.length > 0 && (
-        <section className="space-y-3">
-          <div className="flex items-center justify-between gap-2 px-0.5">
-            <h2 className="text-[13px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
-              <Tent className="w-4 h-4 text-brand" />
-              <span>Campamentos por confirmar ({campamentosPendientes.length})</span>
-            </h2>
-            <Link
-              to="/campamentos"
-              className="text-sm font-bold text-brand hover:underline inline-flex items-center gap-1 shrink-0"
-            >
-              <span>Ver campamentos</span>
-              <ArrowRight className="w-4 h-4" />
-            </Link>
-          </div>
+      {/* Tablero operativo del día: Próximas actividades + Campamentos / Avisos (2 columnas en PC cuando coexisten) */}
+      {(() => {
+        const hayProximas = !esHistorico && proximasActividades.length > 0;
+        const hayPendientes = campamentosPendientes.length > 0 || avisosNoLeidosItems.length > 0;
+        if (!hayProximas && !hayPendientes) return null;
+        const dosColumnas = hayProximas && hayPendientes;
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {campamentosPendientes.slice(0, 2).map((item) => (
-              <Link
-                key={item.inscripcionId}
-                to="/campamentos"
-                className="s-card s-card-hover rounded-2xl p-4 ring-1 ring-brand/40 flex flex-col justify-between gap-2.5"
-              >
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="px-2.5 py-0.5 rounded-full text-xs font-bold s-badge-warn">
-                      Pendiente de confirmar
-                    </span>
-                    <span className="text-xs font-extrabold s-tabular text-ink">
-                      {item.montoEstimado.montoFinal > 0
-                        ? formatearMoneda(item.montoEstimado.montoFinal)
-                        : 'Gratuito'}
-                    </span>
-                  </div>
-                  <h3 className="text-base font-extrabold text-ink">{item.campamento.titulo}</h3>
-                  <div className="text-xs text-ink-muted flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <span className="inline-flex items-center gap-1">
-                      <MapPin className="w-3.5 h-3.5 text-brand" />
-                      <span>{item.campamento.lugar}</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <Calendar className="w-3.5 h-3.5 text-brand" />
-                      <span>
-                        {formatearFechaLargaUTC(item.campamento.fechaInicio)} al{' '}
-                        {formatearFechaLargaUTC(item.campamento.fechaFin)}
-                      </span>
-                    </span>
-                  </div>
-                </div>
-                <span className="text-xs font-extrabold text-brand inline-flex items-center gap-1">
-                  <span>Ver detalle y confirmar</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </span>
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Próximas actividades (próximos 14 días) */}
-      {!esHistorico && proximasActividades.length > 0 && (
-        <section className="space-y-3">
-          <div className="flex items-center justify-between gap-2 px-0.5">
-            <h2 className="text-[13px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
-              <Calendar className="w-4 h-4 text-brand" />
-              <span>Próximas actividades</span>
-            </h2>
-            <Link
-              to="/calendario"
-              className="text-sm font-bold text-brand hover:underline inline-flex items-center gap-1 shrink-0"
-            >
-              <span>Ver calendario</span>
-              <ArrowRight className="w-4 h-4" />
-            </Link>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {proximasActividades.map((item) => (
-              <div
-                key={item.id}
-                className="s-card rounded-2xl p-3.5 flex items-center justify-between gap-3"
-              >
-                <div className="min-w-0 space-y-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {item.origen === 'CUMPLEANOS' && (
-                      <Cake className="w-3.5 h-3.5 text-pink-600 dark:text-pink-400 shrink-0" />
-                    )}
-                    <span className="text-[11px] font-extrabold uppercase tracking-wide text-brand">
-                      {item.fechaInicioLocal === hoyCalendario
-                        ? 'Hoy'
-                        : formatearFechaLargaUTC(item.fechaInicioLocal)}
-                    </span>
-                    <span className="text-[11px] font-semibold text-ink-muted">
-                      · {item.unidadNombre ?? 'Todo el grupo'}
-                    </span>
-                  </div>
-                  <p className="text-sm font-extrabold text-ink truncate">{item.titulo}</p>
-                  {item.origen === 'CUMPLEANOS' && item.descripcion && (
-                    <p className="text-xs text-ink-muted truncate">{item.descripcion}</p>
-                  )}
-                  {item.lugar && (
-                    <p className="text-xs text-ink-muted inline-flex items-center gap-1 truncate max-w-full">
-                      <MapPin className="w-3 h-3 text-brand shrink-0" />
-                      <span className="truncate">{item.lugar}</span>
-                    </p>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <a
-                    href={construirUrlGoogleCalendar({
-                      uid: item.id,
-                      titulo: item.titulo,
-                      descripcion: item.descripcion,
-                      lugar: item.lugar,
-                      fechaInicio: item.todoElDia ? item.fechaInicioLocal : item.fechaInicio,
-                      fechaFin: item.todoElDia ? item.fechaFinLocal : item.fechaFin,
-                      todoElDia: item.todoElDia,
-                    })}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title="Agendar en Google Calendar"
-                    className="s-btn-sec min-h-[36px] px-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1"
+        return (
+          <div
+            className={
+              dosColumnas
+                ? 'grid grid-cols-1 lg:grid-cols-2 gap-6 items-start'
+                : 'space-y-6'
+            }
+          >
+            {hayProximas && (
+              <section className="space-y-3 min-w-0">
+                <div className="flex items-center justify-between gap-2 px-0.5 pb-2 border-b border-rule">
+                  <h2 className="text-[13px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
+                    <Calendar className="w-4 h-4 text-brand" />
+                    <span>Próximas actividades</span>
+                  </h2>
+                  <Link
+                    to="/calendario"
+                    className="text-sm font-bold text-brand hover:underline inline-flex items-center gap-1 shrink-0"
                   >
-                    <CalendarPlus className="w-3.5 h-3.5 text-brand" />
-                    <span className="hidden sm:inline">Google</span>
-                  </a>
-                  {item.rutaInterna && (
-                    <Link
-                      to={item.rutaInterna}
-                      aria-label={`Abrir ${item.titulo}`}
-                      className="s-btn-sec w-9 h-9 rounded-xl inline-flex items-center justify-center text-brand"
-                    >
-                      <ArrowRight className="w-4 h-4" />
-                    </Link>
-                  )}
+                    <span>Ver calendario</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
                 </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
 
-      {/* Avisos sin leer (solo visible cuando hay pendientes) */}
-      {avisosNoLeidosItems.length > 0 && (
-        <section className="space-y-3">
-          <div className="flex items-center justify-between gap-2 px-0.5">
-            <h2 className="text-[13px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
-              <Bell className="w-4 h-4 text-brand" />
-              <span>Avisos sin leer ({totalAvisosNoLeidos})</span>
-            </h2>
-            <Link
-              to="/avisos"
-              className="text-sm font-bold text-brand hover:underline inline-flex items-center gap-1 shrink-0"
-            >
-              <span>Ver todos</span>
-              <ArrowRight className="w-4 h-4" />
-            </Link>
-          </div>
+                <div className={dosColumnas ? 'space-y-2.5' : 'grid grid-cols-1 md:grid-cols-2 gap-3'}>
+                  {proximasActividades.map((item) => (
+                    <div
+                      key={item.id}
+                      className="s-card rounded-2xl p-3.5 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {item.origen === 'CUMPLEANOS' && (
+                            <Cake className="w-3.5 h-3.5 text-pink-600 dark:text-pink-400 shrink-0" />
+                          )}
+                          <span className="text-[11px] font-extrabold uppercase tracking-wide text-brand">
+                            {item.fechaInicioLocal === hoyCalendario
+                              ? 'Hoy'
+                              : formatearFechaLargaUTC(item.fechaInicioLocal)}
+                          </span>
+                          <span className="text-[11px] font-semibold text-ink-muted">
+                            · {item.unidadNombre ?? 'Todo el grupo'}
+                          </span>
+                        </div>
+                        <p className="text-sm font-extrabold text-ink truncate">{item.titulo}</p>
+                        {item.origen === 'CUMPLEANOS' && item.descripcion && (
+                          <p className="text-xs text-ink-muted truncate">{item.descripcion}</p>
+                        )}
+                        {item.lugar && (
+                          <p className="text-xs text-ink-muted inline-flex items-center gap-1 truncate max-w-full">
+                            <MapPin className="w-3 h-3 text-brand shrink-0" />
+                            <span className="truncate">{item.lugar}</span>
+                          </p>
+                        )}
+                      </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-            {avisosNoLeidosItems.map((aviso) => {
-              const prio = PRIORIDAD_AVISO_CONFIG[aviso.prioridad] ?? PRIORIDAD_AVISO_CONFIG.NORMAL;
-              return (
-                <div
-                  key={aviso.id}
-                  className={`s-card rounded-2xl p-4 flex flex-col justify-between gap-3 ring-1 ring-brand/35 ${prio.borderClass}`}
-                >
-                  <div className="space-y-2 min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {aviso.prioridad !== 'NORMAL' && (
-                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${prio.badgeClass}`}>
-                          {prio.label}
-                        </span>
+                      {item.rutaInterna && (
+                        <Link
+                          to={item.rutaInterna}
+                          aria-label={`Abrir ${item.titulo}`}
+                          className="s-btn-sec w-9 h-9 rounded-xl inline-flex items-center justify-center text-brand shrink-0"
+                        >
+                          <ArrowRight className="w-4 h-4" />
+                        </Link>
                       )}
-                      <span className="text-xs font-semibold text-ink-muted truncate">
-                        {aviso.unidadNombre ?? 'Todo el grupo'}
-                      </span>
                     </div>
-                    <h3 className="text-base font-extrabold text-ink leading-snug line-clamp-1">
-                      {aviso.titulo}
-                    </h3>
-                    <p className="text-sm text-ink-2 line-clamp-2 whitespace-pre-line">
-                      {aviso.mensaje}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-rule text-xs text-ink-muted">
-                    <span className="truncate">{formatearFechaHora(aviso.createdAt)}</span>
-                    <button
-                      type="button"
-                      disabled={marcandoAvisoId === aviso.id}
-                      onClick={() => void handleMarcarAvisoLeidoInicio(aviso.id)}
-                      className="text-xs font-bold text-brand hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-60"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>{marcandoAvisoId === aviso.id ? 'Marcando…' : 'Marcar leído'}</span>
-                    </button>
-                  </div>
+                  ))}
                 </div>
-              );
-            })}
+              </section>
+            )}
+
+            {hayPendientes && (
+              <div
+                className={`space-y-5 min-w-0 ${
+                  dosColumnas ? 'lg:border-l lg:border-rule lg:pl-6' : ''
+                }`}
+              >
+                {/* Campamentos pendientes de confirmar */}
+                {campamentosPendientes.length > 0 && (
+                  <section className="space-y-3">
+                    <div className="flex items-center justify-between gap-2 px-0.5 pb-2 border-b border-rule">
+                      <h2 className="text-[13px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
+                        <Tent className="w-4 h-4 text-brand" />
+                        <span>Campamentos por confirmar ({campamentosPendientes.length})</span>
+                      </h2>
+                      <Link
+                        to="/campamentos"
+                        className="text-sm font-bold text-brand hover:underline inline-flex items-center gap-1 shrink-0"
+                      >
+                        <span>Ver campamentos</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </Link>
+                    </div>
+
+                    <div className={dosColumnas ? 'space-y-3' : 'grid grid-cols-1 md:grid-cols-2 gap-3.5'}>
+                      {campamentosPendientes.slice(0, 2).map((item) => (
+                        <Link
+                          key={item.inscripcionId}
+                          to="/campamentos"
+                          className="s-card s-card-hover rounded-2xl p-4 ring-1 ring-brand/40 flex flex-col justify-between gap-2.5"
+                        >
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold s-badge-warn">
+                                Pendiente de confirmar
+                              </span>
+                              <span className="text-xs font-extrabold s-tabular text-ink">
+                                {item.montoEstimado.montoFinal > 0
+                                  ? formatearMoneda(item.montoEstimado.montoFinal)
+                                  : 'Gratuito'}
+                              </span>
+                            </div>
+                            <h3 className="text-base font-extrabold text-ink">{item.campamento.titulo}</h3>
+                            <div className="text-xs text-ink-muted flex flex-wrap items-center gap-x-3 gap-y-1">
+                              <span className="inline-flex items-center gap-1">
+                                <MapPin className="w-3.5 h-3.5 text-brand" />
+                                <span>{item.campamento.lugar}</span>
+                              </span>
+                              <span className="inline-flex items-center gap-1">
+                                <Calendar className="w-3.5 h-3.5 text-brand" />
+                                <span>
+                                  {formatearFechaLargaUTC(item.campamento.fechaInicio)} al{' '}
+                                  {formatearFechaLargaUTC(item.campamento.fechaFin)}
+                                </span>
+                              </span>
+                            </div>
+                          </div>
+                          <span className="text-xs font-extrabold text-brand inline-flex items-center gap-1">
+                            <span>Ver detalle y confirmar</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </span>
+                        </Link>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {/* Avisos sin leer (solo visible cuando hay pendientes) */}
+                {avisosNoLeidosItems.length > 0 && (
+                  <section className="space-y-3">
+                    <div className="flex items-center justify-between gap-2 px-0.5 pb-2 border-b border-rule">
+                      <h2 className="text-[13px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
+                        <Bell className="w-4 h-4 text-brand" />
+                        <span>Avisos sin leer ({totalAvisosNoLeidos})</span>
+                      </h2>
+                      <Link
+                        to="/avisos"
+                        className="text-sm font-bold text-brand hover:underline inline-flex items-center gap-1 shrink-0"
+                      >
+                        <span>Ver todos</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </Link>
+                    </div>
+
+                    <div className={dosColumnas ? 'space-y-3' : 'grid grid-cols-1 md:grid-cols-3 gap-3.5'}>
+                      {avisosNoLeidosItems.map((aviso) => {
+                        const prio = PRIORIDAD_AVISO_CONFIG[aviso.prioridad] ?? PRIORIDAD_AVISO_CONFIG.NORMAL;
+                        return (
+                          <div
+                            key={aviso.id}
+                            className={`s-card rounded-2xl p-4 flex flex-col justify-between gap-3 ring-1 ring-brand/35 ${prio.borderClass}`}
+                          >
+                            <div className="space-y-2 min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {aviso.prioridad !== 'NORMAL' && (
+                                  <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${prio.badgeClass}`}>
+                                    {prio.label}
+                                  </span>
+                                )}
+                                <span className="text-xs font-semibold text-ink-muted truncate">
+                                  {aviso.unidadNombre ?? 'Todo el grupo'}
+                                </span>
+                              </div>
+                              <h3 className="text-base font-extrabold text-ink leading-snug line-clamp-1">
+                                {aviso.titulo}
+                              </h3>
+                              <p className="text-sm text-ink-2 line-clamp-2 whitespace-pre-line">
+                                {aviso.mensaje}
+                              </p>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2 pt-2 border-t border-rule text-xs text-ink-muted">
+                              <span className="truncate">{formatearFechaHora(aviso.createdAt)}</span>
+                              <button
+                                type="button"
+                                disabled={marcandoAvisoId === aviso.id}
+                                onClick={() => void handleMarcarAvisoLeidoInicio(aviso.id)}
+                                className="text-xs font-bold text-brand hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-60"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>{marcandoAvisoId === aviso.id ? 'Marcando…' : 'Marcar leído'}</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+              </div>
+            )}
           </div>
-        </section>
-      )}
+        );
+      })()}
 
       {/* Checklist personal destacado para perfiles PROPIO y para quienes no ven el padrón */}
       {(caps.esPropio || !caps.canViewMiembros) && (
@@ -1163,13 +1198,14 @@ export const InicioPage: React.FC = () => {
           {fallosGestion.length > 0 && (
             <div role="alert" className="s-badge-warn rounded-2xl p-3.5 flex items-center justify-between gap-3 flex-wrap text-sm font-semibold">
               <span>No se pudo cargar: {fallosGestion.join(', ')}. Los números de abajo pueden estar incompletos.</span>
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 onClick={() => void refrescarInicio()}
-                className="s-btn-sec min-h-[40px] px-3.5 rounded-xl text-xs font-bold cursor-pointer"
               >
                 Reintentar
-              </button>
+              </Button>
             </div>
           )}
 

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Lock, Plus, StickyNote, Trash2 } from 'lucide-react';
 import { useConfirmar } from '../../hooks/useConfirmar';
 import type { NotaMiembroItem } from '../../types/miembro';
-import { Button } from '../ui';
+import { Button, EmptyState } from '../ui';
 
 const MAX_CARACTERES_NOTA = 2000;
 
@@ -118,11 +118,17 @@ export const BloqueNotasMiembro: React.FC<BloqueNotasMiembroProps> = ({
             No se pudieron cargar las notas de este miembro.
           </div>
         ) : notas.length === 0 ? (
-          <div className="p-5 text-center rounded-xl bg-surface border border-rule/60 text-ink-muted">
-            <p className="text-sm font-semibold">
-              Todavía no hay notas registradas para este miembro.
-            </p>
-          </div>
+          <EmptyState
+            compact
+            icon={<StickyNote className="w-5 h-5" />}
+            title="Sin notas internas todavía"
+            description={
+              puedeGestionarNotas
+                ? 'Usá el recuadro de arriba para dejar observaciones internas de seguimiento.'
+                : 'No hay observaciones registradas para este miembro.'
+            }
+            className="bg-surface"
+          />
         ) : (
           <div className="space-y-2.5">
             {notas.map((nota) => {

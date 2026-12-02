@@ -1,6 +1,6 @@
 import React from 'react';
 import { useConfirmar } from '../../hooks/useConfirmar';
-import { Check, HeartPulse, Save, Trash2, Utensils } from 'lucide-react';
+import { Check, HeartPulse, Save, Trash2, User, Users, Utensils } from 'lucide-react';
 import {
   OPCIONES_ALERGIA_ESTANDAR,
   OPCIONES_DIETA_ESTANDAR,
@@ -43,6 +43,8 @@ export interface PestanaDatosMiembroProps {
   formData: FormDatosMiembro;
   setFormData: React.Dispatch<React.SetStateAction<FormDatosMiembro>>;
   guardando: boolean;
+  hayCambios?: boolean;
+  onDescartarCambios?: () => void;
   desvinculandoMiembroId: number | null;
   puedeEditarIdentidad: boolean;
   puedeEditarContacto: boolean;
@@ -78,6 +80,8 @@ export const PestanaDatosMiembro: React.FC<PestanaDatosMiembroProps> = ({
   formData,
   setFormData,
   guardando,
+  hayCambios = false,
+  onDescartarCambios,
   desvinculandoMiembroId,
   puedeEditarIdentidad,
   puedeEditarContacto,
@@ -162,9 +166,19 @@ export const PestanaDatosMiembro: React.FC<PestanaDatosMiembroProps> = ({
   const pctDesc = familiar ? Number(familiar.porcentajeDescuentoHermanos ?? 0) : 0;
 
   return (
-    <div className="space-y-5">
+    <>
       {dialogoConfirmacion}
-      <form onSubmit={onGuardarDatos} className="space-y-4">
+      <div className="grid grid-cols-1 @3xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-6 items-start">
+        <form
+          onSubmit={onGuardarDatos}
+          className="rounded-2xl border border-rule bg-paper-2/40 p-4 sm:p-5 space-y-4 min-w-0"
+        >
+          <div className="flex items-center gap-2 pb-2.5 border-b border-rule">
+            <User className="w-4 h-4 text-brand shrink-0" />
+            <h3 className="text-xs uppercase font-extrabold tracking-wider text-ink-muted">
+              Datos personales y contacto
+            </h3>
+          </div>
       {/* Categoría en el Grupo (independiente del rol de permisos) */}
       <div className="p-3.5 rounded-2xl bg-paper-2 border border-rule flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div>
@@ -384,23 +398,6 @@ export const PestanaDatosMiembro: React.FC<PestanaDatosMiembroProps> = ({
         </div>
       )}
 
-      {/* Grupo Familiar y Descuento Hermanos (bloque compartido con la pestaña Cuotas) */}
-      <BloqueGrupoFamiliar
-        familiar={familiar}
-        pctDesc={pctDesc}
-        integrantesFamilia={integrantesFamilia}
-        habilitarVincularHermano={habilitarVincularHermano}
-        habilitarEditarDescuento={habilitarEditarDescuento}
-        onEditarFamilia={onAbrirEditarFamilia}
-        onVincularHermano={onAbrirVincularHermano}
-        puedeDesvincularIntegrante={puedeDesvincularIntegrante}
-        desvinculandoMiembroId={desvinculandoMiembroId}
-        onDesvincularRapido={onDesvincularRapido}
-      />
-
-      {/* Trayectoria en el Grupo */}
-      <TrayectoriaMiembro asignaciones={miembro?.asignaciones} />
-
       {/* Estado Activo / Baja y Botón Guardar */}
       {puedeEditarMiembro && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2.5 border-t border-rule">
@@ -444,50 +441,116 @@ export const PestanaDatosMiembro: React.FC<PestanaDatosMiembroProps> = ({
 
           <Button
             type="submit"
+            loading={guardando}
             disabled={guardando}
+            leftIcon={<Save className="w-4 h-4" />}
           >
-            <Save className="w-4 h-4" />
-            <span>{guardando ? 'Guardando...' : 'Guardar cambios'}</span>
+            {guardando ? 'Guardando...' : 'Guardar cambios'}
           </Button>
+        </div>
+      )}
+
+      {/* Barra fija visible apenas se modifica algún campo (evita scrollear al fondo) */}
+      {puedeEditarMiembro && hayCambios && (
+        <div
+          role="status"
+          className="sticky bottom-2 z-20 s-card rounded-2xl p-3 border-brand/50 shadow-lg flex flex-wrap items-center justify-between gap-2.5"
+        >
+          <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-ink">
+            <span className="w-2 h-2 rounded-full bg-brand shrink-0" aria-hidden="true" />
+            <span>Tenés cambios sin guardar</span>
+          </span>
+          <div className="flex items-center gap-2 ml-auto">
+            {onDescartarCambios && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={guardando}
+                onClick={onDescartarCambios}
+              >
+                Descartar
+              </Button>
+            )}
+            <Button
+              type="submit"
+              size="sm"
+              loading={guardando}
+              disabled={guardando}
+              leftIcon={<Save className="w-4 h-4" />}
+            >
+              Guardar
+            </Button>
+          </div>
         </div>
       )}
       </form>
 
-      {/* Notas internas (solo visibles para quienes tienen permiso de ver el padrón) */}
-      {puedeVerNotas && onAgregarNota && onEliminarNota && (
-        <BloqueNotasMiembro
-          notas={notas}
-          notasNoDisponibles={notasNoDisponibles}
-          puedeGestionarNotas={puedeGestionarNotas}
-          guardandoNota={guardandoNota}
-          eliminandoNotaId={eliminandoNotaId}
-          onAgregarNota={onAgregarNota}
-          onEliminarNota={onEliminarNota}
-        />
-      )}
-
-      {/* Eliminación definitiva (solo alcance global cuando el miembro ya está dado de baja) */}
-      {!miembro?.activo && puedeEliminarDefinitivo && onSolicitarEliminarDefinitivo && (
-        <div className="p-4 rounded-2xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-1">
-            <span className="block text-sm font-extrabold text-rose-700 dark:text-rose-300">
-              Eliminar miembro definitivamente
-            </span>
-            <p className="text-[13px] text-ink-2 leading-relaxed">
-              Borra permanentemente este registro del padrón. Solo es posible si no posee pagos, cargos activos ni fichas emitidas.
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={eliminandoDefinitivo || guardando}
-            onClick={onSolicitarEliminarDefinitivo}
-            className="min-h-[44px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-[13px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
-          >
-            <Trash2 className="w-4 h-4" />
-            <span>{eliminandoDefinitivo ? 'Eliminando...' : 'Eliminar definitivamente'}</span>
-          </button>
+      {/* Columna complementaria en PC: Familia, Trayectoria, Notas y Baja definitiva */}
+      <div className="space-y-4 min-w-0 pt-5 border-t border-rule @3xl:pt-0 @3xl:border-t-0 @3xl:border-l @3xl:pl-6">
+        <div className="flex items-center gap-2 pb-2.5 border-b border-rule">
+          <Users className="w-4 h-4 text-brand shrink-0" />
+          <h3 className="text-xs uppercase font-extrabold tracking-wider text-ink-muted">
+            Vínculos y seguimiento
+          </h3>
         </div>
-      )}
-    </div>
+
+        {/* Grupo Familiar y Descuento Hermanos (bloque compartido con la pestaña Cuotas) */}
+        <BloqueGrupoFamiliar
+          familiar={familiar}
+          pctDesc={pctDesc}
+          integrantesFamilia={integrantesFamilia}
+          habilitarVincularHermano={habilitarVincularHermano}
+          habilitarEditarDescuento={habilitarEditarDescuento}
+          onEditarFamilia={onAbrirEditarFamilia}
+          onVincularHermano={onAbrirVincularHermano}
+          puedeDesvincularIntegrante={puedeDesvincularIntegrante}
+          desvinculandoMiembroId={desvinculandoMiembroId}
+          onDesvincularRapido={onDesvincularRapido}
+        />
+
+        {/* Trayectoria en el Grupo */}
+        <TrayectoriaMiembro asignaciones={miembro?.asignaciones} />
+
+        {/* Notas internas (solo visibles para quienes tienen permiso de ver el padrón) */}
+        {puedeVerNotas && onAgregarNota && onEliminarNota && (
+          <BloqueNotasMiembro
+            notas={notas}
+            notasNoDisponibles={notasNoDisponibles}
+            puedeGestionarNotas={puedeGestionarNotas}
+            guardandoNota={guardandoNota}
+            eliminandoNotaId={eliminandoNotaId}
+            onAgregarNota={onAgregarNota}
+            onEliminarNota={onEliminarNota}
+          />
+        )}
+
+        {/* Eliminación definitiva (solo alcance global cuando el miembro ya está dado de baja) */}
+        {!miembro?.activo && puedeEliminarDefinitivo && onSolicitarEliminarDefinitivo && (
+          <div className="p-4 rounded-2xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <span className="block text-sm font-extrabold text-rose-700 dark:text-rose-300">
+                Eliminar miembro definitivamente
+              </span>
+              <p className="text-[13px] text-ink-2 leading-relaxed">
+                Borra permanentemente este registro del padrón. Solo es posible si no posee pagos, cargos activos ni fichas emitidas.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="danger"
+              disabled={eliminandoDefinitivo || guardando}
+              loading={eliminandoDefinitivo}
+              onClick={onSolicitarEliminarDefinitivo}
+              leftIcon={<Trash2 className="w-4 h-4" />}
+              className="shrink-0"
+            >
+              {eliminandoDefinitivo ? 'Eliminando...' : 'Eliminar definitivamente'}
+            </Button>
+          </div>
+        )}
+      </div>
+      </div>
+    </>
   );
 };

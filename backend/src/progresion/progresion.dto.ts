@@ -65,3 +65,25 @@ export const ActualizarProgresoMiembroSchema = z
   })
   .strict();
 export type ActualizarProgresoMiembroDto = z.infer<typeof ActualizarProgresoMiembroSchema>;
+
+export const ActualizarCartaMiembroSchema = z
+  .object({
+    elegida: z.boolean().optional(),
+    notas: z.string().max(4000, 'Las notas admiten hasta 4000 caracteres').nullable().optional(),
+  })
+  .strict()
+  .refine((v) => v.elegida !== undefined || v.notas !== undefined, {
+    message: 'Debe enviar elegida o notas para actualizar la carta',
+  });
+export type ActualizarCartaMiembroDto = z.infer<typeof ActualizarCartaMiembroSchema>;
+
+export const ActualizarDesafioCartaSchema = z
+  .object({
+    cumplido: z.boolean().optional(),
+    validado: z.boolean().optional(),
+  })
+  .strict()
+  .refine((v) => v.cumplido !== undefined || v.validado !== undefined, {
+    message: 'Debe enviar cumplido o validado para actualizar el desafío',
+  });
+export type ActualizarDesafioCartaDto = z.infer<typeof ActualizarDesafioCartaSchema>;

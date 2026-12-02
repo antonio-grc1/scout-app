@@ -8,6 +8,7 @@ const TABS_VALIDAS: readonly TabExpediente360[] = [
   'datos',
   'cuotas',
   'ficha',
+  'progresion',
   'pase',
   'seguridad',
 ];
@@ -64,7 +65,7 @@ export const MiembroDetallePage: React.FC = () => {
   }
 
   return (
-    <div className="s-anim-view max-w-4xl mx-auto space-y-4">
+    <div className="s-anim-view w-full mx-auto space-y-4">
       <div className="flex items-center justify-between gap-2">
         <Link
           to="/miembros"

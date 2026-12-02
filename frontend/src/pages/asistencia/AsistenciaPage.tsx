@@ -1,6 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Check, ClipboardCheck, Minus, Plus, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCheck,
+  ListChecks,
+  Minus,
+  Plus,
+  Table2,
+  Users,
+  X,
+} from 'lucide-react';
 import { useCapabilities } from '../../core/capabilities';
 import { hoyArgentinaIso } from '../../lib/cuotas';
 import { traducirErrorAmigable } from '../../lib/formatters';
@@ -13,7 +25,15 @@ import {
   obtenerUnidadesAsistencia,
   type PersonaGrilla,
 } from '../../services/asistencia.service';
-import { Badge, Button, Input, Select } from '../../components/ui';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  Input,
+  SegmentedTabs,
+  Select,
+  Skeleton,
+} from '../../components/ui';
 
 // ---------- Fechas (AAAA-MM-DD, sin depender de la zona horaria del dispositivo) ----------
 const DIA_MS = 86_400_000;
@@ -81,6 +101,10 @@ export const AsistenciaPage: React.FC = () => {
   const [extras, setExtras] = useState<string[]>([]);
   const [agregandoExtra, setAgregandoExtra] = useState(false);
   const [fechaExtra, setFechaExtra] = useState('');
+  const [vista, setVista] = useState<'lista' | 'planilla'>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 'lista' : 'planilla',
+  );
+  const [fechaLista, setFechaLista] = useState<string>('');
 
   useEffect(() => {
     setEditado({});
@@ -158,6 +182,21 @@ export const AsistenciaPage: React.FC = () => {
       return col;
     });
 
+  const marcarValor = (fecha: string, usuarioId: number, destino: boolean) =>
+    editarColumna(fecha, (col) => {
+      const actual = col[usuarioId] ?? null;
+      col[usuarioId] = actual === destino ? null : destino;
+      return col;
+    });
+
+  const fechaListaActiva = useMemo(() => {
+    if (fechaLista && columnas.includes(fechaLista)) return fechaLista;
+    const pasadasOHoy = columnas.filter((f) => f <= hoy);
+    return pasadasOHoy[pasadasOHoy.length - 1] ?? columnas[columnas.length - 1] ?? '';
+  }, [fechaLista, columnas, hoy]);
+
+  const idxFechaLista = fechaListaActiva ? columnas.indexOf(fechaListaActiva) : -1;
+
   const marcarTodos = (fecha: string, presente: boolean) =>
     editarColumna(fecha, (col) => {
       for (const p of personas) col[p.id] = presente;
@@ -200,6 +239,7 @@ export const AsistenciaPage: React.FC = () => {
   const agregarExtra = () => {
     if (!fechaExtra) return;
     if (!columnas.includes(fechaExtra)) setExtras((prev) => [...prev, fechaExtra]);
+    setFechaLista(fechaExtra);
     setFechaExtra('');
     setAgregandoExtra(false);
   };
@@ -218,7 +258,24 @@ export const AsistenciaPage: React.FC = () => {
 
   const unidades = unidadesQ.data ?? [];
   if (unidadesQ.isPending) {
-    return <div className="s-card rounded-2xl p-8 text-center text-sm text-ink-muted">Cargando…</div>;
+    return (
+      <div role="status" aria-label="Cargando asistencia…" className="space-y-4">
+        <div className="s-card rounded-2xl p-5 sm:p-6 space-y-4">
+          <Skeleton className="h-7 w-44" />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-full" />
+          </div>
+        </div>
+        <div className="s-card rounded-2xl p-5 space-y-2.5">
+          <Skeleton className="h-12 w-full" />
+          <Skeleton className="h-12 w-full" />
+          <Skeleton className="h-12 w-full" />
+          <Skeleton className="h-12 w-4/5" />
+        </div>
+      </div>
+    );
   }
   if (unidadesQ.isError) {
     return (
@@ -230,25 +287,42 @@ export const AsistenciaPage: React.FC = () => {
   }
   if (unidades.length === 0) {
     return (
-      <div className="s-card rounded-2xl p-8 text-center text-base text-ink-muted">
-        No tenés secciones de rama asignadas para tomar o consultar asistencia.
-      </div>
+      <EmptyState
+        icon={<ClipboardCheck className="w-6 h-6" />}
+        title="Sin secciones habilitadas para asistencia"
+        description="No tenés secciones de rama asignadas para tomar o consultar asistencia."
+        className="s-card bg-surface"
+      />
     );
   }
 
   return (
     <div className="space-y-4 sm:space-y-5 s-anim-view pb-24">
       <section className="s-card rounded-2xl p-4 sm:p-6 space-y-4">
-        <div className="space-y-1">
-          <h1 className="text-xl sm:text-2xl font-extrabold text-ink tracking-tight flex items-center gap-2">
-            <ClipboardCheck className="w-6 h-6 text-brand shrink-0" />
-            Asistencia
-          </h1>
-          <p className="text-sm text-ink-muted">
-            {editable
-              ? 'Tocá cada casillero para marcar presente, ausente o dejarlo vacío. Los días vacíos no cuentan en el porcentaje.'
-              : 'Asistencia de los sábados y días extra de la sección.'}
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <h1 className="text-xl sm:text-2xl font-extrabold text-ink tracking-tight flex items-center gap-2">
+              <ClipboardCheck className="w-6 h-6 text-brand shrink-0" />
+              Asistencia
+            </h1>
+            <p className="text-sm text-ink-muted">
+              {editable
+                ? vista === 'lista'
+                  ? 'Marcá presente o ausente por reunión en un toque. Volvé a tocar el botón activo para dejarlo sin marcar.'
+                  : 'Tocá cada casillero para marcar presente, ausente o dejarlo vacío. Los días vacíos no cuentan en el porcentaje.'
+                : 'Asistencia de los sábados y días extra de la sección.'}
+            </p>
+          </div>
+
+          <SegmentedTabs
+            items={[
+              { id: 'lista', label: 'Pase de lista', icon: <ListChecks className="w-4 h-4" /> },
+              { id: 'planilla', label: 'Planilla', icon: <Table2 className="w-4 h-4" /> },
+            ]}
+            activeId={vista}
+            onChange={setVista}
+            ariaLabel="Modo de vista de asistencia"
+          />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <Select
@@ -337,17 +411,181 @@ export const AsistenciaPage: React.FC = () => {
         )}
       </section>
 
-      <section className="s-card rounded-2xl p-2 sm:p-4">
+      <section className="s-card rounded-2xl p-3 sm:p-4">
         {grillaQ.isError ? (
           <p role="alert" className="s-badge-warn rounded-xl p-3 m-2 text-sm font-semibold">
             {traducirErrorAmigable(grillaQ.error, 'No se pudo cargar la planilla.')}
           </p>
         ) : grillaQ.isPending ? (
-          <p className="text-sm text-ink-muted py-8 text-center">Cargando la planilla…</p>
+          <div role="status" aria-label="Cargando planilla de asistencia…" className="space-y-2.5 p-2">
+            <Skeleton className="h-11 w-full" />
+            <Skeleton className="h-11 w-full" />
+            <Skeleton className="h-11 w-full" />
+            <Skeleton className="h-11 w-4/5" />
+          </div>
         ) : personas.length === 0 ? (
-          <p className="text-sm text-ink-muted py-8 text-center">Esta sección no tiene integrantes activos.</p>
+          <EmptyState
+            compact
+            icon={<Users className="w-5 h-5" />}
+            title="Sin integrantes activos"
+            description="Esta sección no tiene integrantes activos registrados en el período seleccionado."
+          />
+        ) : vista === 'lista' && fechaListaActiva ? (
+          (() => {
+            const futura = fechaListaActiva > hoy;
+            const habilitada = editable && !futura;
+            const presentesCount = personas.filter((p) => valor(fechaListaActiva, p.id) === true).length;
+            const ausentesCount = personas.filter((p) => valor(fechaListaActiva, p.id) === false).length;
+            const sinMarcarCount = personas.length - presentesCount - ausentesCount;
+
+            return (
+              <div className="space-y-4 s-anim-tab">
+                {/* Selector rápido de reunión + conteo en vivo */}
+                <div className="s-panel rounded-2xl p-3.5 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div className="flex items-center justify-between md:justify-start gap-2">
+                    <button
+                      type="button"
+                      disabled={idxFechaLista <= 0}
+                      onClick={() => setFechaLista(columnas[idxFechaLista - 1])}
+                      aria-label="Fecha anterior"
+                      className="s-btn-sec w-10 h-10 rounded-xl inline-flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-default shrink-0"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <div className="text-center md:text-left px-1 min-w-0">
+                      <div className="flex items-center justify-center md:justify-start gap-1.5 flex-wrap">
+                        <span className="text-sm sm:text-base font-extrabold text-ink capitalize">
+                          {etiquetaLarga(fechaListaActiva)}
+                        </span>
+                        {fechaListaActiva === hoy && (
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold s-badge-brand">
+                            Hoy
+                          </span>
+                        )}
+                        {!esSabado(fechaListaActiva) && (
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold s-badge-info">
+                            Día extra
+                          </span>
+                        )}
+                        {futura && (
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-paper-3 text-ink-muted">
+                            Fecha futura
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-xs text-ink-muted s-tabular">
+                        Reunión {idxFechaLista + 1} de {columnas.length}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={idxFechaLista < 0 || idxFechaLista >= columnas.length - 1}
+                      onClick={() => setFechaLista(columnas[idxFechaLista + 1])}
+                      aria-label="Fecha siguiente"
+                      className="s-btn-sec w-10 h-10 rounded-xl inline-flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-default shrink-0"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between md:justify-end gap-2">
+                    <div className="flex items-center gap-1.5 flex-wrap text-xs font-bold s-tabular">
+                      <span className="px-2.5 py-1 rounded-full s-badge-ok">
+                        Presentes: {presentesCount}
+                      </span>
+                      <span className="px-2.5 py-1 rounded-full s-badge-err">
+                        Ausentes: {ausentesCount}
+                      </span>
+                      <span className="px-2.5 py-1 rounded-full bg-surface border border-rule text-ink-muted">
+                        Sin marcar: {sinMarcarCount}
+                      </span>
+                    </div>
+
+                    {habilitada && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => marcarTodos(fechaListaActiva, true)}
+                        leftIcon={<Check className="w-4 h-4 text-brand" />}
+                      >
+                        Todos presentes
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Lista vertical ergonómica para toma de lista con una mano */}
+                <div className="space-y-4">
+                  {grupos.map((g) => (
+                    <div key={g.titulo} className="space-y-2">
+                      <div className="px-1 text-xs font-extrabold uppercase tracking-wider text-ink-muted">
+                        {g.titulo} ({g.lista.length})
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                        {g.lista.map((p) => {
+                          const v = valor(fechaListaActiva, p.id);
+                          return (
+                            <div
+                              key={p.id}
+                              className="p-3 rounded-xl bg-surface border border-rule flex items-center justify-between gap-2.5"
+                            >
+                              <div className="min-w-0">
+                                <span className={`text-sm font-bold block truncate ${p.actual ? 'text-ink' : 'text-ink-muted'}`}>
+                                  {p.apellido}, {p.nombre}
+                                </span>
+                                {!p.actual && (
+                                  <span className="block text-[11px] text-ink-muted">
+                                    Ya no está en la sección
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={!habilitada}
+                                  aria-pressed={v === true}
+                                  aria-label={`Marcar presente a ${p.nombre} ${p.apellido}`}
+                                  onClick={() => marcarValor(fechaListaActiva, p.id, true)}
+                                  className={`min-h-[44px] min-w-[44px] px-2.5 min-[420px]:px-3 rounded-xl text-xs font-extrabold border inline-flex items-center justify-center gap-1.5 transition-colors ${
+                                    v === true
+                                      ? 's-badge-ok border-transparent'
+                                      : 'bg-paper-2 text-ink-2 border-rule hover:bg-paper-3'
+                                  } ${habilitada ? 'cursor-pointer' : 'cursor-default opacity-60'}`}
+                                >
+                                  <Check className="w-4 h-4 shrink-0" />
+                                  <span className="hidden min-[420px]:inline">Presente</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  disabled={!habilitada}
+                                  aria-pressed={v === false}
+                                  aria-label={`Marcar ausente a ${p.nombre} ${p.apellido}`}
+                                  onClick={() => marcarValor(fechaListaActiva, p.id, false)}
+                                  className={`min-h-[44px] min-w-[44px] px-2.5 min-[420px]:px-3 rounded-xl text-xs font-extrabold border inline-flex items-center justify-center gap-1.5 transition-colors ${
+                                    v === false
+                                      ? 's-badge-err border-transparent'
+                                      : 'bg-paper-2 text-ink-2 border-rule hover:bg-paper-3'
+                                  } ${habilitada ? 'cursor-pointer' : 'cursor-default opacity-60'}`}
+                                >
+                                  <X className="w-4 h-4 shrink-0" />
+                                  <span className="hidden min-[420px]:inline">Ausente</span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()
         ) : (
-          <div ref={tablaRef} className="overflow-x-auto">
+          <div ref={tablaRef} className="overflow-x-auto s-anim-tab">
             <table className="border-separate border-spacing-0 text-sm">
               <thead>
                 <tr>

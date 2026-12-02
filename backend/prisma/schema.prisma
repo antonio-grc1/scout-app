@@ -170,10 +170,11 @@ model Usuario {
   comprobantesEnviados               ComprobanteTransferencia[] @relation("ComprobantesEnviados")
   comprobantesRevisados              ComprobanteTransferencia[] @relation("ComprobantesRevisados")
   recursosBibliotecaCreados          RecursoBiblioteca[]        @relation("RecursosBibliotecaCreados")
-  credencialesWebAuthn               CredencialWebAuthn[]
-  webAuthnChallenges                 WebAuthnChallenge[]
   progresosRecibidos                 ProgresoMiembro[]          @relation("ProgresosDelMiembro")
   progresosValidados                 ProgresoMiembro[]          @relation("ProgresosValidados")
+  cartasExploracion                  CartaExploracionMiembro[]  @relation("CartasExploracionMiembro")
+  desafiosCartaMiembro               ProgresoDesafioCarta[]     @relation("DesafiosCartaMiembro")
+  desafiosCartaValidados             ProgresoDesafioCarta[]     @relation("DesafiosCartaValidados")
 
   @@index([grupoFamiliarId])
   @@map("usuarios")
@@ -1126,47 +1127,6 @@ model RecursoBiblioteca {
 }
 
 // -------------------------------------------------------------
-// ACCESO BIOMÉTRICO (PASSKEYS / WEBAUTHN)
-// -------------------------------------------------------------
-
-enum TipoWebAuthnChallenge {
-  REGISTRO
-  LOGIN
-}
-
-model CredencialWebAuthn {
-  id                Int       @id @default(autoincrement())
-  usuarioId         Int       @map("usuario_id")
-  credentialId      String    @unique @map("credential_id") @db.VarChar(512)
-  publicKey         Bytes     @map("public_key")
-  counter           BigInt    @default(0)
-  transportsJson    Json      @default("[]") @map("transports_json")
-  nombreDispositivo String    @default("Dispositivo") @map("nombre_dispositivo") @db.VarChar(120)
-  createdAt         DateTime  @default(now()) @map("created_at")
-  ultimoUsoAt       DateTime? @map("ultimo_uso_at")
-
-  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
-
-  @@index([usuarioId])
-  @@map("credenciales_webauthn")
-}
-
-model WebAuthnChallenge {
-  id        String                @id @default(uuid()) @db.Uuid
-  challenge String                @unique @db.VarChar(255)
-  usuarioId Int?                  @map("usuario_id")
-  tipo      TipoWebAuthnChallenge
-  expiraEn  DateTime              @map("expira_en")
-  createdAt DateTime              @default(now()) @map("created_at")
-
-  usuario Usuario? @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
-
-  @@index([expiraEn])
-  @@index([usuarioId, tipo])
-  @@map("webauthn_challenges")
-}
-
-// -------------------------------------------------------------
 // PROGRESIÓN PERSONAL LIVIANA (ETAPAS, HITOS E INSIGNIAS POR RAMA)
 // -------------------------------------------------------------
 
@@ -1230,4 +1190,44 @@ model ProgresoMiembro {
   @@index([usuarioId, estado])
   @@index([hitoId])
   @@map("progreso_miembro")
+}
+
+// -------------------------------------------------------------
+// CARTAS DE EXPLORACIÓN (RAMA SCOUT — CATÁLOGO EN CÓDIGO)
+// -------------------------------------------------------------
+
+model CartaExploracionMiembro {
+  id          Int      @id @default(autoincrement())
+  usuarioId   Int      @map("usuario_id")
+  cartaNumero Int      @map("carta_numero")
+  elegida     Boolean  @default(false)
+  notas       String?  @db.Text
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  usuario Usuario @relation("CartasExploracionMiembro", fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@unique([usuarioId, cartaNumero])
+  @@index([usuarioId, elegida])
+  @@map("cartas_exploracion_miembro")
+}
+
+model ProgresoDesafioCarta {
+  id                 Int       @id @default(autoincrement())
+  usuarioId          Int       @map("usuario_id")
+  cartaNumero        Int       @map("carta_numero")
+  desafioCodigo      String    @map("desafio_codigo") @db.VarChar(24)
+  cumplidoPorMiembro Boolean   @default(false) @map("cumplido_por_miembro")
+  fechaCumplido      DateTime? @map("fecha_cumplido") @db.Date
+  validadoPorId      Int?      @map("validado_por_id")
+  fechaValidacion    DateTime? @map("fecha_validacion") @db.Date
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  usuario     Usuario  @relation("DesafiosCartaMiembro", fields: [usuarioId], references: [id], onDelete: Cascade)
+  validadoPor Usuario? @relation("DesafiosCartaValidados", fields: [validadoPorId], references: [id], onDelete: SetNull)
+
+  @@unique([usuarioId, desafioCodigo])
+  @@index([usuarioId, cartaNumero])
+  @@map("progreso_desafios_carta")
 }

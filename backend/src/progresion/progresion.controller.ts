@@ -20,12 +20,16 @@ import {
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import {
+  ActualizarCartaMiembroSchema,
+  ActualizarDesafioCartaSchema,
   ActualizarProgresoMiembroSchema,
   CrearEtapaProgresionSchema,
   CrearHitoProgresionSchema,
   EditarEtapaProgresionSchema,
   EditarHitoProgresionSchema,
   ListarCatalogoProgresionQuerySchema,
+  type ActualizarCartaMiembroDto,
+  type ActualizarDesafioCartaDto,
   type ActualizarProgresoMiembroDto,
   type CrearEtapaProgresionDto,
   type CrearHitoProgresionDto,
@@ -129,5 +133,56 @@ export class ProgresionController {
     dto: ActualizarProgresoMiembroDto,
   ) {
     return this.progresion.actualizarProgresoMiembro(u, a, usuarioId, hitoId, dto);
+  }
+
+  // ---------------- Cartas de Exploración (Rama Scout) ----------------
+
+  @RequirePermission('progresion.ver')
+  @PermitirAutogestionPropia()
+  @Get('miembros/:usuarioId/cartas')
+  obtenerCartasMiembro(
+    @CurrentUser() u: AuthUser,
+    @Alcance() a: AlcanceAcceso,
+    @Param('usuarioId', ParseIntPipe) usuarioId: number,
+  ) {
+    return this.progresion.obtenerCartasMiembro(u, a, usuarioId);
+  }
+
+  @RequirePermission('progresion.ver')
+  @PermitirAutogestionPropia()
+  @Auditar({ entidad: 'CartaExploracionMiembro', accion: 'EDITAR' })
+  @Put('miembros/:usuarioId/cartas/:cartaNumero')
+  actualizarCartaMiembro(
+    @CurrentUser() u: AuthUser,
+    @Alcance() a: AlcanceAcceso,
+    @Param('usuarioId', ParseIntPipe) usuarioId: number,
+    @Param('cartaNumero', ParseIntPipe) cartaNumero: number,
+    @Body(new ZodValidationPipe(ActualizarCartaMiembroSchema))
+    dto: ActualizarCartaMiembroDto,
+  ) {
+    return this.progresion.actualizarCartaMiembro(u, a, usuarioId, cartaNumero, dto);
+  }
+
+  @RequirePermission('progresion.ver')
+  @PermitirAutogestionPropia()
+  @Auditar({ entidad: 'ProgresoDesafioCarta', accion: 'EDITAR' })
+  @Put('miembros/:usuarioId/cartas/:cartaNumero/desafios/:desafioCodigo')
+  actualizarDesafioCarta(
+    @CurrentUser() u: AuthUser,
+    @Alcance() a: AlcanceAcceso,
+    @Param('usuarioId', ParseIntPipe) usuarioId: number,
+    @Param('cartaNumero', ParseIntPipe) cartaNumero: number,
+    @Param('desafioCodigo') desafioCodigo: string,
+    @Body(new ZodValidationPipe(ActualizarDesafioCartaSchema))
+    dto: ActualizarDesafioCartaDto,
+  ) {
+    return this.progresion.actualizarDesafioCarta(
+      u,
+      a,
+      usuarioId,
+      cartaNumero,
+      desafioCodigo,
+      dto,
+    );
   }
 }

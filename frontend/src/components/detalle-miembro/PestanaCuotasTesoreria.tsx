@@ -24,7 +24,7 @@ import {
 } from '../../lib/formatters';
 import { puedeDesvincularIntegrantePorAlcance } from '../../lib/permisos';
 import { BloqueGrupoFamiliar } from './BloqueGrupoFamiliar';
-import { Button } from '../ui';
+import { Button, EmptyState } from '../ui';
 
 export interface CargoEditando {
   id: number;
@@ -209,14 +209,14 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
 
         <div className="flex flex-wrap items-center gap-2">
           {habilitarCargoIndividual && (
-            <button
+            <Button
               type="button"
+              variant="secondary"
               onClick={onAbrirModalGenerarDeuda}
-              className="min-h-[44px] px-4 rounded-xl border border-rule bg-surface text-ink-2 font-bold text-[13px] flex items-center gap-1.5 cursor-pointer"
+              leftIcon={<PlusCircle className="w-4 h-4 text-blue-600 dark:text-blue-400" />}
             >
-              <PlusCircle className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-              <span>+ Cargo</span>
-            </button>
+              + Cargo
+            </Button>
           )}
 
           {puedeCobrarCuotas && (
@@ -335,11 +335,26 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
         onDesvincularRapido={onDesvincularRapido}
       />
 
-      {/* Lista de Cuotas / Cargos en Tarjetas Mobile-First */}
-      <div className="space-y-2.5">
-        <span className="text-[13px] font-semibold text-ink-muted block">
-          Cuotas y conceptos activos ({estadoCuenta?.cargos?.length || 0})
-        </span>
+      {/* Cuotas activas/anuladas + Historial de pagos (en 2 columnas separadas en escritorio ancho) */}
+      <div
+        className={
+          estadoCuenta?.pagos?.length > 0
+            ? 'grid grid-cols-1 @3xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] gap-6 items-start'
+            : 'space-y-4'
+        }
+      >
+        <div className="space-y-4 min-w-0">
+          {/* Lista de Cuotas / Cargos en Tarjetas Mobile-First */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-rule">
+              <span className="text-xs uppercase font-extrabold tracking-wider text-ink-muted flex items-center gap-1.5">
+                <CreditCard className="w-3.5 h-3.5 text-brand shrink-0" />
+                <span>Cuotas y conceptos activos</span>
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-paper-2 border border-rule text-xs font-extrabold text-ink-2 s-tabular">
+                {estadoCuenta?.cargos?.length || 0}
+              </span>
+            </div>
 
         {estadoCuenta?.cargos?.length > 0 ? (
           <div className="space-y-2.5">
@@ -539,9 +554,25 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
             })}
           </div>
         ) : (
-          <div className="p-6 text-center text-sm bg-paper-2 rounded-2xl border border-rule text-ink-muted">
-            Sin cuotas activas asignadas.
-          </div>
+          <EmptyState
+            compact
+            icon={<CreditCard className="w-5 h-5" />}
+            title="Sin cuotas activas asignadas"
+            description="No hay cargos vigentes para este miembro en el ciclo actual."
+            action={
+              habilitarCargoIndividual ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={onAbrirModalGenerarDeuda}
+                  leftIcon={<PlusCircle className="w-4 h-4 text-brand" />}
+                >
+                  Generar cargo individual
+                </Button>
+              ) : undefined
+            }
+          />
         )}
       </div>
 
@@ -612,15 +643,21 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
             </div>
           )}
         </div>
-      )}
+        )}
+        </div>
 
-      {/* Historial de Pagos (con Edición y Reversión) */}
-      {estadoCuenta?.pagos?.length > 0 && (
-        <div className="space-y-2.5 pt-2.5 border-t border-rule">
-          <span className="text-[13px] font-semibold text-ink-muted flex items-center gap-1.5">
-            <Receipt className="w-4 h-4" />
-            <span>Pagos registrados ({estadoCuenta.pagos.length})</span>
-          </span>
+        {/* Historial de Pagos (con Edición y Reversión) */}
+        {estadoCuenta?.pagos?.length > 0 && (
+          <div className="space-y-3 pt-4 border-t border-rule @3xl:pt-0 @3xl:border-t-0 @3xl:border-l @3xl:pl-6 min-w-0">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-rule">
+              <span className="text-xs uppercase font-extrabold tracking-wider text-ink-muted flex items-center gap-1.5">
+                <Receipt className="w-3.5 h-3.5 text-brand shrink-0" />
+                <span>Pagos registrados</span>
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-paper-2 border border-rule text-xs font-extrabold text-ink-2 s-tabular">
+                {estadoCuenta.pagos.length}
+              </span>
+            </div>
 
           <div className="space-y-2">
             {estadoCuenta.pagos.map((p: any) => {
@@ -706,7 +743,7 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
                   {editandoEstePago && pagoEditando && (
                     <form
                       onSubmit={onGuardarEdicionPago}
-                      className="pt-2.5 border-t border-rule grid grid-cols-1 sm:grid-cols-3 gap-2.5 animate-in fade-in"
+                      className="pt-2.5 border-t border-rule grid grid-cols-1 sm:grid-cols-3 @3xl:grid-cols-2 gap-2.5 animate-in fade-in"
                     >
                       <select
                         value={pagoEditando.metodoPago}
@@ -734,7 +771,7 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
                         placeholder="N° comprobante"
                         className="min-h-[40px] px-3 py-1.5 rounded-xl border border-rule bg-surface text-[13px]"
                       />
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 @3xl:col-span-2">
                         <input
                           type="text"
                           value={pagoEditando.observaciones}
@@ -762,7 +799,8 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
             })}
           </div>
         </div>
-      )}
+        )}
+      </div>
     </div>
   );
 };

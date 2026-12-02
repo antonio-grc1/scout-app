@@ -91,6 +91,31 @@ export interface RamaCatalogoProgresion {
   etapasProgresion: EtapaCatalogoProgresion[];
 }
 
+export interface CartaMiembroEstado {
+  cartaNumero: number;
+  elegida: boolean;
+  notas: string | null;
+  updatedAt: string;
+}
+
+export interface DesafioCartaEstado {
+  cartaNumero: number;
+  desafioCodigo: string;
+  cumplidoPorMiembro: boolean;
+  fechaCumplido: string | null;
+  validadoPor: { id: number; nombre: string; apellido: string } | null;
+  fechaValidacion: string | null;
+}
+
+export interface RespuestaCartasMiembro {
+  usuarioId: number;
+  esPropio: boolean;
+  puedeEditar: boolean;
+  puedeValidar: boolean;
+  cartas: CartaMiembroEstado[];
+  desafios: DesafioCartaEstado[];
+}
+
 export async function obtenerProgresoMiembro(
   usuarioId: number,
 ): Promise<RespuestaProgresoMiembro> {
@@ -183,11 +208,47 @@ export async function eliminarHitoProgresion(id: number) {
   return data;
 }
 
+export async function obtenerCartasMiembro(
+  usuarioId: number,
+): Promise<RespuestaCartasMiembro> {
+  const { data } = await api.get<RespuestaCartasMiembro>(
+    `/progresion/miembros/${usuarioId}/cartas`,
+  );
+  return data;
+}
+
+export async function actualizarCartaMiembro(
+  usuarioId: number,
+  cartaNumero: number,
+  payload: { elegida?: boolean; notas?: string | null },
+): Promise<CartaMiembroEstado> {
+  const { data } = await api.put<CartaMiembroEstado>(
+    `/progresion/miembros/${usuarioId}/cartas/${cartaNumero}`,
+    payload,
+  );
+  return data;
+}
+
+export async function actualizarDesafioCarta(
+  usuarioId: number,
+  cartaNumero: number,
+  desafioCodigo: string,
+  payload: { cumplido?: boolean; validado?: boolean },
+): Promise<DesafioCartaEstado> {
+  const { data } = await api.put<DesafioCartaEstado>(
+    `/progresion/miembros/${usuarioId}/cartas/${cartaNumero}/desafios/${encodeURIComponent(desafioCodigo)}`,
+    payload,
+  );
+  return data;
+}
+
 export function invalidarProgresionQueries(queryClient: QueryClient, usuarioId?: number) {
   void queryClient.invalidateQueries({ queryKey: ['progresion-catalogo'] });
   if (usuarioId) {
     void queryClient.invalidateQueries({ queryKey: ['progresion-miembro', usuarioId] });
+    void queryClient.invalidateQueries({ queryKey: ['progresion-cartas', usuarioId] });
   } else {
     void queryClient.invalidateQueries({ queryKey: ['progresion-miembro'] });
+    void queryClient.invalidateQueries({ queryKey: ['progresion-cartas'] });
   }
 }

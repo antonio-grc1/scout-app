@@ -69,7 +69,7 @@ import { MiembroCard } from '../../components/MiembroCard';
 import { ModalAltaMiembro } from '../../components/ModalAltaMiembro';
 import { ModalImportarMiembros } from '../../components/ModalImportarMiembros';
 import { PanelSolicitudesPase } from '../../components/PanelSolicitudesPase';
-import { BotonExportar, Drawer } from '../../components/ui';
+import { BotonExportar, Button, Drawer } from '../../components/ui';
 import { exportarACSV, exportarAExcel, type ColumnaExportacion } from '../../utils/exportadorPlanillas';
 import { DrawerMiembro360 } from './DrawerMiembro360';
 import type { TabExpediente360 } from './ExpedienteMiembro360';
@@ -2417,7 +2417,7 @@ export const MiembrosPage: React.FC = () => {
               <>
                 <p className="text-base font-bold text-ink">Todavía no hay miembros en el padrón</p>
                 {caps.canCreateMiembros && !esHistorico && (
-                  <button
+                  <Button
                     type="button"
                     onClick={() => {
                       if (!isOnline) {
@@ -2426,11 +2426,10 @@ export const MiembrosPage: React.FC = () => {
                       }
                       setModalAltaAbierto(true);
                     }}
-                    className="s-btn-brand min-h-[44px] px-5 py-2.5 rounded-xl text-sm inline-flex items-center gap-2"
+                    leftIcon={<UserPlus className="w-4 h-4" />}
                   >
-                    <UserPlus className="w-4 h-4" />
-                    <span>Nuevo miembro</span>
-                  </button>
+                    Nuevo miembro
+                  </Button>
                 )}
               </>
             );
@@ -2440,8 +2439,9 @@ export const MiembrosPage: React.FC = () => {
             seccionesFiltro.length > 0 ||
             rolesFiltro.length > 0 ||
             camadasFiltro.length > 0) && (
-            <button
+            <Button
               type="button"
+              variant="secondary"
               onClick={() => {
                 setBusqueda('');
                 seleccionarChip('TODOS');
@@ -2450,14 +2450,39 @@ export const MiembrosPage: React.FC = () => {
                 setRolesFiltro([]);
                 setCamadasFiltro([]);
               }}
-              className="s-btn-sec min-h-[44px] px-5 py-2.5 rounded-xl text-sm"
             >
               Mostrar todos
-            </button>
+            </Button>
           )}
         </div>
       ) : (
         <>
+          {(busqueda || chipActivo !== 'TODOS' || totalFiltrosAvanzados > 0) && (
+            <div className="flex items-center justify-between gap-2 px-1 text-xs font-semibold text-ink-muted">
+              <span className="s-tabular">
+                Mostrando <strong className="text-ink">{miembrosFiltrados.length}</strong> de{' '}
+                <strong className="text-ink">
+                  {chipActivo === 'BAJAS' ? conteos.bajas : conteos.todos}
+                </strong>{' '}
+                miembros
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setBusqueda('');
+                  seleccionarChip('TODOS');
+                  setSubFiltroMedico('TODAS');
+                  setSeccionesFiltro([]);
+                  setRolesFiltro([]);
+                  setCamadasFiltro([]);
+                }}
+                className="text-xs font-bold text-brand hover:underline cursor-pointer"
+              >
+                Ver todos
+              </button>
+            </div>
+          )}
+
           {/* Vista Móvil (< md): Tarjetas que abren página dedicada /miembros/:id */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 lg:hidden">
             {miembrosFiltrados.map((m) => (
@@ -2475,13 +2500,13 @@ export const MiembrosPage: React.FC = () => {
           </div>
 
           {/* Vista Escritorio (md+): Tabla limpia que abre DrawerMiembro360 */}
-          <div className="hidden lg:block s-card rounded-2xl overflow-hidden">
+          <div className="hidden lg:block s-card rounded-2xl overflow-x-clip">
             <table className="w-full text-left text-sm text-ink-2">
-              <thead className="bg-paper-2 border-b border-rule text-ink font-semibold text-xs uppercase tracking-wide">
+              <thead className="bg-paper-2 border-b border-rule text-ink font-semibold text-xs uppercase tracking-wide sticky top-[64px] z-20">
                 <tr>
                   <th
                     aria-sort={campoOrden === 'miembro' ? (direccionOrden === 'asc' ? 'ascending' : 'descending') : 'none'}
-                    className="py-0 px-0 hover:bg-surface transition select-none"
+                    className="py-0 px-0 hover:bg-surface transition select-none rounded-tl-2xl"
                   >
                     <button
                       type="button"
@@ -2531,7 +2556,7 @@ export const MiembrosPage: React.FC = () => {
                       {renderIconoOrden('ficha')}
                     </button>
                   </th>
-                  <th className="py-4 px-4 text-right">Acciones rápidas</th>
+                  <th className="py-4 px-4 text-right rounded-tr-2xl">Acciones rápidas</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-rule">
@@ -2546,11 +2571,13 @@ export const MiembrosPage: React.FC = () => {
                   const cfgFicha = ESTADO_FICHA_CONFIG[estadoKey] || ESTADO_FICHA_CONFIG.SIN_FICHA;
                   const esPendienteFirma = entrega?.estado === 'PENDIENTE_FIRMA_FISICA';
                   const deudaMiembro = calcularDeudaMiembro(m);
+                  const estaSeleccionado = miembroDrawerId === m.id;
 
                   return (
                     <tr
                       key={m.id}
                       tabIndex={0}
+                      aria-current={estaSeleccionado ? 'true' : undefined}
                       onClick={() => abrirMiembro(m.id, 'datos')}
                       onKeyDown={(e) => {
                         // Teclado: Enter/Espacio abre el expediente (solo si el foco está en la fila)
@@ -2561,7 +2588,7 @@ export const MiembrosPage: React.FC = () => {
                       }}
                       className={`hover:bg-paper-2 transition border-l-4 cursor-pointer ${
                         !m.activo ? 'border-l-rule opacity-60' : cfg.borderClases
-                      }`}
+                      } ${estaSeleccionado ? 'bg-brand-soft/35 ring-1 ring-inset ring-brand/40' : ''}`}
                     >
                       <td className="py-4 px-4">
                         <div className="flex items-center gap-3">
@@ -2736,19 +2763,39 @@ export const MiembrosPage: React.FC = () => {
         </>
       )}
 
-      {/* Drawer  en escritorio */}
-      <DrawerMiembro360
-        usuarioId={miembroDrawerId}
-        tabInicial={tabInicialDrawer}
-        onCerrar={() => setMiembroDrawerId(null)}
-        // El expediente ya confirma cada acción con su propio aviso: acá solo se refresca la lista.
-        onActualizado={() => void cargarDatos(true)}
-        onEliminado={(msg) => {
-          void cargarDatos(true);
-          mostrarToast(msg, 'exito');
-        }}
-        onClaveReseteada={(msg) => mostrarToast(msg, 'exito')}
-      />
+      {/* Drawer en escritorio (con navegación Anterior/Siguiente sobre la lista filtrada) */}
+      {(() => {
+        const idxActual =
+          miembroDrawerId !== null
+            ? miembrosFiltrados.findIndex((m) => m.id === miembroDrawerId)
+            : -1;
+        return (
+          <DrawerMiembro360
+            usuarioId={miembroDrawerId}
+            tabInicial={tabInicialDrawer}
+            posicionActual={idxActual >= 0 ? idxActual + 1 : undefined}
+            totalLista={idxActual >= 0 ? miembrosFiltrados.length : undefined}
+            onAnterior={
+              idxActual > 0
+                ? () => setMiembroDrawerId(miembrosFiltrados[idxActual - 1].id)
+                : undefined
+            }
+            onSiguiente={
+              idxActual >= 0 && idxActual < miembrosFiltrados.length - 1
+                ? () => setMiembroDrawerId(miembrosFiltrados[idxActual + 1].id)
+                : undefined
+            }
+            onCerrar={() => setMiembroDrawerId(null)}
+            // El expediente ya confirma cada acción con su propio aviso: acá solo se refresca la lista.
+            onActualizado={() => void cargarDatos(true)}
+            onEliminado={(msg) => {
+              void cargarDatos(true);
+              mostrarToast(msg, 'exito');
+            }}
+            onClaveReseteada={(msg) => mostrarToast(msg, 'exito')}
+          />
+        );
+      })()}
 
       {/* Alta de Miembro */}
       <Drawer

@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { EstadoProgresoMiembro, TipoUnidad } from '@prisma/client';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthUser } from '../common/types/auth.types.js';
@@ -44,6 +44,18 @@ describe('ProgresionService', () => {
     hitoProgresion: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
     usuario: { findUnique: vi.fn() },
     progresoMiembro: { findMany: vi.fn(), upsert: vi.fn(), deleteMany: vi.fn() },
+    cartaExploracionMiembro: {
+      findMany: vi.fn(),
+      findUnique: vi.fn(),
+      upsert: vi.fn(),
+      deleteMany: vi.fn(),
+    },
+    progresoDesafioCarta: {
+      findMany: vi.fn(),
+      findUnique: vi.fn(),
+      upsert: vi.fn(),
+      deleteMany: vi.fn(),
+    },
   });
 
   it('conserva el historial de progresión de una rama anterior tras un pase y calcula porcentajes', async () => {
@@ -242,6 +254,196 @@ describe('ProgresionService', () => {
         { tipo: 'UNIDAD', unidadIds: [2], usuarioIdPropio: 20 },
         { ramaId: 1, nombre: 'Etapa ajena', orden: 1 },
       ),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  // ---------------- Cartas de Exploración (Rama Scout) ----------------
+
+  it('protagonista puede elegir carta, guardar notas y autoevaluar sus propios desafíos, pero no validarlos ni tocar otro miembro', async () => {
+    const prisma = crearPrisma();
+    const service = new ProgresionService(prisma as any);
+
+    prisma.usuario.findUnique.mockResolvedValue({
+      id: 50,
+      asignaciones: [{ unidadId: 2 }],
+    });
+    prisma.cartaExploracionMiembro.findUnique.mockResolvedValueOnce(null);
+    prisma.cartaExploracionMiembro.upsert.mockResolvedValueOnce({
+      cartaNumero: 1,
+      elegida: true,
+      notas: 'Armé el lavabo en campamento',
+      updatedAt: new Date('2026-12-01T15:00:00.000Z'),
+    });
+
+    const carta = await service.actualizarCartaMiembro(
+      protagonista,
+      { tipo: 'PROPIO', usuarioId: 50 },
+      50,
+      1,
+      { elegida: true, notas: 'Armé el lavabo en campamento' },
+    );
+    expect(carta.elegida).toBe(true);
+    expect(carta.notas).toBe('Armé el lavabo en campamento');
+
+    // Autoevaluación propia permitida
+    prisma.progresoDesafioCarta.findUnique.mockResolvedValueOnce(null);
+    prisma.progresoDesafioCarta.upsert.mockResolvedValueOnce({
+      cartaNumero: 1,
+      desafioCodigo: '01-r1',
+      cumplidoPorMiembro: true,
+      fechaCumplido: new Date('2026-12-01T00:00:00.000Z'),
+      validadoPor: null,
+      fechaValidacion: null,
+    });
+
+    const desafio = await service.actualizarDesafioCarta(
+      protagonista,
+      { tipo: 'PROPIO', usuarioId: 50 },
+      50,
+      1,
+      '01-r1',
+      { cumplido: true },
+    );
+    expect(desafio.cumplidoPorMiembro).toBe(true);
+    expect(desafio.validadoPor).toBeNull();
+
+    // Protagonista no puede autovalidarse como educador
+    await expect(
+      service.actualizarDesafioCarta(
+        protagonista,
+        { tipo: 'PROPIO', usuarioId: 50 },
+        50,
+        1,
+        '01-r1',
+        { validado: true },
+      ),
+    ).rejects.toThrow(ForbiddenException);
+
+    // Protagonista no puede desmarcar un desafío ya validado por un educador
+    prisma.progresoDesafioCarta.findUnique.mockResolvedValueOnce({
+      cartaNumero: 1,
+      desafioCodigo: '01-r1',
+      cumplidoPorMiembro: true,
+      fechaCumplido: new Date('2026-12-01T00:00:00.000Z'),
+      validadoPorId: 20,
+      fechaValidacion: new Date('2026-12-01T00:00:00.000Z'),
+    });
+    await expect(
+      service.actualizarDesafioCarta(
+        protagonista,
+        { tipo: 'PROPIO', usuarioId: 50 },
+        50,
+        1,
+        '01-r1',
+        { cumplido: false },
+      ),
+    ).rejects.toThrow(ForbiddenException);
+
+    // Protagonista no puede leer cartas de otro miembro
+    prisma.usuario.findUnique.mockResolvedValueOnce({
+      id: 99,
+      asignaciones: [{ unidadId: 2 }],
+    });
+    await expect(
+      service.obtenerCartasMiembro(protagonista, { tipo: 'PROPIO', usuarioId: 50 }, 99),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('educador de unidad puede validar desafíos de un scout y rechaza códigos inválidos', async () => {
+    const prisma = crearPrisma();
+    const service = new ProgresionService(prisma as any);
+
+    prisma.usuario.findUnique.mockResolvedValue({
+      id: 50,
+      asignaciones: [{ unidadId: 2 }],
+    });
+    prisma.progresoDesafioCarta.findUnique.mockResolvedValueOnce(null);
+    prisma.progresoDesafioCarta.upsert.mockResolvedValueOnce({
+      cartaNumero: 16,
+      desafioCodigo: '16-e1',
+      cumplidoPorMiembro: true,
+      fechaCumplido: new Date('2026-12-01T00:00:00.000Z'),
+      validadoPor: { id: 20, nombre: 'Juan', apellido: 'Pérez' },
+      fechaValidacion: new Date('2026-12-01T00:00:00.000Z'),
+    });
+
+    const validado = await service.actualizarDesafioCarta(
+      educadorScout,
+      { tipo: 'UNIDAD', unidadIds: [2], usuarioIdPropio: 20 },
+      50,
+      16,
+      '16-e1',
+      { validado: true },
+    );
+    expect(validado.cumplidoPorMiembro).toBe(true);
+    expect(validado.validadoPor?.id).toBe(20);
+
+    // Al desmarcar cumplido por el educador se elimina el registro
+    prisma.progresoDesafioCarta.findUnique.mockResolvedValueOnce({
+      cartaNumero: 16,
+      desafioCodigo: '16-e1',
+      cumplidoPorMiembro: true,
+      validadoPorId: 20,
+    });
+    const desmarcado = await service.actualizarDesafioCarta(
+      educadorScout,
+      { tipo: 'UNIDAD', unidadIds: [2], usuarioIdPropio: 20 },
+      50,
+      16,
+      '16-e1',
+      { cumplido: false },
+    );
+    expect(desmarcado.cumplidoPorMiembro).toBe(false);
+    expect(desmarcado.validadoPor).toBeNull();
+    expect(prisma.progresoDesafioCarta.deleteMany).toHaveBeenCalledWith({
+      where: { usuarioId: 50, desafioCodigo: '16-e1' },
+    });
+
+    // Rechaza carta o desafío inexistente
+    await expect(
+      service.actualizarDesafioCarta(
+        educadorScout,
+        { tipo: 'UNIDAD', unidadIds: [2], usuarioIdPropio: 20 },
+        50,
+        99,
+        '99-r1',
+        { cumplido: true },
+      ),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('usuario con solo progresion.ver puede leer cartas de su alcance pero no modificarlas', async () => {
+    const prisma = crearPrisma();
+    const service = new ProgresionService(prisma as any);
+    const soloLectura: AuthUser = {
+      sub: 30,
+      dni: '20111222',
+      requiereCambioClave: false,
+      asignaciones: [
+        {
+          unidadId: 1,
+          unidadNombre: 'Jefatura',
+          rol: 'Tesorero',
+          tipoMiembro: 'EDUCADOR',
+          alcance: 'GLOBAL',
+          permisos: ['progresion.ver'],
+        },
+      ],
+    };
+
+    prisma.usuario.findUnique.mockResolvedValue({
+      id: 50,
+      asignaciones: [{ unidadId: 2 }],
+    });
+    prisma.cartaExploracionMiembro.findMany.mockResolvedValueOnce([]);
+    prisma.progresoDesafioCarta.findMany.mockResolvedValueOnce([]);
+
+    const res = await service.obtenerCartasMiembro(soloLectura, { tipo: 'GLOBAL' }, 50);
+    expect(res.puedeEditar).toBe(false);
+    expect(res.puedeValidar).toBe(false);
+
+    await expect(
+      service.actualizarCartaMiembro(soloLectura, { tipo: 'GLOBAL' }, 50, 1, { elegida: true }),
     ).rejects.toThrow(ForbiddenException);
   });
 });

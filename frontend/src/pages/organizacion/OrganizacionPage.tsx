@@ -216,7 +216,7 @@ export const OrganizacionPage: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
           <div className="space-y-1.5 min-w-0">
             <h1 className="text-xl sm:text-2xl font-extrabold text-ink tracking-tight">
-              Organización y gobierno
+              Organización
             </h1>
             <p className="text-sm text-ink-muted">
               Administrá ramas pedagógicas, secciones e historial, roles y correo institucional.
