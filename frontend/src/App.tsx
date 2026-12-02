@@ -154,11 +154,7 @@ const OrganizacionRuta: React.FC = () => {
   if (!tieneAccesoOrg) {
     return <Navigate to="/inicio" replace />;
   }
-  return (
-    <AppShell title="Organización">
-      <OrganizacionPage />
-    </AppShell>
-  );
+  return <OrganizacionPage />;
 };
 
 const AuthNavigatorBridge: React.FC = () => {
@@ -425,7 +421,10 @@ const RaizApp: React.FC = () => {
             path="/organizacion"
             element={
               <RutaProtegida>
-                <OrganizacionRuta />
+                {/* AppShell en la misma posición que en las demás rutas: así no se vuelve a montar (ni pierde el scroll de la barra lateral) */}
+                <AppShell title="Organización">
+                  <OrganizacionRuta />
+                </AppShell>
               </RutaProtegida>
             }
           />
