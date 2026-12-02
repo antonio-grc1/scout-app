@@ -120,6 +120,23 @@ export async function rechazarComprobante(id: number, motivoRechazo: string) {
   return res.data;
 }
 
+export function esComprobantePdf(
+  archivo: Pick<ArchivoMeta, 'mimeType' | 'nombreOriginal'>,
+): boolean {
+  const mime = (archivo.mimeType || '').trim().toLowerCase();
+  if (mime === 'application/pdf') return true;
+  return (archivo.nombreOriginal || '').trim().toLowerCase().endsWith('.pdf');
+}
+
+export function asegurarMimeBlob(blob: Blob, mimeEsperado: string): Blob {
+  const tipoActual = (blob.type || '').trim().toLowerCase();
+  const tipoObjetivo = (mimeEsperado || '').trim().toLowerCase();
+  if (!tipoObjetivo || (tipoActual && tipoActual !== 'application/octet-stream')) {
+    return blob;
+  }
+  return new Blob([blob], { type: tipoObjetivo });
+}
+
 export async function obtenerBlobArchivoComprobante(id: number): Promise<Blob> {
   const res = await api.get<Blob>(`/tesoreria/comprobantes/${id}/archivo`, {
     responseType: 'blob',

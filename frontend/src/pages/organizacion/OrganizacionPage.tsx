@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -101,7 +101,20 @@ export const OrganizacionPage: React.FC = () => {
     setTab(resolverTabUrl(rawTabUrl));
   }, [rawTabUrl, resolverTabUrl]);
 
+  // Al cambiar de pestaña la página se acorta un instante (se ocultan los KPI y algunos paneles
+  // muestran "cargando"); el navegador recorta el scroll y salta arriba del todo. Fijamos la altura
+  // previa del contenido mientras la pestaña nueva termina de cargar.
+  const contenidoRef = useRef<HTMLDivElement | null>(null);
+  const [alturaMinima, setAlturaMinima] = useState<number | undefined>(undefined);
+  useEffect(() => {
+    if (alturaMinima === undefined) return;
+    const t = window.setTimeout(() => setAlturaMinima(undefined), 2000);
+    return () => window.clearTimeout(t);
+  }, [alturaMinima]);
+
   const cambiarTab = (nueva: TabOrganizacion) => {
+    if (nueva === tab) return;
+    setAlturaMinima(contenidoRef.current?.offsetHeight);
     setTab(nueva);
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
@@ -235,6 +248,11 @@ export const OrganizacionPage: React.FC = () => {
         />
       </section>
 
+      <div
+        ref={contenidoRef}
+        className="space-y-4 sm:space-y-5"
+        style={alturaMinima !== undefined ? { minHeight: alturaMinima } : undefined}
+      >
       {/* KPIs compactos (solo en pestañas de estructura y roles) */}
       {(tab === 'ramas' || tab === 'roles') && (caps.canViewOrganizacion || caps.canViewRoles) && (
       <section className="grid grid-cols-2 lg:grid-cols-3 gap-3">
@@ -321,6 +339,7 @@ export const OrganizacionPage: React.FC = () => {
         {tab === 'recordatorios' && caps.canEditCorreo && <PanelRecordatorios />}
 
         {tab === 'historial' && caps.canViewAuditoria && <PanelHistorialCambios />}
+      </div>
       </div>
     </div>
   );

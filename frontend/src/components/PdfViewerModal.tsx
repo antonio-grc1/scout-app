@@ -22,11 +22,19 @@ if (typeof window !== 'undefined') {
   (window as any).pdfjsWorker = pdfjsWorker;
 }
 
+export function calcularAnchoPaginaPdf(containerWidth: number, zoom: number): number {
+  const anchoBase = Math.max(180, Math.min(containerWidth - 24, 860));
+  return Math.max(120, Math.round(anchoBase * zoom));
+}
+
 interface PdfViewerModalProps {
   url?: string | null;
+  blob?: Blob | null;
   titulo: string;
   subtitulo?: string;
   embedded?: boolean;
+  embeddedMaxHeightClass?: string;
+  headerExtra?: React.ReactNode;
   onCerrar?: () => void;
   onDescargar?: () => void;
 }
@@ -54,7 +62,7 @@ const PdfPageCanvas: React.FC<PageCanvasProps> = ({
   // (antes se renderizaban todas a la vez, con riesgo de memoria en celulares de gama baja).
   const [cerca, setCerca] = useState(pageNumber <= 2);
   const [proporcion, setProporcion] = useState(1.414); // alto/ancho; A4 hasta medir la hoja real
-  const anchoObjetivo = Math.max(280, Math.min(containerWidth - 24, 860)) * zoom;
+  const anchoObjetivo = calcularAnchoPaginaPdf(containerWidth, zoom);
 
   useEffect(() => {
     const el = contenedorRef.current;
@@ -178,9 +186,12 @@ const PdfPageCanvas: React.FC<PageCanvasProps> = ({
 
 export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
   url,
+  blob,
   titulo,
   subtitulo = `Planilla Oficial ${obtenerCicloAnioActual()}`,
   embedded = false,
+  embeddedMaxHeightClass = 'max-h-[75dvh]',
+  headerExtra,
   onCerrar,
   onDescargar,
 }) => {
@@ -191,14 +202,15 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   const [containerWidth, setContainerWidth] = useState(360);
+  const tieneFuente = Boolean(blob || url);
 
   const { backdropProps, contentProps } = useModalOverlay({
-    abierto: !embedded && Boolean(url),
+    abierto: !embedded && tieneFuente,
     onCerrar,
   });
 
   useEffect(() => {
-    if (!url) return;
+    if (!tieneFuente) return;
 
     const updateWidth = () => {
       if (containerRef.current && containerRef.current.clientWidth > 0) {
@@ -219,10 +231,10 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
       window.removeEventListener('resize', updateWidth);
       observer?.disconnect();
     };
-  }, [url]);
+  }, [tieneFuente]);
 
   useEffect(() => {
-    if (!url) {
+    if (!blob && !url) {
       setPdfDoc(null);
       setNumPages(0);
       return;
@@ -238,8 +250,18 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
       setZoom(1);
 
       try {
-        const response = await fetch(url);
-        const buffer = await response.arrayBuffer();
+        let buffer: ArrayBuffer;
+        if (blob) {
+          buffer = await blob.arrayBuffer();
+        } else {
+          const response = await fetch(url!);
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+          }
+          buffer = await response.arrayBuffer();
+        }
+        if (cancelado) return;
+
         const loadingTask = pdfjsLib.getDocument({
           data: new Uint8Array(buffer),
         });
@@ -280,22 +302,22 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
         void currentTask.destroy();
       }
     };
-  }, [url]);
+  }, [blob, url]);
 
-  if (!url) return null;
+  if (!tieneFuente) return null;
 
   const visorInterno = (
     <div
       className={
         embedded
-          ? 'bg-surface rounded-2xl w-full flex flex-col overflow-hidden border border-rule text-ink max-h-[75dvh]'
+          ? `bg-surface rounded-2xl w-full flex flex-col overflow-hidden border border-rule text-ink ${embeddedMaxHeightClass}`
           : 'bg-surface rounded-2xl w-full max-w-4xl mx-auto flex flex-col flex-1 overflow-hidden border border-rule shadow-2xl text-ink'
       }
       {...(embedded ? {} : contentProps)}
     >
       {/* Cabecera y Controles */}
-      <div className="p-3 sm:p-4 border-b border-rule flex flex-wrap items-center justify-between gap-2.5 bg-paper-2">
-        <div className="min-w-0 flex items-center gap-2.5">
+      <div className="p-3 sm:p-4 border-b border-rule flex flex-wrap items-center justify-between gap-2.5 bg-paper-2 shrink-0">
+        <div className="min-w-0 flex items-center gap-2.5 flex-1">
           <div className="w-9 h-9 rounded-xl bg-brand/15 text-brand flex items-center justify-center shrink-0">
             <FileText className="w-[18px] h-[18px]" />
           </div>
@@ -303,8 +325,8 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
             <h4 className="text-sm sm:text-base font-extrabold text-ink truncate">
               {titulo}
             </h4>
-            <p className="text-xs text-ink-muted">
-              {subtitulo} {numPages > 0 ? `• ${numPages} hojas` : ''}
+            <p className="text-xs text-ink-muted truncate">
+              {subtitulo} {numPages > 0 ? `• ${numPages} ${numPages === 1 ? 'hoja' : 'hojas'}` : ''}
             </p>
           </div>
         </div>
@@ -344,15 +366,19 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
             </button>
           </div>
 
-          <a
-            href={url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="hidden sm:flex min-h-[40px] px-3.5 rounded-xl bg-paper-2 hover:bg-surface text-ink font-bold text-[13px] items-center gap-1.5 transition border border-rule"
-          >
-            <ExternalLink className="w-4 h-4" />
-            <span>Abrir pestaña</span>
-          </a>
+          {headerExtra}
+
+          {url && (
+            <a
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hidden sm:flex min-h-[40px] px-3.5 rounded-xl bg-paper-2 hover:bg-surface text-ink font-bold text-[13px] items-center gap-1.5 transition border border-rule"
+            >
+              <ExternalLink className="w-4 h-4" />
+              <span>Abrir pestaña</span>
+            </a>
+          )}
 
           {onDescargar && (
             <Button
@@ -383,7 +409,9 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
       {/* Área de Visualización Nativa en Canvas (compatible con celulares Android/iOS sin apps externas) */}
       <div
         ref={containerRef}
-        className="flex-1 bg-paper-3 overflow-y-auto overflow-x-auto p-2.5 sm:p-4 touch-manipulation overscroll-contain"
+        className={`flex-1 min-h-0 bg-paper-3 overflow-y-auto overflow-x-auto p-2.5 sm:p-4 touch-manipulation ${
+          embedded ? '' : 'overscroll-contain'
+        }`}
         style={{ WebkitOverflowScrolling: 'touch' }}
       >
         {cargando ? (

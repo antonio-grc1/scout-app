@@ -1,16 +1,21 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  AlertTriangle,
   CheckCircle2,
   Clock,
-  ExternalLink,
+  Download,
   Eye,
   FileDown,
-  FileText,
+  Image as ImageIcon,
   Landmark,
   Loader2,
+  Maximize2,
+  Minimize2,
   Receipt,
   XCircle,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { Drawer } from '../ui/Drawer';
@@ -24,6 +29,8 @@ import {
 import { avisarCobroConRecibo, descargarReciboPago } from '../../lib/reciboPago';
 import {
   aprobarComprobante,
+  asegurarMimeBlob,
+  esComprobantePdf,
   invalidarComprobantesQueries,
   listarComprobantesGestion,
   obtenerBlobArchivoComprobante,
@@ -33,6 +40,19 @@ import {
 } from '../../services/comprobantes.service';
 import { useToastStore } from '../../store/toastStore';
 import { formatearTamanoArchivo } from '../../utils/prepararArchivoAdjunto';
+
+const PdfViewerModal = lazy(() =>
+  import('../PdfViewerModal').then((m) => ({ default: m.PdfViewerModal })),
+);
+
+function descargarComprobante(url: string, nombreOriginal: string): void {
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = nombreOriginal || 'comprobante';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
 
 interface CuentaFinancieraOpcion {
   id: number;
@@ -80,9 +100,14 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
   const [seleccionado, setSeleccionado] = useState<ComprobanteGestionItem | null>(null);
 
   // Estado del visor de archivo adjunto
+  const [archivoBlob, setArchivoBlob] = useState<Blob | null>(null);
   const [archivoUrl, setArchivoUrl] = useState<string | null>(null);
   const [cargandoArchivo, setCargandoArchivo] = useState(false);
   const [errorArchivo, setErrorArchivo] = useState<string | null>(null);
+  const [errorImagen, setErrorImagen] = useState(false);
+  const [reintentoArchivo, setReintentoArchivo] = useState(0);
+  const [vistaAmpliada, setVistaAmpliada] = useState(false);
+  const [zoomImagen, setZoomImagen] = useState(1);
 
   // Estado del formulario de aprobación / rechazo
   const [cuentaId, setCuentaId] = useState<string>('');
@@ -125,12 +150,10 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
 
   // Inicializar formulario al abrir un comprobante
   useEffect(() => {
+    setVistaAmpliada(false);
+    setZoomImagen(1);
+
     if (!seleccionado) {
-      setArchivoUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
-        return null;
-      });
-      setErrorArchivo(null);
       setModoRechazo(false);
       setMotivoRechazo('');
       return;
@@ -147,18 +170,37 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
       .filter((c) => c.sugerido)
       .map((c) => c.id);
     setCargosMarcados(sugeridos);
+  }, [seleccionado]);
+
+  const seleccionadoId = seleccionado?.id ?? null;
+  const seleccionadoMime = seleccionado?.archivo.mimeType ?? '';
+
+  // Cargar el archivo adjunto con ciclo de vida único para el ObjectURL
+  useEffect(() => {
+    if (seleccionadoId === null) {
+      setArchivoBlob(null);
+      setArchivoUrl(null);
+      setErrorArchivo(null);
+      setErrorImagen(false);
+      setCargandoArchivo(false);
+      return;
+    }
 
     let activo = true;
+    let urlCreada: string | null = null;
     setCargandoArchivo(true);
     setErrorArchivo(null);
-    void obtenerBlobArchivoComprobante(seleccionado.id)
+    setErrorImagen(false);
+    setArchivoBlob(null);
+    setArchivoUrl(null);
+
+    void obtenerBlobArchivoComprobante(seleccionadoId)
       .then((blob) => {
         if (!activo) return;
-        const url = URL.createObjectURL(blob);
-        setArchivoUrl((prev) => {
-          if (prev) URL.revokeObjectURL(prev);
-          return url;
-        });
+        const blobTipado = asegurarMimeBlob(blob, seleccionadoMime);
+        urlCreada = URL.createObjectURL(blobTipado);
+        setArchivoBlob(blobTipado);
+        setArchivoUrl(urlCreada);
       })
       .catch((err) => {
         if (!activo) return;
@@ -170,8 +212,9 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
 
     return () => {
       activo = false;
+      if (urlCreada) URL.revokeObjectURL(urlCreada);
     };
-  }, [seleccionado]);
+  }, [seleccionadoId, seleccionadoMime, reintentoArchivo]);
 
   // Preseleccionar primera cuenta bancaria disponible
   useEffect(() => {
@@ -180,13 +223,6 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
       setCuentaId(String(cuentasOrdenadas[0].id));
     }
   }, [seleccionado, cuentasOrdenadas, cuentaId]);
-
-  // Limpiar ObjectURL al desmontar
-  useEffect(() => {
-    return () => {
-      if (archivoUrl) URL.revokeObjectURL(archivoUrl);
-    };
-  }, [archivoUrl]);
 
   const montoAprobadoNum = useMemo(() => {
     const n = Number(montoAprobado.replace(',', '.'));
@@ -420,9 +456,19 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
       {/* Drawer de revisión y acreditación */}
       <Drawer
         abierto={seleccionado !== null}
-        onCerrar={() => setSeleccionado(null)}
+        onCerrar={() => {
+          setVistaAmpliada(false);
+          setSeleccionado(null);
+        }}
+        onEscape={vistaAmpliada ? () => setVistaAmpliada(false) : undefined}
         bloqueado={procesando}
+        allowFullscreen={true}
         maxWidthClass="sm:max-w-2xl"
+        bodyClassName={
+          vistaAmpliada
+            ? 'p-2.5 sm:p-4 space-y-0'
+            : 'p-3.5 sm:p-6 space-y-4 sm:space-y-5'
+        }
         titulo={
           seleccionado
             ? `${seleccionado.titular.apellido}, ${seleccionado.titular.nombre}`
@@ -434,7 +480,21 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
             : undefined
         }
         footer={
-          seleccionado?.estado === 'PENDIENTE' && puedeCobrar ? (
+          vistaAmpliada ? (
+            <div className="w-full flex items-center justify-between gap-2">
+              <span className="text-xs text-ink-muted truncate">
+                {seleccionado?.archivo.nombreOriginal}
+              </span>
+              <button
+                type="button"
+                onClick={() => setVistaAmpliada(false)}
+                className="s-btn-brand min-h-[42px] px-4 rounded-xl text-sm font-bold inline-flex items-center gap-2 cursor-pointer shrink-0"
+              >
+                <Minimize2 className="w-4 h-4" />
+                <span>Volver a la revisión</span>
+              </button>
+            </div>
+          ) : seleccionado?.estado === 'PENDIENTE' && puedeCobrar ? (
             modoRechazo ? (
               <div className="flex items-center justify-end gap-2">
                 <button
@@ -456,7 +516,7 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
                 </button>
               </div>
             ) : (
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 w-full">
                 <button
                   type="button"
                   disabled={procesando}
@@ -485,220 +545,370 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
         }
       >
         {seleccionado && (
-          <div className="space-y-5">
-            {/* Visor de comprobante */}
-            <div className="s-panel rounded-2xl p-3 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-extrabold uppercase tracking-wider text-ink-muted inline-flex items-center gap-1.5">
-                  <FileText className="w-3.5 h-3.5 text-brand" />
-                  <span className="truncate">{seleccionado.archivo.nombreOriginal}</span>
-                </span>
-                {archivoUrl && (
-                  <a
-                    href={archivoUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    download={seleccionado.archivo.nombreOriginal}
-                    className="text-xs font-bold text-brand hover:underline inline-flex items-center gap-1 shrink-0"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Abrir / Descargar</span>
-                  </a>
-                )}
+          <div className={vistaAmpliada ? '' : 'space-y-4 sm:space-y-5'}>
+            {/* Visor de comprobante compatible con mobile (canvas PDF.js para PDF y zoom/scroll para imágenes) */}
+            {cargandoArchivo ? (
+              <div className="s-panel rounded-2xl h-48 flex items-center justify-center gap-2 text-sm text-ink-muted">
+                <Loader2 className="w-5 h-5 animate-spin text-brand" />
+                <span>Cargando comprobante…</span>
               </div>
-
-              {cargandoArchivo ? (
-                <div className="h-48 flex items-center justify-center gap-2 text-sm text-ink-muted">
-                  <Loader2 className="w-5 h-5 animate-spin text-brand" />
-                  <span>Cargando comprobante…</span>
-                </div>
-              ) : errorArchivo ? (
-                <div className="p-4 rounded-xl s-badge-err text-xs font-semibold">
+            ) : errorArchivo ? (
+              <div className="s-panel rounded-2xl p-4 space-y-2.5">
+                <div className="p-3 rounded-xl s-badge-err text-xs font-semibold">
                   {errorArchivo}
                 </div>
-              ) : archivoUrl ? (
-                seleccionado.archivo.mimeType === 'application/pdf' ? (
-                  <iframe
-                    src={archivoUrl}
-                    title="Vista previa PDF del comprobante"
-                    className="w-full h-80 rounded-xl border border-rule bg-surface"
-                  />
-                ) : (
-                  <img
-                    src={archivoUrl}
-                    alt="Comprobante de transferencia"
-                    className="w-full max-h-96 object-contain rounded-xl border border-rule bg-surface"
-                  />
-                )
-              ) : null}
-            </div>
-
-            {seleccionado.observaciones && (
-              <div className="s-panel rounded-xl p-3 text-xs text-ink-2">
-                <span className="font-bold text-ink-muted block mb-0.5">
-                  Observaciones de la familia:
-                </span>
-                {seleccionado.observaciones}
+                <button
+                  type="button"
+                  onClick={() => setReintentoArchivo((n) => n + 1)}
+                  className="s-btn-sec min-h-[38px] px-3.5 rounded-xl text-xs font-bold cursor-pointer"
+                >
+                  Reintentar carga
+                </button>
               </div>
-            )}
-
-            {/* Formulario de aprobación o rechazo */}
-            {seleccionado.estado === 'PENDIENTE' && puedeCobrar ? (
-              modoRechazo ? (
-                <div className="space-y-3 p-4 rounded-2xl border border-rose-200 dark:border-rose-900 bg-rose-50/50 dark:bg-rose-950/20">
-                  <p className="text-sm font-extrabold text-rose-700 dark:text-rose-300">
-                    Rechazar comprobante
-                  </p>
-                  <Textarea
-                    label="Motivo del rechazo *"
-                    placeholder="Ej. La captura está borrosa, no se ve el importe o todavía no impactó en la cuenta bancaria."
-                    value={motivoRechazo}
-                    onChange={(e) => setMotivoRechazo(e.target.value)}
-                    rows={3}
-                    maxLength={300}
-                  />
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <Select
-                      label="Cuenta bancaria destino"
-                      value={cuentaId}
-                      onChange={(e) => setCuentaId(e.target.value)}
-                    >
-                      {cuentasOrdenadas.length === 0 && (
-                        <option value="">Cuenta bancaria por defecto</option>
-                      )}
-                      {cuentasOrdenadas.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.nombre} ({c.tipo === 'BANCO' ? 'Banco' : 'Efectivo'})
-                        </option>
-                      ))}
-                    </Select>
-
-                    <Input
-                      label="Monto acreditado ($)"
-                      type="number"
-                      step="0.01"
-                      min="0.01"
-                      value={montoAprobado}
-                      onChange={(e) => setMontoAprobado(e.target.value)}
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <Input
-                      label="Referencia / N° operación"
-                      value={referencia}
-                      onChange={(e) => setReferencia(e.target.value)}
-                      maxLength={100}
-                    />
-                    <Input
-                      label="Observaciones del recibo"
-                      value={observaciones}
-                      onChange={(e) => setObservaciones(e.target.value)}
-                      maxLength={500}
-                    />
-                  </div>
-
-                  {/* Selección de cuotas a imputar */}
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-extrabold uppercase tracking-wider text-ink-muted inline-flex items-center gap-1.5">
-                        <Landmark className="w-3.5 h-3.5 text-brand" />
-                        <span>Cuotas a cancelar con esta transferencia</span>
-                      </span>
-                      {distribucionImputaciones.excedente > 0 && (
-                        <span className="text-xs font-bold text-brand">
-                          +{formatearMoneda(distribucionImputaciones.excedente)} a saldo a favor
+            ) : archivoUrl ? (
+              esComprobantePdf(seleccionado.archivo) ? (
+                <Suspense
+                  fallback={
+                    <div className="s-panel rounded-2xl h-52 flex items-center justify-center gap-2 text-sm text-ink-muted">
+                      <Loader2 className="w-5 h-5 animate-spin text-brand" />
+                      <span>Preparando visor PDF…</span>
+                    </div>
+                  }
+                >
+                  <PdfViewerModal
+                    url={archivoUrl}
+                    blob={archivoBlob}
+                    titulo={seleccionado.archivo.nombreOriginal}
+                    subtitulo={formatearTamanoArchivo(seleccionado.archivo.tamanoBytes)}
+                    embedded={true}
+                    embeddedMaxHeightClass={
+                      vistaAmpliada ? 'max-h-[74dvh] sm:max-h-[78dvh]' : 'max-h-[50dvh] sm:max-h-[58dvh]'
+                    }
+                    headerExtra={
+                      <button
+                        type="button"
+                        onClick={() => setVistaAmpliada((v) => !v)}
+                        title={vistaAmpliada ? 'Volver a vista con formulario' : 'Ampliar comprobante'}
+                        aria-label={vistaAmpliada ? 'Reducir comprobante' : 'Ampliar comprobante'}
+                        className="s-touch-icon px-2.5 rounded-xl bg-paper-2 hover:bg-surface text-ink font-bold text-xs inline-flex items-center gap-1.5 transition border border-rule cursor-pointer"
+                      >
+                        {vistaAmpliada ? (
+                          <Minimize2 className="w-4 h-4 shrink-0" />
+                        ) : (
+                          <Maximize2 className="w-4 h-4 shrink-0" />
+                        )}
+                        <span className="hidden sm:inline">
+                          {vistaAmpliada ? 'Reducir' : 'Ampliar'}
                         </span>
-                      )}
+                      </button>
+                    }
+                    onDescargar={() =>
+                      descargarComprobante(archivoUrl, seleccionado.archivo.nombreOriginal)
+                    }
+                  />
+                </Suspense>
+              ) : (
+                <div
+                  className={`bg-surface rounded-2xl w-full flex flex-col overflow-hidden border border-rule text-ink ${
+                    vistaAmpliada ? 'max-h-[74dvh] sm:max-h-[78dvh]' : 'max-h-[52dvh] sm:max-h-[58dvh]'
+                  }`}
+                >
+                  <div className="p-2.5 sm:p-3 border-b border-rule flex flex-wrap items-center justify-between gap-2 bg-paper-2 shrink-0">
+                    <div className="min-w-0 flex items-center gap-2 flex-1">
+                      <div className="w-8 h-8 rounded-xl bg-brand/15 text-brand flex items-center justify-center shrink-0">
+                        <ImageIcon className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-extrabold text-ink truncate">
+                          {seleccionado.archivo.nombreOriginal}
+                        </p>
+                        <p className="text-[11px] text-ink-muted">
+                          {formatearTamanoArchivo(seleccionado.archivo.tamanoBytes)}
+                        </p>
+                      </div>
                     </div>
 
-                    {seleccionado.cargosDisponibles.length === 0 ? (
-                      <p className="text-xs text-ink-muted s-panel rounded-xl p-3">
-                        No hay cuotas pendientes: el monto completo se acreditará como{' '}
-                        <strong>Saldo a favor</strong> del miembro.
-                      </p>
+                    <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                      <div className="flex items-center bg-paper-3 border border-rule rounded-xl p-0.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setZoomImagen((z) => Math.max(0.75, Number((z - 0.25).toFixed(2))))
+                          }
+                          disabled={zoomImagen <= 0.75}
+                          title="Alejar"
+                          aria-label="Alejar imagen"
+                          className="s-touch-icon rounded-lg text-ink-2 hover:bg-surface disabled:opacity-40 transition cursor-pointer"
+                        >
+                          <ZoomOut className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setZoomImagen(1)}
+                          title="Restablecer zoom"
+                          aria-label={`Zoom ${Math.round(zoomImagen * 100)}%. Restablecer al 100%`}
+                          className="s-touch-icon px-2 rounded-lg text-xs font-bold text-ink hover:bg-surface cursor-pointer"
+                        >
+                          {Math.round(zoomImagen * 100)}%
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setZoomImagen((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))))
+                          }
+                          disabled={zoomImagen >= 2.5}
+                          title="Acercar"
+                          aria-label="Acercar imagen"
+                          className="s-touch-icon rounded-lg text-ink-2 hover:bg-surface disabled:opacity-40 transition cursor-pointer"
+                        >
+                          <ZoomIn className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setVistaAmpliada((v) => !v)}
+                        title={vistaAmpliada ? 'Volver a vista con formulario' : 'Ampliar comprobante'}
+                        aria-label={vistaAmpliada ? 'Reducir comprobante' : 'Ampliar comprobante'}
+                        className="s-touch-icon px-2.5 rounded-xl bg-paper-2 hover:bg-surface text-ink font-bold text-xs inline-flex items-center gap-1.5 transition border border-rule cursor-pointer"
+                      >
+                        {vistaAmpliada ? (
+                          <Minimize2 className="w-4 h-4 shrink-0" />
+                        ) : (
+                          <Maximize2 className="w-4 h-4 shrink-0" />
+                        )}
+                        <span className="hidden sm:inline">
+                          {vistaAmpliada ? 'Reducir' : 'Ampliar'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          descargarComprobante(archivoUrl, seleccionado.archivo.nombreOriginal)
+                        }
+                        title="Descargar comprobante"
+                        aria-label="Descargar comprobante"
+                        className="s-btn-brand s-touch-icon sm:px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Download className="w-4 h-4 shrink-0" />
+                        <span className="hidden sm:inline">Descargar</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div
+                    className="flex-1 min-h-0 overflow-auto bg-paper-3 p-2.5 sm:p-3.5 touch-manipulation"
+                    style={{ WebkitOverflowScrolling: 'touch' }}
+                  >
+                    {errorImagen ? (
+                      <div className="min-h-[200px] flex flex-col items-center justify-center gap-2.5 p-4 text-center">
+                        <AlertTriangle className="w-7 h-7 text-brand" />
+                        <p className="text-xs font-bold text-ink">
+                          No se pudo mostrar la imagen del comprobante en pantalla.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            descargarComprobante(archivoUrl, seleccionado.archivo.nombreOriginal)
+                          }
+                          className="s-btn-brand min-h-[38px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Descargar archivo</span>
+                        </button>
+                      </div>
                     ) : (
-                      <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                        {seleccionado.cargosDisponibles.map((cargo) => {
-                          const marcado = cargosMarcados.includes(cargo.id);
-                          const imputado = distribucionImputaciones.imputaciones.find(
-                            (i) => i.cargoId === cargo.id,
-                          );
-                          return (
-                            <label
-                              key={cargo.id}
-                              className={`flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl border text-xs cursor-pointer transition ${
-                                marcado
-                                  ? 'border-brand bg-brand/8 text-ink'
-                                  : 'border-rule bg-paper text-ink-2 hover:bg-paper-2'
-                              }`}
-                            >
-                              <span className="flex items-center gap-2 min-w-0">
-                                <input
-                                  type="checkbox"
-                                  checked={marcado}
-                                  onChange={() =>
-                                    setCargosMarcados((prev) =>
-                                      prev.includes(cargo.id)
-                                        ? prev.filter((id) => id !== cargo.id)
-                                        : [...prev, cargo.id],
-                                    )
-                                  }
-                                  className="w-4 h-4 accent-brand shrink-0"
-                                />
-                                <span className="min-w-0">
-                                  <span className="font-bold block truncate">
-                                    {cargo.conceptoNombre}
-                                    {cargo.sugerido ? ' (sugerida)' : ''}
-                                  </span>
-                                  {cargo.usuarioId !== seleccionado.usuarioId && (
-                                    <span className="text-[11px] text-ink-muted block truncate">
-                                      Hermano/a: {cargo.miembroNombre}
-                                    </span>
-                                  )}
-                                </span>
-                              </span>
-                              <span className="text-right shrink-0 s-tabular">
-                                <strong className="block">
-                                  {formatearMoneda(cargo.saldoPendiente)}
-                                </strong>
-                                {imputado && (
-                                  <span className="text-[11px] text-emerald-700 dark:text-emerald-300 font-bold">
-                                    Imputa {formatearMoneda(imputado.monto)}
-                                  </span>
-                                )}
-                              </span>
-                            </label>
-                          );
-                        })}
+                      <div
+                        className="mx-auto"
+                        style={{
+                          width: `${Math.round(zoomImagen * 100)}%`,
+                          maxWidth: zoomImagen > 1 ? 'none' : '100%',
+                        }}
+                      >
+                        <img
+                          src={archivoUrl}
+                          alt="Comprobante de transferencia"
+                          onError={() => setErrorImagen(true)}
+                          className="block w-full h-auto rounded-xl border border-rule bg-white shadow-sm"
+                        />
                       </div>
                     )}
                   </div>
                 </div>
               )
-            ) : (
-              <div className="s-panel rounded-xl p-3.5 text-xs space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-ink-muted">Estado:</span>
-                  <strong className="text-ink">{ESTADO_BADGE[seleccionado.estado].label}</strong>
-                </div>
-                {seleccionado.revisadoPor && (
-                  <div className="flex items-center justify-between">
-                    <span className="text-ink-muted">Revisado por:</span>
-                    <strong className="text-ink">
-                      {seleccionado.revisadoPor.nombre} {seleccionado.revisadoPor.apellido}
-                    </strong>
+            ) : null}
+
+            {!vistaAmpliada && (
+              <>
+                {seleccionado.observaciones && (
+                  <div className="s-panel rounded-xl p-3 text-xs text-ink-2">
+                    <span className="font-bold text-ink-muted block mb-0.5">
+                      Observaciones de la familia:
+                    </span>
+                    {seleccionado.observaciones}
                   </div>
                 )}
-                {seleccionado.motivoRechazo && (
-                  <p className="text-rose-700 dark:text-rose-300 font-semibold pt-1">
-                    Motivo: {seleccionado.motivoRechazo}
-                  </p>
+
+                {/* Formulario de aprobación o rechazo */}
+                {seleccionado.estado === 'PENDIENTE' && puedeCobrar ? (
+                  modoRechazo ? (
+                    <div className="space-y-3 p-4 rounded-2xl border border-rose-200 dark:border-rose-900 bg-rose-50/50 dark:bg-rose-950/20">
+                      <p className="text-sm font-extrabold text-rose-700 dark:text-rose-300">
+                        Rechazar comprobante
+                      </p>
+                      <Textarea
+                        label="Motivo del rechazo *"
+                        placeholder="Ej. La captura está borrosa, no se ve el importe o todavía no impactó en la cuenta bancaria."
+                        value={motivoRechazo}
+                        onChange={(e) => setMotivoRechazo(e.target.value)}
+                        rows={3}
+                        maxLength={300}
+                      />
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <Select
+                          label="Cuenta bancaria destino"
+                          value={cuentaId}
+                          onChange={(e) => setCuentaId(e.target.value)}
+                        >
+                          {cuentasOrdenadas.length === 0 && (
+                            <option value="">Cuenta bancaria por defecto</option>
+                          )}
+                          {cuentasOrdenadas.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.nombre} ({c.tipo === 'BANCO' ? 'Banco' : 'Efectivo'})
+                            </option>
+                          ))}
+                        </Select>
+
+                        <Input
+                          label="Monto acreditado ($)"
+                          type="number"
+                          step="0.01"
+                          min="0.01"
+                          value={montoAprobado}
+                          onChange={(e) => setMontoAprobado(e.target.value)}
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <Input
+                          label="Referencia / N° operación"
+                          value={referencia}
+                          onChange={(e) => setReferencia(e.target.value)}
+                          maxLength={100}
+                        />
+                        <Input
+                          label="Observaciones del recibo"
+                          value={observaciones}
+                          onChange={(e) => setObservaciones(e.target.value)}
+                          maxLength={500}
+                        />
+                      </div>
+
+                      {/* Selección de cuotas a imputar */}
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold uppercase tracking-wider text-ink-muted inline-flex items-center gap-1.5">
+                            <Landmark className="w-3.5 h-3.5 text-brand" />
+                            <span>Cuotas a cancelar con esta transferencia</span>
+                          </span>
+                          {distribucionImputaciones.excedente > 0 && (
+                            <span className="text-xs font-bold text-brand">
+                              +{formatearMoneda(distribucionImputaciones.excedente)} a saldo a favor
+                            </span>
+                          )}
+                        </div>
+
+                        {seleccionado.cargosDisponibles.length === 0 ? (
+                          <p className="text-xs text-ink-muted s-panel rounded-xl p-3">
+                            No hay cuotas pendientes: el monto completo se acreditará como{' '}
+                            <strong>Saldo a favor</strong> del miembro.
+                          </p>
+                        ) : (
+                          <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                            {seleccionado.cargosDisponibles.map((cargo) => {
+                              const marcado = cargosMarcados.includes(cargo.id);
+                              const imputado = distribucionImputaciones.imputaciones.find(
+                                (i) => i.cargoId === cargo.id,
+                              );
+                              return (
+                                <label
+                                  key={cargo.id}
+                                  className={`flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl border text-xs cursor-pointer transition ${
+                                    marcado
+                                      ? 'border-brand bg-brand/8 text-ink'
+                                      : 'border-rule bg-paper text-ink-2 hover:bg-paper-2'
+                                  }`}
+                                >
+                                  <span className="flex items-center gap-2 min-w-0">
+                                    <input
+                                      type="checkbox"
+                                      checked={marcado}
+                                      onChange={() =>
+                                        setCargosMarcados((prev) =>
+                                          prev.includes(cargo.id)
+                                            ? prev.filter((id) => id !== cargo.id)
+                                            : [...prev, cargo.id],
+                                        )
+                                      }
+                                      className="w-4 h-4 accent-brand shrink-0"
+                                    />
+                                    <span className="min-w-0">
+                                      <span className="font-bold block truncate">
+                                        {cargo.conceptoNombre}
+                                        {cargo.sugerido ? ' (sugerida)' : ''}
+                                      </span>
+                                      {cargo.usuarioId !== seleccionado.usuarioId && (
+                                        <span className="text-[11px] text-ink-muted block truncate">
+                                          Hermano/a: {cargo.miembroNombre}
+                                        </span>
+                                      )}
+                                    </span>
+                                  </span>
+                                  <span className="text-right shrink-0 s-tabular">
+                                    <strong className="block">
+                                      {formatearMoneda(cargo.saldoPendiente)}
+                                    </strong>
+                                    {imputado && (
+                                      <span className="text-[11px] text-emerald-700 dark:text-emerald-300 font-bold">
+                                        Imputa {formatearMoneda(imputado.monto)}
+                                      </span>
+                                    )}
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )
+                ) : (
+                  <div className="s-panel rounded-xl p-3.5 text-xs space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-ink-muted">Estado:</span>
+                      <strong className="text-ink">{ESTADO_BADGE[seleccionado.estado].label}</strong>
+                    </div>
+                    {seleccionado.revisadoPor && (
+                      <div className="flex items-center justify-between">
+                        <span className="text-ink-muted">Revisado por:</span>
+                        <strong className="text-ink">
+                          {seleccionado.revisadoPor.nombre} {seleccionado.revisadoPor.apellido}
+                        </strong>
+                      </div>
+                    )}
+                    {seleccionado.motivoRechazo && (
+                      <p className="text-rose-700 dark:text-rose-300 font-semibold pt-1">
+                        Motivo: {seleccionado.motivoRechazo}
+                      </p>
+                    )}
+                  </div>
                 )}
-              </div>
+              </>
             )}
           </div>
         )}

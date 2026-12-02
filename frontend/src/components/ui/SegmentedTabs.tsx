@@ -71,8 +71,16 @@ export function SegmentedTabs<T extends string = string>({
   }, [actualizarScroll, items]);
 
   // La pestaña activa siempre queda visible cuando la franja se desplaza horizontalmente.
+  // Solo se mueve la franja: scrollIntoView también desplazaba la página en vertical.
   useEffect(() => {
-    refs.current[activeId]?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
+    const list = listRef.current;
+    const boton = refs.current[activeId];
+    if (list && boton) {
+      const l = list.getBoundingClientRect();
+      const b = boton.getBoundingClientRect();
+      if (b.left < l.left) list.scrollLeft += b.left - l.left;
+      else if (b.right > l.right) list.scrollLeft += b.right - l.right;
+    }
     const raf = requestAnimationFrame(actualizarScroll);
     return () => cancelAnimationFrame(raf);
   }, [activeId, actualizarScroll]);

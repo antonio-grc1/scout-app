@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ChevronLeft, ChevronRight, History } from 'lucide-react';
 import { api } from '../api/client';
 import { formatearFechaHora, formatearMoneda, traducirErrorAmigable } from '../lib/formatters';
+import { describirCambios, type DetalleAuditoria } from '../lib/historialCambios';
 import { Badge, Button, Input, Select } from './ui';
 
 interface RegistroAuditoria {
@@ -12,11 +13,7 @@ interface RegistroAuditoria {
   entidad: string;
   entidadId: number | null;
   ruta: string;
-  detalleJson: {
-    params?: Record<string, unknown>;
-    datos?: Record<string, unknown> | null;
-    resultado?: Record<string, unknown> | null;
-  };
+  detalleJson: DetalleAuditoria;
   usuario: { id: number; nombre: string; apellido: string } | null;
 }
 
@@ -68,6 +65,31 @@ function montoDelRegistro(r: RegistroAuditoria): string | null {
   }
   return null;
 }
+
+const DetalleCambios: React.FC<{ detalle: DetalleAuditoria }> = ({ detalle }) => {
+  const lineas = describirCambios(detalle);
+  if (lineas.length === 0) {
+    return <p className="mt-2 s-panel rounded-lg p-3 text-sm text-ink-muted">Sin datos para mostrar.</p>;
+  }
+  return (
+    <dl className="mt-2 s-panel rounded-lg p-3 text-sm space-y-1.5">
+      {lineas.map((l, i) => (
+        <div key={`${l.campo}-${i}`}className="flex flex-wrap gap-x-2 gap-y-0.5">
+          <dt className="font-semibold text-ink-muted">{l.campo}:</dt>
+          <dd className="text-ink break-words min-w-0">
+            {l.antes !== undefined && (
+              <>
+                <span className="line-through text-ink-muted">{l.antes}</span>
+                <span aria-label="cambió a" className="mx-1.5 text-ink-muted">→</span>
+              </>
+            )}
+            <span className="font-semibold">{l.valor}</span>
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+};
 
 export const PanelHistorialCambios: React.FC = () => {
   const [entidad, setEntidad] = useState('');
@@ -170,14 +192,10 @@ export const PanelHistorialCambios: React.FC = () => {
                     aria-expanded={verDetalle}
                     className="min-h-[44px] px-1 font-semibold text-brand hover:underline cursor-pointer"
                   >
-                    {verDetalle ? 'Ocultar datos' : 'Ver datos'}
+                    {verDetalle ? 'Ocultar detalle' : 'Ver detalle'}
                   </button>
                 </div>
-                {verDetalle && (
-                  <pre className="mt-2 s-panel rounded-lg p-3 text-xs text-ink overflow-x-auto whitespace-pre-wrap break-words">
-                    {JSON.stringify({ ruta: r.ruta, ...r.detalleJson }, null, 2)}
-                  </pre>
-                )}
+                {verDetalle && <DetalleCambios detalle={r.detalleJson} />}
               </li>
             );
           })}
