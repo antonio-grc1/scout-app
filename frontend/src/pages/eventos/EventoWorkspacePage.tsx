@@ -1214,7 +1214,7 @@ export const EventoWorkspacePage: React.FC = () => {
                         {it.descripcion && (
                           <p className="text-xs text-ink-muted line-clamp-1">{it.descripcion}</p>
                         )}
-                        <div className="flex items-center gap-3 text-[13px] s-tabular">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] s-tabular">
                           <span className="font-black text-ink">
                             {formatearMoneda(Number(it.precioVenta))}
                           </span>

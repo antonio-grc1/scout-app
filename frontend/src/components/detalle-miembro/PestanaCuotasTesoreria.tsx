@@ -160,7 +160,7 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
         </div>
       )}
       {/* Resumen Financiero + Botones de Acción Directa */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-paper-2 border border-rule flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+      <div className="p-4 sm:p-5 rounded-2xl bg-paper-2 border border-rule flex flex-col @md:flex-row @md:items-center justify-between gap-3.5">
         <div className="flex items-center gap-5 flex-wrap">
           <div>
             <span className="text-xs sm:text-[13px] font-semibold text-ink-muted block">
@@ -251,7 +251,7 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 @md:grid-cols-3 gap-2">
             {([
               { k: 'CARGAR', label: '+ Cargar saldo' },
               { k: 'DESCONTAR', label: '- Devolver / descontar' },
@@ -272,7 +272,7 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
             ))}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 @md:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs sm:text-[13px] font-bold text-teal-900 dark:text-teal-200 mb-1.5">
                 {tipoAjusteSaldo === 'FIJAR' ? 'Nuevo Saldo ($)' : 'Monto ($)'} *
