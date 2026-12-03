@@ -70,12 +70,12 @@ describe('MailerService - Brevo HTTP API', () => {
     expect(res.ok).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    const [url, init] = fetchMock.mock.calls[0];
+    const [url, init = {}] = fetchMock.mock.calls[0];
     expect(url).toBe('https://api.brevo.com/v3/smtp/email');
-    expect(init?.method).toBe('POST');
-    expect((init?.headers as Record<string, string>)['api-key']).toBe('xkeysib-test-1234567890');
+    expect(init.method).toBe('POST');
+    expect((init.headers as Record<string, string>)['api-key']).toBe('xkeysib-test-1234567890');
 
-    const body = JSON.parse(String(init?.body));
+    const body = JSON.parse(init.body as string);
     expect(body.sender).toEqual({
       name: 'Grupo Scout Juan XXIII',
       email: 'notificaciones@ejemplo.com',
@@ -102,7 +102,7 @@ describe('MailerService - Brevo HTTP API', () => {
     });
 
     expect(ok).toBe(true);
-    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
     expect(body.attachment).toEqual([
       { name: 'recibo-0001.pdf', content: pdf.toString('base64') },
     ]);
