@@ -2686,8 +2686,8 @@ export const MiembrosPage: React.FC = () => {
             </div>
           )}
 
-          {/* Contenido angosto (< @4xl/main, mide el área de contenido y no la pantalla): tarjetas */}
-          <div className="grid grid-cols-1 @2xl/main:grid-cols-2 gap-3.5 @4xl/main:hidden">
+          {/* Contenido angosto (< @min-[68rem]/main, mide el área de contenido y no la pantalla): tarjetas */}
+          <div className="grid grid-cols-1 @2xl/main:grid-cols-2 gap-3.5 @min-[68rem]/main:hidden">
             {miembrosFiltrados.map((m) => (
               <MiembroCard
                 key={m.id}
@@ -2702,9 +2702,17 @@ export const MiembrosPage: React.FC = () => {
             ))}
           </div>
 
-          {/* Contenido ancho (@4xl/main+): Tabla limpia que abre DrawerMiembro */}
-          <div className="hidden @4xl/main:block s-card rounded-2xl overflow-x-clip">
-            <table className="w-full text-left text-sm text-ink-2">
+          {/* Contenido ancho (@min-[68rem]/main+): Tabla limpia que abre DrawerMiembro. Columnas fijas para que
+              todas las filas midan lo mismo: los textos largos se cortan con "…" y se leen al pasar el mouse. */}
+          <div className="@container/padron hidden @min-[68rem]/main:block s-card rounded-2xl overflow-x-clip">
+            <table className="w-full table-fixed text-left text-sm text-ink-2">
+              <colgroup>
+                <col />
+                <col className="w-[22%] @6xl/padron:w-[23%]" />
+                <col className="w-[112px]" />
+                <col className="w-[124px]" />
+                <col className="w-[316px] @6xl/padron:w-[412px]" />
+              </colgroup>
               <thead className="bg-paper-2 border-b border-rule text-ink font-semibold text-xs uppercase tracking-wide sticky top-[64px] z-20">
                 <tr>
                   <th
@@ -2804,30 +2812,32 @@ export const MiembrosPage: React.FC = () => {
                             {m.nombre?.[0]}
                             {m.apellido?.[0]}
                           </div>
-                          <div>
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-bold text-ink text-[15px]">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="font-bold text-ink text-[15px] truncate" title={`${m.apellido}, ${m.nombre}`}>
                                 {m.apellido}, {m.nombre}
                               </span>
                               {!m.activo && (
-                                <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-paper-2 text-ink-muted border border-rule">
+                                <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-paper-2 text-ink-muted border border-rule shrink-0">
                                   Baja
                                 </span>
                               )}
                               {puedeVerFichas && infoMed?.tieneAlertas && (
                                 <span
                                   title={infoMed.resumenAlertas || 'Posee alertas médicas'}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60"
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60 shrink-0"
                                 >
                                   <HeartPulse className="w-3.5 h-3.5" />
                                   <span>{infoMed.alertas.length}</span>
                                 </span>
                               )}
                             </div>
-                            <div className="text-xs text-ink-muted flex items-center gap-2 flex-wrap mt-0.5">
-                              <span className="whitespace-nowrap">DNI {m.dni}</span>
+                            <div className="text-xs text-ink-muted flex items-center gap-2 min-w-0 mt-0.5">
+                              <span className="whitespace-nowrap shrink-0">DNI {m.dni}</span>
                               {m.grupoFamiliar && (
-                                <span className="whitespace-nowrap">• {formatearNombreFamilia(m.grupoFamiliar.nombreFamilia)}</span>
+                                <span className="truncate" title={formatearNombreFamilia(m.grupoFamiliar.nombreFamilia)}>
+                                  • {formatearNombreFamilia(m.grupoFamiliar.nombreFamilia)}
+                                </span>
                               )}
                             </div>
                           </div>
@@ -2835,15 +2845,20 @@ export const MiembrosPage: React.FC = () => {
                       </td>
 
                       <td className="py-4 px-4">
-                        <div className="flex items-center gap-1.5 flex-wrap">
+                        {/* Unidad arriba y rol abajo siempre: todas las filas miden lo mismo aunque el nombre de la unidad sea largo. */}
+                        <div className="flex flex-col items-start gap-1 min-w-0">
                           <span
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-bold text-xs border ${cfg.badgeClases}`}
+                            title={asig?.unidad?.nombre || cfg.nombre}
+                            className={`inline-flex items-center gap-1.5 max-w-full px-2.5 py-0.5 rounded-full font-bold text-xs border whitespace-nowrap ${cfg.badgeClases}`}
                           >
                             <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${cfg.dotColor}`} />
-                            {asig?.unidad?.nombre || cfg.nombre}
+                            <span className="truncate">{asig?.unidad?.nombre || cfg.nombre}</span>
                           </span>
                           {asig?.rol?.nombre && (
-                            <span className="text-xs font-semibold text-ink-2 bg-paper-2 px-2.5 py-0.5 rounded-full border border-rule whitespace-nowrap">
+                            <span
+                              title={asig.rol.nombre}
+                              className="max-w-full truncate text-xs font-semibold text-ink-2 bg-paper-2 px-2.5 py-0.5 rounded-full border border-rule whitespace-nowrap"
+                            >
                               {asig.rol.nombre}
                             </span>
                           )}
@@ -2895,6 +2910,8 @@ export const MiembrosPage: React.FC = () => {
                       </td>
 
                       <td className="py-4 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                        {/* Las acciones secundarias quedan en ícono si la tabla es angosta. La columna entra las acciones
+                            habituales en una línea; el wrap solo actúa en el caso raro de cinco botones juntos. */}
                         <div className="flex flex-wrap items-center justify-end gap-2">
                           {esPendienteFirma &&
                             puedeValidarFisico &&
@@ -2903,15 +2920,16 @@ export const MiembrosPage: React.FC = () => {
                               type="button"
                               disabled={Boolean(validandoId)}
                               onClick={() => void handleValidarFichaDirecto(entrega)}
-                              className="s-btn-brand min-h-[38px] px-3 rounded-xl text-[13px] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50"
+                              className="s-btn-brand min-h-[38px] min-w-[38px] px-2.5 @6xl/padron:px-3 rounded-xl text-[13px] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50"
                               title="Confirmar que entregó la ficha en papel firmada"
+                              aria-label="Recibir ficha"
                             >
                               {validandoId === entrega.id ? (
                                 <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                               ) : (
                                 <FileCheck2 className="w-3.5 h-3.5 shrink-0" />
                               )}
-                              <span>Recibir ficha</span>
+                              <span className="hidden @6xl/padron:inline">Recibir ficha</span>
                             </button>
                           )}
 
@@ -2919,10 +2937,12 @@ export const MiembrosPage: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => abrirMiembro(m.id, 'pase')}
-                              className="s-btn-brand min-h-[38px] px-3 rounded-xl text-[13px] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                              title="Pasar de rama"
+                              aria-label="Pasar de rama"
+                              className="s-btn-brand min-h-[38px] min-w-[38px] px-2.5 @6xl/padron:px-3 rounded-xl text-[13px] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
                             >
                               <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                              <span>Pasar de rama</span>
+                              <span className="hidden @6xl/padron:inline">Pasar de rama</span>
                             </button>
                           )}
 
@@ -2935,10 +2955,10 @@ export const MiembrosPage: React.FC = () => {
                               type="button"
                               onClick={() => abrirMiembro(m.id, 'progresion')}
                               title="Ver o validar progresión"
-                              className="min-h-[38px] px-2.5 rounded-xl bg-paper-2 hover:bg-surface text-ink font-semibold text-[13px] inline-flex items-center gap-1.5 transition cursor-pointer border border-rule whitespace-nowrap shrink-0"
+                              aria-label="Ver o validar progresión"
+                              className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl bg-paper-2 hover:bg-surface text-ink inline-flex items-center justify-center transition cursor-pointer border border-rule shrink-0"
                             >
                               <Award className="w-4 h-4 text-brand shrink-0" />
-                              <span className="hidden @7xl/main:inline">Progresión</span>
                             </button>
                           )}
 
