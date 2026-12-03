@@ -627,7 +627,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
   }, [expandido, hayMasMovimientos, cargarMasBloque]);
 
   return (
-    <div className="space-y-5">
+    <div className="@container/caja space-y-5">
       {/* 1. Dynamic Account Tabs Strip */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar s-fade-edge pb-1 max-w-full">
@@ -709,7 +709,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
       {/* 2. Top Summary Hero Strip */}
       {cuentaActiva ? (
         <div className="p-5 rounded-2xl border border-rule bg-paper-2 shadow-2xs transition-colors space-y-4">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex flex-col @2xl/caja:flex-row @2xl/caja:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <div className="w-11 h-11 rounded-xl bg-brand/15 text-brand flex items-center justify-center shrink-0">
                 {cuentaActiva.tipo === 'BANCO' ? (
@@ -742,17 +742,17 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
               </div>
             </div>
 
-            <div className="p-3.5 sm:p-0 rounded-xl bg-surface sm:bg-transparent border sm:border-0 border-rule flex flex-col md:items-end">
+            <div className="p-3.5 @xl/caja:p-0 rounded-xl bg-surface @xl/caja:bg-transparent border @xl/caja:border-0 border-rule flex flex-col @2xl/caja:items-end">
               <span className="block text-xs font-bold uppercase tracking-wider text-ink-muted">
                 Saldo disponible en tiempo real
               </span>
               {estaCargando && cuentaActiva.saldoActual === undefined ? (
                 <div
-                  className="h-8 sm:h-9 w-36 rounded-lg bg-paper-3 animate-pulse mt-1"
+                  className="h-8 @xl/caja:h-9 w-36 rounded-lg bg-paper-3 animate-pulse mt-1"
                   aria-label="Cargando saldo disponible"
                 />
               ) : (
-                <span className="text-2xl sm:text-3xl font-black text-ink tracking-tight mt-0.5">
+                <span className="text-2xl @xl/caja:text-3xl font-black text-ink tracking-tight mt-0.5">
                   {formatearMoneda(saldoHero)}
                 </span>
               )}
@@ -760,7 +760,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
           </div>
 
           {cuentaArchivada && (
-            <div className="pt-3 border-t border-rule flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="pt-3 border-t border-rule flex flex-col @xl/caja:flex-row @xl/caja:items-center justify-between gap-2">
               <p className="text-sm text-ink-muted">
                 Cuenta archivada: conserva su historial pero no admite ingresos, gastos ni traspasos.
               </p>
@@ -781,7 +781,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
           )}
 
           {puedeGestionarTesoreria && !cuentaArchivada && (
-            <div className="pt-3 border-t border-rule grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center sm:justify-end gap-2">
+            <div className="pt-3 border-t border-rule grid grid-cols-2 @xl/caja:flex @xl/caja:flex-wrap @xl/caja:items-center @xl/caja:justify-end gap-2">
               <Button
                 type="button"
                 variant="primary"
@@ -791,7 +791,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
                   setModalIngresoAbierto(true);
                 }}
                 leftIcon={<PlusCircle className="w-4 h-4 shrink-0" />}
-                className="bg-emerald-700 hover:bg-emerald-800 text-white justify-center text-[13px] sm:text-sm"
+                className="bg-emerald-700 hover:bg-emerald-800 text-white justify-center text-[13px] @xl/caja:text-sm"
                 title="Registrar ingreso de dinero a esta cuenta"
               >
                 + Ingreso
@@ -805,7 +805,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
                   setModalGastoAbierto(true);
                 }}
                 leftIcon={<Receipt className="w-4 h-4 shrink-0" />}
-                className="text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/40 justify-center text-[13px] sm:text-sm"
+                className="text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/40 justify-center text-[13px] @xl/caja:text-sm"
                 title="Registrar gasto o egreso desde esta cuenta"
               >
                 - Gasto
@@ -816,7 +816,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
                 size="md"
                 onClick={() => setModalTraspasoAbierto(true)}
                 leftIcon={<ArrowLeftRight className="w-4 h-4 shrink-0" />}
-                className="justify-center text-[13px] sm:text-sm"
+                className="justify-center text-[13px] @xl/caja:text-sm"
               >
                 Traspaso
               </Button>
@@ -829,7 +829,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
                   setModalCrearAbierto(true);
                 }}
                 leftIcon={<Pencil className="w-4 h-4 shrink-0" />}
-                className="justify-center text-[13px] sm:text-sm"
+                className="justify-center text-[13px] @xl/caja:text-sm"
               >
                 Editar
               </Button>
@@ -837,7 +837,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
           )}
         </div>
       ) : cargandoCuentas ? (
-        <div className="p-4 sm:p-5 rounded-2xl border border-rule bg-paper-2/60 animate-pulse flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="p-4 @xl/caja:p-5 rounded-2xl border border-rule bg-paper-2/60 animate-pulse flex flex-col @2xl/caja:flex-row @2xl/caja:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-paper-3 shrink-0" />
             <div className="space-y-2">
@@ -845,7 +845,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
               <div className="h-3.5 w-28 rounded bg-paper-3" />
             </div>
           </div>
-          <div className="space-y-1.5 md:items-end flex flex-col">
+          <div className="space-y-1.5 @2xl/caja:items-end flex flex-col">
             <div className="h-3 w-36 rounded bg-paper-3" />
             <div className="h-8 w-32 rounded-lg bg-paper-3" />
           </div>
@@ -853,7 +853,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
       ) : null}
 
       {/* 3. Date Filter / Arqueo Bar & Search */}
-      <div className="p-4 sm:p-5 rounded-2xl border border-rule bg-surface shadow-2xs space-y-3.5">
+      <div className="p-4 @xl/caja:p-5 rounded-2xl border border-rule bg-surface shadow-2xs space-y-3.5">
         {/* Buscador en vivo del Libro Diario */}
         <div className="relative w-full">
           <Search className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -863,7 +863,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
             aria-label="Buscar por concepto, miembro, rubro, tipo o monto" placeholder="Buscar movimiento..."
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
-            className="w-full min-h-[46px] pl-10 pr-10 py-2.5 rounded-xl border border-rule text-base sm:text-[15px] focus:border-brand outline-none bg-paper-2 text-ink placeholder:text-ink-muted transition-colors [&::-webkit-search-cancel-button]:hidden"
+            className="w-full min-h-[46px] pl-10 pr-10 py-2.5 rounded-xl border border-rule text-base @xl/caja:text-[15px] focus:border-brand outline-none bg-paper-2 text-ink placeholder:text-ink-muted transition-colors [&::-webkit-search-cancel-button]:hidden"
           />
           {busqueda && (
             <button
@@ -877,10 +877,10 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
           )}
         </div>
 
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-1.5 border-t border-rule/50">
+        <div className="flex flex-col @3xl/caja:flex-row @3xl/caja:items-center justify-between gap-3 pt-1.5 border-t border-rule/50">
           {/* Quick 1-tap arqueo buttons */}
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar s-fade-edge pb-1">
-            <span className="text-[13px] font-bold text-ink-muted mr-1 hidden sm:inline flex items-center gap-1">
+            <span className="text-[13px] font-bold text-ink-muted mr-1 hidden @xl/caja:inline flex items-center gap-1">
               <Calendar className="w-4 h-4" />
               <span>Período:</span>
             </span>
@@ -939,8 +939,8 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
           </div>
 
           {/* Date Range Inputs */}
-          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full lg:w-auto">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 text-[13px] text-ink-2">
+          <div className="grid grid-cols-2 @xl/caja:flex @xl/caja:items-center gap-2 w-full @3xl/caja:w-auto">
+            <div className="flex flex-col @xl/caja:flex-row @xl/caja:items-center gap-1 @xl/caja:gap-1.5 text-[13px] text-ink-2">
               <label htmlFor="fecha-desde-input" className="font-semibold text-ink-muted">
                 Desde:
               </label>
@@ -952,15 +952,15 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
                   setFechaDesde(e.target.value);
                   setFiltroRapido('todo');
                 }}
-                className="w-full sm:w-auto min-h-[42px] rounded-xl border border-rule bg-paper-2 px-3 py-1.5 text-[13px] text-ink focus:border-brand outline-none"
+                className="w-full @xl/caja:w-auto min-h-[42px] rounded-xl border border-rule bg-paper-2 px-3 py-1.5 text-[13px] text-ink focus:border-brand outline-none"
               />
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 text-[13px] text-ink-2">
+            <div className="flex flex-col @xl/caja:flex-row @xl/caja:items-center gap-1 @xl/caja:gap-1.5 text-[13px] text-ink-2">
               <label htmlFor="fecha-hasta-input" className="font-semibold text-ink-muted">
                 Hasta:
               </label>
-              <div className="flex items-center gap-1 w-full sm:w-auto">
+              <div className="flex items-center gap-1 w-full @xl/caja:w-auto">
                 <input
                   id="fecha-hasta-input"
                   type="date"
@@ -969,7 +969,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
                     setFechaHasta(e.target.value);
                     setFiltroRapido('todo');
                   }}
-                  className="flex-1 sm:w-auto min-h-[42px] rounded-xl border border-rule bg-paper-2 px-3 py-1.5 text-[13px] text-ink focus:border-brand outline-none"
+                  className="flex-1 @xl/caja:w-auto min-h-[42px] rounded-xl border border-rule bg-paper-2 px-3 py-1.5 text-[13px] text-ink focus:border-brand outline-none"
                 />
 
                 {hayFiltroFecha && (
@@ -991,7 +991,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
 
       {/* 4. Chronological Ledger Table (Libro Diario) */}
       <div className="bg-surface rounded-2xl border border-rule shadow-xs overflow-hidden transition-colors">
-        <div className="p-4 sm:p-5 border-b border-rule flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="p-4 @xl/caja:p-5 border-b border-rule flex flex-col @xl/caja:flex-row @xl/caja:items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <FileSpreadsheet className="w-5 h-5 text-brand" />
             <h4 className="font-extrabold text-ink text-lg">
@@ -1105,7 +1105,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
 
         {/* Desktop Ledger Table */}
         {!estaCargando && !errorLibro && cuentaSeleccionadaId && (totalMovimientos > 0 || hayFiltroFecha) && (
-          <div className="hidden md:block overflow-x-auto">
+          <div className="hidden @2xl/caja:block overflow-x-auto">
             <table className="w-full text-left text-sm border-collapse">
               <thead className="bg-paper-2 border-b border-rule text-xs uppercase tracking-wider text-ink-muted font-bold">
                 <tr>
@@ -1299,7 +1299,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
 
         {/* Mobile Responsive Cards Fallback */}
         {!estaCargando && !errorLibro && cuentaSeleccionadaId && totalMovimientos > 0 && (
-          <div className="md:hidden divide-y divide-rule">
+          <div className="@2xl/caja:hidden divide-y divide-rule">
             {movimientosVisibles.map((m) => {
               const tipoConfig = obtenerEtiquetaTipoMovimiento(m.tipo);
               const usuarioNombre = m.creadoPor
@@ -1447,7 +1447,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
 
         {/* 1. Botón inicial: Ver movimientos anteriores */}
         {!expandido && totalMovimientos > TAMANIO_BLOQUE && (
-          <div className="p-4 sm:p-5 text-center bg-paper-2/40 border-t border-rule flex flex-col items-center justify-center gap-2">
+          <div className="p-4 @xl/caja:p-5 text-center bg-paper-2/40 border-t border-rule flex flex-col items-center justify-center gap-2">
             <button
               type="button"
               onClick={() => {
@@ -1467,7 +1467,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
 
         {/* 2. Estado expandido con más bloques pendientes */}
         {expandido && hayMasMovimientos && (
-          <div className="p-4 text-center border-t border-rule flex flex-col sm:flex-row items-center justify-center gap-3 bg-paper-2/30">
+          <div className="p-4 text-center border-t border-rule flex flex-col @xl/caja:flex-row items-center justify-center gap-3 bg-paper-2/30">
             <div className="flex items-center gap-2 text-[13px] font-semibold text-ink-muted">
               <Loader2 className="w-4 h-4 animate-spin text-brand" />
               <span>
@@ -1503,13 +1503,13 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
 
         {/* 5. Bottom summary bar */}
         {!estaCargando && datosLibroListos && libroDiario && (
-          <div className="p-4 sm:p-5 bg-paper-2 border-t border-rule">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center sm:text-left">
+          <div className="p-4 @xl/caja:p-5 bg-paper-2 border-t border-rule">
+            <div className="grid grid-cols-1 @xl/caja:grid-cols-3 gap-3 text-center @xl/caja:text-left">
               <div className="p-3.5 rounded-xl bg-surface border border-rule">
                 <span className="block text-xs font-bold uppercase tracking-wider text-ink-muted">
                   Total ingresos período
                 </span>
-                <span className="text-lg sm:text-xl font-black text-emerald-600 dark:text-emerald-400">
+                <span className="text-lg @xl/caja:text-xl font-black text-emerald-600 dark:text-emerald-400">
                   +{formatearMoneda(libroDiario.totalIngresosPeriodo)}
                 </span>
               </div>
@@ -1518,7 +1518,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
                 <span className="block text-xs font-bold uppercase tracking-wider text-ink-muted">
                   Total salidas período
                 </span>
-                <span className="text-lg sm:text-xl font-black text-rose-600 dark:text-rose-400">
+                <span className="text-lg @xl/caja:text-xl font-black text-rose-600 dark:text-rose-400">
                   -{formatearMoneda(libroDiario.totalEgresosPeriodo)}
                 </span>
               </div>
@@ -1527,7 +1527,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
                 <span className="block text-xs font-bold uppercase tracking-wider text-ink-muted">
                   Saldo final del período
                 </span>
-                <span className="text-base sm:text-lg font-black text-ink">
+                <span className="text-base @xl/caja:text-lg font-black text-ink">
                   {formatearMoneda(libroDiario.saldoFinalPeriodo)}
                 </span>
               </div>
