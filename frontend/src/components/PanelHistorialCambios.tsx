@@ -38,6 +38,7 @@ const NOMBRE_ENTIDAD: Record<string, string> = {
   AsignacionRol: 'Asignación de rol',
   Miembro: 'Miembro',
   Usuario: 'Contraseña',
+  FotoMiembro: 'Foto de perfil',
 };
 
 const ACCION: Record<string, { texto: string; variante: 'success' | 'warning' | 'danger' | 'brand' | 'neutral' }> = {

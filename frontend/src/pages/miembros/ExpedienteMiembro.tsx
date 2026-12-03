@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useStat
 import {
   AlertTriangle,
   ArrowLeft,
+  Camera,
   ArrowRightLeft,
   Award,
   ClipboardCheck,
@@ -49,7 +50,8 @@ import { PestanaPaseRol } from '../../components/detalle-miembro/PestanaPaseRol'
 import { PestanaSeguridad } from '../../components/detalle-miembro/PestanaSeguridad';
 import { PestanaMiAsistencia } from '../../components/PestanaMiAsistencia';
 import { VistaProgresionMiembro } from '../../components/progresion/VistaProgresionMiembro';
-import { SegmentedTabs, SkeletonExpediente, type SegmentedTabItem } from '../../components/ui';
+import { AvatarMiembro, SegmentedTabs, SkeletonExpediente, type SegmentedTabItem } from '../../components/ui';
+import { ModalFotoMiembro } from '../../components/ModalFotoMiembro';
 import { extraerInfoMedicaMiembro } from '../../lib/alertasMedicas';
 import { obtenerConfigRama } from '../../lib/ramaColors';
 import {
@@ -372,6 +374,12 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
   const puedeGestionarNotas =
     canEdit('miembro', 'contacto') && (!targetEsGlobal || esGlobalPadron) && !esHistorico;
   const puedeEditarMiembro = puedeEditarIdentidad || puedeEditarContacto || puedeDarBaja;
+  // Foto de perfil: el backend pide padron.editar sobre el miembro (o que sea el propio).
+  const puedeCambiarFoto =
+    !esHistorico &&
+    isOnline &&
+    (esMismoUsuario || (canEdit('miembro', 'contacto') && (!targetEsGlobal || esGlobalPadron)));
+  const [modalFotoAbierto, setModalFotoAbierto] = useState(false);
   const puedeHacerPases =
     canEdit('miembro', 'pase') &&
     (!targetEsGlobal || esGlobalPases) &&
@@ -1862,16 +1870,36 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
       >
         <div className="s-panel rounded-2xl p-4 sm:p-5 flex items-start justify-between gap-3.5 min-w-0">
         <div className="flex items-center gap-3.5 min-w-0">
-          <div
-            className={`w-12 h-12 rounded-2xl flex items-center justify-center font-extrabold text-base shrink-0 ${
-              !miembro?.activo
-                ? 'bg-paper-3 text-ink-muted'
-                : cfgRama?.avatarClases ||
-                  (esEducador ? 'bg-paper-3 text-brand' : 'bg-brand text-brand-contrast')
-            }`}
-          >
-            {miembro ? `${miembro.nombre?.[0] || ''}${miembro.apellido?.[0] || ''}` : '…'}
-          </div>
+          {(() => {
+            const avatar = (
+              <AvatarMiembro
+                miembro={miembro}
+                atenuada={Boolean(miembro && !miembro.activo)}
+                className="w-12 h-12 rounded-2xl font-extrabold text-base"
+                colorClases={
+                  !miembro?.activo
+                    ? 'bg-paper-3 text-ink-muted'
+                    : cfgRama?.avatarClases ||
+                      (esEducador ? 'bg-paper-3 text-brand' : 'bg-brand text-brand-contrast')
+                }
+              />
+            );
+            if (!miembro || !puedeCambiarFoto) return avatar;
+            return (
+              <button
+                type="button"
+                onClick={() => setModalFotoAbierto(true)}
+                title={miembro.fotoArchivoId ? 'Cambiar foto' : 'Agregar foto'}
+                aria-label={miembro.fotoArchivoId ? 'Cambiar foto de perfil' : 'Agregar foto de perfil'}
+                className="relative shrink-0 rounded-2xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+              >
+                {avatar}
+                <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-paper border border-rule flex items-center justify-center shadow-sm">
+                  <Camera className="w-3 h-3 text-ink-2" aria-hidden="true" />
+                </span>
+              </button>
+            );
+          })()}
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-lg sm:text-xl font-extrabold text-ink truncate">
@@ -2575,6 +2603,18 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
           </div>
         </div>
       </div>
+      {miembro && puedeCambiarFoto && (
+        <ModalFotoMiembro
+          abierto={modalFotoAbierto}
+          onCerrar={() => setModalFotoAbierto(false)}
+          miembro={miembro}
+          esPropio={esMismoUsuario}
+          onCambio={(fotoArchivoId) => {
+            setMiembro((prev: any) => (prev ? { ...prev, fotoArchivoId } : prev));
+            onActualizado?.();
+          }}
+        />
+      )}
     </div>
   );
 };

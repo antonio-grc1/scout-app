@@ -27,7 +27,7 @@ import {
   FileText,
   Loader2,
 } from 'lucide-react';
-import { Button } from './ui';
+import { AvatarMiembro, Button } from './ui';
 
 export interface MiembroCardProps {
   miembro: any;
@@ -96,16 +96,12 @@ export const MiembroCard: React.FC<MiembroCardProps> = ({
       {/* Cabecera de la tarjeta: Avatar + Nombre + Estado de Ficha */}
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <div
-            className={`w-12 h-12 rounded-2xl flex items-center justify-center text-base font-bold shrink-0 ${
-              !miembro.activo
-                ? 'bg-paper-3 text-ink-muted'
-                : cfgRama.avatarClases
-            }`}
-          >
-            {miembro.nombre?.[0]}
-            {miembro.apellido?.[0]}
-          </div>
+          <AvatarMiembro
+            miembro={miembro}
+            atenuada={!miembro.activo}
+            className="w-12 h-12 rounded-2xl text-base font-bold"
+            colorClases={!miembro.activo ? 'bg-paper-3 text-ink-muted' : cfgRama.avatarClases}
+          />
 
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
