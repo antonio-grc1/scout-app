@@ -57,6 +57,7 @@ import { obtenerMiAsistencia } from '../../services/asistencia.service';
 import { marcarAvisoLeido, obtenerBandejaAvisos } from '../../services/avisos.service';
 import { obtenerCalendario } from '../../services/calendario.service';
 import { PRIORIDAD_AVISO_CONFIG } from '../../components/avisos/avisosUi';
+import { BannerFotoPerfil } from '../../components/BannerFotoPerfil';
 import { limpiarCacheApi } from '../../lib/offlineCache';
 import {
   limpiarSyncCampamento,
@@ -1174,6 +1175,9 @@ export const InicioPage: React.FC = () => {
 
       {syncUrgente && bannerSync}
       {dialogoConfirmacion}
+
+      {/* Invitación a agregar foto de perfil (quien no tiene, incluidas las cuentas nuevas) */}
+      {!esHistorico && <BannerFotoPerfil />}
 
       {/* Borradores locales de legajo pendientes de sincronizar */}
       {borradoresPendientesCount > 0 && (

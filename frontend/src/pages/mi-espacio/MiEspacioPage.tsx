@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { validarNuevaContrasena } from '../../lib/formValidation';
 import { BotonVerContrasena } from '../../components/ui/BotonVerContrasena';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -120,6 +121,7 @@ function resolverTabDesdeParams(searchParams: URLSearchParams): TabMiEspacio {
 
 export const MiEspacioPage: React.FC = () => {
   const { usuario, asignaciones, setSesion } = useAuthStore();
+  const queryClient = useQueryClient();
   const isOnline = useOfflineStore((s) => s.isOnline);
   const [modalFotoAbierto, setModalFotoAbierto] = useState(false);
   const mostrarToast = useToastStore((s) => s.mostrarToast);
@@ -2441,7 +2443,11 @@ export const MiEspacioPage: React.FC = () => {
           onCerrar={() => setModalFotoAbierto(false)}
           miembro={perfil}
           esPropio
-          onCambio={(fotoArchivoId) => setPerfil((prev: any) => (prev ? { ...prev, fotoArchivoId } : prev))}
+          onCambio={(fotoArchivoId) => {
+            setPerfil((prev: any) => (prev ? { ...prev, fotoArchivoId } : prev));
+            // El cartel de Inicio que invita a sumar la foto lee esta consulta.
+            void queryClient.invalidateQueries({ queryKey: ['mi-perfil-foto'] });
+          }}
         />
       )}
     </div>

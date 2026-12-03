@@ -161,3 +161,14 @@ export async function prepararFotoPerfil(img: HTMLImageElement, encuadre: Encuad
     tamanoBytes: mejor.blob.size,
   };
 }
+
+/** Días que el cartel de Inicio "Sumá tu foto de perfil" queda oculto tras tocar "Ahora no". */
+export const DIAS_POSPONER_FOTO = 14;
+
+/** true si la persona tocó "Ahora no" (marca de tiempo guardada) hace menos de DIAS_POSPONER_FOTO días. */
+export function fotoPerfilPospuesta(valorGuardado: string | null, ahora = Date.now()): boolean {
+  const desde = Number(valorGuardado);
+  if (!valorGuardado || !Number.isFinite(desde)) return false;
+  const transcurrido = ahora - desde;
+  return transcurrido >= 0 && transcurrido < DIAS_POSPONER_FOTO * 24 * 60 * 60 * 1000;
+}
