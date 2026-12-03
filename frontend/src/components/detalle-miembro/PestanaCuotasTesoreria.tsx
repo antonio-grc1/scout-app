@@ -673,28 +673,28 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
                   key={p.id}
                   className="p-3.5 rounded-xl bg-paper-2 border border-rule space-y-2"
                 >
-                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-extrabold text-brand text-[15px]">
+                  <div className="space-y-2">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="font-extrabold text-brand text-[15px] s-tabular whitespace-nowrap">
                           +{formatearMoneda(p.montoTotal)}
                         </span>
-                        <span className="px-2 py-0.5 rounded-md bg-surface text-ink-2 text-xs font-bold border border-rule">
+                        <span className="px-2 py-0.5 rounded-md bg-surface text-ink-2 text-xs font-bold border border-rule whitespace-nowrap">
                           {METODO_PAGO_LABELS[p.metodoPago] || p.metodoPago}
                         </span>
-                        <span className="text-xs sm:text-[13px] text-ink-muted font-semibold truncate">
-                          {conceptosImputados}
-                        </span>
                       </div>
-                      <span className="text-xs text-ink-muted block mt-1">
+                      <p className="text-[13px] text-ink-2 font-semibold break-words">
+                        {conceptosImputados}
+                      </p>
+                      <p className="text-xs text-ink-muted break-words">
                         {formatearFecha(p.fechaPago)}
                         {p.referenciaComprobante &&
                           ` • Comprobante: ${p.referenciaComprobante}`}
                         {p.observaciones && ` • ${p.observaciones}`}
-                      </span>
+                      </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-rule">
                       <button
                         type="button"
                         onClick={() => void descargarReciboPago(p.id)}
