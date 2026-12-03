@@ -26,6 +26,7 @@ import { formatearFechaHora, traducirErrorAmigable } from '../lib/formatters';
 import { Drawer } from './ui/Drawer';
 import { BannerActivarPush } from './avisos/BannerActivarPush';
 import { PRIORIDAD_AVISO_CONFIG } from './avisos/avisosUi';
+import { TextoAviso } from './avisos/TextoAviso';
 
 export const CampanaAvisos: React.FC = () => {
   const usuario = useAuthStore((s) => s.usuario);
@@ -185,10 +186,18 @@ export const CampanaAvisos: React.FC = () => {
                 const expandido = expandidoId === aviso.id;
                 const prio = PRIORIDAD_AVISO_CONFIG[aviso.prioridad] ?? PRIORIDAD_AVISO_CONFIG.NORMAL;
                 return (
-                  <button
+                  // div y no button: el texto puede tener enlaces a secciones de la app.
+                  <div
                     key={aviso.id}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={expandido}
                     onClick={() => void handleToggleAviso(aviso)}
+                    onKeyDown={(e) => {
+                      if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+                      e.preventDefault();
+                      void handleToggleAviso(aviso);
+                    }}
                     className={`w-full text-left s-panel rounded-2xl p-3.5 space-y-2 transition-colors cursor-pointer hover:border-brand/50 ${
                       !aviso.leido ? 'ring-1 ring-brand/40 bg-brand-soft/15' : ''
                     } ${prio.borderClass}`}
@@ -226,7 +235,17 @@ export const CampanaAvisos: React.FC = () => {
                         expandido ? '' : 'line-clamp-2'
                       }`}
                     >
-                      {aviso.mensaje}
+                      <TextoAviso
+                        texto={aviso.mensaje}
+                        onNavegar={() => {
+                          setAbierto(false);
+                          if (!aviso.leido) {
+                            void marcarAvisoLeido(aviso.id)
+                              .then(() => invalidarAvisosQueries(queryClient))
+                              .catch(() => undefined);
+                          }
+                        }}
+                      />
                     </p>
 
                     <div className="flex items-center justify-between gap-2 text-[11px] text-ink-muted pt-0.5">
@@ -235,7 +254,7 @@ export const CampanaAvisos: React.FC = () => {
                       </span>
                       <span className="shrink-0">{formatearFechaHora(aviso.createdAt)}</span>
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>

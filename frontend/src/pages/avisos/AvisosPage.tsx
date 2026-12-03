@@ -28,6 +28,7 @@ import {
   obtenerBandejaAvisos,
 } from '../../services/avisos.service';
 import { useAuthStore } from '../../store/authStore';
+import { TextoAviso } from '../../components/avisos/TextoAviso';
 import { useToastStore } from '../../store/toastStore';
 import { SegmentedTabs, type SegmentedTabItem } from '../../components/ui';
 import {
@@ -367,7 +368,7 @@ export const AvisosPage: React.FC = () => {
                     </div>
 
                     <p className="text-sm text-ink-2 whitespace-pre-line leading-relaxed">
-                      {aviso.mensaje}
+                      <TextoAviso texto={aviso.mensaje} />
                     </p>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-rule text-xs text-ink-muted">
@@ -482,7 +483,7 @@ export const AvisosPage: React.FC = () => {
                     </div>
 
                     <p className="text-sm text-ink-2 whitespace-pre-line leading-relaxed">
-                      {aviso.mensaje}
+                      <TextoAviso texto={aviso.mensaje} />
                     </p>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-rule text-xs text-ink-muted">
