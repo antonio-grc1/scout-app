@@ -1,13 +1,13 @@
 # Common (`backend/src/common`)
 
 ## Overview
-Shared cross-cutting infrastructure for the NestJS backend, grouping authentication and RBAC decorators, execution guards, Prisma exception filtering, Sentry error monitoring, Zod request validation pipes, access-scope resolution utilities, PostgreSQL attachment storage, authentication/permission types, and pure domain helper utilities (dates/cohorts, temporary passwords, form templates, and HMAC-signed QR tokens).
+Shared cross-cutting infrastructure for the NestJS backend, grouping authentication and RBAC decorators, execution guards, Prisma exception filtering, Render keep-alive monitoring, Zod request validation pipes, access-scope resolution utilities, PostgreSQL attachment storage, authentication/permission types, and pure domain helper utilities (dates/cohorts, temporary passwords, form templates, and HMAC-signed QR tokens).
 
 ## Subdirectories & Boundaries
 - `decorators`: [./decorators/README.md](./decorators/README.md) - Defines NestJS metadata keys, route/class metadata decorators (`Public`, `PermitirClavePendiente`, `RequirePermission`, `RequireAnyPermission`, `PermitirAutogestionPropia`), and HTTP request parameter decorators (`CurrentUser`, `Alcance`) for authentication and RBAC scope injection.
 - `filters`: [./filters/README.md](./filters/README.md) - Provides a NestJS exception filter (`PrismaExceptionFilter`) that intercepts `PrismaClientKnownRequestError` and `PrismaClientValidationError` exceptions and maps known Prisma error codes to standardized HTTP status codes and JSON responses.
 - `guards`: [./guards/README.md](./guards/README.md) - Contains cookie-based JWT extraction (`extraerTokenDeRequest`) and NestJS execution guards (`JwtAuthGuard`, `ScopedRbacGuard`) enforcing real-time database role/permission hydration, `tokenVersion` checks, password-change gating, and scoped RBAC evaluation.
-- `monitoreo`: [./monitoreo/README.md](./monitoreo/README.md) - Integrates privacy-scrubbed Sentry error reporting (`iniciarSentry`, `reportarError`) and a global catch-all filter (`SentryExceptionFilter`) for 5xx/unexpected exceptions.
+- `monitoreo`: [./monitoreo/README.md](./monitoreo/README.md) - Render free-tier keep-alive (`mantenerDespierto`) that pings the backend's own `/api/salud` every 10 minutes when `RENDER_EXTERNAL_URL` is set.
 - `pipes`: [./pipes/README.md](./pipes/README.md) - Provides a generic NestJS `PipeTransform` (`ZodValidationPipe`) that validates and transforms incoming values against a Zod schema, throwing a `BadRequestException` with mapped issue paths and messages when validation fails.
 - `scope`: [./scope/README.md](./scope/README.md) - Defines the 33-permission system catalog (`CATALOGO_PERMISOS`), access-scope resolution (`resolverAlcance`, `alcanceSobreMiembros`), Prisma query filter builders, and privilege-escalation guard assertions.
 - `storage`: [./storage/README.md](./storage/README.md) - Global `StorageModule` and `StorageService` validating base64 uploads (MIME allowlist, byte limits, magic bytes) and persisting/retrieving `ArchivoAdjunto` records in PostgreSQL.

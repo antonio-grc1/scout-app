@@ -3,11 +3,9 @@ import { json, urlencoded, type NextFunction, type Request, type Response } from
 import { AppModule } from './app.module.js';
 import { PrismaExceptionFilter } from './common/filters/prisma-exception.filter.js';
 import { mantenerDespierto } from './common/monitoreo/mantener-despierto.js';
-import { iniciarSentry, SentryExceptionFilter } from './common/monitoreo/sentry.js';
 import { env } from './config/env.js';
 
 async function bootstrap() {
-  iniciarSentry();
   const app = await NestFactory.create(AppModule);
   app.getHttpAdapter().getInstance().disable('x-powered-by');
   // La API devuelve datos personales: que ningún navegador ni proxy los guarde en caché HTTP
@@ -22,11 +20,7 @@ async function bootstrap() {
   app.use(json({ limit: '10mb' }));
   app.use(urlencoded({ extended: true, limit: '10mb' }));
   app.setGlobalPrefix('api');
-  // Nest prueba los filtros globales del último al primero: el que atrapa todo va primero.
-  app.useGlobalFilters(
-    new SentryExceptionFilter(app.getHttpAdapter()),
-    new PrismaExceptionFilter(),
-  );
+  app.useGlobalFilters(new PrismaExceptionFilter());
   const normalizarOrigen = (o: string) => o.trim().replace(/\/+$/, '');
   const origenesEnv =
     env.CORS_ORIGIN && env.CORS_ORIGIN !== '*'

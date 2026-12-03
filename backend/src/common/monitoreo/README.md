@@ -1,22 +1,16 @@
 # Monitoreo (`backend/src/common/monitoreo`)
 
 ## Overview
-Integrates privacy-scrubbed Sentry error reporting (`iniciarSentry`, `reportarError`) and a global NestJS catch-all exception filter (`SentryExceptionFilter`) that forwards unexpected 5xx/non-HTTP errors to Sentry while preserving NestJS's default exception response handling.
+Keeps the Render free-tier backend awake by pinging its own public health endpoint (`mantenerDespierto`), since Render sleeps the service after 15 minutes without inbound traffic.
 
 ## Interface
-- `[sentry.ts:iniciarSentry] () => void`
-- `[sentry.ts:reportarError] (error: unknown) => void`
-- `[sentry.ts:SentryExceptionFilter]` — Extends `BaseExceptionFilter` (`@Catch()`)
-- `[sentry.ts:SentryExceptionFilter.catch] (exception: unknown, host: ArgumentsHost) => void`
+- `[mantener-despierto.ts:mantenerDespierto] (urlExterna = process.env.RENDER_EXTERNAL_URL) => void`
 
 ## Invariants
-- `[sentry.ts:iniciarSentry]` No-ops when `env.SENTRY_DSN` is unset or `activo` is already `true`; disables collection of `userInfo`, `cookies`, `httpHeaders`, `httpBodies`, and `urlQueryParams`, sets `tracesSampleRate: 0`, and strips `event.request.data`, `cookies`, `headers`, `query_string`, and `event.user` in `beforeSend`.
-- `[sentry.ts:reportarError]` No-ops unless Sentry has been activated via `iniciarSentry()`.
-- `[sentry.ts:SentryExceptionFilter.catch]` Skips calling `reportarError` for expected client `HttpException`s with HTTP status `< 500`, reporting all 5xx and non-HTTP exceptions before delegating to `super.catch(exception, host)`.
+- `[mantener-despierto.ts:mantenerDespierto]` No-ops when `urlExterna` is unset (local development and any host other than Render); otherwise pings `${urlExterna}/api/salud` (trailing slashes stripped) every 10 minutes (`INTERVALO_MS`).
 
 ## Side Effects
-- `[sentry.ts:iniciarSentry]` Reads `env.SENTRY_DSN` and `process.env.NODE_ENV`, initializes the `@sentry/node` SDK, and sets module-level `activo = true`.
-- `[sentry.ts:reportarError]` Sends exception telemetry over the network to Sentry via `Sentry.captureException(error)` when active.
+- `[mantener-despierto.ts:mantenerDespierto]` Schedules an unref'd `setInterval` that issues `fetch` requests with a 30 s `AbortSignal.timeout`, silently ignoring network errors.
 
 ## Verification
 - Run: `npm run typecheck && npm test`

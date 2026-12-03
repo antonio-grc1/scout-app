@@ -13,7 +13,7 @@ Monorepo full-stack para la gestión integral del **Grupo Scout Juan XXIII**, co
 
 ## Global Side Effects
 - **Base de datos PostgreSQL**: Esquema administrado por migraciones de Prisma en `backend/prisma/migrations/` y mutado por la API REST y scripts seed.
-- **Integraciones externas y almacenamiento cliente**: Envío de correo (SMTP/Brevo API), notificaciones Web Push (VAPID), monitoreo de errores (Sentry) y almacenamiento local del navegador (IndexedDB, Cache API y `localStorage` para caché offline y borradores).
+- **Integraciones externas y almacenamiento cliente**: Envío de correo (SMTP/Brevo API), notificaciones Web Push (VAPID) y almacenamiento local del navegador (IndexedDB, Cache API y `localStorage` para caché offline y borradores).
 
 ## System Verification
 - Backend: `cd backend && npm run typecheck && npm run lint && npm test`

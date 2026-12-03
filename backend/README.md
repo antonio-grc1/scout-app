@@ -21,7 +21,7 @@ Completar en `.env` los secretos obligatorios:
 - `JWT_SECRET`: mínimo 32 caracteres
 - `QR_HMAC_SECRET`: mínimo 32 caracteres
 - `CORS_ORIGIN`: orígenes permitidos separados por coma (ej. `http://localhost:5173`)
-- Opcionales de correo/URL/cron/push/monitoreo: `APP_URL`, `ENCRYPTION_KEY`, `CRON_SECRET`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `SENTRY_DSN`
+- Opcionales de correo/URL/cron/push: `APP_URL`, `ENCRYPTION_KEY`, `CRON_SECRET`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`
 
 Luego inicializar base de datos y datos semilla:
 
@@ -59,7 +59,7 @@ npm run start:render
 
 ## Global Side Effects
 - Mutates PostgreSQL schema and rows via Prisma migrations, seeders, and NestJS services.
-- Sends outbound SMTP/Brevo emails, Web Push notifications, and optional Sentry error events.
+- Sends outbound SMTP/Brevo emails, and Web Push notifications.
 
 ## System Verification
 - Run: `npm run typecheck && npm run lint && npm test` (y `npm run test:e2e` / `npm run test:integration` según corresponda)

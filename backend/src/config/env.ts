@@ -40,8 +40,6 @@ const EnvSchema = z.object({
     (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
     z.string().min(32, 'CRON_SECRET debe tener al menos 32 caracteres').optional(),
   ),
-  /** Reporte de errores a Sentry. Opcional: sin DSN no se envía nada. */
-  SENTRY_DSN: optionalNonEmpty,
   VAPID_PUBLIC_KEY: optionalNonEmpty,
   VAPID_PRIVATE_KEY: optionalNonEmpty,
   VAPID_SUBJECT: optionalNonEmpty,

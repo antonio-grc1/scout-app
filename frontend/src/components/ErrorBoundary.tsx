@@ -1,5 +1,4 @@
 import React from 'react';
-import { reportarError } from '../lib/monitoreo';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -24,7 +23,6 @@ export class ErrorBoundary extends React.Component<
 
   override componentDidCatch(error: Error, info: React.ErrorInfo): void {
     console.error('ErrorBoundary capturó un error de renderizado:', error, info);
-    reportarError(error, { componentStack: info.componentStack });
   }
 
   override render() {
