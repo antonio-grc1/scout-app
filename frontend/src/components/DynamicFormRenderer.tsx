@@ -603,7 +603,7 @@ export const DynamicFormRenderer: React.FC<Props> = ({
         : [];
 
       return (
-        <div key={campo.key} className="space-y-2 md:col-span-2">
+        <div key={campo.key} className="space-y-2 @2xl/form:col-span-2">
           <label className="block text-sm font-bold text-ink-2">
             {labelLimpio}{' '}
             {esRequerido && <span aria-hidden="true" className="text-rose-600 dark:text-rose-400">*</span>}
@@ -743,7 +743,7 @@ export const DynamicFormRenderer: React.FC<Props> = ({
         <div
           key={campo.key}
           className={`rounded-2xl border transition-colors ${
-            tieneContenidoExpandible ? 'md:col-span-2' : ''
+            tieneContenidoExpandible ? '@2xl/form:col-span-2' : ''
           } ${
             error
               ? 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-600 dark:border-rose-400'
@@ -872,7 +872,7 @@ export const DynamicFormRenderer: React.FC<Props> = ({
       const countConst = contarActivos(MATERIALES_CONSTRUCCION);
 
       return (
-        <div key={campo.key} className="md:col-span-2 space-y-3 pt-1">
+        <div key={campo.key} className="@2xl/form:col-span-2 space-y-3 pt-1">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="text-sm font-semibold text-ink-2">
               Materiales para prestar o donar
@@ -913,7 +913,7 @@ export const DynamicFormRenderer: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 @lg/form:grid-cols-2 gap-2.5">
             {lista.map((item) => {
               const preKey = `mat_${item.key}_prestamo`;
               const donKey = `mat_${item.key}_donacion`;
@@ -969,7 +969,7 @@ export const DynamicFormRenderer: React.FC<Props> = ({
     // 4. Textarea compacto
     if (campo.type === 'textarea') {
       return (
-        <div key={campo.key} className="space-y-1.5 md:col-span-2">
+        <div key={campo.key} className="space-y-1.5 @2xl/form:col-span-2">
           <label htmlFor={campo.key} className="block text-sm font-bold text-ink-2">
             {labelLimpio}{' '}
             {esRequerido && <span aria-hidden="true" className="text-rose-600 dark:text-rose-400">*</span>}
@@ -1069,7 +1069,7 @@ export const DynamicFormRenderer: React.FC<Props> = ({
 
       return (
         <div className="space-y-5">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 @2xl/form:grid-cols-2 gap-4">
             {camposProtagonista.map((c) => renderCampo(c))}
           </div>
 
@@ -1094,7 +1094,7 @@ export const DynamicFormRenderer: React.FC<Props> = ({
               <div
                 role="tablist"
                 aria-label="Familiares del protagonista"
-                className="flex bg-paper-3 p-1 rounded-xl border border-rule w-full sm:w-auto"
+                className="flex bg-paper-3 p-1 rounded-xl border border-rule w-full @lg/form:w-auto"
               >
                 {(
                   [
@@ -1113,7 +1113,7 @@ export const DynamicFormRenderer: React.FC<Props> = ({
                       role="tab"
                       aria-selected={esTabActiva}
                       onClick={() => setFamiliarTab(t.id)}
-                      className={`flex-1 sm:flex-initial min-h-[42px] px-4 py-1.5 rounded-lg text-[13px] font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${
+                      className={`flex-1 @lg/form:flex-initial min-h-[42px] px-4 py-1.5 rounded-lg text-[13px] font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${
                         esTabActiva
                           ? 'bg-surface text-brand-ink shadow-xs'
                           : tieneErrores
@@ -1157,7 +1157,7 @@ export const DynamicFormRenderer: React.FC<Props> = ({
                     key={tabId}
                     role="tabpanel"
                     aria-label={tabId}
-                    className={`grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-2xl bg-paper-2 border border-rule ${
+                    className={`grid grid-cols-1 @2xl/form:grid-cols-2 gap-4 p-4 rounded-2xl bg-paper-2 border border-rule ${
                       esActivo ? '' : 'hidden'
                     }`}
                   >
@@ -1207,7 +1207,7 @@ export const DynamicFormRenderer: React.FC<Props> = ({
                     </p>
                   )}
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div className="grid grid-cols-1 @2xl/form:grid-cols-2 gap-3.5">
                   {camposGrupo.map((c) => renderCampo(c))}
                 </div>
               </section>
@@ -1217,7 +1217,7 @@ export const DynamicFormRenderer: React.FC<Props> = ({
           {restantesSalud.length > 0 && (
             <section className="p-4 rounded-2xl bg-paper-2/70 border border-rule space-y-3.5">
               <h3 className="text-sm font-extrabold text-ink">Otros datos de salud</h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div className="grid grid-cols-1 @2xl/form:grid-cols-2 gap-3.5">
                 {restantesSalud.map((c) => renderCampo(c))}
               </div>
             </section>
@@ -1283,7 +1283,7 @@ export const DynamicFormRenderer: React.FC<Props> = ({
                     </button>
                   )}
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div className="grid grid-cols-1 @2xl/form:grid-cols-2 gap-3.5">
                   {camposPersona.map((c) => renderCampo(c))}
                 </div>
               </div>
@@ -1302,7 +1302,7 @@ export const DynamicFormRenderer: React.FC<Props> = ({
           )}
 
           {otrosCamposRetiro.length > 0 && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-rule">
+            <div className="grid grid-cols-1 @2xl/form:grid-cols-2 gap-4 pt-2 border-t border-rule">
               {otrosCamposRetiro.map((c) => renderCampo(c))}
             </div>
           )}
@@ -1338,7 +1338,7 @@ export const DynamicFormRenderer: React.FC<Props> = ({
           {deseaColaborar && (
             <div className="space-y-5 pt-2">
               {camposAdultoDatos.length > 0 && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 @2xl/form:grid-cols-2 gap-4">
                   {camposAdultoDatos.map((c) => renderCampo(c))}
                 </div>
               )}
@@ -1452,7 +1452,7 @@ export const DynamicFormRenderer: React.FC<Props> = ({
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 @2xl/form:grid-cols-2 gap-4">
           {camposVisibles.map((c) => renderCampo(c))}
         </div>
       </div>
@@ -1487,7 +1487,7 @@ export const DynamicFormRenderer: React.FC<Props> = ({
         }
         void handleFinalizarFirma();
       }}
-      className="space-y-4 scroll-mt-20"
+      className="@container/form space-y-4 scroll-mt-20"
     >
       {/* Navegador de Pasos Compacto Sticky */}
       <div
@@ -1634,7 +1634,7 @@ export const DynamicFormRenderer: React.FC<Props> = ({
                 aria-label="Paso anterior"
               >
                 <ChevronLeft className="w-4 h-4" />
-                <span className="hidden sm:inline">Anterior</span>
+                <span className="hidden @md/form:inline">Anterior</span>
               </button>
 
               <button
@@ -1680,7 +1680,7 @@ export const DynamicFormRenderer: React.FC<Props> = ({
           </div>
         ) : (
           /* Último Paso: Aquí Finalizar y Descargar es el CTA Principal Gigante */
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+          <div className="flex flex-col @lg/form:flex-row items-stretch @lg/form:items-center justify-between gap-3">
             {pasoActivo > 0 && (
               <button
                 type="button"

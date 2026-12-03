@@ -382,7 +382,7 @@ export const ProgresionPage: React.FC = () => {
         /* Panel de seguimiento de protagonistas de la rama */
         <div className="space-y-4">
           {/* Métricas rápidas */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div className="grid grid-cols-2 @2xl/main:grid-cols-4 gap-2.5">
             <div className="s-card rounded-2xl px-4 py-3">
               <div className="text-[11px] font-bold text-ink-muted">Protagonistas</div>
               <div className="text-xl font-extrabold text-ink s-tabular mt-0.5">

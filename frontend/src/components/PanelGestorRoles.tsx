@@ -650,7 +650,7 @@ export const PanelGestorRoles: React.FC<Props> = ({
   return (
     <div className="space-y-4">
       {/* Cabecera Mobile-First */}
-      <div className="bg-surface rounded-2xl border border-rule p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="bg-surface rounded-2xl border border-rule p-5 shadow-xs flex flex-col @xl/main:flex-row @xl/main:items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-extrabold text-ink flex items-center gap-2">
             <ShieldCheck className="w-5 h-5 text-brand shrink-0" />
@@ -688,7 +688,7 @@ export const PanelGestorRoles: React.FC<Props> = ({
       </div>
 
       {/* Tarjetas de Roles Actuales */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 @3xl/main:grid-cols-2 gap-4">
         {roles.map((r) => {
           const permisosRol: string[] = Array.isArray(r.permisos) ? r.permisos : [];
           const alcFallback = (r.alcancePorDefecto as AlcanceRolUI) || 'PROPIO';
