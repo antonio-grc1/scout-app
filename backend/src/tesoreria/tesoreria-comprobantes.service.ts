@@ -543,7 +543,7 @@ export class TesoreriaComprobantesService {
     await this.notificarFamiliaMejorEsfuerzo(
       comp.usuarioId,
       'Transferencia aprobada',
-      `Tu transferencia por $${montoAprobado.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} fue aprobada y acreditada. Ya podés descargar tu recibo en Mi espacio → Mis cuotas.`,
+      `Tu transferencia por $${montoAprobado.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} fue aprobada y acreditada. Ya podés descargar tu recibo en Mi espacio > Mis cuotas.`,
       PrioridadAviso.NORMAL,
     );
 
@@ -602,7 +602,7 @@ export class TesoreriaComprobantesService {
     await this.notificarFamiliaMejorEsfuerzo(
       comp.usuarioId,
       'Comprobante de transferencia rechazado',
-      `No pudimos validar tu comprobante por $${Number(comp.montoInformado).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}. Motivo: ${dto.motivoRechazo.trim()}. Podés volver a enviarlo desde Mi espacio → Mis cuotas.`,
+      `No pudimos validar tu comprobante por $${Number(comp.montoInformado).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}. Motivo: ${dto.motivoRechazo.trim()}. Podés volver a enviarlo desde Mi espacio > Mis cuotas.`,
       PrioridadAviso.IMPORTANTE,
     );
 
