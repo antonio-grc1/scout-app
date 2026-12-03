@@ -12,9 +12,9 @@ import {
 } from '@nestjs/common';
 import { timingSafeEqual } from 'crypto';
 import { Auditar } from '../auditoria/auditoria.interceptor.js';
-import { Alcance, CurrentUser, Public, RequirePermission } from '../common/decorators/auth.decorators.js';
+import { Alcance, Public, RequirePermission } from '../common/decorators/auth.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
-import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
+import type { AlcanceAcceso } from '../common/types/auth.types.js';
 import { env } from '../config/env.js';
 import { GuardarConfigRecordatoriosSchema, type GuardarConfigRecordatoriosDto } from './recordatorios.dto.js';
 import { RecordatoriosService } from './recordatorios.service.js';
@@ -64,12 +64,11 @@ export class RecordatoriosController {
   @Auditar({ entidad: 'Recordatorios', accion: 'EDITAR' })
   @Put('configuracion/recordatorios')
   guardar(
-    @CurrentUser() u: AuthUser,
     @Alcance() a: AlcanceAcceso,
     @Body(new ZodValidationPipe(GuardarConfigRecordatoriosSchema)) dto: GuardarConfigRecordatoriosDto,
   ) {
     assertGlobal(a);
-    return this.recordatorios.guardarConfig(u, dto);
+    return this.recordatorios.guardarConfig(dto);
   }
 
   /** "Ejecutar ahora" desde la app. */

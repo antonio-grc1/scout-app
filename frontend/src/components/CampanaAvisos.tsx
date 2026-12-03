@@ -18,6 +18,7 @@ import { invalidarAvisosQueries, useAvisosNoLeidosCount } from '../hooks/useAvis
 import {
   marcarAvisoLeido,
   marcarTodosAvisosLeidos,
+  nombreRemitenteAviso,
   obtenerBandejaAvisos,
   type AvisoBandejaItem,
 } from '../services/avisos.service';
@@ -230,7 +231,7 @@ export const CampanaAvisos: React.FC = () => {
 
                     <div className="flex items-center justify-between gap-2 text-[11px] text-ink-muted pt-0.5">
                       <span className="truncate">
-                        De {aviso.creadoPor.nombre} {aviso.creadoPor.apellido}
+                        De {nombreRemitenteAviso(aviso.creadoPor)}
                       </span>
                       <span className="shrink-0">{formatearFechaHora(aviso.createdAt)}</span>
                     </div>

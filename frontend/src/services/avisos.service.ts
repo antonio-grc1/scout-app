@@ -9,6 +9,10 @@ export interface PersonaResumenAviso {
   apellido: string;
 }
 
+/** Los avisos automáticos no tienen remitente (`creadoPor` null): salen a nombre del sistema. */
+export const nombreRemitenteAviso = (creadoPor: PersonaResumenAviso | null) =>
+  creadoPor ? `${creadoPor.nombre} ${creadoPor.apellido}`.trim() : 'Sistema';
+
 export interface AvisoBandejaItem {
   id: number;
   titulo: string;
@@ -17,7 +21,7 @@ export interface AvisoBandejaItem {
   destinatarioTipo: DestinatarioAvisoTipo;
   unidadId: number | null;
   unidadNombre: string | null;
-  creadoPor: PersonaResumenAviso;
+  creadoPor: PersonaResumenAviso | null;
   fechaExpiracion: string | null;
   createdAt: string;
   leidoAt: string | null;
@@ -38,7 +42,7 @@ export interface AvisoEnviadoItem {
   destinatarioTipo: DestinatarioAvisoTipo;
   unidadId: number | null;
   unidadNombre: string | null;
-  creadoPor: PersonaResumenAviso;
+  creadoPor: PersonaResumenAviso | null;
   fechaExpiracion: string | null;
   createdAt: string;
   enviarPush: boolean;

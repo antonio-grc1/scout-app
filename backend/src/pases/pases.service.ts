@@ -885,7 +885,7 @@ export class PasesService {
         if (destinatarios.length === 0) continue;
 
         const destino = grupo[0].unidadDestino.nombre;
-        await this.avisos.crear({ tipo: 'GLOBAL' }, actor, {
+        await this.avisos.crearDelSistema({
           titulo: (grupo.length === 1
             ? `Solicitud de pase a ${destino}`
             : `${grupo.length} solicitudes de pase a ${destino}`
@@ -941,19 +941,15 @@ export class PasesService {
       const texto = textos[s.estado];
       if (!texto) return;
 
-      await this.avisos.crear(
-        { tipo: 'GLOBAL' },
-        { sub: actorId, dni: '', requiereCambioClave: false, asignaciones: [] },
-        {
-          titulo: texto.titulo.slice(0, 150),
-          mensaje: s.motivoRechazo ? `${texto.mensaje}\nMotivo: ${s.motivoRechazo}` : texto.mensaje,
-          prioridad: s.estado === EstadoSolicitudPase.APROBADA ? 'NORMAL' : 'IMPORTANTE',
-          destinatarioTipo: 'USUARIOS',
-          usuariosIds: [s.solicitadoPorId],
-          enviarPush: true,
-          enviarEmail: false,
-        },
-      );
+      await this.avisos.crearDelSistema({
+        titulo: texto.titulo.slice(0, 150),
+        mensaje: s.motivoRechazo ? `${texto.mensaje}\nMotivo: ${s.motivoRechazo}` : texto.mensaje,
+        prioridad: s.estado === EstadoSolicitudPase.APROBADA ? 'NORMAL' : 'IMPORTANTE',
+        destinatarioTipo: 'USUARIOS',
+        usuariosIds: [s.solicitadoPorId],
+        enviarPush: true,
+        enviarEmail: false,
+      });
     } catch (err) {
       this.logger.warn(`No se pudo avisar la resolución de la solicitud de pase ${solicitudId}: ${(err as Error).message}`);
     }

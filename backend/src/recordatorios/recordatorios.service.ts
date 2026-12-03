@@ -10,7 +10,6 @@ import {
 import { AvisosService } from '../avisos/avisos.service.js';
 import { filtroUsuariosPorAlcance } from '../common/scope/alcance.util.js';
 import { usuariosConPermiso } from '../common/scope/usuarios-con-permiso.js';
-import type { AuthUser } from '../common/types/auth.types.js';
 import { anioActual, fechaIsoArgentinaHoy, finDelDiaArgentina } from '../common/utils/fechas.util.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { GuardarConfigRecordatoriosDto } from './recordatorios.dto.js';
@@ -53,16 +52,15 @@ export class RecordatoriosService {
       where: { id: 1 },
       create: { id: 1 },
       update: {},
-      include: { remitente: { select: { id: true, nombre: true, apellido: true } } },
     });
     return config;
   }
 
-  async guardarConfig(actor: AuthUser, dto: GuardarConfigRecordatoriosDto) {
+  async guardarConfig(dto: GuardarConfigRecordatoriosDto) {
     await this.prisma.configuracionRecordatorios.upsert({
       where: { id: 1 },
-      create: { id: 1, ...dto, remitenteUsuarioId: actor.sub },
-      update: { ...dto, remitenteUsuarioId: actor.sub },
+      create: { id: 1, ...dto },
+      update: dto,
     });
     return this.obtenerConfig();
   }
@@ -82,9 +80,6 @@ export class RecordatoriosService {
     ) {
       return { ...resultado, omitido: 'Los recordatorios están desactivados.' };
     }
-    if (!config.remitenteUsuarioId) {
-      return { ...resultado, omitido: 'Falta quién envía: guardá la configuración de recordatorios.' };
-    }
 
     // Toma la ejecución solo si no hubo otra en los últimos minutos.
     const { count } = await this.prisma.configuracionRecordatorios.updateMany({
@@ -98,49 +93,40 @@ export class RecordatoriosService {
       return { ...resultado, omitido: 'Ya se ejecutaron hace menos de 5 minutos.' };
     }
 
-    const remitente: AuthUser = { sub: config.remitenteUsuarioId, dni: '', requiereCambioClave: false, asignaciones: [] };
     const canales = { enviarPush: config.enviarPush, enviarEmail: config.enviarEmail };
     const errores: string[] = [];
 
     if (config.cuotasActivo) {
       try {
-        resultado.cuotas = await this.recordarCuotasPorVencer(remitente, canales, config.cuotasDiasAntes);
+        resultado.cuotas = await this.recordarCuotasPorVencer(canales, config.cuotasDiasAntes);
       } catch (e) {
         errores.push(`Cuotas: ${(e as Error).message}`);
       }
     }
     if (config.cuotasVencidasActivo) {
       try {
-        resultado.cuotasVencidas = await this.recordarCuotasVencidas(
-          remitente,
-          canales,
-          config.cuotasVencidasDiasDespues,
-        );
+        resultado.cuotasVencidas = await this.recordarCuotasVencidas(canales, config.cuotasVencidasDiasDespues);
       } catch (e) {
         errores.push(`Cuotas vencidas: ${(e as Error).message}`);
       }
     }
     if (config.legajosActivo) {
       try {
-        resultado.legajos = await this.recordarLegajosPendientes(remitente, canales, config.legajosCadaDias);
+        resultado.legajos = await this.recordarLegajosPendientes(canales, config.legajosCadaDias);
       } catch (e) {
         errores.push(`Legajos: ${(e as Error).message}`);
       }
     }
     if (config.campamentosActivo) {
       try {
-        resultado.campamentos = await this.recordarCampamentosSinConfirmar(
-          remitente,
-          canales,
-          config.campamentosDiasAntes,
-        );
+        resultado.campamentos = await this.recordarCampamentosSinConfirmar(canales, config.campamentosDiasAntes);
       } catch (e) {
         errores.push(`Campamentos: ${(e as Error).message}`);
       }
     }
     if (config.comprobantesActivo) {
       try {
-        resultado.comprobantes = await this.resumirComprobantesPendientes(remitente, canales);
+        resultado.comprobantes = await this.resumirComprobantesPendientes(canales);
       } catch (e) {
         errores.push(`Comprobantes: ${(e as Error).message}`);
       }
@@ -159,7 +145,6 @@ export class RecordatoriosService {
 
   /** Un aviso por cuota que vence entre hoy y dentro de N días, a quienes todavía la deben (una sola vez). */
   private async recordarCuotasPorVencer(
-    remitente: AuthUser,
     canales: { enviarPush: boolean; enviarEmail: boolean },
     diasAntes: number,
   ) {
@@ -207,7 +192,7 @@ export class RecordatoriosService {
       const pendientes = [...grupo.usuarios].filter((id) => !avisados.has(id));
       if (pendientes.length === 0) continue;
 
-      await this.avisos.crear({ tipo: 'GLOBAL' }, remitente, {
+      await this.avisos.crearDelSistema({
         titulo: `Recordatorio: «${grupo.nombre}» vence el ${fechaCorta(grupo.vence)}`.slice(0, 150),
         mensaje:
           `Te recordamos que la cuota «${grupo.nombre}» vence el ${fechaCorta(grupo.vence)}.\n` +
@@ -229,7 +214,6 @@ export class RecordatoriosService {
 
   /** Avisa a quienes no completaron ningún legajo del ciclo, como mucho cada N días. */
   private async recordarLegajosPendientes(
-    remitente: AuthUser,
     canales: { enviarPush: boolean; enviarEmail: boolean },
     cadaDias: number,
   ) {
@@ -261,7 +245,7 @@ export class RecordatoriosService {
     const pendientes = sinLegajo.map((u) => u.id).filter((id) => !recientesSet.has(id));
     if (pendientes.length === 0) return { destinatarios: 0 };
 
-    await this.avisos.crear({ tipo: 'GLOBAL' }, remitente, {
+    await this.avisos.crearDelSistema({
       titulo: `Recordatorio: completá el legajo ${ciclo}`,
       mensaje:
         `Todavía no completaste el legajo y la ficha del ciclo ${ciclo}.\n` +
@@ -290,7 +274,6 @@ export class RecordatoriosService {
    * persona recibe un solo aviso con todas sus cuotas vencidas, no uno por cuota).
    */
   private async recordarCuotasVencidas(
-    remitente: AuthUser,
     canales: { enviarPush: boolean; enviarEmail: boolean },
     diasDespues: number,
   ) {
@@ -345,7 +328,7 @@ export class RecordatoriosService {
         lista.length === 1
           ? `Cuota vencida: «${lista[0].nombre}»`
           : `Tenés ${lista.length} cuotas vencidas`;
-      await this.avisos.crear({ tipo: 'GLOBAL' }, remitente, {
+      await this.avisos.crearDelSistema({
         titulo: titulo.slice(0, 150),
         mensaje: (
           'Según nuestros registros, todavía no se pagó:\n' +
@@ -371,7 +354,6 @@ export class RecordatoriosService {
 
   /** Un aviso, una sola vez, a los invitados que no confirmaron cuando faltan N días para la fecha límite. */
   private async recordarCampamentosSinConfirmar(
-    remitente: AuthUser,
     canales: { enviarPush: boolean; enviarEmail: boolean },
     diasAntes: number,
   ) {
@@ -411,7 +393,7 @@ export class RecordatoriosService {
       if (pendientes.length === 0) continue;
 
       const limite = fechaIsoArgentinaHoy(camp.fechaLimiteConfirmacion).split('-').reverse().join('/');
-      await this.avisos.crear({ tipo: 'GLOBAL' }, remitente, {
+      await this.avisos.crearDelSistema({
         titulo: `Confirmá tu asistencia: ${camp.titulo}`.slice(0, 150),
         mensaje:
           `Todavía no confirmaste si vas al campamento «${camp.titulo}» (${camp.lugar}, desde el ${fechaCorta(camp.fechaInicio)}).\n` +
@@ -436,10 +418,7 @@ export class RecordatoriosService {
    * Resumen diario a quienes pueden aprobar comprobantes de transferencia: cuántos esperan
    * revisión dentro de su alcance. Nada si no hay pendientes; como mucho uno por día.
    */
-  private async resumirComprobantesPendientes(
-    remitente: AuthUser,
-    canales: { enviarPush: boolean; enviarEmail: boolean },
-  ) {
+  private async resumirComprobantesPendientes(canales: { enviarPush: boolean; enviarEmail: boolean }) {
     const revisores = (await usuariosConPermiso(this.prisma, ['cobranzas.editar', 'caja.editar'])).filter(
       (r) => r.alcance.tipo !== 'PROPIO',
     );
@@ -470,7 +449,7 @@ export class RecordatoriosService {
     let destinatarios = 0;
     const enviadoAt = new Date();
     for (const [cantidad, usuarios] of porCantidad) {
-      await this.avisos.crear({ tipo: 'GLOBAL' }, remitente, {
+      await this.avisos.crearDelSistema({
         titulo:
           cantidad === 1
             ? 'Hay 1 comprobante de transferencia para revisar'

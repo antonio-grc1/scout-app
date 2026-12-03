@@ -80,7 +80,7 @@ describe('TesoreriaComprobantesService', () => {
       registrarPago: vi.fn(),
     };
     const avisos: any = {
-      crear: vi.fn().mockResolvedValue({ id: 500 }),
+      crearDelSistema: vi.fn().mockResolvedValue({ id: 500 }),
     };
     return { prisma, storage, cuotas, avisos };
   };
@@ -202,7 +202,7 @@ describe('TesoreriaComprobantesService', () => {
         ],
       }),
     );
-    expect(avisos.crear).toHaveBeenCalled();
+    expect(avisos.crearDelSistema).toHaveBeenCalled();
 
     // Caso 2: si registrarPago falla, revierte el estado a PENDIENTE para no dejarlo colgado
     prisma.comprobanteTransferencia.findUnique.mockResolvedValueOnce(compBase);
@@ -239,7 +239,7 @@ describe('TesoreriaComprobantesService', () => {
       motivoRechazo: 'Captura ilegible',
     });
     expect(rej.estado).toBe(EstadoComprobanteTransferencia.RECHAZADO);
-    expect(avisos.crear).toHaveBeenCalled();
+    expect(avisos.crearDelSistema).toHaveBeenCalled();
 
     // Otro protagonista intentando ver el archivo del usuario 50 -> 403
     prisma.comprobanteTransferencia.findUnique.mockResolvedValueOnce({

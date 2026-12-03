@@ -699,7 +699,7 @@ describe('PasesService - Avisos de solicitudes de pase', () => {
   });
 
   it('avisa a quienes pueden aprobar en la unidad destino y a los globales, no a otras unidades ni al actor', async () => {
-    const avisos = { crear: vi.fn().mockResolvedValue({}) };
+    const avisos = { crearDelSistema: vi.fn().mockResolvedValue({}) };
     const prisma: any = {
       $transaction: vi.fn().mockResolvedValue([
         {
@@ -726,15 +726,15 @@ describe('PasesService - Avisos de solicitudes de pase', () => {
       mkActorUnidadPases([2]),
     );
 
-    expect(avisos.crear).toHaveBeenCalledTimes(1);
-    const dto = avisos.crear.mock.calls[0][2];
+    expect(avisos.crearDelSistema).toHaveBeenCalledTimes(1);
+    const dto = avisos.crearDelSistema.mock.calls[0][0];
     expect(dto.usuariosIds).toEqual([10, 12]);
     expect(dto.titulo).toBe('Solicitud de pase a Tropa B');
     expect(dto.mensaje).toContain('Ana Paz (desde Manada A)');
   });
 
   it('avisa a quien pidió el pase cuando otro lo rechaza, con el motivo', async () => {
-    const avisos = { crear: vi.fn().mockResolvedValue({}) };
+    const avisos = { crearDelSistema: vi.fn().mockResolvedValue({}) };
     const prisma: any = {
       $transaction: vi.fn().mockResolvedValue({ solicitudId: 5, estado: EstadoSolicitudPase.RECHAZADA }),
       solicitudPase: {
@@ -750,14 +750,14 @@ describe('PasesService - Avisos de solicitudes de pase', () => {
     const service = new PasesService(prisma, undefined, avisos as any);
 
     await service.rechazarSolicitud({ tipo: 'GLOBAL' }, 5, { motivo: 'Sin cupo' }, 60);
-    expect(avisos.crear).toHaveBeenCalledTimes(1);
-    const dto = avisos.crear.mock.calls[0][2];
+    expect(avisos.crearDelSistema).toHaveBeenCalledTimes(1);
+    const dto = avisos.crearDelSistema.mock.calls[0][0];
     expect(dto.usuariosIds).toEqual([50]);
     expect(dto.titulo).toBe('Pase rechazado: Ana Paz');
     expect(dto.mensaje).toContain('Motivo: Sin cupo');
 
-    avisos.crear.mockClear();
+    avisos.crearDelSistema.mockClear();
     await service.rechazarSolicitud({ tipo: 'GLOBAL' }, 5, { motivo: 'Sin cupo' }, 50);
-    expect(avisos.crear).not.toHaveBeenCalled();
+    expect(avisos.crearDelSistema).not.toHaveBeenCalled();
   });
 });

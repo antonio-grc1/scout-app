@@ -154,7 +154,6 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
     enviarPush: false,
     enviarEmail: false,
   };
-  const admin = () => ({ sub: adminId, dni: '', requiereCambioClave: false, asignaciones: [] });
   const ejecutarDeNuevo = async () => {
     await prisma.configuracionRecordatorios.update({ where: { id: 1 }, data: { ultimaEjecucion: null } });
     return service.ejecutar();
@@ -163,7 +162,7 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
   const avisosRecibidos = (titulo: string) =>
     prisma.avisoDestinatario.count({ where: { usuarioId: socioId, aviso: { titulo: { contains: titulo } } } });
 
-  it('apagados o sin remitente no hacen nada', async () => {
+  it('apagados no hacen nada', async () => {
     await prisma.configuracionRecordatorios.upsert({
       where: { id: 1 },
       create: { id: 1 },
@@ -173,10 +172,7 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
   });
 
   it('avisa una sola vez por cuota que vence pronto y espacia los recordatorios de legajo', async () => {
-    await service.guardarConfig(
-      admin(),
-      { ...apagados, cuotasActivo: true, cuotasDiasAntes: 3, legajosActivo: true, legajosCadaDias: 7 },
-    );
+    await service.guardarConfig({ ...apagados, cuotasActivo: true, cuotasDiasAntes: 3, legajosActivo: true, legajosCadaDias: 7 });
     await prisma.configuracionRecordatorios.update({ where: { id: 1 }, data: { ultimaEjecucion: null } });
 
     const primera = await service.ejecutar();
@@ -184,6 +180,9 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
     expect(primera.errores).toBeUndefined();
     expect(await avisosRecibidos(`${tag} Cuota`)).toBe(1);
     expect(await avisosRecibidos('completá el legajo')).toBe(1);
+    // Salen a nombre del sistema, no de quien guardó la configuración.
+    const aviso = await prisma.aviso.findFirst({ where: { titulo: { contains: `${tag} Cuota` } } });
+    expect(aviso?.creadoPorUsuarioId).toBeNull();
 
     // Otra ejecución enseguida queda frenada por la pausa entre ejecuciones.
     expect((await service.ejecutar()).omitido).toMatch(/menos de 5 minutos/);
@@ -196,7 +195,7 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
   });
 
   it('avisa una sola vez por cuota vencida y por campamento sin confirmar', async () => {
-    await service.guardarConfig(admin(), {
+    await service.guardarConfig({
       ...apagados,
       cuotasVencidasActivo: true,
       cuotasVencidasDiasDespues: 3,
@@ -217,7 +216,7 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
   });
 
   it('manda a quien revisa comprobantes un resumen de pendientes, como mucho uno por día', async () => {
-    await service.guardarConfig(admin(), { ...apagados, comprobantesActivo: true });
+    await service.guardarConfig({ ...apagados, comprobantesActivo: true });
     const resumenes = () =>
       prisma.avisoDestinatario.count({
         where: { aviso: { id: { notIn: avisosAntes.ids }, titulo: { contains: 'comprobante' } } },

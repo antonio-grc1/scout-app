@@ -28,7 +28,6 @@ interface ConfigRecordatorios {
     comprobantes?: { destinatarios: number };
     errores?: string[];
   } | null;
-  remitente: { nombre: string; apellido: string } | null;
 }
 
 const CAMPOS_EDITABLES = [
@@ -263,11 +262,7 @@ export const PanelRecordatorios: React.FC = () => {
           {config.ultimaEjecucion ? formatearFechaHora(config.ultimaEjecucion) : 'nunca'}
         </div>
         <div>{describirResultado(config.ultimoResultadoJson)}</div>
-        {config.remitente && (
-          <div>
-            Los avisos salen a nombre de {config.remitente.nombre} {config.remitente.apellido} (quien guardó la configuración).
-          </div>
-        )}
+        <div>Los avisos salen a nombre de «Sistema».</div>
       </div>
 
       <div className="flex flex-col-reverse sm:flex-row sm:justify-between gap-2.5">

@@ -78,7 +78,7 @@ const crearMockPrisma = () => {
 describe('CampamentosService', () => {
   it('crea campamento con concepto POR_CONFIRMACION sin generar cargos por adelantado y dispara aviso opcional', async () => {
     const prisma = crearMockPrisma();
-    const avisosMock = { crear: vi.fn().mockResolvedValue({ id: 99 }) };
+    const avisosMock = { crearDelSistema: vi.fn().mockResolvedValue({ id: 99 }) };
     const service = new CampamentosService(prisma, avisosMock as any);
 
     prisma.unidadOrganizativa.findMany.mockResolvedValueOnce([{ id: 3 }]);
@@ -117,9 +117,7 @@ describe('CampamentosService', () => {
       }),
     );
     expect(prisma.cargoMiembro.create).not.toHaveBeenCalled();
-    expect(avisosMock.crear).toHaveBeenCalledWith(
-      { tipo: 'GLOBAL' },
-      actorGlobal,
+    expect(avisosMock.crearDelSistema).toHaveBeenCalledWith(
       expect.objectContaining({
         campamentoId: 7,
       }),
@@ -724,9 +722,9 @@ describe('CampamentosService', () => {
     expect(prisma.campamento.delete).not.toHaveBeenCalled();
   });
 
-  it('no envía el aviso automático si el usuario no tiene permiso de avisos', async () => {
+  it('envía el aviso a nombre del sistema aunque el usuario no tenga permiso de avisos', async () => {
     const prisma = crearMockPrisma();
-    const avisos = { crear: vi.fn() } as any;
+    const avisos = { crearDelSistema: vi.fn() } as any;
     const service = new CampamentosService(prisma, avisos);
 
     prisma.unidadOrganizativa.findMany.mockResolvedValueOnce([{ id: 3 }]);
@@ -756,7 +754,7 @@ describe('CampamentosService', () => {
       },
     );
 
-    expect(avisos.crear).not.toHaveBeenCalled();
+    expect(avisos.crearDelSistema).toHaveBeenCalledWith(expect.objectContaining({ campamentoId: 11, usuariosIds: [30] }));
   });
 
   it('no permite reactivar un campamento cancelado', async () => {
