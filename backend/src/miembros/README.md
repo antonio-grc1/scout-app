@@ -28,7 +28,7 @@ Manages member profiles (`Usuario`), sibling lookups and family group linking (`
   - `[miembros.controller.ts:MiembrosController.eliminarNota]` — `DELETE /miembros/:id/notas/:notaId` (`@RequirePermission('padron.editar')`, `@Auditar({ entidad: 'NotaMiembro', accion: 'ELIMINAR' })`).
 - `[miembros.dto.ts:TipoMiembroSchema]` / `[miembros.dto.ts:CAMPOS_EDITABLES_PROPIOS]` — Member type enum (`'PROTAGONISTA' | 'EDUCADOR'`) and self-editable field tuple (`['emailContacto', 'telefonoContacto', 'datosFijosJson']`).
 - `[miembros.dto.ts:CrearMiembroSchema]` / `[miembros.dto.ts:EditarMiembroSchema]` / `[miembros.dto.ts:ActualizarMiPerfilSchema]` / `[miembros.dto.ts:ListarMiembrosSchema]` / `[miembros.dto.ts:ExportarAfiliacionSchema]` / `[miembros.dto.ts:CrearAsignacionSchema]` / `[miembros.dto.ts:CrearNotaMiembroSchema]` — Zod schemas and inferred DTOs.
-- `[miembros.dto.ts:SubirFotoPerfilSchema]` / `[miembros.dto.ts:LIMITE_FOTO_PERFIL_BYTES]` — Profile photo upload (JPEG/PNG/WebP base64, `confirmaAutorizacion: true` required) and its 200 KB cap.
+- `[miembros.dto.ts:SubirFotoPerfilSchema]` / `[miembros.dto.ts:LIMITE_FOTO_PERFIL_BYTES]` — Profile photo upload (JPEG/PNG/WebP base64; no authorization confirmation is asked) and its 200 KB cap.
 - `[miembros.service.ts:MIEMBRO_SELECT]` — Prisma `UsuarioSelect` projection excluding `passwordHash` and `EstadoCargo.ANULADO` charges.
 - `[miembros.service.ts:MiembrosService]` — Injectable service implementing member CRUD, affiliation export, sibling search, assignment lifecycle, internal notes, and anti-lockout guards.
 
