@@ -21,9 +21,14 @@ if (typeof window !== 'undefined') {
 
 interface Props {
   variante?: 'navbar' | 'card';
+  /** Clases de la etiqueta "Instalar app" en la variante navbar (para ocultarla si falta ancho). */
+  claseEtiqueta?: string;
 }
 
-export const BotonInstalarPwa: React.FC<Props> = ({ variante = 'navbar' }) => {
+export const BotonInstalarPwa: React.FC<Props> = ({
+  variante = 'navbar',
+  claseEtiqueta = 'hidden md:inline',
+}) => {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(
     globalDeferredPrompt,
   );
@@ -109,7 +114,7 @@ export const BotonInstalarPwa: React.FC<Props> = ({ variante = 'navbar' }) => {
           className="shrink-0"
         >
           <Download className="w-4 h-4 shrink-0" />
-          <span className="hidden md:inline">Instalar app</span>
+          <span className={claseEtiqueta}>Instalar app</span>
         </Button>
       ) : (
         <div className="bg-surface rounded-2xl p-5 border border-rule shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors">

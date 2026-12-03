@@ -294,8 +294,8 @@ export const CampamentosPage: React.FC = () => {
   return (
     <div className="s-anim-view space-y-5">
       {/* Cabecera */}
-      <section className="s-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1 min-w-0">
+      <section className="s-card rounded-2xl p-5 flex flex-col @3xl/main:flex-row @3xl/main:items-center justify-between gap-4">
+        <div className="space-y-1 min-w-0 flex-1">
           <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-brand">
             <Tent className="w-4 h-4" />
             <span>Salidas y vida en naturaleza · {cicloAnio}</span>

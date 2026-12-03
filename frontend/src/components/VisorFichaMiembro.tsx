@@ -147,9 +147,9 @@ export const VisorFichaMiembro: React.FC<VisorFichaMiembroProps> = ({
           )}
         </div>
       ) : (
-        <div className="space-y-3.5">
+        <div className="@container/ficha space-y-3.5">
           {/* Selector de Secciones de la Ficha (Mobile-First Chips) */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 bg-paper-3/90 p-1.5 rounded-2xl">
+          <div className="grid grid-cols-2 @xl/ficha:grid-cols-4 gap-1.5 bg-paper-3/90 p-1.5 rounded-2xl">
             <button
               aria-pressed={seccion === 'salud'}
               type="button"
@@ -216,12 +216,12 @@ export const VisorFichaMiembro: React.FC<VisorFichaMiembroProps> = ({
           {seccion === 'salud' && (
             <div className="space-y-3.5">
               {/* Tarjeta Rápida de Biometría y Cobertura */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-2 @xl/ficha:grid-cols-4 gap-2.5">
                 <div className="p-3.5 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200/70 dark:border-rose-900/50">
                   <span className="text-xs font-semibold text-rose-600 dark:text-rose-400 block">
                     Grupo y factor
                   </span>
-                  <span className="text-lg font-black text-rose-900 dark:text-rose-100">
+                  <span className="block text-lg font-black text-rose-900 dark:text-rose-100 break-words">
                     {grupoSanguineo}
                   </span>
                 </div>
@@ -252,7 +252,7 @@ export const VisorFichaMiembro: React.FC<VisorFichaMiembroProps> = ({
                 <span className="text-[13px] font-semibold text-ink-muted block">
                   Teléfonos de emergencia
                 </span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 @xl/ficha:grid-cols-2 gap-2.5">
                   {telEmergencia1 ? (
                     <a
                       href={`tel:${telEmergencia1}`}
@@ -333,7 +333,7 @@ export const VisorFichaMiembro: React.FC<VisorFichaMiembroProps> = ({
                 </div>
 
                 {(infoMedica.tieneAlergia || infoMedica.tomaMedicacion || infoMedica.tieneCondicionCronica) && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-1 @xl/ficha:grid-cols-2 gap-2.5">
                     {infoMedica.tieneAlergia && (
                       <div className="p-3.5 rounded-2xl bg-rose-50/80 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/80 space-y-1.5">
                         <div className="flex items-center gap-1.5 text-[13px] font-extrabold text-rose-900 dark:text-rose-100">
@@ -512,7 +512,7 @@ export const VisorFichaMiembro: React.FC<VisorFichaMiembroProps> = ({
           {seccion === 'familia' && (
             <div className="space-y-3.5">
               {/* Domicilio y Escuela del Protagonista */}
-              <div className="p-4 rounded-2xl bg-paper-2 border border-rule grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
+              <div className="p-4 rounded-2xl bg-paper-2 border border-rule grid grid-cols-1 @xl/ficha:grid-cols-2 gap-3 text-[13px]">
                 <div className="flex items-start gap-2">
                   <MapPin className="w-4 h-4 text-brand shrink-0 mt-0.5" />
                   <div>
@@ -567,7 +567,7 @@ export const VisorFichaMiembro: React.FC<VisorFichaMiembroProps> = ({
                       )}
                     </div>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1.5 border-t border-rule text-[13px]">
+                    <div className="grid grid-cols-2 @xl/ficha:grid-cols-3 gap-2.5 pt-1.5 border-t border-rule text-[13px]">
                       <div>
                         <span className="text-xs text-ink-muted block">DNI</span>
                         <span className="font-semibold text-ink-2">
@@ -580,7 +580,7 @@ export const VisorFichaMiembro: React.FC<VisorFichaMiembroProps> = ({
                           {valorTexto(fam.profesion)}
                         </span>
                       </div>
-                      <div className="col-span-2 sm:col-span-1">
+                      <div className="col-span-2 @xl/ficha:col-span-1">
                         <span className="text-xs text-ink-muted block">Email</span>
                         <span className="font-semibold text-ink-2 truncate block">
                           {valorTexto(fam.email)}
@@ -611,7 +611,7 @@ export const VisorFichaMiembro: React.FC<VisorFichaMiembroProps> = ({
           {seccion === 'retiro' && (
             <div className="space-y-3.5">
               {/* Badges de Permisos Clave */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 @xl/ficha:grid-cols-2 gap-2.5">
                 <div
                   className={`p-4 rounded-2xl border flex items-center gap-3 ${
                     esVerdadero(datos.ret_autoriza_retirarse_solo)

@@ -1851,7 +1851,7 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
   const mostrarSeguridadVital = Boolean(miembro && infoMedica && puedeVerFicha);
 
   return (
-    <div className="@container space-y-4 text-ink min-w-0">
+    <div className="@container/exp space-y-4 text-ink min-w-0">
       {/* Cabecera Identidad + Seguridad Vital (lado a lado en pantallas anchas) */}
       <div
         className={
@@ -2208,10 +2208,10 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
         </div>
       )}
 
-      <div className={subVista ? 'hidden' : 'space-y-4 md:space-y-0'}>
+      <div className={subVista ? 'hidden' : 'space-y-4 @min-[52rem]/exp:space-y-0'}>
         {/* Móvil y pantallas angostas: franja horizontal de pestañas */}
         {tabsItems.length > 1 && (
-          <div className="md:hidden pb-1 border-b border-rule">
+          <div className="@min-[52rem]/exp:hidden pb-1 border-b border-rule">
             <SegmentedTabs
               items={tabsItems}
               activeId={tabVisible}
@@ -2223,16 +2223,16 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
 
         <div
           className={
-            tabsItems.length > 1 ? 'md:flex md:items-start md:gap-4 lg:gap-5 min-w-0' : 'min-w-0'
+            tabsItems.length > 1 ? '@min-[52rem]/exp:flex @min-[52rem]/exp:items-start @min-[52rem]/exp:gap-5 min-w-0' : 'min-w-0'
           }
         >
-          {/* Escritorio (md+): navegación vertical agrupada (expandida o mini-rail comprimido) */}
+          {/* Expediente ancho (@min-[52rem]/exp, mide el propio expediente y no la pantalla): navegación vertical agrupada (expandida o mini-rail comprimido) */}
           {tabsItems.length > 1 && (
             <nav
               aria-label="Secciones del expediente del miembro"
-              className={`hidden md:block shrink-0 md:sticky transition-[width] duration-200 ease-out ${
-                sidebarCompacta ? 'w-[84px]' : 'w-[196px] lg:w-[216px]'
-              } ${enDrawer ? 'md:top-0' : 'md:top-[84px]'}`}
+              className={`hidden @min-[52rem]/exp:block shrink-0 sticky transition-[width] duration-200 ease-out ${
+                sidebarCompacta ? 'w-[84px]' : 'w-[216px]'
+              } ${enDrawer ? 'top-0' : 'top-[84px]'}`}
             >
               <div
                 className={`s-panel rounded-2xl relative ${

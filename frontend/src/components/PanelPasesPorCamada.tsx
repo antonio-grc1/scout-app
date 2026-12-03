@@ -228,7 +228,7 @@ export const PanelPasesPorCamada: React.FC<Props> = ({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="@container/pases space-y-4">
       {dialogoConfirmacion}
       <PanelSolicitudesPase
         solicitudes={solicitudes}
@@ -240,7 +240,7 @@ export const PanelPasesPorCamada: React.FC<Props> = ({
         onAbrirMiembro={onAbrirMiembro}
       />
 
-      <div className="bg-surface rounded-2xl border border-rule shadow-xs p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="bg-surface rounded-2xl border border-rule shadow-xs p-4 sm:p-6 flex flex-col @xl/pases:flex-row @xl/pases:items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-extrabold text-ink flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-brand" />
@@ -251,7 +251,7 @@ export const PanelPasesPorCamada: React.FC<Props> = ({
           </p>
         </div>
 
-        <span className="text-[13px] font-extrabold bg-brand/10 text-brand px-4 py-1.5 rounded-full border border-brand/30 shrink-0 self-start sm:self-center">
+        <span className="text-[13px] font-extrabold bg-brand/10 text-brand px-4 py-1.5 rounded-full border border-brand/30 shrink-0 self-start @xl/pases:self-center">
           {candidatos.length} {candidatos.length === 1 ? 'pase sugerido' : 'pases sugeridos'} en {gruposCamada.length}{' '}
           {gruposCamada.length === 1 ? 'camada' : 'camadas'}
         </span>
@@ -277,8 +277,8 @@ export const PanelPasesPorCamada: React.FC<Props> = ({
                 className="bg-surface rounded-2xl border border-rule shadow-xs overflow-hidden"
               >
                 {/* Cabecera de la Camada */}
-                <div className="p-4 sm:p-5 bg-paper-2 border-b border-rule flex flex-col md:flex-row md:items-center justify-between gap-3.5">
-                  <div>
+                <div className="p-4 sm:p-5 bg-paper-2 border-b border-rule flex flex-col @3xl/pases:flex-row @3xl/pases:items-center justify-between gap-3.5">
+                  <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2.5 flex-wrap">
                       <span className="px-3 py-1 rounded-xl bg-brand/15 text-ink font-black text-[13px] border border-brand/40">
                         Camada {g.camada}
@@ -305,9 +305,9 @@ export const PanelPasesPorCamada: React.FC<Props> = ({
                       Requiere jefatura (Global)
                     </span>
                   ) : (
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+                    <div className="flex flex-col @xl/pases:flex-row items-stretch @xl/pases:items-end gap-2.5 min-w-0">
                       {g.unidadesDestino.length > 1 && (
-                        <label className="flex flex-col gap-1 text-xs font-bold text-ink-muted">
+                        <label className="flex flex-col gap-1 text-xs font-bold text-ink-muted min-w-0 @xl/pases:max-w-[280px]">
                         <span>Sección destino</span>
                         <select
                           value={destinoLote}
@@ -317,7 +317,7 @@ export const PanelPasesPorCamada: React.FC<Props> = ({
                               [g.key]: Number(e.target.value),
                             }))
                           }
-                          className="min-h-[42px] px-3.5 py-2 rounded-xl border border-rule bg-surface text-[13px] font-bold text-ink outline-none"
+                          className="w-full min-w-0 min-h-[42px] px-3.5 py-2 rounded-xl border border-rule bg-surface text-[13px] font-bold text-ink outline-none"
                         >
                           {g.unidadesDestino.map((u) => (
                             <option key={u.id} value={u.id}>
@@ -366,7 +366,7 @@ export const PanelPasesPorCamada: React.FC<Props> = ({
                     return (
                       <div
                         key={c.asignacionId}
-                        className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-paper-2 transition"
+                        className="p-4 sm:px-5 flex flex-col @2xl/pases:flex-row @2xl/pases:items-center justify-between gap-3 hover:bg-paper-2 transition"
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
@@ -400,16 +400,16 @@ export const PanelPasesPorCamada: React.FC<Props> = ({
                         </div>
 
                         {puedeEjecutarEn(g) && (c.solicitudPendiente ? (
-                          <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-[13px] font-bold self-end sm:self-center shrink-0">
+                          <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-[13px] font-bold self-end @2xl/pases:self-center shrink-0">
                             <Clock className="w-4 h-4" />
                             Pendiente ({c.solicitudPendiente.unidadDestinoNombre})
                           </span>
                         ) : !esGlobal && g.tipo === 'EGRESO' ? (
-                          <span className="text-[13px] font-semibold text-amber-700 dark:text-amber-300 self-end sm:self-center shrink-0">
+                          <span className="text-[13px] font-semibold text-amber-700 dark:text-amber-300 self-end @2xl/pases:self-center shrink-0">
                             Requiere jefatura (Global)
                           </span>
                         ) : (
-                          <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                          <div className="flex items-center justify-end gap-2 w-full min-w-0 @2xl/pases:w-auto @2xl/pases:self-center">
                             {g.unidadesDestino.length > 1 && (
                               <select
                                 value={destIndiv}
@@ -419,7 +419,7 @@ export const PanelPasesPorCamada: React.FC<Props> = ({
                                     [c.asignacionId]: Number(e.target.value),
                                   }))
                                 }
-                                className="min-h-[40px] px-3 py-1.5 rounded-xl border border-rule bg-paper-2 text-[13px] font-semibold text-ink-2 outline-none"
+                                className="flex-1 min-w-0 @2xl/pases:flex-initial @2xl/pases:max-w-[260px] min-h-[40px] px-3 py-1.5 rounded-xl border border-rule bg-paper-2 text-[13px] font-semibold text-ink-2 outline-none"
                               >
                                 {g.unidadesDestino.map((u) => (
                                   <option key={u.id} value={u.id}>
@@ -448,7 +448,7 @@ export const PanelPasesPorCamada: React.FC<Props> = ({
                                   () => handlePasarIndividual(c, g),
                                 )
                               }
-                              className="min-h-[40px] px-4 py-1.5 rounded-xl bg-paper-3 hover:bg-brand hover:text-brand-contrast text-ink-2 font-bold text-[13px] flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                              className="shrink-0 whitespace-nowrap min-h-[40px] px-4 py-1.5 rounded-xl bg-paper-3 hover:bg-brand hover:text-brand-contrast text-ink-2 font-bold text-[13px] flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
                             >
                               {enProceso ? (
                                 <Loader2 className="w-4 h-4 animate-spin" />

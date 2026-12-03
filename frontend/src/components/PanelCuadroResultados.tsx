@@ -219,9 +219,9 @@ export const PanelCuadroResultados: React.FC<PanelCuadroResultadosProps> = ({ on
   const mostrarSkeleton = cargando;
 
   return (
-    <div className="space-y-4 print:space-y-2 print:text-black">
+    <div className="@container/cuadro space-y-4 print:space-y-2 print:text-black">
       {/* Barra Superior de Control y Filtros */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-paper-2 border border-rule flex flex-col md:flex-row md:items-center justify-between gap-3.5 print:hidden">
+      <div className="p-4 sm:p-5 rounded-2xl bg-paper-2 border border-rule flex flex-col @3xl/cuadro:flex-row @3xl/cuadro:items-center justify-between gap-3.5 print:hidden">
         <div className="flex items-center gap-3.5 flex-wrap">
           <div className="flex items-center gap-2">
             <Scale className="w-5 h-5 text-brand shrink-0" />
@@ -283,7 +283,7 @@ export const PanelCuadroResultados: React.FC<PanelCuadroResultadosProps> = ({ on
         </div>
 
         {/* Acciones */}
-        <div className="flex items-center gap-2 self-end md:self-auto flex-wrap">
+        <div className="flex items-center gap-2 self-end @3xl/cuadro:self-auto flex-wrap">
           <Button
             variant="secondary"
             size="sm"
@@ -335,7 +335,7 @@ export const PanelCuadroResultados: React.FC<PanelCuadroResultadosProps> = ({ on
       )}
 
       {/* Tarjetas Principales de Resultados */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+      <div className="grid grid-cols-1 @xl/cuadro:grid-cols-2 @min-[68rem]/cuadro:grid-cols-4 gap-3.5">
         {/* Total Ingresos */}
         <div className="p-5 rounded-2xl bg-paper-2 border border-rule flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2">
@@ -347,7 +347,7 @@ export const PanelCuadroResultados: React.FC<PanelCuadroResultadosProps> = ({ on
               {mesFiltro ? NOMBRES_MESES_CORTO[mesFiltro - 1] : anio}
             </span>
           </div>
-          <div className="mt-2.5 flex items-baseline justify-between gap-2">
+          <div className="mt-2.5 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
             {mostrarSkeleton ? (
               <>
                 <div className="h-8 w-32 rounded-lg bg-paper-3 animate-pulse" aria-label="Cargando ingresos" />
@@ -377,7 +377,7 @@ export const PanelCuadroResultados: React.FC<PanelCuadroResultadosProps> = ({ on
               {mesFiltro ? NOMBRES_MESES_CORTO[mesFiltro - 1] : anio}
             </span>
           </div>
-          <div className="mt-2.5 flex items-baseline justify-between gap-2">
+          <div className="mt-2.5 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
             {mostrarSkeleton ? (
               <>
                 <div className="h-8 w-32 rounded-lg bg-paper-3 animate-pulse" aria-label="Cargando egresos" />
@@ -406,7 +406,7 @@ export const PanelCuadroResultados: React.FC<PanelCuadroResultadosProps> = ({ on
                 : 'bg-rose-50/70 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800'
           }`}
         >
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span
               className={`text-[13px] font-bold flex items-center gap-1.5 ${
                 mostrarSkeleton
@@ -479,7 +479,7 @@ export const PanelCuadroResultados: React.FC<PanelCuadroResultadosProps> = ({ on
                 <span className="text-2xl font-black text-ink">
                   {formatearMoneda(datos?.disponibilidadActual?.totalDisponible ?? 0)}
                 </span>
-                <div className="mt-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 text-xs text-ink-muted">
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-ink-muted">
                   <span className="flex items-center gap-1">
                     <Wallet className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                     <span>Caja: {formatearMoneda(datos?.disponibilidadActual?.totalCaja ?? 0)}</span>
@@ -514,7 +514,7 @@ export const PanelCuadroResultados: React.FC<PanelCuadroResultadosProps> = ({ on
             )}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-12 gap-2">
+          <div className="grid grid-cols-2 @sm/cuadro:grid-cols-3 @lg/cuadro:grid-cols-4 @3xl/cuadro:grid-cols-6 gap-2">
             {mostrarSkeleton
               ? NOMBRES_MESES_CORTO.map((nom) => (
                   <div

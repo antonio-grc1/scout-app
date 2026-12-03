@@ -1079,8 +1079,8 @@ export const MiEspacioPage: React.FC = () => {
       {dialogoConfirmacion}
       {/* Cabecera Compacta + Navegación 4 tabs */}
       <section className="s-card rounded-2xl p-5 sm:p-6 space-y-4 min-w-0">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 min-w-0">
-          <div className="min-w-0 space-y-1.5">
+        <div className="flex flex-col @2xl/main:flex-row @2xl/main:items-center justify-between gap-3.5 min-w-0">
+          <div className="min-w-0 flex-1 space-y-1.5">
             <div className="flex items-center gap-2.5 flex-wrap">
               <h1 className="text-xl sm:text-2xl font-extrabold text-ink truncate">
                 {nombreVisible} {apellidoVisible}
@@ -1105,7 +1105,7 @@ export const MiEspacioPage: React.FC = () => {
                 type="button"
                 onClick={() => void handleVerCopiaPdf()}
                 disabled={generandoVistaPrevia}
-                className="s-btn-sec s-touch flex-1 sm:flex-initial px-4 py-2.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                className="s-btn-sec s-touch flex-1 @2xl/main:flex-initial whitespace-nowrap px-4 py-2.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 {generandoVistaPrevia ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -1119,7 +1119,7 @@ export const MiEspacioPage: React.FC = () => {
                 type="button"
                 onClick={() => void handleDescargarCopiaPdf()}
                 disabled={descargandoPdf || guardandoLegajo}
-                className="s-btn-brand s-touch flex-1 sm:flex-initial px-4.5 py-2.5 rounded-xl text-sm inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                className="s-btn-brand s-touch flex-1 @2xl/main:flex-initial whitespace-nowrap px-4.5 py-2.5 rounded-xl text-sm inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 {descargandoPdf ? (
                   <Loader2 className="w-4 h-4 animate-spin" />

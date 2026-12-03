@@ -657,7 +657,7 @@ export const ModalCrearEventoEconomico: React.FC<ModalCrearEventoEconomicoProps>
             </fieldset>
           </div>
 
-          <div className="pt-3.5 flex items-center justify-between gap-2 border-t border-rule shrink-0">
+          <div className="pt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-rule shrink-0">
             {esModoEdicion ? (
               <Button
                 type="button"
@@ -672,7 +672,7 @@ export const ModalCrearEventoEconomico: React.FC<ModalCrearEventoEconomicoProps>
               </Button>
             ) : <div />}
 
-            <div className="flex items-center gap-2">
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
               <Button type="button" variant="secondary" onClick={onCerrar} disabled={guardando || eliminando}>
                 Cancelar
               </Button>

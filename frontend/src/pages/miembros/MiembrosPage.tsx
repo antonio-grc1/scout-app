@@ -2686,8 +2686,8 @@ export const MiembrosPage: React.FC = () => {
             </div>
           )}
 
-          {/* Vista Móvil (< md): Tarjetas que abren página dedicada /miembros/:id */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 lg:hidden">
+          {/* Contenido angosto (< @4xl/main, mide el área de contenido y no la pantalla): tarjetas */}
+          <div className="grid grid-cols-1 @2xl/main:grid-cols-2 gap-3.5 @4xl/main:hidden">
             {miembrosFiltrados.map((m) => (
               <MiembroCard
                 key={m.id}
@@ -2702,8 +2702,8 @@ export const MiembrosPage: React.FC = () => {
             ))}
           </div>
 
-          {/* Vista Escritorio (md+): Tabla limpia que abre DrawerMiembro */}
-          <div className="hidden lg:block s-card rounded-2xl overflow-x-clip">
+          {/* Contenido ancho (@4xl/main+): Tabla limpia que abre DrawerMiembro */}
+          <div className="hidden @4xl/main:block s-card rounded-2xl overflow-x-clip">
             <table className="w-full text-left text-sm text-ink-2">
               <thead className="bg-paper-2 border-b border-rule text-ink font-semibold text-xs uppercase tracking-wide sticky top-[64px] z-20">
                 <tr>
@@ -2837,7 +2837,7 @@ export const MiembrosPage: React.FC = () => {
                       <td className="py-4 px-4">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-bold text-xs border whitespace-nowrap ${cfg.badgeClases}`}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-bold text-xs border ${cfg.badgeClases}`}
                           >
                             <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${cfg.dotColor}`} />
                             {asig?.unidad?.nombre || cfg.nombre}
@@ -2895,7 +2895,7 @@ export const MiembrosPage: React.FC = () => {
                       </td>
 
                       <td className="py-4 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                        <div className="inline-flex items-center justify-end gap-2">
+                        <div className="flex flex-wrap items-center justify-end gap-2">
                           {esPendienteFirma &&
                             puedeValidarFisico &&
                             m.id !== usuarioActual?.id && (
@@ -2938,7 +2938,7 @@ export const MiembrosPage: React.FC = () => {
                               className="min-h-[38px] px-2.5 rounded-xl bg-paper-2 hover:bg-surface text-ink font-semibold text-[13px] inline-flex items-center gap-1.5 transition cursor-pointer border border-rule whitespace-nowrap shrink-0"
                             >
                               <Award className="w-4 h-4 text-brand shrink-0" />
-                              <span className="hidden xl:inline">Progresión</span>
+                              <span className="hidden @7xl/main:inline">Progresión</span>
                             </button>
                           )}
 

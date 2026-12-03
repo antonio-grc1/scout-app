@@ -160,7 +160,7 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
         </div>
       )}
       {/* Resumen Financiero + Botones de Acción Directa */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-paper-2 border border-rule flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+      <div className="p-4 sm:p-5 rounded-2xl bg-paper-2 border border-rule flex flex-col @md:flex-row @md:items-center justify-between gap-3.5">
         <div className="flex items-center gap-5 flex-wrap">
           <div>
             <span className="text-xs sm:text-[13px] font-semibold text-ink-muted block">
@@ -251,7 +251,7 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 @md:grid-cols-3 gap-2">
             {([
               { k: 'CARGAR', label: '+ Cargar saldo' },
               { k: 'DESCONTAR', label: '- Devolver / descontar' },
@@ -272,7 +272,7 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
             ))}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 @md:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs sm:text-[13px] font-bold text-teal-900 dark:text-teal-200 mb-1.5">
                 {tipoAjusteSaldo === 'FIJAR' ? 'Nuevo Saldo ($)' : 'Monto ($)'} *
@@ -373,9 +373,9 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
               return (
                 <div
                   key={c.id}
-                  className="p-4 rounded-2xl bg-surface border border-rule space-y-3"
+                  className="@container/cuota p-4 rounded-2xl bg-surface border border-rule space-y-3"
                 >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex flex-col @md/cuota:flex-row @md/cuota:items-center justify-between gap-3">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-bold text-ink text-[15px]">
@@ -472,10 +472,10 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
                   {estaEditandoEste && cargoEditando && (
                     <form
                       onSubmit={onGuardarEdicionCargo}
-                      className="pt-3 border-t border-rule grid grid-cols-1 sm:grid-cols-3 gap-3 animate-in fade-in"
+                      className="pt-3 border-t border-rule grid grid-cols-1 @md/cuota:grid-cols-2 @2xl/cuota:grid-cols-3 gap-3 animate-in fade-in"
                     >
                       {cargoEditando.esIndividual && (
-                        <div className="sm:col-span-3">
+                        <div className="@md/cuota:col-span-2 @2xl/cuota:col-span-3">
                           <label className="block text-xs font-bold text-ink-2 mb-1">
                             Concepto / motivo
                           </label>
@@ -531,7 +531,7 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
                           className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-rule bg-paper-2 text-sm font-bold text-brand"
                         />
                       </div>
-                      <div className="flex items-end justify-end gap-2">
+                      <div className="flex items-end justify-end gap-2 @md/cuota:col-span-2 @2xl/cuota:col-span-1">
                         <button
                           type="button"
                           onClick={() => setCargoEditando(null)}
@@ -671,30 +671,30 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
               return (
                 <div
                   key={p.id}
-                  className="p-3.5 rounded-xl bg-paper-2 border border-rule space-y-2"
+                  className="@container/pago p-3.5 rounded-xl bg-paper-2 border border-rule space-y-2"
                 >
-                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-extrabold text-brand text-[15px]">
+                  <div className="space-y-2">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="font-extrabold text-brand text-[15px] s-tabular whitespace-nowrap">
                           +{formatearMoneda(p.montoTotal)}
                         </span>
-                        <span className="px-2 py-0.5 rounded-md bg-surface text-ink-2 text-xs font-bold border border-rule">
+                        <span className="px-2 py-0.5 rounded-md bg-surface text-ink-2 text-xs font-bold border border-rule whitespace-nowrap">
                           {METODO_PAGO_LABELS[p.metodoPago] || p.metodoPago}
                         </span>
-                        <span className="text-xs sm:text-[13px] text-ink-muted font-semibold truncate">
-                          {conceptosImputados}
-                        </span>
                       </div>
-                      <span className="text-xs text-ink-muted block mt-1">
+                      <p className="text-[13px] text-ink-2 font-semibold break-words">
+                        {conceptosImputados}
+                      </p>
+                      <p className="text-xs text-ink-muted break-words">
                         {formatearFecha(p.fechaPago)}
                         {p.referenciaComprobante &&
                           ` • Comprobante: ${p.referenciaComprobante}`}
                         {p.observaciones && ` • ${p.observaciones}`}
-                      </span>
+                      </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-rule">
                       <button
                         type="button"
                         onClick={() => void descargarReciboPago(p.id)}
@@ -743,7 +743,7 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
                   {editandoEstePago && pagoEditando && (
                     <form
                       onSubmit={onGuardarEdicionPago}
-                      className="pt-2.5 border-t border-rule grid grid-cols-1 sm:grid-cols-3 @3xl:grid-cols-2 gap-2.5 animate-in fade-in"
+                      className="pt-2.5 border-t border-rule grid grid-cols-1 @md/pago:grid-cols-2 gap-2.5 animate-in fade-in"
                     >
                       <select
                         value={pagoEditando.metodoPago}
@@ -771,7 +771,7 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
                         placeholder="N° comprobante"
                         className="min-h-[40px] px-3 py-1.5 rounded-xl border border-rule bg-surface text-[13px]"
                       />
-                      <div className="flex items-center gap-2 @3xl:col-span-2">
+                      <div className="flex items-center gap-2 @md/pago:col-span-2">
                         <input
                           type="text"
                           value={pagoEditando.observaciones}
@@ -782,7 +782,7 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
                             })
                           }
                           placeholder="Observaciones"
-                          className="flex-1 min-h-[40px] px-3 py-1.5 rounded-xl border border-rule bg-surface text-[13px]"
+                          className="flex-1 min-w-0 min-h-[40px] px-3 py-1.5 rounded-xl border border-rule bg-surface text-[13px]"
                         />
                         <Button
                           type="submit"

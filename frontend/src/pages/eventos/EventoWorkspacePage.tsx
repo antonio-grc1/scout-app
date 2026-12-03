@@ -873,7 +873,7 @@ export const EventoWorkspacePage: React.FC = () => {
           <div className="h-7 w-72 rounded bg-paper-3" />
           <div className="h-4 w-48 rounded bg-paper-2" />
         </div>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 @3xl/main:grid-cols-4 gap-3">
           {[1, 2, 3, 4].map((i) => (
             <div key={i} className="s-card rounded-2xl p-4 h-24 animate-pulse bg-paper-2" />
           ))}
@@ -1027,7 +1027,7 @@ export const EventoWorkspacePage: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 pt-2 border-t border-rule">
+        <div className="flex flex-col @2xl/main:flex-row @2xl/main:items-end justify-between gap-3 pt-2 border-t border-rule">
           <div className="space-y-2 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <span className={`${estadoClass} px-2.5 py-0.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5`}>
@@ -1090,7 +1090,7 @@ export const EventoWorkspacePage: React.FC = () => {
 
       {/* 4 KPIs */}
       {caps.canSellEventos && evento.metricas && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 @3xl/main:grid-cols-4 gap-3">
           <KpiCard
             label="Total recaudado"
             value={formatearMoneda(evento.metricas.totalVenta)}
@@ -1142,16 +1142,16 @@ export const EventoWorkspacePage: React.FC = () => {
 
       {/* SUB-TAB 1: POS VENTA RÁPIDA */}
       {tab === 'pos' && (
-        <form onSubmit={handleRegistrarPos} className="grid grid-cols-1 lg:grid-cols-12 gap-4 s-anim-tab">
+        <form onSubmit={handleRegistrarPos} className="grid grid-cols-1 @4xl/main:grid-cols-12 gap-4 s-anim-tab">
           {esHistorico ? (
-            <div className="lg:col-span-12 s-badge-info rounded-2xl p-4 text-[13px] font-semibold flex items-center gap-2">
+            <div className="@4xl/main:col-span-12 s-badge-info rounded-2xl p-4 text-[13px] font-semibold flex items-center gap-2">
               <Clock className="w-4 h-4 shrink-0" />
               <span>
                 Estás consultando un ciclo histórico en modo solo lectura. No se pueden registrar ni modificar pedidos.
               </span>
             </div>
           ) : evento.estado !== 'PUBLICADO' && (
-            <div className="lg:col-span-12 s-badge-warn rounded-2xl p-4 text-[13px] font-semibold flex items-center gap-2">
+            <div className="@4xl/main:col-span-12 s-badge-warn rounded-2xl p-4 text-[13px] font-semibold flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>
                 El evento está en estado <strong>{evento.estado}</strong>. Para cargar nuevos pedidos debe estar publicado.
@@ -1160,7 +1160,7 @@ export const EventoWorkspacePage: React.FC = () => {
           )}
 
           {/* Catálogo de Productos con Stock en vivo */}
-          <div className="lg:col-span-7 s-card rounded-2xl p-5 space-y-4">
+          <div className="@4xl/main:col-span-7 s-card rounded-2xl p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-black text-ink">1. Productos y stock en vivo</h2>
               <span className="text-[13px] font-bold text-ink-muted s-tabular">
@@ -1214,7 +1214,7 @@ export const EventoWorkspacePage: React.FC = () => {
                         {it.descripcion && (
                           <p className="text-xs text-ink-muted line-clamp-1">{it.descripcion}</p>
                         )}
-                        <div className="flex items-center gap-3 text-[13px] s-tabular">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] s-tabular">
                           <span className="font-black text-ink">
                             {formatearMoneda(Number(it.precioVenta))}
                           </span>
@@ -1259,7 +1259,7 @@ export const EventoWorkspacePage: React.FC = () => {
           </div>
 
           {/* Datos del Comprador, Vendedor y Cobro */}
-          <div className="lg:col-span-5 s-card rounded-2xl p-5 space-y-4">
+          <div className="@4xl/main:col-span-5 s-card rounded-2xl p-5 space-y-4">
             <h2 className="text-base font-black text-ink">2. Comprador y cobro</h2>
 
             <Input
@@ -1431,7 +1431,7 @@ export const EventoWorkspacePage: React.FC = () => {
                         type="button"
                         disabled={posBloqueado}
                         onClick={() => setPosMetodoPago(op.id)}
-                        className={`min-h-[44px] px-2.5 rounded-xl text-[13px] font-bold cursor-pointer border transition ${
+                        className={`min-h-[44px] px-1.5 rounded-xl text-[13px] font-bold leading-tight cursor-pointer border transition ${
                           active ? 's-btn-brand border-brand' : 's-btn-sec text-ink-2'
                         }`}
                       >
@@ -1501,7 +1501,7 @@ export const EventoWorkspacePage: React.FC = () => {
       {/* SUB-TAB 2: PEDIDOS Y VALES */}
       {tab === 'pedidos' && (
         <div className="s-card rounded-2xl overflow-hidden s-anim-tab">
-          <div className="p-4 bg-paper-2 border-b border-rule flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="p-4 bg-paper-2 border-b border-rule flex flex-col @3xl/main:flex-row @3xl/main:items-center justify-between gap-3">
             <div className="flex items-center gap-2 flex-wrap">
               {(
                 [
@@ -1930,7 +1930,7 @@ export const EventoWorkspacePage: React.FC = () => {
       {/* SUB-TAB 3: LIQUIDACIÓN A FAMILIAS */}
       {tab === 'liquidacion' && caps.canSellEventos && (
         <div className="space-y-4 s-anim-tab">
-          <div className="s-card rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="s-card rounded-2xl p-5 flex flex-col @2xl/main:flex-row @2xl/main:items-center justify-between gap-4">
             <div className="space-y-1">
               <h2 className="text-lg font-black text-ink flex items-center gap-2">
                 <Award className="w-5 h-5 text-brand shrink-0" />

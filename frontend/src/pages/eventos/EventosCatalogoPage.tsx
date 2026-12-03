@@ -225,7 +225,7 @@ export const EventosCatalogoPage: React.FC = () => {
         </p>
       )}
       {/* Cabecera del Módulo */}
-      <div className="s-card rounded-2xl p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="s-card rounded-2xl p-5 sm:p-6 flex flex-col @3xl/main:flex-row @3xl/main:items-center justify-between gap-4">
         <div className="space-y-1.5 min-w-0 flex-1">
           <div className="flex items-center gap-2.5">
             <Sparkles className="w-5 h-5 text-brand shrink-0" />

@@ -598,7 +598,7 @@ export const VistaCartasExploracion: React.FC<VistaCartasExploracionProps> = ({
   return (
     <div className="@container space-y-4">
       <section className="s-card rounded-2xl p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+        <div className="flex flex-col @xl:flex-row @xl:items-start justify-between gap-3">
           <div className="space-y-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <Compass className={`w-5 h-5 shrink-0 ${cfg.colorIcono}`} />
@@ -634,7 +634,7 @@ export const VistaCartasExploracion: React.FC<VistaCartasExploracionProps> = ({
         </div>
 
         {/* Métricas rápidas */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-2 @xl:grid-cols-4 gap-2.5">
           <div className="s-panel rounded-xl px-3 py-2.5">
             <div className="text-[11px] font-bold text-ink-muted">
               {cfg.plural} {esLobatos ? 'elegidos' : 'elegidas'}
@@ -682,7 +682,7 @@ export const VistaCartasExploracion: React.FC<VistaCartasExploracionProps> = ({
                 <h4 className="text-xs font-extrabold uppercase tracking-wider text-ink-2">
                   Tipos de acciones en cada {cfg.singular.toLowerCase()}
                 </h4>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-1 @2xl:grid-cols-3 gap-2.5">
                   {LEYENDA_TIPOS_DESAFIO.map((item) => (
                     <div
                       key={item.tipo}
@@ -711,7 +711,7 @@ export const VistaCartasExploracion: React.FC<VistaCartasExploracionProps> = ({
               <h4 className="text-xs font-extrabold uppercase tracking-wider text-ink-2">
                 Los 5 pasos de la progresión
               </h4>
-              <ol className="grid grid-cols-1 sm:grid-cols-5 gap-2">
+              <ol className="grid grid-cols-1 @2xl:grid-cols-5 gap-2">
                 {cfg.pasos.map((paso) => (
                   <li
                     key={paso.numero}
@@ -736,7 +736,7 @@ export const VistaCartasExploracion: React.FC<VistaCartasExploracionProps> = ({
                 <h4 className="text-xs font-extrabold uppercase tracking-wider text-ink-2">
                   Preguntas para la revisión al final del ciclo
                 </h4>
-                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-ink-2">
+                <ul className="grid grid-cols-1 @lg:grid-cols-2 gap-1.5 text-xs text-ink-2">
                   {cfg.preguntasReflexion.map((p, idx) => (
                     <li key={idx} className="rounded-lg bg-surface border border-rule px-2.5 py-1.5">
                       {p}
@@ -750,7 +750,7 @@ export const VistaCartasExploracion: React.FC<VistaCartasExploracionProps> = ({
 
         {/* Controles de filtrado y búsqueda */}
         <div className="space-y-2.5 pt-2 border-t border-rule">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex flex-col @xl:flex-row @xl:items-center justify-between gap-2.5">
             <div
               className="inline-flex rounded-xl border border-rule bg-paper-2 p-0.5 self-start"
               role="group"
@@ -786,7 +786,7 @@ export const VistaCartasExploracion: React.FC<VistaCartasExploracionProps> = ({
               ))}
             </div>
 
-            <div className="relative w-full sm:w-64">
+            <div className="relative w-full @xl:w-64">
               <Search className="w-3.5 h-3.5 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
@@ -878,7 +878,7 @@ export const VistaCartasExploracion: React.FC<VistaCartasExploracionProps> = ({
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 @[820px]:grid-cols-3 gap-3.5">
+        <div className="grid grid-cols-1 @xl:grid-cols-2 @[880px]:grid-cols-3 gap-3.5">
           {cartasFiltradas.map((carta) => {
             const area = AREAS_CARTAS_MAP[carta.area];
             const sendero = esLobatos ? SENDEROS_LOBATOS[carta.area] : null;
