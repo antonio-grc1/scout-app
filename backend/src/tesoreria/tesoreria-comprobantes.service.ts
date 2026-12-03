@@ -65,17 +65,14 @@ export class TesoreriaComprobantesService {
   }
 
   private async notificarFamiliaMejorEsfuerzo(
-    actor: AuthUser,
     destinatarioUsuarioId: number,
     titulo: string,
     mensaje: string,
     prioridad: PrioridadAviso,
   ): Promise<void> {
     if (!this.avisos) return;
-    const alcanceAvisos = resolverAlcance(actor, 'avisos.editar');
-    if (!alcanceAvisos || alcanceAvisos.tipo === 'PROPIO') return;
     try {
-      await this.avisos.crear(alcanceAvisos, actor, {
+      await this.avisos.crearDelSistema({
         titulo,
         mensaje,
         prioridad,
@@ -544,7 +541,6 @@ export class TesoreriaComprobantesService {
     });
 
     await this.notificarFamiliaMejorEsfuerzo(
-      actor,
       comp.usuarioId,
       'Transferencia aprobada',
       `Tu transferencia por $${montoAprobado.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} fue aprobada y acreditada. Ya podés descargar tu recibo en Mi espacio → Mis cuotas.`,
@@ -604,7 +600,6 @@ export class TesoreriaComprobantesService {
     }
 
     await this.notificarFamiliaMejorEsfuerzo(
-      actor,
       comp.usuarioId,
       'Comprobante de transferencia rechazado',
       `No pudimos validar tu comprobante por $${Number(comp.montoInformado).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}. Motivo: ${dto.motivoRechazo.trim()}. Podés volver a enviarlo desde Mi espacio → Mis cuotas.`,

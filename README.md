@@ -9,12 +9,11 @@ Monorepo full-stack para la gestión integral del **Grupo Scout Juan XXIII**, co
 
 ## Global Invariants
 - **Autorización y fuente de verdad (`backend/` + `frontend/`)**: El frontend deriva capacidades de UI (`frontend/src/core/capabilities.ts`) desde los permisos hidratados en tiempo real por el backend (`backend/src/common/guards/scoped-rbac.guard.ts`), mientras que toda regla de acceso, alcance (`GLOBAL` > `UNIDAD` > `PROPIO`), transición de estado e integridad financiera se valida autoritativamente en el servidor.
-- **Términos institucionales (`AGENTS.md`, `backend/test/terminos-prohibidos.spec.ts`)**: En código, textos, archivos y documentación se utiliza exclusivamente **Expediente** y **Cuota**; la suite `terminos-prohibidos.spec.ts` falla ante cualquier reaparición de términos retirados.
 - **Cálculo de camada y ciclo operativo**: El corte de edad por camada se evalúa al 30 de junio (`backend/src/common/utils/fechas.util.ts`, `frontend/src/lib/formatters.ts`).
 
 ## Global Side Effects
 - **Base de datos PostgreSQL**: Esquema administrado por migraciones de Prisma en `backend/prisma/migrations/` y mutado por la API REST y scripts seed.
-- **Integraciones externas y almacenamiento cliente**: Envío de correo (SMTP/Brevo API), notificaciones Web Push (VAPID), monitoreo de errores (Sentry) y almacenamiento local del navegador (IndexedDB, Cache API y `localStorage` para caché offline y borradores).
+- **Integraciones externas y almacenamiento cliente**: Envío de correo (SMTP/Brevo API), notificaciones Web Push (VAPID) y almacenamiento local del navegador (IndexedDB, Cache API y `localStorage` para caché offline y borradores).
 
 ## System Verification
 - Backend: `cd backend && npm run typecheck && npm run lint && npm test`

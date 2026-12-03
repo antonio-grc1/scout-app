@@ -18,7 +18,7 @@ Provides the unified navigation shell (`layout/`), push notification prompts (`a
 - `[CampanaAvisos.tsx:CampanaAvisos]` — Navbar notification bell with unread badge and slide-over `Drawer` inbox embedding `BannerActivarPush`.
 - `[DialogoDescartarCambios.tsx:DialogoDescartarCambios]` — Global `ConfirmImpactDialog` host connected to `useCambiosSinGuardarStore` for unsaved-changes navigation guards.
 - `[DynamicFormRenderer.tsx:DynamicFormRenderer]` — Multi-step dynamic form renderer (`CampoSchema`, `EsquemaCampos`, `MembreteDocumento`, `SeccionSchema`) with conditional fields, family sync, draft saving, PDF preview hook, and validation on finalization.
-- `[ErrorBoundary.tsx:ErrorBoundary]` — React class error boundary reporting errors via `reportarError` with retry/reload fallback UI.
+- `[ErrorBoundary.tsx:ErrorBoundary]` — React class error boundary logging render errors to the console with retry/reload fallback UI.
 - `[MiembroCard.tsx:MiembroCard]` — Touch-friendly member summary card (`MiembroCardProps`) with branch badge, debt indicator, emergency call trigger, and 1-tap physical validation.
 - `[ModalAltaMiembro.tsx:ModalAltaMiembro]` — New member creation form/sheet with sibling family lookup and temporary password delivery.
 - `[ModalCargarPedidoEvento.tsx:ModalCargarPedidoEvento]` — Event order creation/edition modal (`PedidoAEditar`, `ModalCargarPedidoEventoProps`) preserving `'PENDIENTE'` payment state when editing and locking items if vouchers were redeemed.
@@ -64,7 +64,7 @@ Provides the unified navigation shell (`layout/`), push notification prompts (`a
 - `[PanelConfiguracionCorreo.tsx:errorCarga]` — Hides the SMTP configuration form if loading fails so saving an empty form cannot overwrite existing credentials.
 
 ## Side Effects
-- Direct modal and panel components execute REST calls via `api` (`../api/client`), manage React Query caches, register backdrop/Escape/`popstate`/focus-trap/scroll-lock behavior via `useModalOverlay` (with `createPortal(..., document.body)` in `BotonInstalarPwa.tsx`, `BotonLlamarMiembro.tsx`, `PanelGestorRoles.tsx`, and `Drawer`), trigger PDF/spreadsheet downloads, and invoke `reportarError` (`ErrorBoundary.tsx`).
+- Direct modal and panel components execute REST calls via `api` (`../api/client`), manage React Query caches, register backdrop/Escape/`popstate`/focus-trap/scroll-lock behavior via `useModalOverlay` (with `createPortal(..., document.body)` in `BotonInstalarPwa.tsx`, `BotonLlamarMiembro.tsx`, `PanelGestorRoles.tsx`, and `Drawer`), and trigger PDF/spreadsheet downloads.
 
 ## Verification
 - Run: `npm run build && npm run lint && npm test`

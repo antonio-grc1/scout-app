@@ -9,31 +9,53 @@ import { Button, ConfirmImpactDialog, Input } from './ui';
 interface ConfigRecordatorios {
   cuotasActivo: boolean;
   cuotasDiasAntes: number;
+  cuotasVencidasActivo: boolean;
+  cuotasVencidasDiasDespues: number;
   legajosActivo: boolean;
   legajosCadaDias: number;
+  campamentosActivo: boolean;
+  campamentosDiasAntes: number;
+  comprobantesActivo: boolean;
   enviarPush: boolean;
   enviarEmail: boolean;
   ultimaEjecucion: string | null;
   ultimoResultadoJson: {
     omitido?: string;
     cuotas?: { avisos: number; destinatarios: number };
+    cuotasVencidas?: { avisos: number; destinatarios: number };
     legajos?: { destinatarios: number };
+    campamentos?: { avisos: number; destinatarios: number };
+    comprobantes?: { destinatarios: number };
     errores?: string[];
   } | null;
-  remitente: { nombre: string; apellido: string } | null;
 }
 
-type Editable = Pick<
-  ConfigRecordatorios,
-  'cuotasActivo' | 'cuotasDiasAntes' | 'legajosActivo' | 'legajosCadaDias' | 'enviarPush' | 'enviarEmail'
->;
+const CAMPOS_EDITABLES = [
+  'cuotasActivo',
+  'cuotasDiasAntes',
+  'cuotasVencidasActivo',
+  'cuotasVencidasDiasDespues',
+  'legajosActivo',
+  'legajosCadaDias',
+  'campamentosActivo',
+  'campamentosDiasAntes',
+  'comprobantesActivo',
+  'enviarPush',
+  'enviarEmail',
+] as const;
+type Editable = Pick<ConfigRecordatorios, (typeof CAMPOS_EDITABLES)[number]>;
 
 function describirResultado(r: ConfigRecordatorios['ultimoResultadoJson']): string {
   if (!r || Object.keys(r).length === 0) return 'Todavía no se ejecutaron.';
   if (r.omitido) return r.omitido;
   const partes: string[] = [];
   if (r.cuotas?.destinatarios) partes.push(`cuotas: ${r.cuotas.destinatarios} persona(s) en ${r.cuotas.avisos} aviso(s)`);
+  if (r.cuotasVencidas?.destinatarios)
+    partes.push(`cuotas vencidas: ${r.cuotasVencidas.destinatarios} persona(s) en ${r.cuotasVencidas.avisos} aviso(s)`);
   if (r.legajos?.destinatarios) partes.push(`legajos: ${r.legajos.destinatarios} persona(s)`);
+  if (r.campamentos?.destinatarios)
+    partes.push(`campamentos: ${r.campamentos.destinatarios} persona(s) en ${r.campamentos.avisos} aviso(s)`);
+  if (r.comprobantes?.destinatarios) partes.push(`comprobantes: ${r.comprobantes.destinatarios} revisor(es)`);
   if (r.errores?.length) partes.push(`errores: ${r.errores.join('; ')}`);
   return partes.length > 0 ? `Enviados — ${partes.join(' · ')}.` : 'Sin novedades para avisar.';
 }
@@ -75,8 +97,8 @@ export const PanelRecordatorios: React.FC = () => {
 
   useEffect(() => {
     if (!configQ.data) return;
-    const { cuotasActivo, cuotasDiasAntes, legajosActivo, legajosCadaDias, enviarPush, enviarEmail } = configQ.data;
-    setForm({ cuotasActivo, cuotasDiasAntes, legajosActivo, legajosCadaDias, enviarPush, enviarEmail });
+    const datos = configQ.data;
+    setForm(Object.fromEntries(CAMPOS_EDITABLES.map((k) => [k, datos[k]])) as Editable);
   }, [configQ.data]);
 
   const guardarM = useMutation({
@@ -112,7 +134,12 @@ export const PanelRecordatorios: React.FC = () => {
   const cambiar = <K extends keyof Editable>(k: K, v: Editable[K]) => setForm((f) => (f ? { ...f, [k]: v } : f));
   const config = configQ.data;
   const hayCambios = (Object.keys(form) as (keyof Editable)[]).some((k) => form[k] !== config[k]);
-  const algunoActivo = config.cuotasActivo || config.legajosActivo;
+  const algunoActivo =
+    config.cuotasActivo ||
+    config.cuotasVencidasActivo ||
+    config.legajosActivo ||
+    config.campamentosActivo ||
+    config.comprobantesActivo;
 
   return (
     <section className="s-card rounded-2xl p-4 sm:p-6 space-y-5">
@@ -123,7 +150,7 @@ export const PanelRecordatorios: React.FC = () => {
         </h2>
         <p className="text-sm text-ink-muted">
           Se revisan todos los días a las 9:00 y se envían como aviso a cada persona. Nadie recibe el mismo
-          recordatorio dos veces.
+          recordatorio dos veces (los que se repiten respetan el intervalo configurado).
         </p>
       </div>
 
@@ -163,6 +190,51 @@ export const PanelRecordatorios: React.FC = () => {
             onChange={(e) => cambiar('legajosCadaDias', Math.min(90, Math.max(1, Number(e.target.value) || 1)))}
           />
         </div>
+        <div className="s-panel rounded-xl p-4 space-y-3">
+          <Interruptor
+            checked={form.cuotasVencidasActivo}
+            onChange={(v) => cambiar('cuotasVencidasActivo', v)}
+            titulo="Avisar cuotas vencidas e impagas"
+            descripcion="A quienes la siguen debiendo después del vencimiento, una sola vez por cuota."
+          />
+          <Input
+            label="Días después del vencimiento"
+            type="number"
+            min={1}
+            max={60}
+            value={form.cuotasVencidasDiasDespues}
+            disabled={!form.cuotasVencidasActivo}
+            onChange={(e) =>
+              cambiar('cuotasVencidasDiasDespues', Math.min(60, Math.max(1, Number(e.target.value) || 1)))
+            }
+          />
+        </div>
+        <div className="s-panel rounded-xl p-4 space-y-3">
+          <Interruptor
+            checked={form.campamentosActivo}
+            onChange={(v) => cambiar('campamentosActivo', v)}
+            titulo="Recordar confirmar campamentos"
+            descripcion="A invitados que no confirmaron, antes de la fecha límite. Una sola vez por campamento."
+          />
+          <Input
+            label="Días antes de la fecha límite"
+            type="number"
+            min={0}
+            max={30}
+            value={form.campamentosDiasAntes}
+            disabled={!form.campamentosActivo}
+            onChange={(e) => cambiar('campamentosDiasAntes', Math.min(30, Math.max(0, Number(e.target.value) || 0)))}
+            helperText="0 = el mismo día de la fecha límite."
+          />
+        </div>
+        <div className="s-panel rounded-xl p-4 space-y-3 md:col-span-2">
+          <Interruptor
+            checked={form.comprobantesActivo}
+            onChange={(v) => cambiar('comprobantesActivo', v)}
+            titulo="Resumen de comprobantes para revisar"
+            descripcion="Una vez por día, a quienes aprueban transferencias: cuántos comprobantes esperan revisión en su alcance. Solo si hay pendientes."
+          />
+        </div>
       </div>
 
       <div className="space-y-2.5">
@@ -190,11 +262,7 @@ export const PanelRecordatorios: React.FC = () => {
           {config.ultimaEjecucion ? formatearFechaHora(config.ultimaEjecucion) : 'nunca'}
         </div>
         <div>{describirResultado(config.ultimoResultadoJson)}</div>
-        {config.remitente && (
-          <div>
-            Los avisos salen a nombre de {config.remitente.nombre} {config.remitente.apellido} (quien guardó la configuración).
-          </div>
-        )}
+        <div>Los avisos salen a nombre de «Sistema».</div>
       </div>
 
       <div className="flex flex-col-reverse sm:flex-row sm:justify-between gap-2.5">

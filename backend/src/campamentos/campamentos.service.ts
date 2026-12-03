@@ -9,11 +9,7 @@ import {
 } from '@nestjs/common';
 import { EstadoCargo, type CargoMiembro, type Prisma } from '@prisma/client';
 import { AvisosService } from '../avisos/avisos.service.js';
-import {
-  assertUnidadEnAlcance,
-  filtroUsuariosPorAlcance,
-  resolverAlcance,
-} from '../common/scope/alcance.util.js';
+import { assertUnidadEnAlcance, filtroUsuariosPorAlcance } from '../common/scope/alcance.util.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import { finDelDiaArgentina, validarFechaCalendarioIso } from '../common/utils/fechas.util.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -259,7 +255,6 @@ export class CampamentosService {
   }
 
   private async notificarCampamentoPublicado(
-    actor: AuthUser,
     camp: {
       id: number;
       titulo: string;
@@ -274,14 +269,6 @@ export class CampamentosService {
     notificarEmail: boolean,
   ) {
     if (!this.avisos || usuariosIds.length === 0) return;
-    // El aviso se envía con el permiso y alcance de avisos del usuario, no con el de campamentos.
-    const alcanceAvisos = resolverAlcance(actor, 'avisos.editar');
-    if (!alcanceAvisos || alcanceAvisos.tipo === 'PROPIO') {
-      this.logger.warn(
-        `Se omitió el aviso del campamento "${camp.titulo}": el usuario #${actor.sub} no tiene permiso para enviar avisos.`,
-      );
-      return;
-    }
     const costo = Number(camp.costoBase);
     const textoCosto = costo > 0 ? `$${costo.toLocaleString('es-AR')}` : 'Sin costo';
     const mensaje = [
@@ -293,7 +280,8 @@ export class CampamentosService {
     ].join('\n');
 
     try {
-      await this.avisos.crear(alcanceAvisos, actor, {
+      // Sale a nombre del sistema: los invitados ya los validó el alcance de campamentos.
+      await this.avisos.crearDelSistema({
         titulo: `Campamento: ${camp.titulo}`.slice(0, 150),
         mensaje,
         prioridad: 'IMPORTANTE',
@@ -972,7 +960,6 @@ export class CampamentosService {
 
     if (dto.notificarAviso && estado === 'PUBLICADO') {
       await this.notificarCampamentoPublicado(
-        actor,
         creado,
         idsInvitados,
         dto.notificarPush ?? true,
@@ -1326,7 +1313,6 @@ export class CampamentosService {
       dto.notificarAviso
     ) {
       await this.notificarCampamentoPublicado(
-        actor,
         actualizado,
         nuevosInvitadosIds,
         dto.notificarPush ?? true,

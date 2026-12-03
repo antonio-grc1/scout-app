@@ -14,7 +14,7 @@ import { resolverAlcance } from '../scope/alcance.util.js';
 import type { AuthenticatedRequest } from '../types/auth.types.js';
 
 /**
- * Guard global de RBAC con alcance (AGENTS.md §6.1).
+ * Guard global de RBAC con alcance.
  * Si el endpoint declara @RequirePermission('x'), verifica que alguna asignación
  * activa otorgue 'x' (o habilita alcance `PROPIO` únicamente cuando el endpoint
  * declara explícitamente @PermitirAutogestionPropia()) y deja en `req.alcance`

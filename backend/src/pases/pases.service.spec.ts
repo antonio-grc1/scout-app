@@ -686,3 +686,78 @@ describe('PasesService - Reglas de Alcance, Progresión y Solicitudes en Dos Pas
     expect(resCancel.estado).toBe(EstadoSolicitudPase.CANCELADA);
   });
 });
+
+describe('PasesService - Avisos de solicitudes de pase', () => {
+  const aprobador = (usuarioId: number, unidadId: number, alcance: AlcanceRol) => ({
+    usuarioId,
+    unidadId,
+    rol: {
+      nombre: 'Rol',
+      alcancePorDefecto: alcance,
+      permisos: [{ alcance, permiso: { clave: 'pases.editar' } }],
+    },
+  });
+
+  it('avisa a quienes pueden aprobar en la unidad destino y a los globales, no a otras unidades ni al actor', async () => {
+    const avisos = { crearDelSistema: vi.fn().mockResolvedValue({}) };
+    const prisma: any = {
+      $transaction: vi.fn().mockResolvedValue([
+        {
+          usuarioId: 100,
+          pendienteAprobacion: true,
+          solicitud: { usuarioId: 100, unidadOrigen: { nombre: 'Manada A' }, unidadDestino: { id: 7, nombre: 'Tropa B' } },
+        },
+      ]),
+      asignacionMiembro: {
+        findMany: vi.fn().mockResolvedValue([
+          aprobador(10, 7, AlcanceRol.UNIDAD),
+          aprobador(11, 8, AlcanceRol.UNIDAD),
+          aprobador(12, 1, AlcanceRol.GLOBAL),
+          aprobador(999, 2, AlcanceRol.UNIDAD),
+        ]),
+      },
+      usuario: { findMany: vi.fn().mockResolvedValue([{ id: 100, nombre: 'Ana', apellido: 'Paz' }]) },
+    };
+    const service = new PasesService(prisma, undefined, avisos as any);
+
+    await service.ejecutar(
+      { tipo: 'UNIDAD', unidadIds: [2], usuarioIdPropio: 999 },
+      { asignacionOrigenId: 10, unidadDestinoId: 7 },
+      mkActorUnidadPases([2]),
+    );
+
+    expect(avisos.crearDelSistema).toHaveBeenCalledTimes(1);
+    const dto = avisos.crearDelSistema.mock.calls[0][0];
+    expect(dto.usuariosIds).toEqual([10, 12]);
+    expect(dto.titulo).toBe('Solicitud de pase a Tropa B');
+    expect(dto.mensaje).toContain('Ana Paz (desde Manada A)');
+  });
+
+  it('avisa a quien pidió el pase cuando otro lo rechaza, con el motivo', async () => {
+    const avisos = { crearDelSistema: vi.fn().mockResolvedValue({}) };
+    const prisma: any = {
+      $transaction: vi.fn().mockResolvedValue({ solicitudId: 5, estado: EstadoSolicitudPase.RECHAZADA }),
+      solicitudPase: {
+        findUnique: vi.fn().mockResolvedValue({
+          estado: EstadoSolicitudPase.RECHAZADA,
+          motivoRechazo: 'Sin cupo',
+          solicitadoPorId: 50,
+          usuario: { nombre: 'Ana', apellido: 'Paz' },
+          unidadDestino: { nombre: 'Tropa B' },
+        }),
+      },
+    };
+    const service = new PasesService(prisma, undefined, avisos as any);
+
+    await service.rechazarSolicitud({ tipo: 'GLOBAL' }, 5, { motivo: 'Sin cupo' }, 60);
+    expect(avisos.crearDelSistema).toHaveBeenCalledTimes(1);
+    const dto = avisos.crearDelSistema.mock.calls[0][0];
+    expect(dto.usuariosIds).toEqual([50]);
+    expect(dto.titulo).toBe('Pase rechazado: Ana Paz');
+    expect(dto.mensaje).toContain('Motivo: Sin cupo');
+
+    avisos.crearDelSistema.mockClear();
+    await service.rechazarSolicitud({ tipo: 'GLOBAL' }, 5, { motivo: 'Sin cupo' }, 50);
+    expect(avisos.crearDelSistema).not.toHaveBeenCalled();
+  });
+});

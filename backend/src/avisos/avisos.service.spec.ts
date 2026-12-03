@@ -166,6 +166,40 @@ describe('AvisosService', () => {
     expect(res.totalLeidos).toBe(0);
   });
 
+  it('crea avisos del sistema sin remitente y los despacha a nombre de "Sistema"', async () => {
+    const prisma = crearMockPrisma();
+    const webPushMock = { enviarAUsuarios: vi.fn().mockResolvedValue({ enviados: 0, fallidos: 0, eliminadas: 0 }) };
+    const service = new AvisosService(prisma as any, webPushMock as any);
+    const despachar = vi.spyOn(service, 'despacharCanalesExternos');
+
+    prisma.usuario.findMany.mockResolvedValueOnce([{ id: 5 }]);
+    prisma.aviso.create.mockResolvedValueOnce({
+      id: 12,
+      titulo: 'Recordatorio',
+      mensaje: 'Automático.',
+      prioridad: 'NORMAL',
+      destinatarioTipo: 'USUARIOS',
+      unidadId: null,
+      fechaExpiracion: null,
+      createdAt: new Date(),
+      unidad: null,
+      creadoPor: null,
+    });
+
+    const res = await service.crearDelSistema({
+      titulo: 'Recordatorio',
+      mensaje: 'Automático.',
+      prioridad: 'NORMAL',
+      destinatarioTipo: 'USUARIOS',
+      usuariosIds: [5],
+      enviarPush: true,
+    });
+
+    expect(prisma.aviso.create.mock.calls[0][0].data.creadoPorUsuarioId).toBeNull();
+    expect(res.creadoPor).toBeNull();
+    expect(despachar).toHaveBeenCalledWith(expect.objectContaining({ remitenteNombre: 'Sistema', destinatariosIds: [5] }));
+  });
+
   it('rechaza fechaExpiracion pasada o criterio sin destinatarios activos', async () => {
     const prisma = crearMockPrisma();
     const service = new AvisosService(prisma as any);

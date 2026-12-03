@@ -16,7 +16,7 @@ React 19 + TypeScript single-page and Progressive Web Application (PWA) frontend
 - **Side Effects**:
   - `[main.tsx:pdfPolyfills]` — Loads `./lib/pdfPolyfills` before mounting React.
   - `[main.tsx:registerSW]` — Registers PWA Service Worker (`registerType: 'prompt'`) via `virtual:pwa-register`, checking for updates every hour (`60 * 60 * 1000` ms) and on `visibilitychange === 'visible'`.
-  - `[main.tsx:iniciarMonitoreo]` & `[main.tsx:iniciarAccesibilidadAutomatica]` — Initializes Sentry monitoring and attaches DOM accessibility observer before `createRoot(...).render()`.
+  - `[main.tsx:iniciarAccesibilidadAutomatica]` — Attaches DOM accessibility observer before `createRoot(...).render()`.
   - `[App.tsx:useEffect]` — Synchronizes `/auth/me` on authentication/focus and invalidates queries + refreshes session on window `online` events.
 
 ## Subdirectories & System Boundaries
@@ -25,7 +25,7 @@ React 19 + TypeScript single-page and Progressive Web Application (PWA) frontend
 - **core**: [./core/README.md](./core/README.md) — Scoped RBAC capability engine (`capabilities.ts`), QR modal store (`qrModalStore.ts`), and Modo Campamento offline sync + IndexedDB local legajo drafts (`./offline/README.md`).
 - **data**: [./data/README.md](./data/README.md) — Static readonly progression catalogs (Scout exploration cards, Caminantes sheets, Lobatos trails, Rover competencies) and official badge/specialty catalogs.
 - **hooks**: [./hooks/README.md](./hooks/README.md) — LIFO modal overlay hook (`useModalOverlay`), keyboard menu navigation, confirmation dialogs, Web Push alerts, React Query domain hooks, camera QR scanner, and URL-synced debounced text filter.
-- **lib**: [./lib/README.md](./lib/README.md) — Formatting helpers, June 30 cohort math, scoped RBAC permission checks, medical alerts, legajo validation, fee sorting, audit diffing, IndexedDB offline cache, DOM auto-accessibility, Sentry monitoring, URL list navigation, receipts, QR vouchers, Web Push, and PDF polyfills.
+- **lib**: [./lib/README.md](./lib/README.md) — Formatting helpers, June 30 cohort math, scoped RBAC permission checks, medical alerts, legajo validation, fee sorting, audit diffing, IndexedDB offline cache, DOM auto-accessibility, URL list navigation, receipts, QR vouchers, Web Push, and PDF polyfills.
 - **pages**: [./pages/README.md](./pages/README.md) — Auth screens (`Login`, `CambiarClave`, `RestablecerClave`) and 14 domain workspaces (`asistencia`, `avisos`, `biblioteca`, `calendario`, `campamentos`, `eventos`, `inicio`, `legajos`, `mi-espacio`, `miembros`, `organizacion`, `pases`, `progresion`, `tesoreria`).
 - **services**: [./services/README.md](./services/README.md) — Domain HTTP services (attendance, notices, library, calendar, camps, payment proofs, organization, progression) and client-side AcroForm/sectioned PDF builders (`pdfGenerator.ts`).
 - **store**: [./store/README.md](./store/README.md) — Zustand stores (`useAuthStore`, `useCambiosSinGuardarStore`, `useCicloStore`, `useOfflineStore`, `useThemeStore`, `useToastStore`).
@@ -39,7 +39,7 @@ React 19 + TypeScript single-page and Progressive Web Application (PWA) frontend
 
 ## Global Side Effects
 - **IndexedDB, Cache API & `localStorage`**: Persists API offline cache (`scout_offline_db`), offline legajo drafts (`scout_campamento_db`), library offline files (`scout-biblioteca-offline-v1`), session metadata, sidebar state, and theme customization.
-- **Browser APIs**: Registers PWA Service Worker (`virtual:pwa-register`) and PushManager/Web Push subscriptions, spawns Blob URLs for PDFs/downloads/previews, accesses camera hardware for QR scanning, and reports uncaught errors to Sentry (`@sentry/react`).
+- **Browser APIs**: Registers PWA Service Worker (`virtual:pwa-register`) and PushManager/Web Push subscriptions, spawns Blob URLs for PDFs/downloads/previews, and accesses camera hardware for QR scanning.
 
 ## System Verification
 - Run: `npm run build && npm run lint && npm test`

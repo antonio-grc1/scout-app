@@ -23,6 +23,7 @@ import {
   eliminarAviso,
   marcarAvisoLeido,
   marcarTodosAvisosLeidos,
+  nombreRemitenteAviso,
   obtenerAvisosEnviados,
   obtenerBandejaAvisos,
 } from '../../services/avisos.service';
@@ -372,9 +373,7 @@ export const AvisosPage: React.FC = () => {
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-rule text-xs text-ink-muted">
                       <span>
                         Enviado por{' '}
-                        <strong className="text-ink-2">
-                          {aviso.creadoPor.nombre} {aviso.creadoPor.apellido}
-                        </strong>
+                        <strong className="text-ink-2">{nombreRemitenteAviso(aviso.creadoPor)}</strong>
                       </span>
                       <div className="flex items-center gap-3">
                         {aviso.fechaExpiracion && (
@@ -489,9 +488,7 @@ export const AvisosPage: React.FC = () => {
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-rule text-xs text-ink-muted">
                       <span>
                         Por{' '}
-                        <strong className="text-ink-2">
-                          {aviso.creadoPor.nombre} {aviso.creadoPor.apellido}
-                        </strong>
+                        <strong className="text-ink-2">{nombreRemitenteAviso(aviso.creadoPor)}</strong>
                       </span>
                       <div className="flex items-center gap-3">
                         {aviso.fechaExpiracion && (

@@ -8,7 +8,6 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { from, Observable, switchMap, tap } from 'rxjs';
-import { reportarError } from '../common/monitoreo/sentry.js';
 import type { AuthenticatedRequest } from '../common/types/auth.types.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
@@ -179,7 +178,6 @@ export class AuditoriaInterceptor implements NestInterceptor {
       })
       .catch((e: unknown) => {
         this.logger.error(`No se pudo guardar el historial de ${opciones.entidad} ${opciones.accion}`, e as Error);
-        reportarError(e);
       });
   }
 }

@@ -54,7 +54,7 @@ export class AvisosService {
   private assertAccesoAvisoEnviado(
     alcance: AlcanceAcceso,
     actorId: number,
-    aviso: { creadoPorUsuarioId: number; unidadId: number | null },
+    aviso: { creadoPorUsuarioId: number | null; unidadId: number | null },
   ): void {
     if (alcance.tipo === 'GLOBAL') return;
     if (alcance.tipo === 'UNIDAD') {
@@ -315,6 +315,18 @@ export class AvisosService {
   }
 
   async crear(alcance: AlcanceAcceso, actor: AuthUser, dto: CrearAvisoInput) {
+    return this.crearConRemitente(alcance, actor.sub, dto);
+  }
+
+  /**
+   * Aviso automático a nombre del sistema: no depende de los permisos de nadie, así que quien
+   * llama decide los destinatarios. Usar solo desde procesos internos, nunca con datos de un request.
+   */
+  async crearDelSistema(dto: CrearAvisoInput) {
+    return this.crearConRemitente({ tipo: 'GLOBAL' }, null, dto);
+  }
+
+  private async crearConRemitente(alcance: AlcanceAcceso, remitenteId: number | null, dto: CrearAvisoInput) {
     this.assertGestionPermitida(alcance, 'No posee permiso para enviar avisos');
 
     const ahora = new Date();
@@ -416,7 +428,7 @@ export class AvisosService {
     const marcarEmisorLeido = dto.destinatarioTipo !== 'USUARIOS';
     const destinatariosData = idsDestinatarios.map((usuarioId) => ({
       usuarioId,
-      leidoAt: marcarEmisorLeido && usuarioId === actor.sub ? ahora : null,
+      leidoAt: marcarEmisorLeido && usuarioId === remitenteId ? ahora : null,
     }));
 
     const creado = await this.prisma.aviso.create({
@@ -426,7 +438,7 @@ export class AvisosService {
         prioridad: dto.prioridad,
         destinatarioTipo: dto.destinatarioTipo,
         unidadId,
-        creadoPorUsuarioId: actor.sub,
+        creadoPorUsuarioId: remitenteId,
         fechaExpiracion,
         enviarPush,
         enviarEmail,
@@ -447,7 +459,7 @@ export class AvisosService {
     const totalLeidos = destinatariosData.filter((d) => d.leidoAt !== null).length;
 
     const destinatariosExternosIds = idsDestinatarios.filter(
-      (id) => dto.destinatarioTipo === 'USUARIOS' || id !== actor.sub,
+      (id) => dto.destinatarioTipo === 'USUARIOS' || id !== remitenteId,
     );
     if ((enviarPush || enviarEmail) && destinatariosExternosIds.length > 0) {
       void this.despacharCanalesExternos({
@@ -456,7 +468,9 @@ export class AvisosService {
         mensaje: creado.mensaje,
         prioridad: creado.prioridad,
         unidadNombre: creado.unidad?.nombre ?? null,
-        remitenteNombre: `${creado.creadoPor.nombre} ${creado.creadoPor.apellido}`.trim(),
+        remitenteNombre: creado.creadoPor
+          ? `${creado.creadoPor.nombre} ${creado.creadoPor.apellido}`.trim()
+          : 'Sistema',
         enviarPush,
         enviarEmail,
         destinatariosIds: destinatariosExternosIds,

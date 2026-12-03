@@ -13,6 +13,10 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
   let configOriginal: Awaited<ReturnType<typeof prisma.configuracionRecordatorios.findUnique>>;
   let socioId: number;
   let conceptoId: number;
+  let conceptoVencidoId: number;
+  let campamentoId: number;
+  let comprobanteId: number;
+  let archivoId: number;
   let adminId: number;
   const avisosAntes = { ids: [] as number[] };
   // El recordatorio de legajos alcanza a todos los que no lo completaron (no solo al socio de prueba):
@@ -62,6 +66,55 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
         estado: EstadoCargo.PENDIENTE,
       },
     });
+
+    const vencido = await prisma.conceptoCuota.create({
+      data: {
+        nombre: `${tag} Vencida`,
+        tipo: 'CUOTA_MENSUAL',
+        montoBase: new Prisma.Decimal('500'),
+        cicloAnio: anioActual(),
+        fechaVencimiento: new Date(Date.parse(`${fechaIsoArgentinaHoy()}T00:00:00.000Z`) - 5 * 86_400_000),
+      },
+    });
+    conceptoVencidoId = vencido.id;
+    await prisma.cargoMiembro.create({
+      data: {
+        usuarioId: socio.id,
+        conceptoId: conceptoVencidoId,
+        montoOriginal: new Prisma.Decimal('500'),
+        montoFinal: new Prisma.Decimal('500'),
+        estado: EstadoCargo.PENDIENTE,
+      },
+    });
+
+    const campamento = await prisma.campamento.create({
+      data: {
+        titulo: `${tag} Campa`,
+        lugar: 'Sierra',
+        fechaInicio: new Date(Date.now() + 20 * 86_400_000),
+        fechaFin: new Date(Date.now() + 22 * 86_400_000),
+        fechaLimiteConfirmacion: new Date(Date.now() + 86_400_000),
+        cicloAnio: anioActual(),
+        creadoPorUsuarioId: adminId,
+        inscripciones: { create: { usuarioId: socio.id } },
+      },
+    });
+    campamentoId = campamento.id;
+
+    const archivo = await prisma.archivoAdjunto.create({
+      data: { nombreOriginal: 'c.pdf', mimeType: 'application/pdf', tamanoBytes: 1, contenido: Buffer.from('x') },
+    });
+    archivoId = archivo.id;
+    const comprobante = await prisma.comprobanteTransferencia.create({
+      data: {
+        usuarioId: socio.id,
+        enviadoPorUsuarioId: socio.id,
+        montoInformado: new Prisma.Decimal('500'),
+        fechaTransferencia: new Date(`${fechaIsoArgentinaHoy()}T00:00:00.000Z`),
+        archivoId,
+      },
+    });
+    comprobanteId = comprobante.id;
   });
 
   afterAll(async () => {
@@ -69,8 +122,11 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
     await prisma.avisoDestinatario.deleteMany({ where: { avisoId: { in: nuevos.map((a) => a.id) } } });
     await prisma.aviso.deleteMany({ where: { id: { in: nuevos.map((a) => a.id) } } });
     await prisma.recordatorioEnviado.deleteMany({ where: { id: { gt: ultimoRecordatorioAntes } } });
+    await prisma.comprobanteTransferencia.deleteMany({ where: { id: comprobanteId } });
+    await prisma.archivoAdjunto.deleteMany({ where: { id: archivoId } });
+    await prisma.campamento.deleteMany({ where: { id: campamentoId } });
     await prisma.cargoMiembro.deleteMany({ where: { usuarioId: socioId } });
-    await prisma.conceptoCuota.deleteMany({ where: { id: conceptoId } });
+    await prisma.conceptoCuota.deleteMany({ where: { id: { in: [conceptoId, conceptoVencidoId] } } });
     await prisma.asignacionMiembro.deleteMany({ where: { usuarioId: socioId } });
     await prisma.usuario.deleteMany({ where: { id: socioId } });
     if (configOriginal) {
@@ -85,23 +141,38 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
     await prisma.$disconnect();
   });
 
+  const apagados = {
+    cuotasActivo: false,
+    cuotasDiasAntes: 3,
+    cuotasVencidasActivo: false,
+    cuotasVencidasDiasDespues: 3,
+    legajosActivo: false,
+    legajosCadaDias: 7,
+    campamentosActivo: false,
+    campamentosDiasAntes: 2,
+    comprobantesActivo: false,
+    enviarPush: false,
+    enviarEmail: false,
+  };
+  const ejecutarDeNuevo = async () => {
+    await prisma.configuracionRecordatorios.update({ where: { id: 1 }, data: { ultimaEjecucion: null } });
+    return service.ejecutar();
+  };
+
   const avisosRecibidos = (titulo: string) =>
     prisma.avisoDestinatario.count({ where: { usuarioId: socioId, aviso: { titulo: { contains: titulo } } } });
 
-  it('apagados o sin remitente no hacen nada', async () => {
+  it('apagados no hacen nada', async () => {
     await prisma.configuracionRecordatorios.upsert({
       where: { id: 1 },
       create: { id: 1 },
-      update: { cuotasActivo: false, legajosActivo: false, ultimaEjecucion: null },
+      update: { ...apagados, ultimaEjecucion: null },
     });
     expect((await service.ejecutar()).omitido).toMatch(/desactivados/);
   });
 
   it('avisa una sola vez por cuota que vence pronto y espacia los recordatorios de legajo', async () => {
-    await service.guardarConfig(
-      { sub: adminId, dni: '', requiereCambioClave: false, asignaciones: [] },
-      { cuotasActivo: true, cuotasDiasAntes: 3, legajosActivo: true, legajosCadaDias: 7, enviarPush: false, enviarEmail: false },
-    );
+    await service.guardarConfig({ ...apagados, cuotasActivo: true, cuotasDiasAntes: 3, legajosActivo: true, legajosCadaDias: 7 });
     await prisma.configuracionRecordatorios.update({ where: { id: 1 }, data: { ultimaEjecucion: null } });
 
     const primera = await service.ejecutar();
@@ -109,6 +180,9 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
     expect(primera.errores).toBeUndefined();
     expect(await avisosRecibidos(`${tag} Cuota`)).toBe(1);
     expect(await avisosRecibidos('completá el legajo')).toBe(1);
+    // Salen a nombre del sistema, no de quien guardó la configuración.
+    const aviso = await prisma.aviso.findFirst({ where: { titulo: { contains: `${tag} Cuota` } } });
+    expect(aviso?.creadoPorUsuarioId).toBeNull();
 
     // Otra ejecución enseguida queda frenada por la pausa entre ejecuciones.
     expect((await service.ejecutar()).omitido).toMatch(/menos de 5 minutos/);
@@ -118,5 +192,43 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
     await service.ejecutar();
     expect(await avisosRecibidos(`${tag} Cuota`)).toBe(1);
     expect(await avisosRecibidos('completá el legajo')).toBe(1);
+  });
+
+  it('avisa una sola vez por cuota vencida y por campamento sin confirmar', async () => {
+    await service.guardarConfig({
+      ...apagados,
+      cuotasVencidasActivo: true,
+      cuotasVencidasDiasDespues: 3,
+      campamentosActivo: true,
+      campamentosDiasAntes: 2,
+    });
+
+    const primera = await ejecutarDeNuevo();
+    expect(primera.errores).toBeUndefined();
+    expect(await avisosRecibidos(`${tag} Vencida`)).toBe(1);
+    expect(await avisosRecibidos(`${tag} Campa`)).toBe(1);
+    // La cuota que todavía no venció no entra en el aviso de vencidas.
+    expect(await avisosRecibidos(`${tag} Cuota`)).toBe(1);
+
+    await ejecutarDeNuevo();
+    expect(await avisosRecibidos(`${tag} Vencida`)).toBe(1);
+    expect(await avisosRecibidos(`${tag} Campa`)).toBe(1);
+  });
+
+  it('manda a quien revisa comprobantes un resumen de pendientes, como mucho uno por día', async () => {
+    await service.guardarConfig({ ...apagados, comprobantesActivo: true });
+    const resumenes = () =>
+      prisma.avisoDestinatario.count({
+        where: { aviso: { id: { notIn: avisosAntes.ids }, titulo: { contains: 'comprobante' } } },
+      });
+
+    const primera = await ejecutarDeNuevo();
+    expect(primera.errores).toBeUndefined();
+    expect(primera.comprobantes?.destinatarios).toBeGreaterThan(0);
+    const enviados = await resumenes();
+    expect(enviados).toBe(primera.comprobantes?.destinatarios);
+
+    await ejecutarDeNuevo();
+    expect(await resumenes()).toBe(enviados);
   });
 });

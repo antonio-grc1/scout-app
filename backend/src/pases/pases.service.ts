@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, Inject, forwardRef } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional, Inject, forwardRef } from '@nestjs/common';
 import { AlcanceRol, EstadoSolicitudPase, TipoUnidad, type Prisma } from '@prisma/client';
 import {
   assertPuedeOtorgar,
@@ -8,6 +8,8 @@ import {
   tipoMiembroEfectivo,
 } from '../common/scope/alcance.util.js';
 import { PERMISOS_CRITICOS_ADMIN } from '../common/scope/permisos-catalogo.js';
+import { usuariosConPermiso } from '../common/scope/usuarios-con-permiso.js';
+import { AvisosService } from '../avisos/avisos.service.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import { anioActual, calcularEdad, fechaCorteCicloEscolar, hoyUtc } from '../common/utils/fechas.util.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -23,9 +25,12 @@ import { sugerirPase } from './pases.logic.js';
 
 @Injectable()
 export class PasesService {
+  private readonly logger = new Logger(PasesService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     @Optional() @Inject(forwardRef(() => TesoreriaService)) private readonly tesoreria?: TesoreriaService,
+    @Optional() private readonly avisos?: AvisosService,
   ) {}
 
   /**
@@ -154,6 +159,7 @@ export class PasesService {
   /** Ejecuta un pase en una transacción (o crea solicitud pendiente si destino multi-sección queda fuera de alcance). */
   async ejecutar(alcance: AlcanceAcceso, dto: PaseDto, actor: AuthUser) {
     const [resultado] = await this.prisma.$transaction((tx) => this.aplicarPases(tx, alcance, [dto], actor));
+    await this.notificarSolicitudesNuevas(actor, [resultado]);
     return resultado;
   }
 
@@ -162,6 +168,7 @@ export class PasesService {
     const resultados = await this.prisma.$transaction((tx) => this.aplicarPases(tx, alcance, dto.pases, actor), {
       timeout: 30_000,
     });
+    await this.notificarSolicitudesNuevas(actor, resultados);
     const pendientesAprobacion = resultados.filter((r: any) => Boolean(r.pendienteAprobacion)).length;
     return {
       total: resultados.length,
@@ -677,7 +684,7 @@ export class PasesService {
     if (alcance.tipo === 'PROPIO') throw new ForbiddenException('Sin permisos para aprobar solicitudes');
     const actorId = actor.sub;
 
-    return this.prisma.$transaction(async (tx) => {
+    const resultado = await this.prisma.$transaction(async (tx) => {
       const solicitud = await tx.solicitudPase.findUnique({
         where: { id: solicitudId },
         include: {
@@ -783,6 +790,8 @@ export class PasesService {
 
       return { solicitudId, aprobada: true, ...pase };
     });
+    await this.notificarResolucion(actorId, solicitudId);
+    return resultado;
   }
 
   /** Rechaza (unidad destino/global) o cancela (unidad origen) una solicitud de pase pendiente. */
@@ -794,7 +803,7 @@ export class PasesService {
   ) {
     if (alcance.tipo === 'PROPIO') throw new ForbiddenException('Sin permisos para rechazar solicitudes');
 
-    return this.prisma.$transaction(async (tx) => {
+    const resultado = await this.prisma.$transaction(async (tx) => {
       const solicitud = await tx.solicitudPase.findUnique({ where: { id: solicitudId } });
       if (!solicitud) throw new NotFoundException(`Solicitud de pase ${solicitudId} no encontrada`);
       if (solicitud.estado !== EstadoSolicitudPase.PENDIENTE) {
@@ -823,5 +832,126 @@ export class PasesService {
 
       return { solicitudId, estado: nuevoEstado };
     });
+    await this.notificarResolucion(actorId, solicitudId);
+    return resultado;
+  }
+
+  /**
+   * Avisa a quienes pueden aprobar en la unidad destino (o con alcance global) que llegaron
+   * solicitudes de pase. Un aviso por unidad destino. Si falla, el pase igual queda hecho.
+   */
+  private async notificarSolicitudesNuevas(
+    actor: AuthUser,
+    resultados: Array<{ pendienteAprobacion?: boolean; solicitud?: unknown }>,
+  ) {
+    if (!this.avisos) return;
+    const solicitudes = resultados
+      .filter((r) => r.pendienteAprobacion && r.solicitud)
+      .map(
+        (r) =>
+          r.solicitud as {
+            usuarioId: number;
+            unidadOrigen: { nombre: string };
+            unidadDestino: { id: number; nombre: string };
+          },
+      );
+    if (solicitudes.length === 0) return;
+
+    try {
+      const [aprobadores, miembros] = await Promise.all([
+        usuariosConPermiso(this.prisma, ['pases.editar']),
+        this.prisma.usuario.findMany({
+          where: { id: { in: solicitudes.map((s) => s.usuarioId) } },
+          select: { id: true, nombre: true, apellido: true },
+        }),
+      ]);
+      const nombre = new Map(miembros.map((m) => [m.id, `${m.nombre} ${m.apellido}`]));
+
+      const porDestino = new Map<number, typeof solicitudes>();
+      for (const s of solicitudes) {
+        porDestino.set(s.unidadDestino.id, [...(porDestino.get(s.unidadDestino.id) ?? []), s]);
+      }
+
+      for (const [destinoId, grupo] of porDestino) {
+        const destinatarios = aprobadores
+          .filter(
+            (a) =>
+              a.usuarioId !== actor.sub &&
+              !grupo.some((s) => s.usuarioId === a.usuarioId) &&
+              (a.alcance.tipo === 'GLOBAL' ||
+                (a.alcance.tipo === 'UNIDAD' && a.alcance.unidadIds.includes(destinoId))),
+          )
+          .map((a) => a.usuarioId);
+        if (destinatarios.length === 0) continue;
+
+        const destino = grupo[0].unidadDestino.nombre;
+        await this.avisos.crearDelSistema({
+          titulo: (grupo.length === 1
+            ? `Solicitud de pase a ${destino}`
+            : `${grupo.length} solicitudes de pase a ${destino}`
+          ).slice(0, 150),
+          mensaje: (
+            `Pidieron el pase a ${destino} de:\n` +
+            grupo.map((s) => `• ${nombre.get(s.usuarioId) ?? 'Miembro'} (desde ${s.unidadOrigen.nombre})`).join('\n') +
+            '\nRevisalas en Pases para aprobarlas o rechazarlas.'
+          ).slice(0, 4000),
+          prioridad: 'IMPORTANTE',
+          destinatarioTipo: 'USUARIOS',
+          usuariosIds: destinatarios,
+          enviarPush: true,
+          enviarEmail: false,
+        });
+      }
+    } catch (err) {
+      this.logger.warn(`No se pudo avisar de solicitudes de pase nuevas: ${(err as Error).message}`);
+    }
+  }
+
+  /** Avisa a quien pidió el pase que su solicitud se aprobó, rechazó o canceló (si no fue él mismo). */
+  private async notificarResolucion(actorId: number | undefined, solicitudId: number) {
+    if (!this.avisos || !actorId) return;
+    try {
+      const s = await this.prisma.solicitudPase.findUnique({
+        where: { id: solicitudId },
+        select: {
+          estado: true,
+          motivoRechazo: true,
+          solicitadoPorId: true,
+          usuario: { select: { nombre: true, apellido: true } },
+          unidadDestino: { select: { nombre: true } },
+        },
+      });
+      if (!s || s.solicitadoPorId === actorId) return;
+
+      const miembro = `${s.usuario.nombre} ${s.usuario.apellido}`;
+      const textos: Partial<Record<EstadoSolicitudPase, { titulo: string; mensaje: string }>> = {
+        APROBADA: {
+          titulo: `Pase aprobado: ${miembro}`,
+          mensaje: `Se aprobó la solicitud de pase de ${miembro} a ${s.unidadDestino.nombre}. El pase ya quedó hecho.`,
+        },
+        RECHAZADA: {
+          titulo: `Pase rechazado: ${miembro}`,
+          mensaje: `${s.unidadDestino.nombre} rechazó la solicitud de pase de ${miembro}.`,
+        },
+        CANCELADA: {
+          titulo: `Pase cancelado: ${miembro}`,
+          mensaje: `Se canceló desde la unidad de origen la solicitud de pase de ${miembro} a ${s.unidadDestino.nombre}.`,
+        },
+      };
+      const texto = textos[s.estado];
+      if (!texto) return;
+
+      await this.avisos.crearDelSistema({
+        titulo: texto.titulo.slice(0, 150),
+        mensaje: s.motivoRechazo ? `${texto.mensaje}\nMotivo: ${s.motivoRechazo}` : texto.mensaje,
+        prioridad: s.estado === EstadoSolicitudPase.APROBADA ? 'NORMAL' : 'IMPORTANTE',
+        destinatarioTipo: 'USUARIOS',
+        usuariosIds: [s.solicitadoPorId],
+        enviarPush: true,
+        enviarEmail: false,
+      });
+    } catch (err) {
+      this.logger.warn(`No se pudo avisar la resolución de la solicitud de pase ${solicitudId}: ${(err as Error).message}`);
+    }
   }
 }
