@@ -213,9 +213,15 @@ export const useAuthStore = create<AuthState>((set, get) => {
 
     refrescarSesionDesdeServidor: async () => {
       if (!get().autenticado) return;
+      const usuarioIdAlPedir = get().usuario?.id ?? null;
       try {
         const res = await api.get('/auth/me');
         if (res.headers?.['x-from-cache'] === 'true') {
+          return;
+        }
+        // Si mientras volvía la respuesta se cerró sesión o entró otra cuenta, la respuesta es
+        // vieja: aplicarla volvía a loguear a la cuenta anterior.
+        if (!get().autenticado || (get().usuario?.id ?? null) !== usuarioIdAlPedir) {
           return;
         }
         const data = res.data;

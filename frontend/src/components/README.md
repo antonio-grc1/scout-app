@@ -12,6 +12,7 @@ Provides the unified navigation shell (`layout/`), push notification prompts (`a
 - [Tesorería](./tesoreria/README.md) — `ModalInformarTransferencia` and `PanelComprobantesTesoreria` for family transfer proof submission and treasury reconciliation.
 - [UI Primitives](./ui/README.md) — Reusable design-system primitives (`Badge`, `BotonExportar`, `BotonVerContrasena`, `BrandLogo`, `Button`, `ConfirmImpactDialog`, `Drawer`, `EmptyState`, `Input`, `Select`, `Textarea`, `KpiCard`, `SegmentedTabs`, `Skeleton`, `SkeletonPagina`, `SkeletonExpediente`, `ToastGlobal`).
 - `[BannerOffline.tsx:BannerOffline]` — Sticky online/reconnected or offline/cached status banner using `useOfflineStore`.
+- `[BannerFotoPerfil.tsx:BannerFotoPerfil]` — Inicio banner inviting anyone without a profile photo (`GET /miembros/mi-perfil` → `fotoArchivoId` null, query `['mi-perfil-foto', usuarioId]`) to add one through `ModalFotoMiembro` (`esPropio`); hidden offline and after "Ahora no" for `DIAS_POSPONER_FOTO` (14) days via `localStorage` key `scout_foto_banner_pospuesto_<usuarioId>`. Mi Espacio invalidates the query when the photo changes.
 - `[BotonesEnvioRecibo.tsx:BotonesEnvioRecibo]` — WhatsApp (with multi-phone menu) and email PDF receipt delivery buttons for a given `pagoId`.
 - `[BotonInstalarPwa.tsx:BotonInstalarPwa]` — PWA installation trigger (`navbar` | `card`) and iOS/Android fallback guide modal via portal.
 - `[BotonLlamarMiembro.tsx:BotonLlamarMiembro]` — Call button and emergency/family phone sheet via portal.

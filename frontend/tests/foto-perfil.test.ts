@@ -65,3 +65,27 @@ describe('Foto de perfil', () => {
     assert.ok(v.left <= 0 && v.top <= 0 && v.left + v.width >= 256 && v.top + v.height >= 256);
   });
 });
+
+describe('fotoPerfilPospuesta (cartel de Inicio "Ahora no")', () => {
+  const DIA = 24 * 60 * 60 * 1000;
+  const ahora = Date.UTC(2026, 11, 3);
+
+  it('sin marca guardada o con basura, el cartel se muestra', () => {
+    assert.equal(foto.fotoPerfilPospuesta(null, ahora), false);
+    assert.equal(foto.fotoPerfilPospuesta('', ahora), false);
+    assert.equal(foto.fotoPerfilPospuesta('no-es-fecha', ahora), false);
+  });
+
+  it('queda oculto durante DIAS_POSPONER_FOTO días y vuelve después', () => {
+    assert.equal(foto.fotoPerfilPospuesta(String(ahora - DIA), ahora), true);
+    assert.equal(
+      foto.fotoPerfilPospuesta(String(ahora - (foto.DIAS_POSPONER_FOTO * DIA - 1)), ahora),
+      true,
+    );
+    assert.equal(foto.fotoPerfilPospuesta(String(ahora - foto.DIAS_POSPONER_FOTO * DIA), ahora), false);
+  });
+
+  it('una marca en el futuro (reloj cambiado) no lo oculta para siempre', () => {
+    assert.equal(foto.fotoPerfilPospuesta(String(ahora + 365 * DIA), ahora), false);
+  });
+});

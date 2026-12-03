@@ -43,7 +43,6 @@ export const ModalFotoMiembro: React.FC<ModalFotoMiembroProps> = ({
 
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const [encuadre, setEncuadre] = useState<EncuadreFoto>(ENCUADRE_INICIAL);
-  const [autoriza, setAutoriza] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [confirmandoQuitar, setConfirmandoQuitar] = useState(false);
 
@@ -55,7 +54,6 @@ export const ModalFotoMiembro: React.FC<ModalFotoMiembroProps> = ({
       return null;
     });
     setEncuadre(ENCUADRE_INICIAL);
-    setAutoriza(false);
     setConfirmandoQuitar(false);
   }, [abierto]);
 
@@ -79,13 +77,13 @@ export const ModalFotoMiembro: React.FC<ModalFotoMiembroProps> = ({
   };
 
   const guardar = async () => {
-    if (!img || !autoriza) return;
+    if (!img) return;
     setGuardando(true);
     try {
       const foto = await prepararFotoPerfil(img, encuadre);
       const { data } = await api.put<{ fotoArchivoId: number }>(
         `/miembros/${miembro.id}/foto`,
-        { mimeType: foto.mimeType, contenidoBase64: foto.contenidoBase64, confirmaAutorizacion: true },
+        { mimeType: foto.mimeType, contenidoBase64: foto.contenidoBase64 },
         { timeout: 30000 },
       );
       onCambio(data.fotoArchivoId);
@@ -134,7 +132,7 @@ export const ModalFotoMiembro: React.FC<ModalFotoMiembroProps> = ({
             variant="primary"
             size="md"
             loading={guardando && Boolean(img)}
-            disabled={!img || !autoriza || guardando}
+            disabled={!img || guardando}
             onClick={() => void guardar()}
           >
             Guardar foto
@@ -216,6 +214,7 @@ export const ModalFotoMiembro: React.FC<ModalFotoMiembroProps> = ({
               miembro={miembro}
               className="w-40 h-40 rounded-3xl text-5xl font-black"
               colorClases="bg-paper-3 text-ink-muted"
+              ampliable={false}
             />
           </div>
         )}
@@ -242,22 +241,6 @@ export const ModalFotoMiembro: React.FC<ModalFotoMiembroProps> = ({
             Elegir imagen
           </Button>
         </div>
-
-        {img && (
-          <label className="flex items-start gap-2.5 cursor-pointer s-badge-info rounded-xl p-3.5">
-            <input
-              type="checkbox"
-              checked={autoriza}
-              onChange={(e) => setAutoriza(e.target.checked)}
-              className="mt-0.5 w-5 h-5 shrink-0 text-brand rounded border-rule cursor-pointer focus:ring-brand/20"
-            />
-            <span className="text-sm font-medium leading-snug">
-              {esPropio
-                ? 'Autorizo (o mi familia autoriza) usar esta foto para que los educadores me identifiquen dentro del grupo.'
-                : 'La familia autorizó usar esta foto para identificar al miembro dentro del grupo.'}
-            </span>
-          </label>
-        )}
 
         <p className="text-xs text-ink-muted leading-relaxed">
           La foto solo la ven quienes tienen acceso a este miembro en la app. No se publica en ningún otro lugar.

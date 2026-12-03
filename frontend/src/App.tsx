@@ -85,6 +85,17 @@ const queryClient = new QueryClient({
   },
 });
 
+// La caché de consultas no distingue usuarios: al cerrar sesión o entrar con otra cuenta se
+// vacía, para que no queden a la vista datos (p. ej. tarjetas de progresión) de la cuenta anterior.
+let ultimoUsuarioCache = useAuthStore.getState().usuario?.id ?? null;
+useAuthStore.subscribe((state) => {
+  const nextId = state.usuario?.id ?? null;
+  if (nextId !== ultimoUsuarioCache) {
+    ultimoUsuarioCache = nextId;
+    queryClient.clear();
+  }
+});
+
 const RutaProtegida: React.FC<{
   children: React.ReactNode;
   allow?: (caps: Capabilities) => boolean;

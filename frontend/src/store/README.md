@@ -46,7 +46,7 @@ Global client-side state management built on Zustand (`zustand`), managing authe
 - `[authStore.ts:tienePropio]` — Returns `true` iff `asignaciones.length > 0`.
 - `[authStore.ts:puedeVerPadron]` — Evaluates `tienePermisoUnidadOGlobal(['padron.ver', 'padron.editar'])`.
 - `[authStore.ts:puedeAccederPanelGestion]` — Requires at least one assignment with `alcance === 'UNIDAD'` or `'GLOBAL'`, plus at least one unit/global or global-only management permission.
-- `[authStore.ts:refrescarSesionDesdeServidor]` — No-op when `!autenticado` or when `/auth/me` returns `'x-from-cache': 'true'` or identical serialized user/assignments/password-change state.
+- `[authStore.ts:refrescarSesionDesdeServidor]` — No-op when `!autenticado` or when `/auth/me` returns `'x-from-cache': 'true'` or identical serialized user/assignments/password-change state. A response that arrives after logout or after another account signed in (user id changed since the request) is discarded, so it cannot sign the previous account back in.
 - `[cambiosSinGuardarStore.ts:pedirConfirmacionDescarte]` — Cancels any existing pending dialog resolver with `false` before registering a new one.
 - `[cicloStore.ts:setCicloAnio]` — Clamps `anio` into `[Math.min(2024, actual - 2), actual]`, defaulting to `actual` if non-integer.
 - `[cicloStore.ts:useAuthStore.subscribe]` — Resets `cicloAnio` to the current cycle whenever the authenticated user ID changes.

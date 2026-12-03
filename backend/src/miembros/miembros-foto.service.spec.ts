@@ -25,7 +25,7 @@ const alcanceGlobal: AlcanceAcceso = { tipo: 'GLOBAL' };
 /** JPEG mínimo: alcanza con los bytes mágicos para la validación del almacenamiento. */
 const JPEG_BASE64 = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]).toString('base64');
 
-const dtoFoto = { mimeType: 'image/jpeg' as const, contenidoBase64: JPEG_BASE64, confirmaAutorizacion: true as const };
+const dtoFoto = { mimeType: 'image/jpeg' as const, contenidoBase64: JPEG_BASE64 };
 
 function crearPrisma(objetivo: { fotoArchivoId: number | null; alcanceRol?: string } | null) {
   const mock: any = {
@@ -63,10 +63,11 @@ describe('MiembrosService - Foto de perfil', () => {
     expect(MIEMBRO_SELECT.fotoArchivoId).toBe(true);
   });
 
-  it('el DTO exige confirmar la autorización de la familia', () => {
-    expect(SubirFotoPerfilSchema.safeParse({ ...dtoFoto, confirmaAutorizacion: false }).success).toBe(false);
-    expect(SubirFotoPerfilSchema.safeParse({ mimeType: 'image/jpeg', contenidoBase64: JPEG_BASE64 }).success).toBe(false);
+  it('el DTO valida la imagen y no pide confirmar ninguna autorización', () => {
     expect(SubirFotoPerfilSchema.safeParse(dtoFoto).success).toBe(true);
+    // Clientes viejos que todavía mandan el campo siguen funcionando (se descarta).
+    const conCampoViejo = SubirFotoPerfilSchema.safeParse({ ...dtoFoto, confirmaAutorizacion: true });
+    expect(conCampoViejo.success && !('confirmaAutorizacion' in conCampoViejo.data)).toBe(true);
     expect(SubirFotoPerfilSchema.safeParse({ ...dtoFoto, mimeType: 'application/pdf' }).success).toBe(false);
   });
 
