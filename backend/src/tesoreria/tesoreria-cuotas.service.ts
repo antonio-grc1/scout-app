@@ -286,7 +286,7 @@ export class TesoreriaCuotasService {
     const usuariosWhere: Prisma.UsuarioWhereInput = {
       activo: true,
       ...(excepciones.length > 0 ? { id: { notIn: excepciones } } : {}),
-      ...(tipoUsuarioFiltro ?? {}),
+      ...tipoUsuarioFiltro,
       asignaciones: {
         some: {
           activo: true,
@@ -1697,7 +1697,7 @@ export class TesoreriaCuotasService {
       activo: true,
       ...(dto.usuarioIds ? { id: { in: dto.usuarioIds } } : {}),
       ...(excluirIds.length > 0 ? { id: { notIn: excluirIds } } : {}),
-      ...(tipoUsuarioFiltro ?? {}),
+      ...tipoUsuarioFiltro,
       asignaciones: {
         some: {
           activo: true,

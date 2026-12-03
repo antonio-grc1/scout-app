@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { ForbiddenException } from '@nestjs/common';
 import { TipoUnidad, AlcanceRol, EstadoSolicitudPase } from '@prisma/client';
 import type { AuthUser } from '../common/types/auth.types.js';
 import { PasesService } from './pases.service.js';

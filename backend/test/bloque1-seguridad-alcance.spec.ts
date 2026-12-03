@@ -20,6 +20,13 @@ import { MiembrosController } from '../src/miembros/miembros.controller.js';
 import { MailerController } from '../src/mailer/mailer.controller.js';
 import { generateTokenQR } from '../src/common/utils/qr-token.util.js';
 
+/** Método de un controller tal como lo ven los decoradores, para leer su metadata sin desligarlo de la clase. */
+function handler<T extends object>(clase: { prototype: T }, metodo: keyof T & string): object {
+  const descriptor = Object.getOwnPropertyDescriptor(clase.prototype, metodo);
+  if (!descriptor) throw new Error(`El método ${metodo} no existe`);
+  return descriptor.value as object;
+}
+
 describe('BLOQUE 1 - Blindaje de Seguridad, Alcances y RBAC', () => {
   const alcanceUnidad: AlcanceAcceso = { tipo: 'UNIDAD', unidadIds: [1, 2], usuarioIdPropio: 99 };
   const alcancePropio: AlcanceAcceso = { tipo: 'PROPIO', usuarioId: 50 };
@@ -449,16 +456,16 @@ describe('BLOQUE 1 - Blindaje de Seguridad, Alcances y RBAC', () => {
     };
 
     it('separa los metadatos de permisos entre OrganizacionController (roles) y MailerController (correo)', () => {
-      const metaCrearRol = Reflect.getMetadata(REQUIRED_PERMISSION_KEY, OrganizacionController.prototype.crearRol);
-      const metaEditarRol = Reflect.getMetadata(REQUIRED_PERMISSION_KEY, OrganizacionController.prototype.editarRol);
-      const metaEliminarRol = Reflect.getMetadata(REQUIRED_PERMISSION_KEY, OrganizacionController.prototype.eliminarRol);
+      const metaCrearRol = Reflect.getMetadata(REQUIRED_PERMISSION_KEY, handler(OrganizacionController, 'crearRol'));
+      const metaEditarRol = Reflect.getMetadata(REQUIRED_PERMISSION_KEY, handler(OrganizacionController, 'editarRol'));
+      const metaEliminarRol = Reflect.getMetadata(REQUIRED_PERMISSION_KEY, handler(OrganizacionController, 'eliminarRol'));
       expect(metaCrearRol).toBe('roles.editar');
       expect(metaEditarRol).toBe('roles.editar');
       expect(metaEliminarRol).toBe('roles.editar');
 
-      const metaMailGet = Reflect.getMetadata(REQUIRED_PERMISSION_KEY, MailerController.prototype.obtener);
-      const metaMailPut = Reflect.getMetadata(REQUIRED_PERMISSION_KEY, MailerController.prototype.guardar);
-      const metaMailPost = Reflect.getMetadata(REQUIRED_PERMISSION_KEY, MailerController.prototype.probar);
+      const metaMailGet = Reflect.getMetadata(REQUIRED_PERMISSION_KEY, handler(MailerController, 'obtener'));
+      const metaMailPut = Reflect.getMetadata(REQUIRED_PERMISSION_KEY, handler(MailerController, 'guardar'));
+      const metaMailPost = Reflect.getMetadata(REQUIRED_PERMISSION_KEY, handler(MailerController, 'probar'));
       expect(metaMailGet).toBe('organizacion.editar');
       expect(metaMailPut).toBe('organizacion.editar');
       expect(metaMailPost).toBe('organizacion.editar');
@@ -1318,31 +1325,31 @@ describe('BLOQUE 1 - Blindaje de Seguridad, Alcances y RBAC', () => {
     });
 
     it('BUG-03, BUG-04, BUG-07 & BUG-08: valida metadata de permisos en TesoreriaController y MiembrosController', () => {
-      const metaCuentas = Reflect.getMetadata(REQUIRED_PERMISSION_KEY, TesoreriaController.prototype.listarCuentas);
+      const metaCuentas = Reflect.getMetadata(REQUIRED_PERMISSION_KEY, handler(TesoreriaController, 'listarCuentas'));
       expect(metaCuentas).toEqual(
         expect.arrayContaining(['caja.ver', 'caja.editar', 'caja.editar']),
       );
 
-      const metaRubros = Reflect.getMetadata(REQUIRED_PERMISSION_KEY, TesoreriaController.prototype.listarRubros);
+      const metaRubros = Reflect.getMetadata(REQUIRED_PERMISSION_KEY, handler(TesoreriaController, 'listarRubros'));
       expect(metaRubros).toEqual(
         expect.arrayContaining(['planes.editar', 'eventos.editar', 'caja.editar']),
       );
 
       const metaMisTickets = Reflect.getMetadata(
         REQUIRED_PERMISSION_KEY,
-        TesoreriaController.prototype.obtenerMisTickets,
+        handler(TesoreriaController, 'obtenerMisTickets'),
       );
       expect(metaMisTickets).toContain('caja.editar');
 
       const metaMisPedidos = Reflect.getMetadata(
         REQUIRED_PERMISSION_KEY,
-        TesoreriaController.prototype.obtenerMisPedidos,
+        handler(TesoreriaController, 'obtenerMisPedidos'),
       );
       expect(metaMisPedidos).toContain('caja.editar');
 
       const metaBuscarHermanos = Reflect.getMetadata(
         REQUIRED_PERMISSION_KEY,
-        MiembrosController.prototype.buscarHermanosPorCriterio,
+        handler(MiembrosController, 'buscarHermanosPorCriterio'),
       );
       expect(metaBuscarHermanos).toEqual(
         expect.arrayContaining(['padron.editar', 'padron.editar', 'cobranzas.editar', 'caja.editar']),
@@ -1351,26 +1358,26 @@ describe('BLOQUE 1 - Blindaje de Seguridad, Alcances y RBAC', () => {
 
     it('ARQ-04 & COD-01: valida @PermitirAutogestionPropia explícito solo en endpoints de autogestión y ausente en gestión', () => {
       const autogestionHandlers = [
-        LegajosController.prototype.listarPlantillas,
-        LegajosController.prototype.obtenerPlantilla,
-        LegajosController.prototype.obtenerPrecarga,
-        LegajosController.prototype.guardarEntrega,
-        LegajosController.prototype.listarEntregas,
-        TesoreriaController.prototype.obtenerEstadoCuenta,
-        TesoreriaController.prototype.obtenerMisTickets,
-        TesoreriaController.prototype.obtenerMisPedidos,
-        MiembrosController.prototype.obtener,
+        handler(LegajosController, 'listarPlantillas'),
+        handler(LegajosController, 'obtenerPlantilla'),
+        handler(LegajosController, 'obtenerPrecarga'),
+        handler(LegajosController, 'guardarEntrega'),
+        handler(LegajosController, 'listarEntregas'),
+        handler(TesoreriaController, 'obtenerEstadoCuenta'),
+        handler(TesoreriaController, 'obtenerMisTickets'),
+        handler(TesoreriaController, 'obtenerMisPedidos'),
+        handler(MiembrosController, 'obtener'),
       ];
       for (const h of autogestionHandlers) {
         expect(Reflect.getMetadata(PERMITIR_AUTOGESTION_PROPIA_KEY, h)).toBe(true);
       }
 
       const gestionHandlers = [
-        MiembrosController.prototype.listar,
-        LegajosController.prototype.listarColaboradoresAdultos,
-        LegajosController.prototype.validarFisico,
-        TesoreriaController.prototype.listarCargos,
-        TesoreriaController.prototype.listarEventos,
+        handler(MiembrosController, 'listar'),
+        handler(LegajosController, 'listarColaboradoresAdultos'),
+        handler(LegajosController, 'validarFisico'),
+        handler(TesoreriaController, 'listarCargos'),
+        handler(TesoreriaController, 'listarEventos'),
       ];
       for (const h of gestionHandlers) {
         expect(Reflect.getMetadata(PERMITIR_AUTOGESTION_PROPIA_KEY, h)).toBeUndefined();
