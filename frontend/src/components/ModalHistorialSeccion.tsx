@@ -450,12 +450,12 @@ export const ModalHistorialSeccion: React.FC<ModalHistorialSeccionProps> = ({
                   </div>
 
                   {/* Filtro por ciclo */}
-                  <div className="flex items-center gap-2">
-                    <div className="relative shrink-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative flex-1 min-w-[150px] sm:flex-initial">
                       <select
                         value={filtroCiclo}
                         onChange={(e) => setFiltroCiclo(e.target.value)}
-                        className="min-h-[46px] pl-3.5 pr-9 py-2 rounded-xl border border-rule bg-surface text-ink text-sm font-bold cursor-pointer outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition"
+                        className="w-full min-h-[46px] pl-3.5 pr-9 py-2 rounded-xl border border-rule bg-surface text-ink text-sm font-bold cursor-pointer outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition"
                       >
                         <option value="TODOS">Todos los ciclos</option>
                         {resumen.ciclosOperativos.map((c) => (
