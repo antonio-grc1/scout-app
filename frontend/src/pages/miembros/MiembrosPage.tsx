@@ -82,7 +82,7 @@ import { MiembroCard } from '../../components/MiembroCard';
 import { ModalAltaMiembro } from '../../components/ModalAltaMiembro';
 import { ModalImportarMiembros } from '../../components/ModalImportarMiembros';
 import { PanelSolicitudesPase } from '../../components/PanelSolicitudesPase';
-import { BotonExportar, Button, Drawer } from '../../components/ui';
+import { AvatarMiembro, BotonExportar, Button, Drawer } from '../../components/ui';
 import { exportarACSV, exportarAExcel, type ColumnaExportacion } from '../../utils/exportadorPlanillas';
 import { DrawerMiembro } from './DrawerMiembro';
 import type { TabExpediente } from './ExpedienteMiembro';
@@ -2804,14 +2804,12 @@ export const MiembrosPage: React.FC = () => {
                     >
                       <td className="py-4 px-4">
                         <div className="flex items-center gap-3">
-                          <div
-                            className={`w-10 h-10 rounded-xl flex items-center justify-center text-sm font-bold shrink-0 ${
-                              !m.activo ? 'bg-paper-3 text-ink-muted' : cfg.avatarClases
-                            }`}
-                          >
-                            {m.nombre?.[0]}
-                            {m.apellido?.[0]}
-                          </div>
+                          <AvatarMiembro
+                            miembro={m}
+                            atenuada={!m.activo}
+                            className="w-10 h-10 rounded-xl text-sm font-bold"
+                            colorClases={!m.activo ? 'bg-paper-3 text-ink-muted' : cfg.avatarClases}
+                          />
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 min-w-0">
                               <span className="font-bold text-ink text-[15px] truncate" title={`${m.apellido}, ${m.nombre}`}>

@@ -18,6 +18,7 @@ import {
   Loader2,
   Mail,
   MapPin,
+  Camera,
   Phone,
   PlusCircle,
   QrCode,
@@ -65,7 +66,8 @@ import { agruparValesPorQr, tieneRetiro } from '../../lib/valesQr';
 import { descargarReciboPago } from '../../lib/reciboPago';
 import { BotonInstalarPwa } from '../../components/BotonInstalarPwa';
 import { BannerActivarPush } from '../../components/avisos/BannerActivarPush';
-import { Drawer, KpiCard, SegmentedTabs, type SegmentedTabItem, Input } from '../../components/ui';
+import { AvatarMiembro, Drawer, KpiCard, SegmentedTabs, type SegmentedTabItem, Input } from '../../components/ui';
+import { ModalFotoMiembro } from '../../components/ModalFotoMiembro';
 import { obtenerConfigRama } from '../../lib/ramaColors';
 import {
   ESTADO_CARGO_CONFIG,
@@ -119,6 +121,7 @@ function resolverTabDesdeParams(searchParams: URLSearchParams): TabMiEspacio {
 export const MiEspacioPage: React.FC = () => {
   const { usuario, asignaciones, setSesion } = useAuthStore();
   const isOnline = useOfflineStore((s) => s.isOnline);
+  const [modalFotoAbierto, setModalFotoAbierto] = useState(false);
   const mostrarToast = useToastStore((s) => s.mostrarToast);
   const { pedir: pedirConfirmacion, dialogo: dialogoConfirmacion } = useConfirmar();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -2028,14 +2031,36 @@ export const MiEspacioPage: React.FC = () => {
               <div className="s-card rounded-2xl p-5 sm:p-6 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="flex items-center gap-4 min-w-0">
-                    <div
-                      className={`w-14 h-14 rounded-2xl flex items-center justify-center font-black text-xl shrink-0 ${
-                        cfgRamaPerfil?.avatarClases || 'bg-brand text-brand-contrast'
-                      }`}
-                    >
-                      {perfil?.nombre?.[0] || usuario?.nombre?.[0] || ''}
-                      {perfil?.apellido?.[0] || usuario?.apellido?.[0] || ''}
-                    </div>
+                    {(() => {
+                      const datosAvatar = {
+                        id: perfil?.id ?? usuario?.id ?? 0,
+                        nombre: perfil?.nombre || usuario?.nombre,
+                        apellido: perfil?.apellido || usuario?.apellido,
+                        fotoArchivoId: perfil?.fotoArchivoId ?? null,
+                      };
+                      const avatar = (
+                        <AvatarMiembro
+                          miembro={datosAvatar}
+                          className="w-14 h-14 rounded-2xl font-black text-xl"
+                          colorClases={cfgRamaPerfil?.avatarClases || 'bg-brand text-brand-contrast'}
+                        />
+                      );
+                      if (!perfil || !isOnline) return avatar;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => setModalFotoAbierto(true)}
+                          title={perfil.fotoArchivoId ? 'Cambiar mi foto' : 'Agregar mi foto'}
+                          aria-label={perfil.fotoArchivoId ? 'Cambiar mi foto de perfil' : 'Agregar mi foto de perfil'}
+                          className="relative shrink-0 rounded-2xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+                        >
+                          {avatar}
+                          <span className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-paper border border-rule flex items-center justify-center shadow-sm">
+                            <Camera className="w-3.5 h-3.5 text-ink-2" aria-hidden="true" />
+                          </span>
+                        </button>
+                      );
+                    })()}
                     <div className="min-w-0">
                       <h2 className="text-xl font-extrabold text-ink truncate">
                         {perfil?.nombre || usuario?.nombre}{' '}
@@ -2410,6 +2435,15 @@ export const MiEspacioPage: React.FC = () => {
         onCerrar={() => setModalComprobanteAbierto(false)}
         onEnviado={() => void recargarMisComprobantes()}
       />
+      {perfil && (
+        <ModalFotoMiembro
+          abierto={modalFotoAbierto}
+          onCerrar={() => setModalFotoAbierto(false)}
+          miembro={perfil}
+          esPropio
+          onCambio={(fotoArchivoId) => setPerfil((prev: any) => (prev ? { ...prev, fotoArchivoId } : prev))}
+        />
+      )}
     </div>
   );
 };

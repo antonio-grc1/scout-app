@@ -28,6 +28,7 @@ import {
   type PersonaGrilla,
 } from '../../services/asistencia.service';
 import {
+  AvatarMiembro,
   Badge,
   Button,
   EmptyState,
@@ -665,15 +666,23 @@ export const AsistenciaPage: React.FC = () => {
                               key={p.id}
                               className="p-3 rounded-xl bg-surface border border-rule flex items-center justify-between gap-2.5"
                             >
-                              <div className="min-w-0">
-                                <span className={`text-sm font-bold block truncate ${p.actual ? 'text-ink' : 'text-ink-muted'}`}>
-                                  {p.apellido}, {p.nombre}
-                                </span>
-                                {!p.actual && (
-                                  <span className="block text-[11px] text-ink-muted">
-                                    Ya no está en la sección
+                              <div className="min-w-0 flex items-center gap-2.5">
+                                <AvatarMiembro
+                                  miembro={p}
+                                  atenuada={!p.actual}
+                                  className="w-10 h-10 rounded-xl text-sm font-bold"
+                                  colorClases="bg-paper-3 text-ink-2"
+                                />
+                                <div className="min-w-0">
+                                  <span className={`text-sm font-bold block truncate ${p.actual ? 'text-ink' : 'text-ink-muted'}`}>
+                                    {p.apellido}, {p.nombre}
                                   </span>
-                                )}
+                                  {!p.actual && (
+                                    <span className="block text-[11px] text-ink-muted">
+                                      Ya no está en la sección
+                                    </span>
+                                  )}
+                                </div>
                               </div>
 
                               <div className="flex items-center gap-1.5 shrink-0">

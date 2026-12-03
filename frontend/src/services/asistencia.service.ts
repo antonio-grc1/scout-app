@@ -15,6 +15,8 @@ export interface PersonaGrilla {
   nombre: string;
   apellido: string;
   tipo: 'PROTAGONISTA' | 'EDUCADOR';
+  /** Id del archivo de la foto de perfil; null = sin foto. */
+  fotoArchivoId?: number | null;
   /** false = ya no está en la sección pero figura en días del rango. */
   actual: boolean;
 }
