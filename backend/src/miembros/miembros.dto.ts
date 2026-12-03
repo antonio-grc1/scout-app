@@ -117,3 +117,15 @@ export const CrearNotaMiembroSchema = z
   })
   .strict();
 export type CrearNotaMiembroDto = z.infer<typeof CrearNotaMiembroSchema>;
+
+/** Tope de la foto de perfil ya recortada y comprimida en el navegador (cuadrada, ~400 px). */
+export const LIMITE_FOTO_PERFIL_BYTES = 200 * 1024;
+
+export const SubirFotoPerfilSchema = z.object({
+  mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+  /** Base64 de la imagen (con o sin prefijo `data:`). 200 KB en base64 son ~273 000 caracteres. */
+  contenidoBase64: z.string().min(10, 'Elegí una foto válida').max(280_000, 'La foto es demasiado pesada'),
+  /** Quien sube la foto declara que la familia (o el propio miembro adulto) autorizó usarla para identificación interna. */
+  confirmaAutorizacion: z.literal(true, 'Confirmá que la familia autorizó el uso de la foto'),
+});
+export type SubirFotoPerfilDto = z.infer<typeof SubirFotoPerfilSchema>;

@@ -1,4 +1,19 @@
-import { Body, Controller, Delete, Get, Param, ParseBoolPipe, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Headers,
+  Param,
+  ParseBoolPipe,
+  ParseIntPipe,
+  Patch,
+  Post,
+  Put,
+  Query,
+  Res,
+} from '@nestjs/common';
+import type { Response } from 'express';
 import {
   Alcance,
   CurrentUser,
@@ -16,6 +31,7 @@ import {
   EditarMiembroSchema,
   ExportarAfiliacionSchema,
   ListarMiembrosSchema,
+  SubirFotoPerfilSchema,
   type ActualizarMiPerfilDto,
   type CrearAsignacionDto,
   type CrearMiembroDto,
@@ -23,6 +39,7 @@ import {
   type EditarMiembroDto,
   type ExportarAfiliacionDto,
   type ListarMiembrosDto,
+  type SubirFotoPerfilDto,
 } from './miembros.dto.js';
 import { MiembrosService } from './miembros.service.js';
 import { Auditar } from '../auditoria/auditoria.interceptor.js';
@@ -86,6 +103,64 @@ export class MiembrosController {
     @Query('cicloAnio', new ParseIntPipe({ optional: true })) cicloAnio?: number,
   ) {
     return this.miembros.obtener(a, id, cicloAnio);
+  }
+
+  /**
+   * Foto de perfil. Con `?v=<fotoArchivoId>` la respuesta se guarda en la caché del navegador sin
+   * vencimiento: al cambiar la foto cambia el id y, con él, la URL.
+   */
+  @RequirePermission('padron.ver')
+  @PermitirAutogestionPropia()
+  @Get(':id/foto')
+  async obtenerFoto(
+    @Alcance() a: AlcanceAcceso,
+    @Param('id', ParseIntPipe) id: number,
+    @Res() res: Response,
+    @Query('v') version?: string,
+    @Headers('if-none-match') ifNoneMatch?: string,
+  ) {
+    const archivo = await this.miembros.obtenerFoto(a, id);
+    const etag = `"foto-${archivo.id}"`;
+    res.setHeader('ETag', etag);
+    res.setHeader(
+      'Cache-Control',
+      version === String(archivo.id) ? 'private, max-age=31536000, immutable' : 'private, no-cache',
+    );
+    if (ifNoneMatch === etag) {
+      res.status(304).end();
+      return;
+    }
+    res.setHeader('Content-Type', archivo.mimeType);
+    res.setHeader('Content-Length', String(archivo.tamanoBytes));
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(archivo.contenido);
+  }
+
+  /** Sube o reemplaza la foto: quien edita el padrón sobre el miembro, o el propio miembro. */
+  @RequirePermission('padron.editar')
+  @PermitirAutogestionPropia()
+  @Auditar({ entidad: 'FotoMiembro', accion: 'EDITAR' })
+  @Put(':id/foto')
+  subirFoto(
+    @CurrentUser() u: AuthUser,
+    @Alcance() a: AlcanceAcceso,
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodValidationPipe(SubirFotoPerfilSchema)) dto: SubirFotoPerfilDto,
+  ) {
+    return this.miembros.subirFoto(u, a, id, dto);
+  }
+
+  @RequirePermission('padron.editar')
+  @PermitirAutogestionPropia()
+  @Auditar({ entidad: 'FotoMiembro', accion: 'ELIMINAR' })
+  @Delete(':id/foto')
+  eliminarFoto(
+    @CurrentUser() u: AuthUser,
+    @Alcance() a: AlcanceAcceso,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.miembros.eliminarFoto(u, a, id);
   }
 
   @RequirePermission('padron.editar')

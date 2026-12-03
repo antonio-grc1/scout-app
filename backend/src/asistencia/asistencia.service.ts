@@ -23,6 +23,8 @@ export interface PersonaGrilla {
   nombre: string;
   apellido: string;
   tipo: TipoPersona;
+  /** Id del archivo de la foto de perfil (versión de su URL); null = sin foto. */
+  fotoArchivoId: number | null;
   /** false = ya no está en la sección pero figura en días del rango. */
   actual: boolean;
 }
@@ -67,7 +69,7 @@ export class AsistenciaService {
     const asignaciones = await this.prisma.asignacionMiembro.findMany({
       where: { unidadId, activo: true, usuario: { activo: true } },
       select: {
-        usuario: { select: { id: true, nombre: true, apellido: true, tipoMiembro: true } },
+        usuario: { select: { id: true, nombre: true, apellido: true, tipoMiembro: true, fotoArchivoId: true } },
         rol: { select: { tipoMiembro: true, alcancePorDefecto: true } },
       },
     });
@@ -81,6 +83,7 @@ export class AsistenciaService {
         nombre: a.usuario.nombre,
         apellido: a.usuario.apellido,
         tipo,
+        fotoArchivoId: a.usuario.fotoArchivoId ?? null,
         actual: true,
       });
     }
@@ -109,7 +112,7 @@ export class AsistenciaService {
         orderBy: { fecha: 'asc' },
         include: {
           registros: {
-            include: { usuario: { select: { id: true, nombre: true, apellido: true, tipoMiembro: true } } },
+            include: { usuario: { select: { id: true, nombre: true, apellido: true, tipoMiembro: true, fotoArchivoId: true } } },
           },
         },
       }),
@@ -124,6 +127,7 @@ export class AsistenciaService {
           nombre: reg.usuario.nombre,
           apellido: reg.usuario.apellido,
           tipo: reg.usuario.tipoMiembro === 'EDUCADOR' ? 'EDUCADOR' : 'PROTAGONISTA',
+          fotoArchivoId: reg.usuario.fotoArchivoId ?? null,
           actual: false,
         });
       }

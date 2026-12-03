@@ -135,10 +135,13 @@ model Usuario {
   calendarioCumpleanosUnidadIds Json?                 @map("calendario_cumpleanos_unidad_ids")
   activo              Boolean             @default(true)
   saldoAFavor         Decimal             @default(0.00) @map("saldo_a_favor") @db.Decimal(12, 2)
+  /// Foto de perfil para identificar al miembro (solo visible con sesión y alcance sobre el miembro).
+  fotoArchivoId       Int?                @unique @map("foto_archivo_id")
   createdAt           DateTime            @default(now()) @map("created_at")
   updatedAt           DateTime            @updatedAt @map("updated_at")
 
   grupoFamiliar       GrupoFamiliar?      @relation(fields: [grupoFamiliarId], references: [id], onDelete: SetNull)
+  fotoArchivo         ArchivoAdjunto?     @relation("FotoPerfil", fields: [fotoArchivoId], references: [id], onDelete: SetNull)
   asignaciones        AsignacionMiembro[]
   entregas            EntregaFormulario[] @relation("EntregasPropias")
   entregasValidadas   EntregaFormulario[] @relation("EntregasValidadas")
@@ -1077,6 +1080,7 @@ model ArchivoAdjunto {
   subidoPor          Usuario?                   @relation("ArchivosSubidos", fields: [subidoPorId], references: [id], onDelete: SetNull)
   comprobantes       ComprobanteTransferencia[]
   recursosBiblioteca RecursoBiblioteca[]
+  fotoDeUsuario      Usuario?                   @relation("FotoPerfil")
 
   @@index([subidoPorId])
   @@map("archivos_adjuntos")

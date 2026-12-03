@@ -15,6 +15,9 @@ Manages member profiles (`Usuario`), sibling lookups and family group linking (`
   - `[miembros.controller.ts:MiembrosController.buscarHermanosPorCriterio]` — `GET /miembros/hermanos/buscar` (`@RequireAnyPermission('padron.editar', 'cobranzas.editar', 'caja.editar')`).
   - `[miembros.controller.ts:MiembrosController.buscarHermano]` — `GET /miembros/hermano/:dni` (`@RequirePermission('padron.editar')`).
   - `[miembros.controller.ts:MiembrosController.obtener]` — `GET /miembros/:id` (`@RequirePermission('padron.ver')`, `@PermitirAutogestionPropia()`), optional `cicloAnio`.
+  - `[miembros.controller.ts:MiembrosController.obtenerFoto]` — `GET /miembros/:id/foto` (`@RequirePermission('padron.ver')`, `@PermitirAutogestionPropia()`): serves the profile photo bytes; with `?v=<fotoArchivoId>` it is cached as `private, immutable`, otherwise `private, no-cache`; answers `304` on a matching `ETag`.
+  - `[miembros.controller.ts:MiembrosController.subirFoto]` — `PUT /miembros/:id/foto` (`@RequirePermission('padron.editar')`, `@PermitirAutogestionPropia()`, `@Auditar({ entidad: 'FotoMiembro', accion: 'EDITAR' })`), validated by `SubirFotoPerfilSchema`.
+  - `[miembros.controller.ts:MiembrosController.eliminarFoto]` — `DELETE /miembros/:id/foto` (same permissions, `@Auditar({ entidad: 'FotoMiembro', accion: 'ELIMINAR' })`).
   - `[miembros.controller.ts:MiembrosController.crear]` — `POST /miembros` (`@RequirePermission('padron.editar')`), validated by `CrearMiembroSchema`.
   - `[miembros.controller.ts:MiembrosController.editar]` — `PATCH /miembros/:id` (`@RequirePermission('padron.editar')`), validated by `EditarMiembroSchema`.
   - `[miembros.controller.ts:MiembrosController.eliminarDefinitivo]` — `DELETE /miembros/:id` (`@RequirePermission('padron.editar')`, `@Auditar({ entidad: 'Miembro', accion: 'ELIMINAR' })`), optional query `forzarFichas?: boolean`.
@@ -25,6 +28,7 @@ Manages member profiles (`Usuario`), sibling lookups and family group linking (`
   - `[miembros.controller.ts:MiembrosController.eliminarNota]` — `DELETE /miembros/:id/notas/:notaId` (`@RequirePermission('padron.editar')`, `@Auditar({ entidad: 'NotaMiembro', accion: 'ELIMINAR' })`).
 - `[miembros.dto.ts:TipoMiembroSchema]` / `[miembros.dto.ts:CAMPOS_EDITABLES_PROPIOS]` — Member type enum (`'PROTAGONISTA' | 'EDUCADOR'`) and self-editable field tuple (`['emailContacto', 'telefonoContacto', 'datosFijosJson']`).
 - `[miembros.dto.ts:CrearMiembroSchema]` / `[miembros.dto.ts:EditarMiembroSchema]` / `[miembros.dto.ts:ActualizarMiPerfilSchema]` / `[miembros.dto.ts:ListarMiembrosSchema]` / `[miembros.dto.ts:ExportarAfiliacionSchema]` / `[miembros.dto.ts:CrearAsignacionSchema]` / `[miembros.dto.ts:CrearNotaMiembroSchema]` — Zod schemas and inferred DTOs.
+- `[miembros.dto.ts:SubirFotoPerfilSchema]` / `[miembros.dto.ts:LIMITE_FOTO_PERFIL_BYTES]` — Profile photo upload (JPEG/PNG/WebP base64, `confirmaAutorizacion: true` required) and its 200 KB cap.
 - `[miembros.service.ts:MIEMBRO_SELECT]` — Prisma `UsuarioSelect` projection excluding `passwordHash` and `EstadoCargo.ANULADO` charges.
 - `[miembros.service.ts:MiembrosService]` — Injectable service implementing member CRUD, affiliation export, sibling search, assignment lifecycle, internal notes, and anti-lockout guards.
 
@@ -41,6 +45,7 @@ Manages member profiles (`Usuario`), sibling lookups and family group linking (`
 - `[miembros.service.ts:MiembrosService.eliminarDefinitivo]` — Requires `GLOBAL` scope (`ForbiddenException`), forbids self-deletion, requires `objetivo.activo === false`, enforces `assertActorDominaObjetivo`, and blocks (`ConflictException` with optional `puedeForzarFichas: true`) if the user has non-void/paid/imputed charges, payments, movements, expenses, events/orders/tickets, positive `saldoAFavor`, validated other-member dossiers, or own non-draft dossiers (unless `forzarFichas = true`).
 - `[miembros.service.ts:MiembrosService.agregarAsignacion]` & `[miembros.service.ts:MiembrosService.cerrarAsignacion]` — Forbid `PROPIO` scope, forbid non-`GLOBAL` actors from managing educators, `GLOBAL` users, or their own user, prevent duplicate active `(usuarioId, unidadId, rolId)` assignments (`ConflictException`), and soft-close assignments (`activo: false, fechaFin: hoyUtc()`) via optimistic `updateMany`.
 - `[miembros.service.ts:MiembrosService.asegurarNoDesactivarUltimoAdmin]` — Prevents deactivating a user or closing an assignment if doing so would leave zero active global administrators holding any permission in `PERMISOS_CRITICOS_ADMIN`.
+- `[miembros.service.ts:MiembrosService.subirFoto]` / `eliminarFoto` / `obtenerFoto` — The target must be inside `filtroUsuariosPorAlcance(alcance)` (`NotFoundException` otherwise); non-`GLOBAL` actors cannot change the photo of a `GLOBAL` user other than themselves. Uploads go through `StorageService.guardarBase64` restricted to images and `LIMITE_FOTO_PERFIL_BYTES`; the previous photo file is deleted in the same transaction, and the new file is deleted if assigning it fails.
 - `[miembros.service.ts:MiembrosService.listarNotas]` / `crearNota` / `eliminarNota` — Forbid `PROPIO` scope (`ForbiddenException`); non-`GLOBAL` actors cannot create or delete notes on `GLOBAL` users (except self).
 
 ## Side Effects
@@ -51,6 +56,7 @@ Manages member profiles (`Usuario`), sibling lookups and family group linking (`
 - `[miembros.service.ts:MiembrosService.eliminarDefinitivo]` — Deletes optional `prisma.entregaFormulario`, voided `prisma.cargoMiembro`, `prisma.usuario`, and singleton `prisma.grupoFamiliar` (recalculating remaining member's charges via `TesoreriaService.recalcularCargosPendientesDeUsuariosEnTx`).
 - `[miembros.service.ts:MiembrosService.agregarAsignacion]` & `[miembros.service.ts:MiembrosService.cerrarAsignacion]` — Create or soft-close `prisma.asignacionMiembro` and invoke `TesoreriaService.sincronizarCuotasMiembroActivoEnTx` inside `$transaction`.
 - `[miembros.service.ts:MiembrosService.crearNota]` & `[miembros.service.ts:MiembrosService.eliminarNota]` — Insert or delete `prisma.notaMiembro` rows.
+- `[miembros.service.ts:MiembrosService.subirFoto]` & `[miembros.service.ts:MiembrosService.eliminarFoto]` — Create/delete `prisma.archivoAdjunto` rows and update `usuario.fotoArchivoId`. `eliminarDefinitivo` also deletes the member's photo file.
 
 ## Verification
 
