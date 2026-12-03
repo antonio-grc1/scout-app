@@ -15,9 +15,11 @@ export interface LineaCambio {
   valor: string;
 }
 
-const CAMPOS_OCULTOS = new Set(['id', 'claveIdempotencia', 'repetido']);
+// mimeType de la foto de perfil: detalle técnico que no le dice nada a quien lee el historial.
+const CAMPOS_OCULTOS = new Set(['id', 'claveIdempotencia', 'repetido', 'mimeType']);
 
 const NOMBRE_CAMPO: Record<string, string> = {
+  confirmaAutorizacion: 'Autorización de la familia',
   montoTotal: 'Monto total',
   montoOriginal: 'Monto original',
   montoDescuento: 'Descuento',

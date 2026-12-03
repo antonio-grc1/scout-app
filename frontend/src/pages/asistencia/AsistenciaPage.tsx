@@ -666,13 +666,16 @@ export const AsistenciaPage: React.FC = () => {
                               key={p.id}
                               className="p-3 rounded-xl bg-surface border border-rule flex items-center justify-between gap-2.5"
                             >
-                              <div className="min-w-0 flex items-center gap-2.5">
-                                <AvatarMiembro
-                                  miembro={p}
-                                  atenuada={!p.actual}
-                                  className="w-10 h-10 rounded-xl text-sm font-bold"
-                                  colorClases="bg-paper-3 text-ink-2"
-                                />
+                              <div className="min-w-0 flex items-center gap-2">
+                                {/* Solo con foto: las iniciales no ayudan a reconocer y le quitan lugar al nombre. */}
+                                {p.fotoArchivoId ? (
+                                  <AvatarMiembro
+                                    miembro={p}
+                                    atenuada={!p.actual}
+                                    className="w-9 h-9 rounded-lg text-xs font-bold"
+                                    colorClases="bg-paper-3 text-ink-2"
+                                  />
+                                ) : null}
                                 <div className="min-w-0">
                                   <span className={`text-sm font-bold block truncate ${p.actual ? 'text-ink' : 'text-ink-muted'}`}>
                                     {p.apellido}, {p.nombre}
