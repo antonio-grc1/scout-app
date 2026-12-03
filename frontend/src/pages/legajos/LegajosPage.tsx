@@ -1156,8 +1156,8 @@ export const LegajosPage: React.FC = () => {
       )}
 
       {/* Cabecera */}
-      <div className="s-card rounded-2xl p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="space-y-1.5 min-w-0">
+      <div className="s-card rounded-2xl p-5 sm:p-6 flex flex-col @3xl/main:flex-row @3xl/main:items-center justify-between gap-4">
+        <div className="space-y-1.5 min-w-0 flex-1">
           <div className="flex items-center gap-2.5">
             <FileCheck2 className="w-6 h-6 text-brand shrink-0" />
             <h1 className="text-xl sm:text-2xl font-black text-ink tracking-tight">
@@ -1246,7 +1246,7 @@ export const LegajosPage: React.FC = () => {
 
           <div className="s-card rounded-2xl overflow-hidden">
             <div className="p-4 sm:p-5 bg-paper-2 border-b border-rule flex flex-col gap-3">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="flex flex-col @6xl/main:flex-row @6xl/main:items-center justify-between gap-3">
                 <div className="flex flex-wrap gap-2">
                   {(
                     [
@@ -1271,7 +1271,7 @@ export const LegajosPage: React.FC = () => {
                   ))}
                 </div>
 
-                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                <div className="flex flex-col @2xl/main:flex-row @2xl/main:items-center gap-2">
                   {plantillas.length > 0 && (
                     <Select
                       value={plantillaFiltroId === 'PRINCIPAL' ? 'PRINCIPAL' : String(plantillaFiltroId)}
@@ -1281,7 +1281,7 @@ export const LegajosPage: React.FC = () => {
                         )
                       }
                       aria-label="Filtrar por documento o plantilla"
-                      className="sm:w-64"
+                      className="@2xl/main:w-64"
                     >
                       <option value="PRINCIPAL">Documento principal por miembro</option>
                       {plantillas.map((p) => (
@@ -1293,7 +1293,7 @@ export const LegajosPage: React.FC = () => {
                   )}
 
                   <div className="flex items-center gap-2">
-                    <div className="relative flex-1 sm:w-64">
+                    <div className="relative flex-1 @2xl/main:w-64">
                       <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none" />
                       <input
                         type="text"
@@ -1826,8 +1826,8 @@ export const LegajosPage: React.FC = () => {
       {tab === 'colaboradores' && (
         <div className="space-y-4 s-anim-tab">
           <div className="s-card rounded-2xl p-4 space-y-3">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 flex-1">
+            <div className="flex flex-col @5xl/main:flex-row @5xl/main:items-center justify-between gap-3">
+              <div className="grid grid-cols-1 @2xl/main:grid-cols-3 gap-2.5 flex-1">
                 <div className="relative">
                   <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none" />
                   <input
@@ -1892,7 +1892,7 @@ export const LegajosPage: React.FC = () => {
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 @3xl/main:grid-cols-2 gap-4">
               {colaboradoresFiltrados.map((col, idx) => (
                 <div
                   key={col.entregaId || idx}
@@ -1903,7 +1903,7 @@ export const LegajosPage: React.FC = () => {
                       <h3 className="font-black text-[15px] text-ink truncate">
                         {col.adulto.nombre}
                       </h3>
-                      <p className="text-[13px] text-ink-muted mt-0.5">
+                      <p className="text-[13px] text-ink-muted mt-0.5 break-words">
                         {col.adulto.profesion} · Familia de{' '}
                         <strong className="text-brand-ink">
                           {col.protagonista.nombre} {col.protagonista.apellido}

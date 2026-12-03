@@ -863,7 +863,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
         )}
 
         {/* Contenido de Vista */}
-        <main className="flex-1 min-w-0 p-4 sm:p-6 pb-26 md:pb-8">
+        <main className="@container/main flex-1 min-w-0 p-4 sm:p-6 pb-26 md:pb-8">
           <div
             key={location.pathname}
             className={`${sidebarCompacta ? 'max-w-[1440px]' : 'max-w-7xl'} mx-auto s-anim-view`}

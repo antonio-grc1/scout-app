@@ -689,8 +689,8 @@ export const TesoreriaPage: React.FC = () => {
     <div className="space-y-4 sm:space-y-5 s-anim-view">
       {/* Cabecera de módulo + SegmentedTabs por capacidades */}
       <section className="s-card rounded-2xl p-5 sm:p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-1.5 min-w-0">
+        <div className="flex flex-col @3xl/main:flex-row @3xl/main:items-center justify-between gap-3">
+          <div className="space-y-1.5 min-w-0 flex-1">
             <div className="flex items-center gap-2.5 flex-wrap">
               <h1 className="text-xl sm:text-2xl font-extrabold text-ink tracking-tight">
                 Tesorería y finanzas
