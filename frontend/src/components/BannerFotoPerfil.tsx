@@ -68,8 +68,7 @@ export const BannerFotoPerfil: React.FC = () => {
             <div className="min-w-0">
               <div className="text-sm font-extrabold text-ink">Sumá tu foto de perfil</div>
               <p className="text-xs text-ink-muted mt-0.5">
-                Ayuda a que los educadores y el resto del grupo te reconozcan, por ejemplo al tomar
-                asistencia.
+                Ayuda a que los educadores y el resto del grupo te reconozcan.
               </p>
             </div>
           </div>
