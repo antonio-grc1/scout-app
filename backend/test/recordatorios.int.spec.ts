@@ -21,6 +21,7 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
   let actividadId: number;
   let adminId: number;
   let unidadId: number;
+  let educadorId: number | undefined;
   const reunionesIds: number[] = [];
   const avisosAntes = { ids: [] as number[] };
   // El recordatorio de legajos alcanza a todos los que no lo completaron (no solo al socio de prueba):
@@ -144,8 +145,8 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
     await prisma.reunionAsistencia.deleteMany({ where: { id: { in: reunionesIds } } });
     await prisma.cargoMiembro.deleteMany({ where: { usuarioId: socioId } });
     await prisma.conceptoCuota.deleteMany({ where: { id: { in: [conceptoId, conceptoVencidoId] } } });
-    await prisma.asignacionMiembro.deleteMany({ where: { usuarioId: socioId } });
-    await prisma.usuario.deleteMany({ where: { id: socioId } });
+    await prisma.asignacionMiembro.deleteMany({ where: { usuarioId: { in: [socioId, educadorId ?? -1] } } });
+    await prisma.usuario.deleteMany({ where: { id: { in: [socioId, educadorId ?? -1] } } });
     if (configOriginal) {
       const { id: _id, updatedAt: _u, ...resto } = configOriginal;
       await prisma.configuracionRecordatorios.update({
@@ -273,9 +274,30 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
   });
 
   it('avisa una sola vez a los educadores de la unidad cuando alguien falta N reuniones seguidas', async () => {
-    // Una unidad con educadores que cargan asistencia, y el socio asignado a ella.
-    const educador = (await usuariosConPermiso(prisma, ['asistencia.editar'])).find((r) => r.alcance.tipo === 'UNIDAD');
-    if (educador?.alcance.tipo !== 'UNIDAD') throw new Error('Requiere un educador con alcance de unidad en el seed');
+    // Una unidad con educadores que cargan asistencia, y el socio asignado a ella. El seed básico
+    // (el de CI) solo trae al Jefe de Grupo: si no hay educador de rama, el test crea uno.
+    let educador = (await usuariosConPermiso(prisma, ['asistencia.editar'])).find((r) => r.alcance.tipo === 'UNIDAD');
+    if (!educador) {
+      const rama = await prisma.unidadOrganizativa.findFirstOrThrow({
+        where: { tipo: 'SECCION_RAMA', activa: true },
+        orderBy: { id: 'asc' },
+      });
+      const rolEducador = await prisma.rol.findUniqueOrThrow({ where: { nombre: 'Educador de Rama' } });
+      const nuevo = await prisma.usuario.create({
+        data: {
+          dni: `97${String(Date.now()).slice(-6)}`,
+          passwordHash: 'hash',
+          nombre: 'Educadora',
+          apellido: tag,
+          fechaNacimiento: new Date('1990-01-01'),
+          tipoMiembro: 'EDUCADOR',
+          asignaciones: { create: { unidadId: rama.id, rolId: rolEducador.id, cicloAnio: anioActual() } },
+        },
+      });
+      educadorId = nuevo.id;
+      educador = (await usuariosConPermiso(prisma, ['asistencia.editar'])).find((r) => r.usuarioId === nuevo.id);
+    }
+    if (educador?.alcance.tipo !== 'UNIDAD') throw new Error('No se pudo obtener un educador con alcance de unidad');
     unidadId = educador.alcance.unidadIds[0];
     const propia = await prisma.asignacionMiembro.findFirstOrThrow({ where: { usuarioId: socioId } });
     if (propia.unidadId !== unidadId) {
