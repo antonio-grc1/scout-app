@@ -2,7 +2,9 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   AlcanceCumpleanosCalendario,
@@ -17,9 +19,11 @@ import {
   TipoUnidad,
 } from '@prisma/client';
 import { randomBytes } from 'crypto';
+import { AvisosService } from '../avisos/avisos.service.js';
 import { assertUnidadEnAlcance, resolverAlcance } from '../common/scope/alcance.util.js';
 import type { AlcanceAcceso, AsignacionToken, AuthUser } from '../common/types/auth.types.js';
 import {
+  describirFechaArgentina,
   fechaIsoArgentinaHoy,
   finDelDiaArgentina,
   validarFechaCalendarioIso,
@@ -268,7 +272,12 @@ function isoDateColumn(d: Date): string {
 
 @Injectable()
 export class CalendarioService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(CalendarioService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly avisos?: AvisosService,
+  ) {}
 
   private destinatariosDelUsuario(user: AuthUser): DestinatarioAvisoTipo[] {
     const res: DestinatarioAvisoTipo[] = [DestinatarioAvisoTipo.TODOS];
@@ -1039,7 +1048,7 @@ export class CalendarioService {
       throw new BadRequestException('La fecha de fin no puede ser anterior a la fecha de inicio');
     }
 
-    return this.prisma.actividadCalendario.create({
+    const creada = await this.prisma.actividadCalendario.create({
       data: {
         titulo: dto.titulo,
         descripcion: dto.descripcion?.trim() || null,
@@ -1056,6 +1065,45 @@ export class CalendarioService {
         unidad: { select: { id: true, nombre: true } },
       },
     });
+    if (dto.notificarAviso) await this.avisarActividadNueva(user, creada);
+    return creada;
+  }
+
+  /** Aviso a los destinatarios de una actividad recién creada (menos quien la creó). */
+  private async avisarActividadNueva(
+    user: AuthUser,
+    act: {
+      titulo: string;
+      descripcion: string | null;
+      fechaInicio: Date;
+      todoElDia: boolean;
+      lugar: string | null;
+      unidadId: number | null;
+      destinatarioTipo: DestinatarioAvisoTipo;
+    },
+  ) {
+    if (!this.avisos) return;
+    const lineas = [
+      `Cuándo: ${describirFechaArgentina(act.fechaInicio, !act.todoElDia)}`,
+      ...(act.lugar ? [`Dónde: ${act.lugar}`] : []),
+      ...(act.descripcion ? ['', act.descripcion.slice(0, 1000)] : []),
+      '',
+      'Mirala en el Calendario de la app.',
+    ];
+    try {
+      await this.avisos.crearDelSistema({
+        titulo: `Nueva actividad: ${act.titulo}`.slice(0, 150),
+        mensaje: lineas.join('\n'),
+        prioridad: 'NORMAL',
+        destinatarioTipo: act.destinatarioTipo,
+        unidadId: act.unidadId,
+        excepcionesIds: [user.sub],
+        enviarPush: true,
+        enviarEmail: false,
+      });
+    } catch (err) {
+      this.logger.warn(`No se pudo avisar la actividad "${act.titulo}": ${(err as Error).message}`);
+    }
   }
 
   async editarActividad(

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlarmClock, BellRing, Mail, Play } from 'lucide-react';
+import { AlarmClock, AlertTriangle, BellRing, Mail, Play } from 'lucide-react';
 import { api } from '../api/client';
 import { formatearFechaHora, traducirErrorAmigable } from '../lib/formatters';
 import { useToastStore } from '../store/toastStore';
@@ -16,6 +16,10 @@ interface ConfigRecordatorios {
   campamentosActivo: boolean;
   campamentosDiasAntes: number;
   comprobantesActivo: boolean;
+  actividadesActivo: boolean;
+  cumpleanosActivo: boolean;
+  asistenciaActivo: boolean;
+  asistenciaFaltasSeguidas: number;
   enviarPush: boolean;
   enviarEmail: boolean;
   ultimaEjecucion: string | null;
@@ -26,7 +30,11 @@ interface ConfigRecordatorios {
     legajos?: { destinatarios: number };
     campamentos?: { avisos: number; destinatarios: number };
     comprobantes?: { destinatarios: number };
+    actividades?: { avisos: number; destinatarios: number };
+    cumpleanos?: { cumpleaneros: number; educadores: number };
+    asistencia?: { miembros: number; educadores: number };
     errores?: string[];
+    advertencias?: string[];
   } | null;
 }
 
@@ -40,10 +48,17 @@ const CAMPOS_EDITABLES = [
   'campamentosActivo',
   'campamentosDiasAntes',
   'comprobantesActivo',
+  'actividadesActivo',
+  'cumpleanosActivo',
+  'asistenciaActivo',
+  'asistenciaFaltasSeguidas',
   'enviarPush',
   'enviarEmail',
 ] as const;
 type Editable = Pick<ConfigRecordatorios, (typeof CAMPOS_EDITABLES)[number]>;
+
+/** El cron corre una vez por día: si pasó más de esto sin ejecución, algo lo está frenando. */
+const HORAS_SIN_EJECUTAR = 36;
 
 function describirResultado(r: ConfigRecordatorios['ultimoResultadoJson']): string {
   if (!r || Object.keys(r).length === 0) return 'Todavía no se ejecutaron.';
@@ -56,7 +71,14 @@ function describirResultado(r: ConfigRecordatorios['ultimoResultadoJson']): stri
   if (r.campamentos?.destinatarios)
     partes.push(`campamentos: ${r.campamentos.destinatarios} persona(s) en ${r.campamentos.avisos} aviso(s)`);
   if (r.comprobantes?.destinatarios) partes.push(`comprobantes: ${r.comprobantes.destinatarios} revisor(es)`);
+  if (r.actividades?.destinatarios)
+    partes.push(`actividades: ${r.actividades.destinatarios} persona(s) en ${r.actividades.avisos} aviso(s)`);
+  if (r.cumpleanos?.cumpleaneros)
+    partes.push(`cumpleaños: ${r.cumpleanos.cumpleaneros} saludo(s), ${r.cumpleanos.educadores} educador(es) avisado(s)`);
+  if (r.asistencia?.miembros)
+    partes.push(`faltas seguidas: ${r.asistencia.miembros} caso(s), ${r.asistencia.educadores} educador(es) avisado(s)`);
   if (r.errores?.length) partes.push(`errores: ${r.errores.join('; ')}`);
+  if (r.advertencias?.length) partes.push(`atención: ${r.advertencias.join(' ')}`);
   return partes.length > 0 ? `Enviados — ${partes.join(' · ')}.` : 'Sin novedades para avisar.';
 }
 
@@ -114,7 +136,11 @@ export const PanelRecordatorios: React.FC = () => {
     mutationFn: async () => (await api.post('/configuracion/recordatorios/ejecutar', undefined, { timeout: 60000 })).data,
     onSuccess: (r) => {
       setConfirmarEjecucion(false);
-      mostrarToast(describirResultado(r), r?.errores?.length ? 'advertencia' : 'exito', 8000);
+      mostrarToast(
+        describirResultado(r),
+        r?.errores?.length || r?.advertencias?.length ? 'advertencia' : 'exito',
+        8000,
+      );
       void queryClient.invalidateQueries({ queryKey: ['config-recordatorios'] });
     },
     onError: (e) => mostrarToast(traducirErrorAmigable(e, 'No se pudieron ejecutar los recordatorios.'), 'error'),
@@ -139,7 +165,14 @@ export const PanelRecordatorios: React.FC = () => {
     config.cuotasVencidasActivo ||
     config.legajosActivo ||
     config.campamentosActivo ||
-    config.comprobantesActivo;
+    config.comprobantesActivo ||
+    config.actividadesActivo ||
+    config.cumpleanosActivo ||
+    config.asistenciaActivo;
+  const sinEjecutarHace =
+    algunoActivo && config.ultimaEjecucion
+      ? (Date.now() - new Date(config.ultimaEjecucion).getTime()) / 3_600_000
+      : 0;
 
   return (
     <section className="s-card rounded-2xl p-4 sm:p-6 space-y-5">
@@ -235,6 +268,41 @@ export const PanelRecordatorios: React.FC = () => {
             descripcion="Una vez por día, a quienes aprueban transferencias: cuántos comprobantes esperan revisión en su alcance. Solo si hay pendientes."
           />
         </div>
+        <div className="s-panel rounded-xl p-4 space-y-3">
+          <Interruptor
+            checked={form.actividadesActivo}
+            onChange={(v) => cambiar('actividadesActivo', v)}
+            titulo="Recordar actividades del calendario"
+            descripcion="El día anterior, a quienes reciben cada actividad (su unidad o todo el grupo). Una sola vez por actividad."
+          />
+        </div>
+        <div className="s-panel rounded-xl p-4 space-y-3">
+          <Interruptor
+            checked={form.cumpleanosActivo}
+            onChange={(v) => cambiar('cumpleanosActivo', v)}
+            titulo="Cumpleaños"
+            descripcion="Saludo al cumpleañero y resumen «Hoy cumple…» a los educadores de su unidad (salvo a quien eligió no ver cumpleaños)."
+          />
+        </div>
+        <div className="s-panel rounded-xl p-4 space-y-3 md:col-span-2">
+          <Interruptor
+            checked={form.asistenciaActivo}
+            onChange={(v) => cambiar('asistenciaActivo', v)}
+            titulo="Avisar faltas seguidas"
+            descripcion="A los educadores de la unidad, cuando un miembro falta varias reuniones seguidas (los días sin marcar no cuentan). Una sola vez por racha."
+          />
+          <Input
+            label="Faltas seguidas"
+            type="number"
+            min={2}
+            max={10}
+            value={form.asistenciaFaltasSeguidas}
+            disabled={!form.asistenciaActivo}
+            onChange={(e) =>
+              cambiar('asistenciaFaltasSeguidas', Math.min(10, Math.max(2, Number(e.target.value) || 2)))
+            }
+          />
+        </div>
       </div>
 
       <div className="space-y-2.5">
@@ -255,6 +323,16 @@ export const PanelRecordatorios: React.FC = () => {
           icono={<Mail className="w-3.5 h-3.5 text-brand" />}
         />
       </div>
+
+      {sinEjecutarHace > HORAS_SIN_EJECUTAR && (
+        <div role="alert" className="s-badge-warn rounded-xl p-3.5 text-[13px] font-semibold flex items-start gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>
+            Los recordatorios no se ejecutan desde hace {Math.floor(sinEjecutarHace / 24)} día(s). Revisá la tarea
+            programada que los dispara todos los días (GitHub Actions).
+          </span>
+        </div>
+      )}
 
       <div className="s-panel rounded-xl p-3.5 text-[13px] text-ink-muted space-y-1">
         <div>

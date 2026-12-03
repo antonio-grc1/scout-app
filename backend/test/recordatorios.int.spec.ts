@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { EstadoCargo, Prisma } from '@prisma/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AvisosService } from '../src/avisos/avisos.service.js';
+import { usuariosConPermiso } from '../src/common/scope/usuarios-con-permiso.js';
 import { anioActual, fechaIsoArgentinaHoy } from '../src/common/utils/fechas.util.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { RecordatoriosService } from '../src/recordatorios/recordatorios.service.js';
@@ -17,7 +18,10 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
   let campamentoId: number;
   let comprobanteId: number;
   let archivoId: number;
+  let actividadId: number;
   let adminId: number;
+  let unidadId: number;
+  const reunionesIds: number[] = [];
   const avisosAntes = { ids: [] as number[] };
   // El recordatorio de legajos alcanza a todos los que no lo completaron (no solo al socio de prueba):
   // al terminar se borra todo lo registrado durante el test.
@@ -101,6 +105,17 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
     });
     campamentoId = campamento.id;
 
+    const maniana = new Date(Date.parse(`${fechaIsoArgentinaHoy()}T15:00:00.000-03:00`) + 86_400_000);
+    const actividad = await prisma.actividadCalendario.create({
+      data: {
+        titulo: `${tag} Act`,
+        fechaInicio: maniana,
+        unidadId: asignacion.unidadId,
+        creadoPorUsuarioId: adminId,
+      },
+    });
+    actividadId = actividad.id;
+
     const archivo = await prisma.archivoAdjunto.create({
       data: { nombreOriginal: 'c.pdf', mimeType: 'application/pdf', tamanoBytes: 1, contenido: Buffer.from('x') },
     });
@@ -125,6 +140,8 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
     await prisma.comprobanteTransferencia.deleteMany({ where: { id: comprobanteId } });
     await prisma.archivoAdjunto.deleteMany({ where: { id: archivoId } });
     await prisma.campamento.deleteMany({ where: { id: campamentoId } });
+    await prisma.actividadCalendario.deleteMany({ where: { id: actividadId } });
+    await prisma.reunionAsistencia.deleteMany({ where: { id: { in: reunionesIds } } });
     await prisma.cargoMiembro.deleteMany({ where: { usuarioId: socioId } });
     await prisma.conceptoCuota.deleteMany({ where: { id: { in: [conceptoId, conceptoVencidoId] } } });
     await prisma.asignacionMiembro.deleteMany({ where: { usuarioId: socioId } });
@@ -151,6 +168,10 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
     campamentosActivo: false,
     campamentosDiasAntes: 2,
     comprobantesActivo: false,
+    actividadesActivo: false,
+    cumpleanosActivo: false,
+    asistenciaActivo: false,
+    asistenciaFaltasSeguidas: 3,
     enviarPush: false,
     enviarEmail: false,
   };
@@ -230,5 +251,93 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
 
     await ejecutarDeNuevo();
     expect(await resumenes()).toBe(enviados);
+  });
+
+  it('recuerda una sola vez las actividades de mañana y saluda una vez al cumpleañero', async () => {
+    const [anio, mes, dia] = fechaIsoArgentinaHoy().split('-').map(Number);
+    await prisma.usuario.update({
+      where: { id: socioId },
+      data: { fechaNacimiento: new Date(Date.UTC(anio - 12, mes - 1, dia)) },
+    });
+    await service.guardarConfig({ ...apagados, actividadesActivo: true, cumpleanosActivo: true });
+
+    const primera = await ejecutarDeNuevo();
+    expect(primera.errores).toBeUndefined();
+    expect(await avisosRecibidos(`Mañana: ${tag} Act`)).toBe(1);
+    expect(await avisosRecibidos('Feliz cumpleaños, Rita')).toBe(1);
+    expect(primera.cumpleanos?.cumpleaneros).toBeGreaterThanOrEqual(1);
+
+    await ejecutarDeNuevo();
+    expect(await avisosRecibidos(`Mañana: ${tag} Act`)).toBe(1);
+    expect(await avisosRecibidos('Feliz cumpleaños, Rita')).toBe(1);
+  });
+
+  it('avisa una sola vez a los educadores de la unidad cuando alguien falta N reuniones seguidas', async () => {
+    // Una unidad con educadores que cargan asistencia, y el socio asignado a ella.
+    const educador = (await usuariosConPermiso(prisma, ['asistencia.editar'])).find((r) => r.alcance.tipo === 'UNIDAD');
+    if (educador?.alcance.tipo !== 'UNIDAD') throw new Error('Requiere un educador con alcance de unidad en el seed');
+    unidadId = educador.alcance.unidadIds[0];
+    const propia = await prisma.asignacionMiembro.findFirstOrThrow({ where: { usuarioId: socioId } });
+    if (propia.unidadId !== unidadId) {
+      await prisma.asignacionMiembro.create({
+        data: { usuarioId: socioId, unidadId, rolId: propia.rolId, cicloAnio: anioActual() },
+      });
+    }
+
+    // Tres reuniones recientes, en días libres de la unidad, con el socio ausente.
+    const ocupadas = new Set(
+      (await prisma.reunionAsistencia.findMany({ where: { unidadId }, select: { fecha: true } })).map((r) =>
+        r.fecha.toISOString().slice(0, 10),
+      ),
+    );
+    const hoyMs = Date.parse(`${fechaIsoArgentinaHoy()}T00:00:00.000Z`);
+    for (let d = 1; reunionesIds.length < 3 && d < 28; d++) {
+      const fecha = new Date(hoyMs - d * 86_400_000);
+      if (ocupadas.has(fecha.toISOString().slice(0, 10))) continue;
+      const reunion = await prisma.reunionAsistencia.create({
+        data: { unidadId, fecha, creadoPorUsuarioId: adminId, registros: { create: { usuarioId: socioId, presente: false } } },
+      });
+      reunionesIds.push(reunion.id);
+    }
+    expect(reunionesIds).toHaveLength(3);
+
+    const esperados = (await usuariosConPermiso(prisma, ['asistencia.editar'])).filter(
+      (r) => r.alcance.tipo === 'UNIDAD' && r.alcance.unidadIds.includes(unidadId) && r.usuarioId !== socioId,
+    ).length;
+    const avisados = () =>
+      prisma.avisoDestinatario.count({
+        where: { aviso: { id: { notIn: avisosAntes.ids }, mensaje: { contains: `Rita ${tag}` } } },
+      });
+
+    await service.guardarConfig({ ...apagados, asistenciaActivo: true, asistenciaFaltasSeguidas: 4 });
+    // Con un umbral de 4 todavía no corresponde avisar.
+    await ejecutarDeNuevo();
+    expect(await avisados()).toBe(0);
+
+    await service.guardarConfig({ ...apagados, asistenciaActivo: true, asistenciaFaltasSeguidas: 3 });
+    const primera = await ejecutarDeNuevo();
+    expect(primera.errores).toBeUndefined();
+    expect(await avisados()).toBe(esperados);
+
+    await ejecutarDeNuevo();
+    expect(await avisados()).toBe(esperados);
+  });
+
+  it('avisa a los administradores si hay un canal elegido sin configurar, como mucho uno por día', async () => {
+    await service.guardarConfig({ ...apagados, legajosActivo: true, enviarEmail: true });
+    const admins = (await usuariosConPermiso(prisma, ['organizacion.editar'])).filter(
+      (r) => r.alcance.tipo === 'GLOBAL',
+    ).length;
+
+    const primera = await ejecutarDeNuevo();
+    expect(primera.advertencias?.[0]).toMatch(/correo/);
+    expect(primera.administradoresAvisados).toBe(admins);
+    expect(
+      await prisma.avisoDestinatario.count({
+        where: { aviso: { id: { notIn: avisosAntes.ids }, titulo: 'Revisá los canales de los recordatorios' } },
+      }),
+    ).toBe(admins);
+
+    expect((await ejecutarDeNuevo()).administradoresAvisados).toBe(0);
   });
 });

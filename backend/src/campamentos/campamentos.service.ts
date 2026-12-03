@@ -1320,12 +1320,64 @@ export class CampamentosService {
       );
     }
 
+    // Quienes ya conocían el campamento (publicado o cerrado) se enteran si se cancela o cambia
+    // cuándo o dónde es. Solo a los que no dijeron "No asisto".
+    if (this.avisos && (actual.estado === 'PUBLICADO' || actual.estado === 'CERRADO')) {
+      const vigentes = new Set(nuevosInvitadosIds);
+      const afectados = actual.inscripciones
+        .filter((i) => vigentes.has(i.usuarioId) && (i.estado === 'PENDIENTE' || i.estado === 'CONFIRMADO'))
+        .map((i) => i.usuarioId);
+      const cuando = `${this.formatearFechaCorta(actualizado.fechaInicio)} al ${this.formatearFechaCorta(actualizado.fechaFin)}`;
+      if (pasaACancelado) {
+        await this.avisarInscriptos(
+          actualizado,
+          afectados,
+          `Campamento cancelado: ${actualizado.titulo}`,
+          `Se canceló el campamento «${actualizado.titulo}» (${actualizado.lugar}, ${cuando}).` +
+            (Number(actualizado.costoBase) > 0
+              ? '\nLo pendiente de pago quedó anulado y lo que ya se había pagado pasó a saldo a favor.'
+              : ''),
+        );
+      } else if (
+        actualizado.estado !== 'CANCELADO' &&
+        (actualizado.fechaInicio.getTime() !== actual.fechaInicio.getTime() ||
+          actualizado.fechaFin.getTime() !== actual.fechaFin.getTime() ||
+          actualizado.lugar !== actual.lugar)
+      ) {
+        await this.avisarInscriptos(
+          actualizado,
+          afectados,
+          `Cambios en el campamento: ${actualizado.titulo}`,
+          `Cambiaron los datos del campamento «${actualizado.titulo}».\nLugar: ${actualizado.lugar}\nFechas: ${cuando}\n` +
+            'Revisá los detalles en la sección Campamentos de la app.',
+        );
+      }
+    }
+
     return {
       id: actualizado.id,
       titulo: actualizado.titulo,
       estado: actualizado.estado,
       totalInvitados: nuevosInvitadosIds.length,
     };
+  }
+
+  private async avisarInscriptos(camp: { id: number; titulo: string }, usuariosIds: number[], titulo: string, mensaje: string) {
+    if (!this.avisos || usuariosIds.length === 0) return;
+    try {
+      await this.avisos.crearDelSistema({
+        titulo: titulo.slice(0, 150),
+        mensaje,
+        prioridad: 'IMPORTANTE',
+        destinatarioTipo: 'USUARIOS',
+        usuariosIds,
+        enviarPush: true,
+        enviarEmail: false,
+        campamentoId: camp.id,
+      });
+    } catch (err) {
+      this.logger.warn(`No se pudo avisar a los inscriptos del campamento "${camp.titulo}": ${(err as Error).message}`);
+    }
   }
 
   async gestionarInscripcion(

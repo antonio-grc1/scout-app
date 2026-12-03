@@ -806,4 +806,64 @@ describe('CampamentosService', () => {
     });
     expect(res).toEqual({ eliminado: true, id: 7 });
   });
+
+  describe('avisos a inscriptos de un campamento ya publicado', () => {
+    const campamentoPublicado = () => ({
+      id: 9,
+      titulo: 'Camp',
+      lugar: 'Tandil',
+      fechaInicio: new Date('2026-11-28T00:00:00.000Z'),
+      fechaFin: new Date('2026-11-30T00:00:00.000Z'),
+      fechaLimiteConfirmacion: null,
+      estado: 'PUBLICADO',
+      destinatarioTipo: 'PROTAGONISTAS',
+      unidadId: 2,
+      cicloAnio: 2026,
+      costoBase: 0,
+      permiteDescuentoHermanos: true,
+      porcentajeDescuentoHermanos: null,
+      rubroId: null,
+      conceptoCuotaId: null,
+      creadoPorUsuarioId: 1,
+      unidades: [{ unidadId: 2 }],
+      inscripciones: [
+        { id: 100, usuarioId: 10, estado: 'CONFIRMADO', cargoId: null, cargo: null },
+        { id: 101, usuarioId: 11, estado: 'NO_ASISTE', cargoId: null, cargo: null },
+        { id: 102, usuarioId: 12, estado: 'PENDIENTE', cargoId: null, cargo: null },
+      ],
+    });
+
+    it('avisa la cancelación a confirmados y pendientes, no a quien dijo que no va', async () => {
+      const prisma = crearMockPrisma();
+      const avisos = { crearDelSistema: vi.fn().mockResolvedValue({}) };
+      const service = new CampamentosService(prisma, avisos as any);
+      prisma.campamento.findUnique.mockResolvedValueOnce(campamentoPublicado());
+      prisma.campamento.update.mockResolvedValueOnce({ ...campamentoPublicado(), estado: 'CANCELADO' });
+
+      await service.editar({ tipo: 'GLOBAL' }, actorGlobal, 9, { estado: 'CANCELADO' });
+
+      expect(avisos.crearDelSistema).toHaveBeenCalledTimes(1);
+      expect(avisos.crearDelSistema).toHaveBeenCalledWith(
+        expect.objectContaining({ titulo: 'Campamento cancelado: Camp', usuariosIds: [10, 12], campamentoId: 9 }),
+      );
+    });
+
+    it('avisa si cambian las fechas o el lugar, pero no por otros cambios', async () => {
+      const prisma = crearMockPrisma();
+      const avisos = { crearDelSistema: vi.fn().mockResolvedValue({}) };
+      const service = new CampamentosService(prisma, avisos as any);
+
+      prisma.campamento.findUnique.mockResolvedValueOnce(campamentoPublicado());
+      prisma.campamento.update.mockResolvedValueOnce({ ...campamentoPublicado(), titulo: 'Camp de verano' });
+      await service.editar({ tipo: 'GLOBAL' }, actorGlobal, 9, { titulo: 'Camp de verano' });
+      expect(avisos.crearDelSistema).not.toHaveBeenCalled();
+
+      prisma.campamento.findUnique.mockResolvedValueOnce(campamentoPublicado());
+      prisma.campamento.update.mockResolvedValueOnce({ ...campamentoPublicado(), lugar: 'Sierra' });
+      await service.editar({ tipo: 'GLOBAL' }, actorGlobal, 9, { lugar: 'Sierra' });
+      expect(avisos.crearDelSistema).toHaveBeenCalledWith(
+        expect.objectContaining({ titulo: 'Cambios en el campamento: Camp', usuariosIds: [10, 12] }),
+      );
+    });
+  });
 });

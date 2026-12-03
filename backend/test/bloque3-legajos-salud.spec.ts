@@ -415,4 +415,80 @@ describe('BLOQUE 3 - Backend Legajos, Formularios de Salud y Auditoría Médica'
       );
     });
   });
+
+  describe('Avisos al miembro sobre su legajo', () => {
+    const prismaEdicion = (estadoActual: EstadoEntrega) => {
+      const mockPrisma: any = {
+        usuario: {
+          findFirst: vi.fn().mockResolvedValue({ id: 30, activo: true, fechaNacimiento: new Date('2015-01-01') }),
+        },
+        plantillaFormulario: {
+          findUnique: vi.fn().mockResolvedValue({ id: 1, codigo: 'LEGAJO', titulo: 'Legajo 2026', activa: true }),
+        },
+        entregaFormulario: {
+          findFirst: vi.fn().mockResolvedValue({ id: 50, estado: estadoActual, versionImpresion: 1 }),
+          update: vi.fn().mockResolvedValue({ id: 50 }),
+        },
+        $transaction: vi.fn((cb) => cb(mockPrisma)),
+      };
+      return mockPrisma;
+    };
+    const editar = (service: LegajosService, actor: AuthUser) =>
+      service.guardarEntrega(actor, alcanceGlobal, {
+        usuarioId: 30,
+        plantillaId: 1,
+        cicloAnio: 2026,
+        respuestas: {},
+        finalizarParaFirma: false,
+        actualizarDatosFijos: false,
+      });
+
+    it('avisa al miembro que debe volver a firmar si otra persona edita un legajo ya validado', async () => {
+      const avisos = { crearDelSistema: vi.fn().mockResolvedValue({}) };
+      const service = new LegajosService(prismaEdicion(EstadoEntrega.VALIDADO_FISICAMENTE), avisos as any);
+
+      await editar(service, actorEducador);
+      expect(avisos.crearDelSistema).toHaveBeenCalledTimes(1);
+      expect(avisos.crearDelSistema.mock.calls[0][0]).toEqual(
+        expect.objectContaining({ usuariosIds: [30], titulo: 'Hay que volver a firmar: Legajo 2026' }),
+      );
+    });
+
+    it('no avisa si lo edita el propio miembro o si el legajo no estaba validado', async () => {
+      const avisos = { crearDelSistema: vi.fn().mockResolvedValue({}) };
+      await editar(
+        new LegajosService(prismaEdicion(EstadoEntrega.VALIDADO_FISICAMENTE), avisos as any),
+        { ...actorEducador, sub: 30 },
+      );
+      await editar(new LegajosService(prismaEdicion(EstadoEntrega.BORRADOR), avisos as any), actorEducador);
+      expect(avisos.crearDelSistema).not.toHaveBeenCalled();
+    });
+
+    it('avisa al miembro cuando se valida la copia firmada', async () => {
+      const avisos = { crearDelSistema: vi.fn().mockResolvedValue({}) };
+      const mockPrisma: any = {
+        entregaFormulario: {
+          findFirst: vi.fn().mockResolvedValue({
+            id: 50,
+            estado: EstadoEntrega.PENDIENTE_FIRMA_FISICA,
+            hashVerificacion: 'hash123',
+            usuario: { id: 30, activo: true, asignaciones: [{ unidadId: 1 }] },
+          }),
+          update: vi.fn().mockResolvedValue({
+            id: 50,
+            usuarioId: 30,
+            cicloAnio: 2026,
+            estado: EstadoEntrega.VALIDADO_FISICAMENTE,
+            plantilla: { id: 1, titulo: 'Legajo 2026' },
+          }),
+        },
+      };
+      const service = new LegajosService(mockPrisma, avisos as any);
+
+      await service.validarFisico(actorEducador, alcanceGlobal, 'hash123');
+      expect(avisos.crearDelSistema).toHaveBeenCalledWith(
+        expect.objectContaining({ usuariosIds: [30], titulo: 'Legajo validado: Legajo 2026' }),
+      );
+    });
+  });
 });

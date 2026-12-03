@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
+  DestinatarioAvisoTipo,
   EstadoCampamento,
   EstadoCargo,
   EstadoComprobanteTransferencia,
@@ -10,7 +11,13 @@ import {
 import { AvisosService } from '../avisos/avisos.service.js';
 import { filtroUsuariosPorAlcance } from '../common/scope/alcance.util.js';
 import { usuariosConPermiso } from '../common/scope/usuarios-con-permiso.js';
-import { anioActual, fechaIsoArgentinaHoy, finDelDiaArgentina } from '../common/utils/fechas.util.js';
+import {
+  anioActual,
+  calcularEdad,
+  describirFechaArgentina,
+  fechaIsoArgentinaHoy,
+  finDelDiaArgentina,
+} from '../common/utils/fechas.util.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { GuardarConfigRecordatoriosDto } from './recordatorios.dto.js';
 
@@ -19,6 +26,15 @@ const TIPO_LEGAJO = 'LEGAJO_PENDIENTE';
 const TIPO_CUOTA_VENCIDA = 'CUOTA_VENCIDA';
 const TIPO_CAMPAMENTO = 'CAMPAMENTO_SIN_CONFIRMAR';
 const TIPO_COMPROBANTES = 'COMPROBANTES_PENDIENTES';
+const TIPO_ACTIVIDAD = 'ACTIVIDAD_PROXIMA';
+const TIPO_RESUMEN_CUMPLEANOS = 'RESUMEN_CUMPLEANOS';
+const TIPO_SALUDO_CUMPLEANOS = 'SALUDO_CUMPLEANOS';
+const TIPO_FALTAS_SEGUIDAS = 'FALTAS_SEGUIDAS';
+const TIPO_FALLA = 'FALLA_RECORDATORIOS';
+/** Reuniones que se miran hacia atrás para armar las rachas de faltas. */
+const VENTANA_FALTAS_DIAS = 180;
+/** Solo se avisan rachas cuya última falta es reciente (evita avisos viejos al activarlo). */
+const FALTA_RECIENTE_DIAS = 30;
 /** Evita que dos ejecuciones (cron + botón, o reintentos) se pisen y manden avisos repetidos. */
 const PAUSA_ENTRE_EJECUCIONES_MS = 5 * 60 * 1000;
 const DIA_MS = 86_400_000;
@@ -35,7 +51,14 @@ export interface ResultadoRecordatorios {
   legajos?: { destinatarios: number };
   campamentos?: { avisos: number; destinatarios: number };
   comprobantes?: { destinatarios: number };
+  actividades?: { avisos: number; destinatarios: number };
+  cumpleanos?: { cumpleaneros: number; educadores: number };
+  asistencia?: { miembros: number; educadores: number };
   errores?: string[];
+  /** Problemas de configuración que no frenan la ejecución (p. ej. canal elegido sin configurar). */
+  advertencias?: string[];
+  /** Administradores avisados de errores o advertencias. */
+  administradoresAvisados?: number;
 }
 
 @Injectable()
@@ -76,7 +99,10 @@ export class RecordatoriosService {
       !config.cuotasVencidasActivo &&
       !config.legajosActivo &&
       !config.campamentosActivo &&
-      !config.comprobantesActivo
+      !config.comprobantesActivo &&
+      !config.actividadesActivo &&
+      !config.cumpleanosActivo &&
+      !config.asistenciaActivo
     ) {
       return { ...resultado, omitido: 'Los recordatorios están desactivados.' };
     }
@@ -95,6 +121,16 @@ export class RecordatoriosService {
 
     const canales = { enviarPush: config.enviarPush, enviarEmail: config.enviarEmail };
     const errores: string[] = [];
+    const advertencias: string[] = [];
+    if (config.enviarPush || config.enviarEmail) {
+      const disponibles = await this.avisos.canalesDisponibles();
+      if (config.enviarEmail && !disponibles.email) {
+        advertencias.push('El correo está elegido como canal pero no está configurado: los recordatorios no salen por mail.');
+      }
+      if (config.enviarPush && !disponibles.push) {
+        advertencias.push('Las notificaciones al celular están elegidas pero no están configuradas en el servidor.');
+      }
+    }
 
     if (config.cuotasActivo) {
       try {
@@ -131,9 +167,38 @@ export class RecordatoriosService {
         errores.push(`Comprobantes: ${(e as Error).message}`);
       }
     }
+    if (config.actividadesActivo) {
+      try {
+        resultado.actividades = await this.recordarActividadesDeManiana(canales);
+      } catch (e) {
+        errores.push(`Actividades: ${(e as Error).message}`);
+      }
+    }
+    if (config.cumpleanosActivo) {
+      try {
+        resultado.cumpleanos = await this.avisarCumpleanos(canales);
+      } catch (e) {
+        errores.push(`Cumpleaños: ${(e as Error).message}`);
+      }
+    }
+    if (config.asistenciaActivo) {
+      try {
+        resultado.asistencia = await this.avisarFaltasSeguidas(canales, config.asistenciaFaltasSeguidas);
+      } catch (e) {
+        errores.push(`Asistencia: ${(e as Error).message}`);
+      }
+    }
     if (errores.length > 0) {
       resultado.errores = errores;
       this.logger.warn(`Recordatorios con errores: ${errores.join(' | ')}`);
+    }
+    if (advertencias.length > 0) resultado.advertencias = advertencias;
+    if (errores.length > 0 || advertencias.length > 0) {
+      try {
+        resultado.administradoresAvisados = await this.avisarFallaAAdministradores(errores, advertencias);
+      } catch (e) {
+        this.logger.warn(`No se pudo avisar la falla de recordatorios: ${(e as Error).message}`);
+      }
     }
 
     await this.prisma.configuracionRecordatorios.update({
@@ -474,5 +539,369 @@ export class RecordatoriosService {
       destinatarios += usuarios.length;
     }
     return { destinatarios };
+  }
+
+  /** Un aviso, una sola vez, a quienes reciben cada actividad del calendario que empieza mañana. */
+  private async recordarActividadesDeManiana(canales: { enviarPush: boolean; enviarEmail: boolean }) {
+    const maniana = sumarDiasIso(fechaIsoArgentinaHoy(), 1);
+    const actividades = await this.prisma.actividadCalendario.findMany({
+      where: {
+        fechaInicio: { gte: new Date(`${maniana}T00:00:00.000-03:00`), lte: finDelDiaArgentina(maniana) },
+      },
+      select: {
+        id: true,
+        titulo: true,
+        descripcion: true,
+        fechaInicio: true,
+        todoElDia: true,
+        lugar: true,
+        unidadId: true,
+        destinatarioTipo: true,
+      },
+    });
+
+    let avisos = 0;
+    let destinatarios = 0;
+    for (const act of actividades) {
+      // Mismo criterio que los avisos a una unidad o a todo el grupo.
+      const usuarios = await this.prisma.usuario.findMany({
+        where: {
+          activo: true,
+          ...(act.destinatarioTipo === DestinatarioAvisoTipo.PROTAGONISTAS ? { tipoMiembro: 'PROTAGONISTA' } : {}),
+          ...(act.destinatarioTipo === DestinatarioAvisoTipo.EDUCADORES ? { tipoMiembro: 'EDUCADOR' } : {}),
+          asignaciones: { some: { activo: true, ...(act.unidadId !== null ? { unidadId: act.unidadId } : {}) } },
+        },
+        select: { id: true },
+      });
+      if (usuarios.length === 0) continue;
+
+      const clave = `actividad:${act.id}`;
+      const yaAvisados = await this.prisma.recordatorioEnviado.findMany({
+        where: { tipo: TIPO_ACTIVIDAD, clave, usuarioId: { in: usuarios.map((u) => u.id) } },
+        select: { usuarioId: true },
+      });
+      const avisados = new Set(yaAvisados.map((r) => r.usuarioId));
+      const pendientes = usuarios.map((u) => u.id).filter((id) => !avisados.has(id));
+      if (pendientes.length === 0) continue;
+
+      const lineas = [
+        `Cuándo: ${describirFechaArgentina(act.fechaInicio, !act.todoElDia)}`,
+        ...(act.lugar ? [`Dónde: ${act.lugar}`] : []),
+        ...(act.descripcion ? ['', act.descripcion.slice(0, 1000)] : []),
+        '',
+        'Mirala en el Calendario de la app.',
+      ];
+      await this.avisos.crearDelSistema({
+        titulo: `Mañana: ${act.titulo}`.slice(0, 150),
+        mensaje: lineas.join('\n'),
+        prioridad: 'NORMAL',
+        destinatarioTipo: 'USUARIOS',
+        usuariosIds: pendientes,
+        ...canales,
+      });
+      await this.prisma.recordatorioEnviado.createMany({
+        data: pendientes.map((usuarioId) => ({ tipo: TIPO_ACTIVIDAD, clave, usuarioId })),
+        skipDuplicates: true,
+      });
+      avisos += 1;
+      destinatarios += pendientes.length;
+    }
+    return { avisos, destinatarios };
+  }
+
+  /**
+   * Saluda a quienes cumplen años hoy (una vez por año) y manda a los educadores de su unidad
+   * un resumen "Hoy cumple…" (como mucho uno por día). Quien eligió no ver cumpleaños en el
+   * calendario no recibe el resumen.
+   */
+  private async avisarCumpleanos(canales: { enviarPush: boolean; enviarEmail: boolean }) {
+    const hoy = fechaIsoArgentinaHoy();
+    const [anio, mes, dia] = hoy.split('-').map(Number);
+    const esBisiesto = (anio % 4 === 0 && anio % 100 !== 0) || anio % 400 === 0;
+
+    const miembros = await this.prisma.usuario.findMany({
+      where: { activo: true, asignaciones: { some: { activo: true } } },
+      select: {
+        id: true,
+        nombre: true,
+        apellido: true,
+        fechaNacimiento: true,
+        asignaciones: { where: { activo: true }, select: { unidadId: true, unidad: { select: { nombre: true } } } },
+      },
+    });
+    const cumpleaneros = miembros.filter((m) => {
+      const m2 = m.fechaNacimiento.getUTCMonth() + 1;
+      const d2 = m.fechaNacimiento.getUTCDate();
+      // Quien nació un 29/02 lo festeja el 28/02 en los años no bisiestos.
+      if (m2 === 2 && d2 === 29 && !esBisiesto) return mes === 2 && dia === 28;
+      return m2 === mes && d2 === dia;
+    });
+    if (cumpleaneros.length === 0) return { cumpleaneros: 0, educadores: 0 };
+
+    // Saludo al cumpleañero.
+    const claveAnio = `anio:${anio}`;
+    const saludados = new Set(
+      (
+        await this.prisma.recordatorioEnviado.findMany({
+          where: { tipo: TIPO_SALUDO_CUMPLEANOS, clave: claveAnio, usuarioId: { in: cumpleaneros.map((c) => c.id) } },
+          select: { usuarioId: true },
+        })
+      ).map((r) => r.usuarioId),
+    );
+    for (const c of cumpleaneros.filter((x) => !saludados.has(x.id))) {
+      await this.avisos.crearDelSistema({
+        titulo: `¡Feliz cumpleaños, ${c.nombre}!`.slice(0, 150),
+        mensaje: 'Todo el grupo te desea un muy feliz cumpleaños. ¡Que tengas un gran día!',
+        prioridad: 'NORMAL',
+        destinatarioTipo: 'USUARIOS',
+        usuariosIds: [c.id],
+        ...canales,
+      });
+      await this.prisma.recordatorioEnviado.createMany({
+        data: [{ tipo: TIPO_SALUDO_CUMPLEANOS, clave: claveAnio, usuarioId: c.id }],
+        skipDuplicates: true,
+      });
+    }
+
+    // Resumen a educadores con alcance de unidad sobre la unidad del cumpleañero.
+    const educadores = (await usuariosConPermiso(this.prisma, ['padron.ver'])).flatMap((r) =>
+      r.alcance.tipo === 'UNIDAD' ? [{ usuarioId: r.usuarioId, unidadIds: r.alcance.unidadIds }] : [],
+    );
+    if (educadores.length === 0) return { cumpleaneros: cumpleaneros.length, educadores: 0 };
+
+    const [noQuieren, recientes] = await Promise.all([
+      this.prisma.usuario.findMany({
+        where: { id: { in: educadores.map((e) => e.usuarioId) }, calendarioCumpleanosModo: 'NADIE' },
+        select: { id: true },
+      }),
+      this.prisma.recordatorioEnviado.findMany({
+        where: {
+          tipo: TIPO_RESUMEN_CUMPLEANOS,
+          clave: 'resumen',
+          usuarioId: { in: educadores.map((e) => e.usuarioId) },
+          enviadoAt: { gt: new Date(Date.now() - DIA_MS + 60 * 60 * 1000) },
+        },
+        select: { usuarioId: true },
+      }),
+    ]);
+    const omitir = new Set([...noQuieren.map((u) => u.id), ...recientes.map((r) => r.usuarioId)]);
+
+    const porLista = new Map<string, { lineas: string[]; nombres: string[]; usuarios: number[] }>();
+    for (const e of educadores) {
+      if (omitir.has(e.usuarioId)) continue;
+      const suyos = cumpleaneros.filter(
+        (c) => c.id !== e.usuarioId && c.asignaciones.some((a) => e.unidadIds.includes(a.unidadId)),
+      );
+      if (suyos.length === 0) continue;
+      const clave = suyos.map((c) => c.id).join(',');
+      const grupo = porLista.get(clave) ?? {
+        nombres: suyos.map((c) => `${c.nombre} ${c.apellido}`),
+        lineas: suyos.map((c) => {
+          const unidades = c.asignaciones
+            .filter((a) => e.unidadIds.includes(a.unidadId))
+            .map((a) => a.unidad.nombre)
+            .join(', ');
+          return `• ${c.nombre} ${c.apellido} (${unidades}): cumple ${calcularEdad(c.fechaNacimiento)}`;
+        }),
+        usuarios: [],
+      };
+      grupo.usuarios.push(e.usuarioId);
+      porLista.set(clave, grupo);
+    }
+
+    let notificados = 0;
+    const enviadoAt = new Date();
+    for (const grupo of porLista.values()) {
+      await this.avisos.crearDelSistema({
+        titulo: (grupo.nombres.length === 1
+          ? `Hoy cumple años ${grupo.nombres[0]}`
+          : `Hoy cumplen años ${grupo.nombres.length} miembros`
+        ).slice(0, 150),
+        mensaje: [...grupo.lineas, '', '¡No te olvides de saludar!'].join('\n').slice(0, 4000),
+        prioridad: 'NORMAL',
+        destinatarioTipo: 'USUARIOS',
+        usuariosIds: grupo.usuarios,
+        ...canales,
+      });
+      await this.prisma.$transaction(
+        grupo.usuarios.map((usuarioId) =>
+          this.prisma.recordatorioEnviado.upsert({
+            where: { tipo_clave_usuarioId: { tipo: TIPO_RESUMEN_CUMPLEANOS, clave: 'resumen', usuarioId } },
+            create: { tipo: TIPO_RESUMEN_CUMPLEANOS, clave: 'resumen', usuarioId, enviadoAt },
+            update: { enviadoAt },
+          }),
+        ),
+      );
+      notificados += grupo.usuarios.length;
+    }
+    return { cumpleaneros: cumpleaneros.length, educadores: notificados };
+  }
+
+  /**
+   * Avisa a los educadores de la unidad (alcance de unidad) cuando un miembro faltó N reuniones
+   * seguidas. Los días sin marca para esa persona no cuentan ni cortan la racha. Una vez por racha
+   * y por educador, y solo si la última falta es de los últimos 30 días.
+   */
+  private async avisarFaltasSeguidas(canales: { enviarPush: boolean; enviarEmail: boolean }, faltasSeguidas: number) {
+    const hoy = fechaIsoArgentinaHoy();
+    const reuniones = await this.prisma.reunionAsistencia.findMany({
+      where: {
+        fecha: { gte: new Date(`${sumarDiasIso(hoy, -VENTANA_FALTAS_DIAS)}T00:00:00.000Z`) },
+        unidad: { activa: true },
+      },
+      orderBy: { fecha: 'desc' },
+      select: { id: true, unidadId: true, fecha: true, registros: { select: { usuarioId: true, presente: true } } },
+    });
+    if (reuniones.length === 0) return { miembros: 0, educadores: 0 };
+
+    const asignaciones = await this.prisma.asignacionMiembro.findMany({
+      where: { activo: true, usuario: { activo: true }, unidadId: { in: [...new Set(reuniones.map((r) => r.unidadId))] } },
+      select: {
+        unidadId: true,
+        unidad: { select: { nombre: true } },
+        usuario: { select: { id: true, nombre: true, apellido: true } },
+      },
+    });
+
+    const faltaReciente = new Date(`${sumarDiasIso(hoy, -FALTA_RECIENTE_DIAS)}T00:00:00.000Z`);
+    const rachas = new Map<string, { miembroId: number; unidadId: number; nombre: string; faltas: number; linea: string }>();
+    for (const a of asignaciones) {
+      let faltas = 0;
+      let inicio: (typeof reuniones)[number] | null = null;
+      let ultima: Date | null = null;
+      // De la reunión más reciente a la más vieja.
+      for (const r of reuniones) {
+        if (r.unidadId !== a.unidadId) continue;
+        const marca = r.registros.find((x) => x.usuarioId === a.usuario.id);
+        if (!marca) continue;
+        if (marca.presente) break;
+        faltas += 1;
+        inicio = r;
+        ultima ??= r.fecha;
+      }
+      if (faltas < faltasSeguidas || !inicio || !ultima || ultima < faltaReciente) continue;
+      const nombre = `${a.usuario.nombre} ${a.usuario.apellido}`;
+      rachas.set(`miembro:${a.usuario.id}:reunion:${inicio.id}`, {
+        miembroId: a.usuario.id,
+        unidadId: a.unidadId,
+        nombre,
+        faltas,
+        linea: `• ${nombre} (${a.unidad.nombre}): faltó ${faltas} reuniones seguidas, desde el ${fechaCorta(inicio.fecha)}`,
+      });
+    }
+    if (rachas.size === 0) return { miembros: 0, educadores: 0 };
+
+    const educadores = (await usuariosConPermiso(this.prisma, ['asistencia.editar'])).flatMap((r) =>
+      r.alcance.tipo === 'UNIDAD' ? [{ usuarioId: r.usuarioId, unidadIds: r.alcance.unidadIds }] : [],
+    );
+    if (educadores.length === 0) return { miembros: 0, educadores: 0 };
+    const yaAvisados = await this.prisma.recordatorioEnviado.findMany({
+      where: {
+        tipo: TIPO_FALTAS_SEGUIDAS,
+        clave: { in: [...rachas.keys()] },
+        usuarioId: { in: educadores.map((e) => e.usuarioId) },
+      },
+      select: { clave: true, usuarioId: true },
+    });
+    const avisado = new Set(yaAvisados.map((r) => `${r.usuarioId}|${r.clave}`));
+
+    // Quienes tienen que recibir exactamente las mismas rachas comparten el aviso.
+    const grupos = new Map<string, { claves: string[]; usuarios: number[] }>();
+    for (const e of educadores) {
+      const claves = [...rachas.entries()]
+        .filter(
+          ([clave, r]) =>
+            e.unidadIds.includes(r.unidadId) && r.miembroId !== e.usuarioId && !avisado.has(`${e.usuarioId}|${clave}`),
+        )
+        .map(([clave]) => clave);
+      if (claves.length === 0) continue;
+      const grupo = grupos.get(claves.join(',')) ?? { claves, usuarios: [] };
+      grupo.usuarios.push(e.usuarioId);
+      grupos.set(claves.join(','), grupo);
+    }
+
+    const miembros = new Set<string>();
+    let notificados = 0;
+    for (const { claves, usuarios } of grupos.values()) {
+      const lista = claves.map((c) => rachas.get(c)!);
+      await this.avisos.crearDelSistema({
+        titulo: (lista.length === 1
+          ? `${lista[0].nombre} faltó ${lista[0].faltas} reuniones seguidas`
+          : `${lista.length} miembros faltaron varias reuniones seguidas`
+        ).slice(0, 150),
+        mensaje: [
+          ...lista.map((r) => r.linea),
+          '',
+          'Podés ver el detalle en Asistencia. Quizás valga la pena comunicarse con la familia.',
+        ]
+          .join('\n')
+          .slice(0, 4000),
+        prioridad: 'NORMAL',
+        destinatarioTipo: 'USUARIOS',
+        usuariosIds: usuarios,
+        ...canales,
+      });
+      await this.prisma.recordatorioEnviado.createMany({
+        data: usuarios.flatMap((usuarioId) => claves.map((clave) => ({ tipo: TIPO_FALTAS_SEGUIDAS, clave, usuarioId }))),
+        skipDuplicates: true,
+      });
+      claves.forEach((c) => miembros.add(c));
+      notificados += usuarios.length;
+    }
+    return { miembros: miembros.size, educadores: notificados };
+  }
+
+  /**
+   * Avisa a quienes administran los recordatorios (perfil global) que la ejecución tuvo errores o
+   * que hay un canal elegido sin configurar. Como mucho uno por día; solo por la app y push, ya
+   * que el correo puede ser justamente lo que falla.
+   */
+  private async avisarFallaAAdministradores(errores: string[], advertencias: string[]) {
+    const admins = (await usuariosConPermiso(this.prisma, ['organizacion.editar']))
+      .filter((r) => r.alcance.tipo === 'GLOBAL')
+      .map((r) => r.usuarioId);
+    if (admins.length === 0) return 0;
+
+    const clave = 'resumen';
+    const recientes = new Set(
+      (
+        await this.prisma.recordatorioEnviado.findMany({
+          where: {
+            tipo: TIPO_FALLA,
+            clave,
+            usuarioId: { in: admins },
+            enviadoAt: { gt: new Date(Date.now() - DIA_MS + 60 * 60 * 1000) },
+          },
+          select: { usuarioId: true },
+        })
+      ).map((r) => r.usuarioId),
+    );
+    const pendientes = admins.filter((id) => !recientes.has(id));
+    if (pendientes.length === 0) return 0;
+
+    await this.avisos.crearDelSistema({
+      titulo: errores.length > 0 ? 'Los recordatorios automáticos tuvieron errores' : 'Revisá los canales de los recordatorios',
+      mensaje: [...errores, ...advertencias]
+        .map((t) => `• ${t}`)
+        .concat(['', 'Revisalo en Organización > Recordatorios.'])
+        .join('\n')
+        .slice(0, 4000),
+      prioridad: 'IMPORTANTE',
+      destinatarioTipo: 'USUARIOS',
+      usuariosIds: pendientes,
+      enviarPush: true,
+      enviarEmail: false,
+    });
+    const enviadoAt = new Date();
+    await this.prisma.$transaction(
+      pendientes.map((usuarioId) =>
+        this.prisma.recordatorioEnviado.upsert({
+          where: { tipo_clave_usuarioId: { tipo: TIPO_FALLA, clave, usuarioId } },
+          create: { tipo: TIPO_FALLA, clave, usuarioId, enviadoAt },
+          update: { enviadoAt },
+        }),
+      ),
+    );
+    return pendientes.length;
   }
 }

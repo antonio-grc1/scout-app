@@ -12,6 +12,25 @@ export function fechaIsoArgentinaHoy(ahora: Date = new Date()): string {
   }).format(ahora);
 }
 
+/** "sábado 12/12" o "sábado 12/12 a las 18:30" (hora de Argentina), para textos de avisos. */
+export function describirFechaArgentina(fecha: Date, conHora: boolean): string {
+  const partes = Object.fromEntries(
+    new Intl.DateTimeFormat('es-AR', {
+      timeZone: TZ_AR,
+      weekday: 'long',
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(fecha)
+      .map((p) => [p.type, p.value]),
+  );
+  const dia = `${partes.weekday} ${partes.day}/${partes.month}`;
+  return conHora ? `${dia} a las ${partes.hour}:${partes.minute}` : dia;
+}
+
 /** Valida que YYYY-MM-DD corresponda a una fecha de calendario real (sin rollover, ej. 2026-02-30). */
 export function validarFechaCalendarioIso(fechaStr: string): { anio: number; mes: number; dia: number } {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fechaStr);

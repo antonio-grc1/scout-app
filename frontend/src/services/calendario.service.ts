@@ -97,6 +97,8 @@ export interface PayloadActividadCalendario {
   lugar?: string | null;
   unidadId?: number | null;
   destinatarioTipo: DestinatarioCalendarioTipo;
+  /** Solo al crear: avisar a los destinatarios. */
+  notificarAviso?: boolean;
 }
 
 export const TIPO_ACTIVIDAD_LABELS: Record<TipoActividadCalendario, string> = {

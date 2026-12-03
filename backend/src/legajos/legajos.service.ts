@@ -3,9 +3,12 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { EstadoEntrega, type Prisma } from '@prisma/client';
+import { AvisosService } from '../avisos/avisos.service.js';
 import * as crypto from 'crypto';
 import {
   esRolEducadorEfectivo,
@@ -163,7 +166,30 @@ export function calcularHashVerificacion(
 
 @Injectable()
 export class LegajosService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(LegajosService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly avisos?: AvisosService,
+  ) {}
+
+  /** Aviso al propio miembro sobre su legajo. Si falla, la operación igual queda hecha. */
+  private async avisarAlMiembro(usuarioId: number, titulo: string, mensaje: string) {
+    if (!this.avisos) return;
+    try {
+      await this.avisos.crearDelSistema({
+        titulo: titulo.slice(0, 150),
+        mensaje,
+        prioridad: 'IMPORTANTE',
+        destinatarioTipo: 'USUARIOS',
+        usuariosIds: [usuarioId],
+        enviarPush: true,
+        enviarEmail: false,
+      });
+    } catch (err) {
+      this.logger.warn(`No se pudo avisar al miembro #${usuarioId} sobre su legajo: ${(err as Error).message}`);
+    }
+  }
 
   // ---------------- Plantillas ----------------
   async listarPlantillas(alcance?: AlcanceAcceso, incluirInactivas = false, cicloAnio?: number) {
@@ -334,8 +360,9 @@ export class LegajosService {
 
     // Sanitizar respuestas eliminando propiedades de prototipo recursivamente
     const respuestasSanitizadas = sanitizarJsonPlano(dto.respuestas);
+    let quedoDesactualizada = false;
 
-    return this.prisma.$transaction(async (tx) => {
+    const entregaGuardada = await this.prisma.$transaction(async (tx) => {
       const entregaActual = await tx.entregaFormulario.findFirst({
         where: { usuarioId: dto.usuarioId, plantillaId: dto.plantillaId, cicloAnio: dto.cicloAnio },
         orderBy: { id: 'desc' },
@@ -362,6 +389,7 @@ export class LegajosService {
           if (entregaActual.estado === EstadoEntrega.VALIDADO_FISICAMENTE) {
             // Edición post-validación: la copia física previa queda desactualizada
             estado = EstadoEntrega.DESACTUALIZADO_REQUIERE_REIMPRESION;
+            quedoDesactualizada = true;
             versionImpresion = entregaActual.versionImpresion + 1;
           } else if (entregaActual.estado === EstadoEntrega.PENDIENTE_FIRMA_FISICA) {
             // Edición en borrador luego de haber emitido QR para firma: invalidar la impresión anterior
@@ -446,6 +474,17 @@ export class LegajosService {
 
       return entrega;
     });
+
+    // Si lo editó otra persona, el miembro no sabe que su copia firmada dejó de valer.
+    if (quedoDesactualizada && actor.sub !== dto.usuarioId) {
+      await this.avisarAlMiembro(
+        dto.usuarioId,
+        `Hay que volver a firmar: ${plantilla.titulo}`,
+        `Se actualizaron datos de «${plantilla.titulo}» (ciclo ${dto.cicloAnio}) después de que se validara la copia firmada, ` +
+          'así que esa copia ya no vale.\nDescargá la versión nueva desde Mi espacio > Mi legajo, firmala y entregásela a tu educador.',
+      );
+    }
+    return entregaGuardada;
   }
 
   // ---------------- Listado de Entregas ----------------
@@ -638,17 +677,30 @@ export class LegajosService {
       if (updated.count !== 1) {
         throw new ConflictException('La ficha cambió de estado o ya fue validada por otro proceso');
       }
-      return this.prisma.entregaFormulario.findUniqueOrThrow({
+      const validada = await this.prisma.entregaFormulario.findUniqueOrThrow({
         where: { id: entrega.id },
         include: includeValidacion,
       });
+      await this.avisarLegajoValidado(validada);
+      return validada;
     }
 
-    return this.prisma.entregaFormulario.update({
+    const validada = await this.prisma.entregaFormulario.update({
       where: { id: entrega.id },
       data: dataValidacion,
       include: includeValidacion,
     });
+    await this.avisarLegajoValidado(validada);
+    return validada;
+  }
+
+  private async avisarLegajoValidado(entrega: { usuarioId: number; cicloAnio: number; plantilla: { titulo: string } }) {
+    if (!this.avisos) return;
+    await this.avisarAlMiembro(
+      entrega.usuarioId,
+      `Legajo validado: ${entrega.plantilla.titulo}`,
+      `Recibimos y validamos la copia firmada de «${entrega.plantilla.titulo}» (ciclo ${entrega.cicloAnio}). No tenés que hacer nada más.`,
+    );
   }
 
   // ---------------- Relevamiento de Colaboradores Adultos y Materiales ----------------

@@ -87,6 +87,7 @@ export const ModalActividadCalendario: React.FC<ModalActividadCalendarioProps> =
   const [lugar, setLugar] = useState('');
   const [unidadId, setUnidadId] = useState<string>('');
   const [destinatarioTipo, setDestinatarioTipo] = useState<DestinatarioCalendarioTipo>('TODOS');
+  const [notificarAviso, setNotificarAviso] = useState(false);
   const [guardando, setGuardando] = useState(false);
 
   useEffect(() => {
@@ -125,6 +126,7 @@ export const ModalActividadCalendario: React.FC<ModalActividadCalendarioProps> =
       );
       setDestinatarioTipo('TODOS');
     }
+    setNotificarAviso(false);
   }, [abierto, actividadAEditar, fechaPreseleccionada, esGlobal, unidadesPermitidas]);
 
   const handleGuardar = async (e: React.FormEvent) => {
@@ -171,7 +173,7 @@ export const ModalActividadCalendario: React.FC<ModalActividadCalendarioProps> =
         await editarActividadCalendario(actividadAEditar.entidadId, payload);
         mostrarToast('Actividad actualizada.');
       } else {
-        await crearActividadCalendario(payload);
+        await crearActividadCalendario({ ...payload, notificarAviso });
         mostrarToast('Actividad agregada al calendario.');
       }
       invalidarCalendarioQueries(queryClient);
@@ -332,6 +334,23 @@ export const ModalActividadCalendario: React.FC<ModalActividadCalendarioProps> =
           rows={3}
           maxLength={2000}
         />
+
+        {!esEdicion && (
+          <label className="flex items-start gap-2.5 text-sm select-none cursor-pointer pt-1">
+            <input
+              type="checkbox"
+              checked={notificarAviso}
+              onChange={(e) => setNotificarAviso(e.target.checked)}
+              className="mt-0.5 w-4 h-4 rounded accent-brand shrink-0"
+            />
+            <span>
+              <span className="font-semibold text-ink">Avisar a los destinatarios</span>
+              <span className="block text-xs text-ink-muted mt-0.5">
+                Les llega un aviso en la app (y al celular si activaron las alertas) con la fecha y el lugar.
+              </span>
+            </span>
+          </label>
+        )}
       </form>
     </Drawer>
   );
