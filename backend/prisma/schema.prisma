@@ -935,25 +935,33 @@ model AsistenciaRegistro {
 
 /// Configuración única (id = 1) de los recordatorios diarios. Arranca todo apagado.
 model ConfiguracionRecordatorios {
-  id                  Int       @id @default(1)
-  cuotasActivo        Boolean   @default(false) @map("cuotas_activo")
-  cuotasDiasAntes     Int       @default(3) @map("cuotas_dias_antes")
-  legajosActivo       Boolean   @default(false) @map("legajos_activo")
-  legajosCadaDias     Int       @default(7) @map("legajos_cada_dias")
-  enviarPush          Boolean   @default(true) @map("enviar_push")
-  enviarEmail         Boolean   @default(false) @map("enviar_email")
+  id                        Int       @id @default(1)
+  cuotasActivo              Boolean   @default(false) @map("cuotas_activo")
+  cuotasDiasAntes           Int       @default(3) @map("cuotas_dias_antes")
+  legajosActivo             Boolean   @default(false) @map("legajos_activo")
+  legajosCadaDias           Int       @default(7) @map("legajos_cada_dias")
+  /// Aviso único a quien todavía debe una cuota, N días después de su vencimiento.
+  cuotasVencidasActivo      Boolean   @default(false) @map("cuotas_vencidas_activo")
+  cuotasVencidasDiasDespues Int       @default(3) @map("cuotas_vencidas_dias_despues")
+  /// Aviso único a invitados sin confirmar, N días antes de la fecha límite del campamento.
+  campamentosActivo         Boolean   @default(false) @map("campamentos_activo")
+  campamentosDiasAntes      Int       @default(2) @map("campamentos_dias_antes")
+  /// Resumen diario a quienes aprueban comprobantes de transferencia, si hay pendientes.
+  comprobantesActivo        Boolean   @default(false) @map("comprobantes_activo")
+  enviarPush                Boolean   @default(true) @map("enviar_push")
+  enviarEmail               Boolean   @default(false) @map("enviar_email")
   /// Quién figura como remitente de los avisos automáticos (quien guardó la configuración).
-  remitenteUsuarioId  Int?      @map("remitente_usuario_id")
-  ultimaEjecucion     DateTime? @map("ultima_ejecucion")
-  ultimoResultadoJson Json      @default("{}") @map("ultimo_resultado_json")
-  updatedAt           DateTime  @updatedAt @map("updated_at")
+  remitenteUsuarioId        Int?      @map("remitente_usuario_id")
+  ultimaEjecucion           DateTime? @map("ultima_ejecucion")
+  ultimoResultadoJson       Json      @default("{}") @map("ultimo_resultado_json")
+  updatedAt                 DateTime  @updatedAt @map("updated_at")
 
   remitente Usuario? @relation(fields: [remitenteUsuarioId], references: [id], onDelete: SetNull)
 
   @@map("configuracion_recordatorios")
 }
 
-/// Registro de recordatorios enviados, para no repetirlos (cuotas) o espaciarlos (legajos).
+/// Registro de recordatorios enviados, para no repetirlos (cuotas, campamentos) o espaciarlos (legajos, comprobantes).
 model RecordatorioEnviado {
   id        Int      @id @default(autoincrement())
   tipo      String   @db.VarChar(30)
