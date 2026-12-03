@@ -17,6 +17,7 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
   let campamentoId: number;
   let comprobanteId: number;
   let archivoId: number;
+  let actividadId: number;
   let adminId: number;
   const avisosAntes = { ids: [] as number[] };
   // El recordatorio de legajos alcanza a todos los que no lo completaron (no solo al socio de prueba):
@@ -101,6 +102,17 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
     });
     campamentoId = campamento.id;
 
+    const maniana = new Date(Date.parse(`${fechaIsoArgentinaHoy()}T15:00:00.000-03:00`) + 86_400_000);
+    const actividad = await prisma.actividadCalendario.create({
+      data: {
+        titulo: `${tag} Act`,
+        fechaInicio: maniana,
+        unidadId: asignacion.unidadId,
+        creadoPorUsuarioId: adminId,
+      },
+    });
+    actividadId = actividad.id;
+
     const archivo = await prisma.archivoAdjunto.create({
       data: { nombreOriginal: 'c.pdf', mimeType: 'application/pdf', tamanoBytes: 1, contenido: Buffer.from('x') },
     });
@@ -125,6 +137,7 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
     await prisma.comprobanteTransferencia.deleteMany({ where: { id: comprobanteId } });
     await prisma.archivoAdjunto.deleteMany({ where: { id: archivoId } });
     await prisma.campamento.deleteMany({ where: { id: campamentoId } });
+    await prisma.actividadCalendario.deleteMany({ where: { id: actividadId } });
     await prisma.cargoMiembro.deleteMany({ where: { usuarioId: socioId } });
     await prisma.conceptoCuota.deleteMany({ where: { id: { in: [conceptoId, conceptoVencidoId] } } });
     await prisma.asignacionMiembro.deleteMany({ where: { usuarioId: socioId } });
@@ -151,6 +164,8 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
     campamentosActivo: false,
     campamentosDiasAntes: 2,
     comprobantesActivo: false,
+    actividadesActivo: false,
+    cumpleanosActivo: false,
     enviarPush: false,
     enviarEmail: false,
   };
@@ -230,5 +245,24 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
 
     await ejecutarDeNuevo();
     expect(await resumenes()).toBe(enviados);
+  });
+
+  it('recuerda una sola vez las actividades de mañana y saluda una vez al cumpleañero', async () => {
+    const [anio, mes, dia] = fechaIsoArgentinaHoy().split('-').map(Number);
+    await prisma.usuario.update({
+      where: { id: socioId },
+      data: { fechaNacimiento: new Date(Date.UTC(anio - 12, mes - 1, dia)) },
+    });
+    await service.guardarConfig({ ...apagados, actividadesActivo: true, cumpleanosActivo: true });
+
+    const primera = await ejecutarDeNuevo();
+    expect(primera.errores).toBeUndefined();
+    expect(await avisosRecibidos(`Mañana: ${tag} Act`)).toBe(1);
+    expect(await avisosRecibidos('Feliz cumpleaños, Rita')).toBe(1);
+    expect(primera.cumpleanos?.cumpleaneros).toBeGreaterThanOrEqual(1);
+
+    await ejecutarDeNuevo();
+    expect(await avisosRecibidos(`Mañana: ${tag} Act`)).toBe(1);
+    expect(await avisosRecibidos('Feliz cumpleaños, Rita')).toBe(1);
   });
 });

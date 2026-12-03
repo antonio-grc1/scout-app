@@ -44,7 +44,7 @@ describe('ProgresionService', () => {
     etapaProgresion: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
     hitoProgresion: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
     usuario: { findUnique: vi.fn() },
-    progresoMiembro: { findMany: vi.fn(), upsert: vi.fn(), deleteMany: vi.fn() },
+    progresoMiembro: { findMany: vi.fn(), findUnique: vi.fn(), upsert: vi.fn(), deleteMany: vi.fn() },
     cartaExploracionMiembro: {
       findMany: vi.fn(),
       findUnique: vi.fn(),
@@ -766,5 +766,54 @@ describe('ProgresionService', () => {
       pendientesValidar: 1,
       insigniasTotal: 1,
     });
+  });
+
+  it('felicita al miembro cuando otro registra un hito logrado (una vez) o una insignia', async () => {
+    const prisma = crearPrisma();
+    const avisos = { crearDelSistema: vi.fn().mockResolvedValue({}) };
+    const service = new ProgresionService(prisma as any, avisos as any);
+    const alcance = { tipo: 'UNIDAD' as const, unidadIds: [2], usuarioIdPropio: 20 };
+
+    prisma.usuario.findUnique.mockResolvedValue({ id: 50, asignaciones: [{ unidadId: 2 }] });
+    prisma.hitoProgresion.findUnique.mockResolvedValue({ id: 20, activo: true, titulo: 'Armar una carpa' });
+    prisma.progresoMiembro.upsert.mockResolvedValue({
+      id: 1,
+      usuarioId: 50,
+      hitoId: 20,
+      estado: EstadoProgresoMiembro.LOGRADO,
+      fechaLogro: new Date('2026-06-15T00:00:00.000Z'),
+      observaciones: null,
+      validadoPor: null,
+    });
+
+    prisma.progresoMiembro.findUnique.mockResolvedValueOnce({ estado: EstadoProgresoMiembro.EN_PROGRESO });
+    await service.actualizarProgresoMiembro(educadorScout, alcance, 50, 20, { estado: 'LOGRADO' });
+    expect(avisos.crearDelSistema).toHaveBeenCalledTimes(1);
+    expect(avisos.crearDelSistema).toHaveBeenCalledWith(
+      expect.objectContaining({ usuariosIds: [50], titulo: '¡Lograste un objetivo! Armar una carpa' }),
+    );
+
+    // Volver a guardarlo como logrado (p. ej. para cambiar la fecha) no repite el aviso.
+    prisma.progresoMiembro.findUnique.mockResolvedValueOnce({ estado: EstadoProgresoMiembro.LOGRADO });
+    await service.actualizarProgresoMiembro(educadorScout, alcance, 50, 20, { estado: 'LOGRADO' });
+    expect(avisos.crearDelSistema).toHaveBeenCalledTimes(1);
+
+    prisma.insigniaMiembro.create.mockResolvedValueOnce({
+      id: 3,
+      ramaId: null,
+      rama: null,
+      tipo: 'ESPECIALIDAD',
+      nombre: 'Primeros auxilios',
+      area: null,
+      fase: null,
+      personaExperta: null,
+      fechaEntrega: null,
+      observaciones: null,
+      registradoPor: null,
+    });
+    await service.crearInsigniaMiembro(educadorScout, alcance, 50, { tipo: 'ESPECIALIDAD', nombre: 'Primeros auxilios' });
+    expect(avisos.crearDelSistema).toHaveBeenLastCalledWith(
+      expect.objectContaining({ usuariosIds: [50], titulo: '¡Nueva insignia! Primeros auxilios' }),
+    );
   });
 });

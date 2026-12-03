@@ -43,8 +43,7 @@ export const ConsultarCalendarioSchema = z.object({
 });
 export type ConsultarCalendarioDto = z.infer<typeof ConsultarCalendarioSchema>;
 
-export const CrearActividadCalendarioSchema = z
-  .object({
+const ActividadCalendarioBaseSchema = z.object({
     titulo: z.string().trim().min(1, 'El título es obligatorio').max(150),
     descripcion: z.string().trim().max(2000).nullish(),
     tipo: z.nativeEnum(TipoActividadCalendario).default(TipoActividadCalendario.REUNION_ESPECIAL),
@@ -55,11 +54,15 @@ export const CrearActividadCalendarioSchema = z
     /** null = actividad para todo el grupo (requiere alcance GLOBAL). */
     unidadId: z.number().int().positive().nullish(),
     destinatarioTipo: z.enum(DESTINATARIOS_CALENDARIO).default(DestinatarioAvisoTipo.TODOS),
-  })
-  .strict();
+});
+
+export const CrearActividadCalendarioSchema = ActividadCalendarioBaseSchema.extend({
+  /** Avisar a los destinatarios de la actividad apenas se crea. */
+  notificarAviso: z.boolean().optional(),
+}).strict();
 export type CrearActividadCalendarioDto = z.infer<typeof CrearActividadCalendarioSchema>;
 
-export const EditarActividadCalendarioSchema = CrearActividadCalendarioSchema.partial().strict();
+export const EditarActividadCalendarioSchema = ActividadCalendarioBaseSchema.partial().strict();
 export type EditarActividadCalendarioDto = z.infer<typeof EditarActividadCalendarioSchema>;
 
 export const ActivarSuscripcionCalendarioSchema = z

@@ -16,6 +16,8 @@ interface ConfigRecordatorios {
   campamentosActivo: boolean;
   campamentosDiasAntes: number;
   comprobantesActivo: boolean;
+  actividadesActivo: boolean;
+  cumpleanosActivo: boolean;
   enviarPush: boolean;
   enviarEmail: boolean;
   ultimaEjecucion: string | null;
@@ -26,6 +28,8 @@ interface ConfigRecordatorios {
     legajos?: { destinatarios: number };
     campamentos?: { avisos: number; destinatarios: number };
     comprobantes?: { destinatarios: number };
+    actividades?: { avisos: number; destinatarios: number };
+    cumpleanos?: { cumpleaneros: number; educadores: number };
     errores?: string[];
   } | null;
 }
@@ -40,6 +44,8 @@ const CAMPOS_EDITABLES = [
   'campamentosActivo',
   'campamentosDiasAntes',
   'comprobantesActivo',
+  'actividadesActivo',
+  'cumpleanosActivo',
   'enviarPush',
   'enviarEmail',
 ] as const;
@@ -56,6 +62,10 @@ function describirResultado(r: ConfigRecordatorios['ultimoResultadoJson']): stri
   if (r.campamentos?.destinatarios)
     partes.push(`campamentos: ${r.campamentos.destinatarios} persona(s) en ${r.campamentos.avisos} aviso(s)`);
   if (r.comprobantes?.destinatarios) partes.push(`comprobantes: ${r.comprobantes.destinatarios} revisor(es)`);
+  if (r.actividades?.destinatarios)
+    partes.push(`actividades: ${r.actividades.destinatarios} persona(s) en ${r.actividades.avisos} aviso(s)`);
+  if (r.cumpleanos?.cumpleaneros)
+    partes.push(`cumpleaños: ${r.cumpleanos.cumpleaneros} saludo(s), ${r.cumpleanos.educadores} educador(es) avisado(s)`);
   if (r.errores?.length) partes.push(`errores: ${r.errores.join('; ')}`);
   return partes.length > 0 ? `Enviados — ${partes.join(' · ')}.` : 'Sin novedades para avisar.';
 }
@@ -139,7 +149,9 @@ export const PanelRecordatorios: React.FC = () => {
     config.cuotasVencidasActivo ||
     config.legajosActivo ||
     config.campamentosActivo ||
-    config.comprobantesActivo;
+    config.comprobantesActivo ||
+    config.actividadesActivo ||
+    config.cumpleanosActivo;
 
   return (
     <section className="s-card rounded-2xl p-4 sm:p-6 space-y-5">
@@ -233,6 +245,22 @@ export const PanelRecordatorios: React.FC = () => {
             onChange={(v) => cambiar('comprobantesActivo', v)}
             titulo="Resumen de comprobantes para revisar"
             descripcion="Una vez por día, a quienes aprueban transferencias: cuántos comprobantes esperan revisión en su alcance. Solo si hay pendientes."
+          />
+        </div>
+        <div className="s-panel rounded-xl p-4 space-y-3">
+          <Interruptor
+            checked={form.actividadesActivo}
+            onChange={(v) => cambiar('actividadesActivo', v)}
+            titulo="Recordar actividades del calendario"
+            descripcion="El día anterior, a quienes reciben cada actividad (su unidad o todo el grupo). Una sola vez por actividad."
+          />
+        </div>
+        <div className="s-panel rounded-xl p-4 space-y-3">
+          <Interruptor
+            checked={form.cumpleanosActivo}
+            onChange={(v) => cambiar('cumpleanosActivo', v)}
+            titulo="Cumpleaños"
+            descripcion="Saludo al cumpleañero y resumen «Hoy cumple…» a los educadores de su unidad (salvo a quien eligió no ver cumpleaños)."
           />
         </div>
       </div>

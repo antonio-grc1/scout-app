@@ -2,9 +2,12 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { EstadoMetaRover, EstadoProgresoMiembro, TipoUnidad } from '@prisma/client';
+import { AvisosService } from '../avisos/avisos.service.js';
 import {
   alcanceSobreMiembros,
   assertUnidadEnAlcance,
@@ -69,7 +72,30 @@ function fmtFecha(fecha: Date | null | undefined): string | null {
 
 @Injectable()
 export class ProgresionService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(ProgresionService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly avisos?: AvisosService,
+  ) {}
+
+  /** Felicita al miembro por un logro que registró otra persona. Si falla, el registro igual queda. */
+  private async avisarLogro(actor: AuthUser, usuarioId: number, titulo: string, mensaje: string) {
+    if (!this.avisos || actor.sub === usuarioId) return;
+    try {
+      await this.avisos.crearDelSistema({
+        titulo: titulo.slice(0, 150),
+        mensaje,
+        prioridad: 'NORMAL',
+        destinatarioTipo: 'USUARIOS',
+        usuariosIds: [usuarioId],
+        enviarPush: true,
+        enviarEmail: false,
+      });
+    } catch (err) {
+      this.logger.warn(`No se pudo avisar el logro al miembro #${usuarioId}: ${(err as Error).message}`);
+    }
+  }
 
   private async assertPuedeGestionarRama(alcance: AlcanceAcceso, ramaId: number): Promise<void> {
     if (alcance.tipo === 'PROPIO') {
@@ -744,7 +770,7 @@ export class ProgresionService {
       }),
       this.prisma.hitoProgresion.findUnique({
         where: { id: hitoId },
-        select: { id: true, activo: true },
+        select: { id: true, activo: true, titulo: true },
       }),
     ]);
 
@@ -771,8 +797,14 @@ export class ProgresionService {
     }
 
     let fechaLogro: Date | null = null;
+    let yaEstabaLogrado = false;
     if (dto.estado === EstadoProgresoMiembro.LOGRADO) {
       fechaLogro = dto.fechaLogro ? (parsearFechaOpcional(dto.fechaLogro) ?? hoyUtc()) : hoyUtc();
+      const previo = await this.prisma.progresoMiembro.findUnique({
+        where: { usuarioId_hitoId: { usuarioId, hitoId } },
+        select: { estado: true },
+      });
+      yaEstabaLogrado = previo?.estado === EstadoProgresoMiembro.LOGRADO;
     }
 
     const guardado = await this.prisma.progresoMiembro.upsert({
@@ -797,6 +829,15 @@ export class ProgresionService {
         validadoPor: { select: { id: true, nombre: true, apellido: true } },
       },
     });
+
+    if (dto.estado === EstadoProgresoMiembro.LOGRADO && !yaEstabaLogrado) {
+      await this.avisarLogro(
+        actor,
+        usuarioId,
+        `¡Lograste un objetivo! ${hito.titulo}`,
+        `Tu educador registró como logrado «${hito.titulo}» en tu progresión. ¡Felicitaciones! Podés verlo en Mi espacio > Mi progresión.`,
+      );
+    }
 
     return {
       ...guardado,
@@ -1421,6 +1462,15 @@ export class ProgresionService {
       },
     });
 
+    if (nuevoEstado === EstadoMetaRover.LOGRADA && existente.estado !== EstadoMetaRover.LOGRADA) {
+      await this.avisarLogro(
+        actor,
+        usuarioId,
+        `¡Meta lograda! ${guardada.titulo}`,
+        `Se marcó como lograda la meta «${guardada.titulo}» de tu Plan Personal. ¡Felicitaciones! Podés verla en Mi espacio > Mi progresión.`,
+      );
+    }
+
     return {
       id: guardada.id,
       ruta: guardada.ruta,
@@ -1712,6 +1762,13 @@ export class ProgresionService {
         registradoPor: { select: { id: true, nombre: true, apellido: true } },
       },
     });
+
+    await this.avisarLogro(
+      actor,
+      usuarioId,
+      `¡Nueva insignia! ${creada.nombre}`,
+      `Se registró «${creada.nombre}» en tu progresión. ¡Felicitaciones! Podés verla en Mi espacio > Mi progresión.`,
+    );
 
     return {
       id: creada.id,

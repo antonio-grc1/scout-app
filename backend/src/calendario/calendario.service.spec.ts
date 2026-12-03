@@ -770,4 +770,39 @@ describe('CalendarioService', () => {
     });
     expect(subGlobal.puedeVerCumpleanos).toBe(true);
   });
+
+  it('crearActividad avisa a los destinatarios solo si se marca la casilla, sin incluir a quien la crea', async () => {
+    const prisma = crearMockPrisma();
+    prisma.unidadOrganizativa.findUnique.mockResolvedValue({ id: 1, activa: true });
+    prisma.actividadCalendario.create.mockImplementation(async ({ data }: any) => ({
+      id: 11,
+      ...data,
+      unidad: { id: 1, nombre: 'Rama Lobatos' },
+    }));
+    const avisos = { crearDelSistema: vi.fn().mockResolvedValue({}) };
+    const service = new CalendarioService(prisma as any, avisos as any);
+    const alcance = { tipo: 'UNIDAD' as const, unidadIds: [1], usuarioIdPropio: 20 };
+    const dto = {
+      titulo: 'Salida al Parque',
+      tipo: TipoActividadCalendario.SALIDA,
+      fechaInicio: '2026-06-13T14:30',
+      todoElDia: false,
+      lugar: 'Parque Sarmiento',
+      destinatarioTipo: DestinatarioAvisoTipo.PROTAGONISTAS,
+    };
+
+    await service.crearActividad(educadorLobatos, alcance, dto);
+    expect(avisos.crearDelSistema).not.toHaveBeenCalled();
+
+    await service.crearActividad(educadorLobatos, alcance, { ...dto, notificarAviso: true });
+    expect(avisos.crearDelSistema).toHaveBeenCalledWith(
+      expect.objectContaining({
+        titulo: 'Nueva actividad: Salida al Parque',
+        destinatarioTipo: DestinatarioAvisoTipo.PROTAGONISTAS,
+        unidadId: 1,
+        excepcionesIds: [educadorLobatos.sub],
+      }),
+    );
+    expect(avisos.crearDelSistema.mock.calls[0][0].mensaje).toContain('sábado 13/06 a las 14:30');
+  });
 });
