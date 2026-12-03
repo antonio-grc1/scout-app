@@ -6,11 +6,14 @@ import { useMenuKeyboard } from '../hooks/useMenuKeyboard';
 interface ThemeToggleProps {
   variant?: 'icon' | 'dropdown' | 'segmented';
   className?: string;
+  /** Clases de la etiqueta del modo (variante dropdown). */
+  labelClassName?: string;
 }
 
 export const ThemeToggle: React.FC<ThemeToggleProps> = ({
   variant = 'dropdown',
   className = '',
+  labelClassName = 'hidden lg:inline',
 }) => {
   const {
     theme,
@@ -145,7 +148,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
         ) : (
           <Sun className="w-[18px] h-[18px] text-brand shrink-0" />
         )}
-        <span className="hidden lg:inline">
+        <span className={labelClassName}>
           {theme === 'light' ? 'Claro' : theme === 'dark' ? 'Oscuro' : 'Sistema'}
         </span>
       </button>

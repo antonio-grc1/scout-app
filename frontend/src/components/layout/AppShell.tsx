@@ -715,9 +715,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
       {/* Columna Principal */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Topbar Desktop & Mobile */}
-        <header className="s-glass-bar sticky top-0 z-30 border-b border-rule px-4 sm:px-6 py-3 min-h-[64px] flex items-center justify-between gap-2 sm:gap-3">
+        <header className="@container/topbar s-glass-bar sticky top-0 z-30 border-b border-rule px-4 sm:px-6 py-3 min-h-[64px] flex items-center justify-between gap-2 sm:gap-3">
           {/* Izquierda: Mobile Branding / Desktop Ctrl+K & Selector Unidad */}
-          <div className="flex-1 md:flex-initial flex items-center gap-2 sm:gap-2.5 min-w-0">
+          <div className="flex-1 flex items-center gap-2 sm:gap-2.5 min-w-0">
             <Link
               to="/inicio"
               onClick={(e) => handleMobileNavLinkClick(e, '/inicio')}
@@ -735,13 +735,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
             <button
               type="button"
               onClick={() => setCmdkOpen(true)}
-              className="hidden md:flex s-input min-h-[44px] px-3.5 py-2 rounded-xl text-sm items-center gap-2.5 min-w-[260px] lg:min-w-[320px] text-ink-muted hover:border-brand cursor-pointer"
+              className="hidden @3xl/topbar:flex shrink-0 s-input min-h-[44px] px-3.5 py-2 rounded-xl text-sm items-center gap-2.5 w-[240px] @5xl/topbar:w-[280px] @7xl/topbar:w-[320px] text-ink-muted hover:border-brand cursor-pointer"
             >
               <Search className="w-4 h-4 shrink-0 text-brand" />
               <span className="flex-1 text-left truncate">
                 {caps.canViewMiembros ? 'Buscar miembro, DNI o acción…' : 'Buscar acción o módulo…'}
               </span>
-              <kbd className="px-2 py-0.5 rounded text-xs border border-rule bg-paper-2 font-mono">
+              <kbd className="hidden @7xl/topbar:inline px-2 py-0.5 rounded text-xs border border-rule bg-paper-2 font-mono">
                 Ctrl K
               </kbd>
             </button>
@@ -754,7 +754,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
                   const val = e.target.value;
                   setActiveUnitId(val === 'ALL' ? 'ALL' : Number(val));
                 }}
-                className="s-input min-h-[42px] px-2.5 sm:px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold flex-1 md:flex-initial w-full md:w-auto min-w-0 max-w-[220px] sm:max-w-[240px] cursor-pointer"
+                className="s-input min-h-[42px] px-2.5 sm:px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold flex-1 w-full min-w-[96px] max-w-[240px] @3xl/topbar:flex-initial @3xl/topbar:w-[160px] @5xl/topbar:w-[220px] cursor-pointer"
               >
                 <option value="ALL">
                   {caps.esGlobal ? 'Todo el grupo' : 'Todas mis unidades'}
@@ -784,7 +784,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
               onChange={(e) => {
                 void handleCambiarCiclo(Number(e.target.value));
               }}
-              className={`hidden md:block min-h-[42px] px-2.5 sm:px-3 py-2 rounded-xl text-xs sm:text-sm font-bold shrink-0 cursor-pointer border transition-colors ${
+              className={`hidden md:block min-h-[42px] px-2.5 sm:px-3 py-2 rounded-xl text-xs sm:text-sm font-bold shrink-0 w-[132px] @6xl/topbar:w-auto cursor-pointer border transition-colors ${
                 esHistorico
                   ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/50'
                   : 's-input'
@@ -812,27 +812,29 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
               type="button"
               onClick={() => setCmdkOpen(true)}
               aria-label="Buscador rápido"
-              className="md:hidden s-btn-sec min-w-[42px] min-h-[42px] p-2 rounded-xl flex items-center justify-center cursor-pointer"
+              className="@3xl/topbar:hidden s-btn-sec min-w-[42px] min-h-[42px] p-2 rounded-xl flex items-center justify-center cursor-pointer"
             >
               <Search className="w-4 h-4" />
             </button>
 
-            <div className="hidden sm:block">
-              <BotonInstalarPwa variante="navbar" />
+            <div className="hidden @xl/topbar:block">
+              <BotonInstalarPwa variante="navbar" claseEtiqueta="hidden @7xl/topbar:inline" />
             </div>
 
             <CampanaAvisos />
 
-            <ThemeToggle variant="dropdown" />
+            <ThemeToggle variant="dropdown" labelClassName="hidden @7xl/topbar:inline" />
 
             {caps.canUseQrScanner && !esHistorico && (
               <button
                 type="button"
                 onClick={handleOpenQr}
-                className="hidden md:inline-flex s-btn-brand px-4 min-h-[42px] rounded-xl text-sm items-center gap-2 cursor-pointer"
+                title="Escáner QR"
+                aria-label="Escáner QR"
+                className="hidden md:inline-flex s-btn-brand min-w-[42px] px-2.5 @4xl/topbar:px-4 min-h-[42px] rounded-xl text-sm items-center justify-center gap-2 cursor-pointer"
               >
                 <QrCode className="w-[18px] h-[18px] shrink-0" />
-                <span>Escáner QR</span>
+                <span className="hidden @4xl/topbar:inline">Escáner QR</span>
               </button>
             )}
           </div>
