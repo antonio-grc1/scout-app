@@ -31,11 +31,14 @@ import {
   filtrarClaves,
   sanitizarJsonPlano,
 } from '../common/utils/plantillas.util.js';
+import { StorageService } from '../common/storage/storage.service.js';
 import { MailerService } from '../mailer/mailer.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { TesoreriaService } from '../tesoreria/tesoreria.service.js';
 import {
   CAMPOS_EDITABLES_PROPIOS,
+  LIMITE_FOTO_PERFIL_BYTES,
+  type SubirFotoPerfilDto,
   type ActualizarMiPerfilDto,
   type CrearAsignacionDto,
   type CrearMiembroDto,
@@ -122,6 +125,7 @@ export const MIEMBRO_SELECT = {
   requiereCambioClave: true,
   activo: true,
   saldoAFavor: true,
+  fotoArchivoId: true,
   createdAt: true,
   updatedAt: true,
   cargos: {
@@ -226,6 +230,7 @@ export class MiembrosService {
     private readonly prisma: PrismaService,
     @Optional() private readonly tesoreria?: TesoreriaService,
     @Optional() private readonly mailer?: MailerService,
+    @Optional() private readonly storage?: StorageService,
   ) {}
 
   // ---------------- Padrón ----------------
@@ -1288,6 +1293,7 @@ export class MiembrosService {
           activo: true,
           saldoAFavor: true,
           grupoFamiliarId: true,
+          fotoArchivoId: true,
           asignaciones: {
             where: { activo: true },
             include: { rol: { include: { permisos: { include: { permiso: true } } } } },
@@ -1389,6 +1395,10 @@ export class MiembrosService {
       });
 
       await tx.usuario.delete({ where: { id } });
+      // La foto no tiene sentido sin el miembro: se borra junto con él.
+      if (objetivo.fotoArchivoId && tx.archivoAdjunto?.deleteMany) {
+        await tx.archivoAdjunto.deleteMany({ where: { id: objetivo.fotoArchivoId } });
+      }
 
       if (objetivo.grupoFamiliarId) {
         const grupoIdAnterior = objetivo.grupoFamiliarId;
@@ -1714,6 +1724,106 @@ export class MiembrosService {
 
     await this.prisma.notaMiembro.delete({ where: { id: notaId } });
     return { id: notaId, usuarioId: id, eliminada: true };
+  }
+
+  // ---------------- Foto de perfil ----------------
+  /**
+   * Quién puede cambiar la foto: el propio miembro (autogestión) o quien tenga `padron.editar`
+   * sobre él. Un actor sin alcance global no toca la foto de un usuario con alcance global.
+   */
+  private async verificarObjetivoParaFoto(actor: AuthUser, alcance: AlcanceAcceso, id: number): Promise<void> {
+    const objetivo = await this.prisma.usuario.findFirst({
+      where: { AND: [{ id }, filtroUsuariosPorAlcance(alcance)] },
+      select: {
+        id: true,
+        asignaciones: {
+          where: { activo: true },
+          select: { rol: { select: { alcancePorDefecto: true } } },
+        },
+      },
+    });
+    if (!objetivo) throw new NotFoundException('Miembro no encontrado en su alcance');
+
+    const esPropio = id === actor.sub;
+    const objetivoTieneGlobal = objetivo.asignaciones.some((a) => alcanceEfectivo(a) === AlcanceRol.GLOBAL);
+    if (!esPropio && alcance.tipo !== 'GLOBAL' && objetivoTieneGlobal) {
+      throw new ForbiddenException('No puede cambiar la foto de un usuario con alcance global');
+    }
+  }
+
+  private storageRequerido(): StorageService {
+    if (!this.storage) throw new BadRequestException('El almacenamiento de archivos no está disponible');
+    return this.storage;
+  }
+
+  /** Guarda la foto nueva y borra la anterior. Devuelve el id del archivo, que sirve como versión de la URL. */
+  async subirFoto(actor: AuthUser, alcance: AlcanceAcceso, id: number, dto: SubirFotoPerfilDto) {
+    await this.verificarObjetivoParaFoto(actor, alcance, id);
+    const storage = this.storageRequerido();
+
+    const extension = dto.mimeType === 'image/png' ? 'png' : dto.mimeType === 'image/webp' ? 'webp' : 'jpg';
+    const archivo = await storage.guardarBase64({
+      nombreOriginal: `foto-miembro-${id}.${extension}`,
+      mimeType: dto.mimeType,
+      contenidoBase64: dto.contenidoBase64,
+      subidoPorId: actor.sub,
+      mimesPermitidos: ['image/jpeg', 'image/png', 'image/webp'],
+      maxBytesImagen: LIMITE_FOTO_PERFIL_BYTES,
+    });
+
+    const reemplazar = async (tx: Prisma.TransactionClient) => {
+      if ('$queryRaw' in tx && typeof tx.$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM usuarios WHERE id = ${id} FOR UPDATE`;
+      }
+      const actual = await tx.usuario.findUnique({ where: { id }, select: { fotoArchivoId: true } });
+      if (!actual) throw new NotFoundException('Miembro no encontrado');
+      await tx.usuario.update({ where: { id }, data: { fotoArchivoId: archivo.id } });
+      if (actual.fotoArchivoId) {
+        await tx.archivoAdjunto.deleteMany({ where: { id: actual.fotoArchivoId } });
+      }
+    };
+
+    try {
+      await (this.prisma.$transaction
+        ? this.prisma.$transaction((tx) => reemplazar(tx))
+        : reemplazar(this.prisma as unknown as Prisma.TransactionClient));
+    } catch (e) {
+      await storage.eliminar(archivo.id);
+      throw e;
+    }
+
+    return { id, fotoArchivoId: archivo.id, tamanoBytes: archivo.tamanoBytes };
+  }
+
+  async eliminarFoto(actor: AuthUser, alcance: AlcanceAcceso, id: number) {
+    await this.verificarObjetivoParaFoto(actor, alcance, id);
+
+    const quitar = async (tx: Prisma.TransactionClient) => {
+      if ('$queryRaw' in tx && typeof tx.$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM usuarios WHERE id = ${id} FOR UPDATE`;
+      }
+      const actual = await tx.usuario.findUnique({ where: { id }, select: { fotoArchivoId: true } });
+      if (!actual) throw new NotFoundException('Miembro no encontrado');
+      if (!actual.fotoArchivoId) return;
+      await tx.usuario.update({ where: { id }, data: { fotoArchivoId: null } });
+      await tx.archivoAdjunto.deleteMany({ where: { id: actual.fotoArchivoId } });
+    };
+
+    await (this.prisma.$transaction
+      ? this.prisma.$transaction((tx) => quitar(tx))
+      : quitar(this.prisma as unknown as Prisma.TransactionClient));
+
+    return { id, fotoArchivoId: null };
+  }
+
+  /** Bytes de la foto, solo si el miembro está dentro del alcance de quien la pide. */
+  async obtenerFoto(alcance: AlcanceAcceso, id: number) {
+    const miembro = await this.prisma.usuario.findFirst({
+      where: { AND: [{ id }, filtroUsuariosPorAlcance(alcance)] },
+      select: { fotoArchivoId: true },
+    });
+    if (!miembro?.fotoArchivoId) throw new NotFoundException('El miembro no tiene foto');
+    return this.storageRequerido().obtener(miembro.fotoArchivoId);
   }
 
   // ---------------- Helpers ----------------

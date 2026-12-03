@@ -1099,6 +1099,25 @@ describe('MiembrosService - Eliminación definitiva de miembros dados de baja', 
     expect(errorConForzar.getResponse()?.puedeForzarFichas).toBeUndefined();
     expect(prisma.usuario.delete).not.toHaveBeenCalled();
   });
+  it('al eliminar definitivamente también borra su foto de perfil', async () => {
+    const prisma = crearPrismaMock({
+      archivoAdjunto: { deleteMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    });
+    prisma.usuario.findUnique.mockResolvedValueOnce({
+      id: 50,
+      nombre: 'Con',
+      apellido: 'Foto',
+      activo: false,
+      saldoAFavor: 0,
+      grupoFamiliarId: null,
+      fotoArchivoId: 33,
+    });
+    const service = new MiembrosService(prisma);
+
+    await service.eliminarDefinitivo(actorGlobal, { tipo: 'GLOBAL' }, 50);
+    expect(prisma.usuario.delete).toHaveBeenCalledWith({ where: { id: 50 } });
+    expect(prisma.archivoAdjunto.deleteMany).toHaveBeenCalledWith({ where: { id: 33 } });
+  });
 });
 
 describe('MiembrosService - Reglas de Educadores en Asignaciones', () => {
