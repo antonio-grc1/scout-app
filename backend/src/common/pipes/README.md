@@ -15,4 +15,4 @@ Provides a generic NestJS `PipeTransform` (`ZodValidationPipe`) that validates a
 - None
 
 ## Verification
-- Run: `npm test`
+- Run: `npm run typecheck && npm test`

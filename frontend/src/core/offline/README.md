@@ -1,0 +1,42 @@
+# Offline Camp Synchronization (`frontend/src/core/offline`)
+
+## Overview
+
+Provides offline-first camp synchronization and local legajo draft persistence (`campamentoSync.ts`), enabling bulk pre-caching of members, legajo deliveries, templates, units, branches, and transfer candidates into `localStorage` and IndexedDB, as well as queueing and synchronizing local legajo drafts when connectivity returns.
+
+## Interface
+
+- `[campamentoSync.ts:CampamentoSyncResumen]` — Exported interface `{ sincronizadoEn: number; totalMiembros: number; totalEntregas: number; totalPlantillas: number }`.
+- `[campamentoSync.ts:SincronizarCampamentoOpciones]` — Exported interface `{ usuarioId?: number | null; onProgreso?: (mensaje: string, porcentaje: number) => void }`.
+- `[campamentoSync.ts:BorradorLegajoLocal]` — Exported interface `{ clave: string; ownerUserId: number; usuarioId: number; plantillaId: number; cicloAnio: number; respuestas: Record<string, unknown>; actualizadoEn: number; estadoSync: 'PENDIENTE_SINCRONIZAR' }`.
+- `[campamentoSync.ts:venceSyncCampamento]` — `(resumen: { sincronizadoEn: number }) => number` returning `resumen.sincronizadoEn + DURACION_SIN_CONEXION_MS`.
+- `[campamentoSync.ts:generarClaveBorradorLegajo]` — `(params: { ownerUserId?: number | null; usuarioId: number; plantillaId: number; cicloAnio: number }) => string` returning `${owner}:${usuarioId}:${plantillaId}:${cicloAnio}`.
+- `[campamentoSync.ts:guardarBorradorLegajoLocal]` — Async function persisting a `BorradorLegajoLocal` in memory (`borradoresMemoria`) and IndexedDB (`scout_campamento_db` / `legajo_borradores`).
+- `[campamentoSync.ts:obtenerBorradorLegajoLocal]` — Async function retrieving a local draft by composite key from memory or IndexedDB.
+- `[campamentoSync.ts:listarBorradoresLegajoLocales]` — `(ownerUserId?: number | null) => Promise<BorradorLegajoLocal[]>` merging IndexedDB and memory drafts, filtered by `ownerUserId` (unless resolved owner is `0`) and sorted by `actualizadoEn` descending.
+- `[campamentoSync.ts:eliminarBorradorLegajoLocal]` — Async function deleting a draft from memory and IndexedDB.
+- `[campamentoSync.ts:limpiarBorradoresLegajoLocales]` — Async function clearing all in-memory and IndexedDB legajo drafts.
+- `[campamentoSync.ts:sincronizarBorradoresLegajoLocales]` — `(ownerUserId?: number | null) => Promise<{ sincronizados: number; fallidos: number }>` posting pending local drafts to `/legajos/entregas` and deleting each successfully synced draft.
+- `[campamentoSync.ts:obtenerClaveSyncCampamento]` — `(usuarioId?: number | null) => string` returning `${PREFIJO_SYNC_CAMPAMENTO}${idResuelto}` (`scout_campamento_sync_...`).
+- `[campamentoSync.ts:obtenerUltimoSyncCampamento]` — `(usuarioId?: number | null) => CampamentoSyncResumen | null` reading sync metadata from `localStorage`.
+- `[campamentoSync.ts:limpiarSyncCampamento]` — `(usuarioId?: number | null) => void` removing one or all `scout_campamento_sync_` entries from `localStorage`.
+- `[campamentoSync.ts:purgarCampamentoOffline]` — `() => Promise<void>` clearing both sync metadata and local legajo drafts.
+- `[campamentoSync.ts:sincronizarParaCampamento]` — `(opciones?: SincronizarCampamentoOpciones) => Promise<CampamentoSyncResumen>` fetching paginated `/miembros`, `/legajos/entregas`, `/legajos/plantillas`, `/organizacion/unidades`, `/organizacion/ramas`, and `/pases/candidatos` and storing them in offline cache with `DURACION_SIN_CONEXION_MS`.
+
+## Invariants
+
+- `[campamentoSync.ts:sincronizarBorradoresLegajoLocales]` — Throws an `Error` if `navigator.onLine === false`; posts drafts with `finalizarParaFirma: false` and `actualizarDatosFijos: true`, removing a draft only if the `POST /legajos/entregas` call succeeds.
+- `[campamentoSync.ts:sincronizarParaCampamento]` — Throws an `Error` if `navigator.onLine === false`.
+- `[campamentoSync.ts:resolverOwnerUserId]` — Non-positive or non-finite owner IDs normalize to `0`.
+- `[campamentoSync.ts:useAuthStore.subscribe]` — Purges all camp offline sync metadata and drafts (`purgarCampamentoOffline()`) whenever the authenticated user logs out (`!state.autenticado`) or switches to a different user ID.
+
+## Side Effects
+
+- `[campamentoSync.ts:abrirCampamentoIDB]` — Opens IndexedDB database `scout_campamento_db` (v1) and creates object store `legajo_borradores` (`keyPath: 'clave'`); read/write helpers mutate IndexedDB and module-level `borradoresMemoria`.
+- `[campamentoSync.ts:sincronizarBorradoresLegajoLocales]` — Performs `POST /legajos/entregas` requests via `api.post`.
+- `[campamentoSync.ts:sincronizarParaCampamento]` — Performs `GET` requests via `api.get` (`/miembros`, `/legajos/entregas`, `/legajos/plantillas`, `/organizacion/unidades`, `/organizacion/ramas`, `/pases/candidatos`), writes API cache via `guardarEnCache`, and stores `CampamentoSyncResumen` in `localStorage`.
+- `[campamentoSync.ts:useAuthStore.subscribe]` — Registers a module-level Zustand listener on `useAuthStore` at import time.
+
+## Verification
+
+- Run: `npm run build && npm run lint && npm test`

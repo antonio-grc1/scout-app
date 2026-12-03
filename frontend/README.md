@@ -1,19 +1,24 @@
-# React + TypeScript + Vite
+# Frontend — Sistema de Gestión Scout (Grupo Scout Juan XXIII)
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+## System Overview
+Aplicación web SPA y Progressive Web App (PWA) desarrollada con **React 19**, **TypeScript**, **Vite 8**, **Tailwind CSS v4**, **TanStack React Query** y **Zustand**. Incluye soporte offline con IndexedDB y Cache API (Modo Campamento), lectura/estampado de PDFs AcroForm en cliente (`pdf-lib` + `pdfjs-dist`), escáner QR universal, notificaciones Web Push y configuración de lint con `oxlint`.
 
-Currently, two official plugins are available:
+## Requisitos previos y desarrollo local
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+```bash
+cd frontend
+npm install
+cp .env.example .env
+npm run dev
+```
 
-## React Compiler
+## Subdirectories & System Boundaries
+- **scripts**: [./scripts/README.md](./scripts/README.md) — Script Node.js `generar-acroform-legajos-2026.mjs` para generar los moldes PDF AcroForm oficiales en `public/pdf-templates/`.
+- **src**: [./src/README.md](./src/README.md) — Código fuente de la aplicación React (router, capacidades RBAC, páginas, componentes, servicios, stores y modo offline).
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Configuración de Oxlint
 
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
+El proyecto utiliza `oxlint` (ver `.oxlintrc.json`) con reglas de React, TypeScript y Oxc:
 
 ```json
 {
@@ -29,4 +34,13 @@ If you are developing a production application, we recommend enabling type-aware
 }
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+## Global Invariants
+- `[package.json:scripts.build]`: La compilación de producción ejecuta `tsc -b && vite build`, garantizando tipado estricto antes de empaquetar los assets y el Service Worker PWA.
+- `[src/core/capabilities.ts]` & `[src/api/client.ts]`: La sesión utiliza cookies HttpOnly (`withCredentials: true`) y deriva capacidades en UI exclusivamente desde permisos y alcances entregados por el backend.
+
+## Global Side Effects
+- Emite artefactos estáticos y Service Worker PWA en `dist/` mediante `vite build` y `vite-plugin-pwa`.
+- Lee y escribe en IndexedDB, Cache API y `localStorage` del navegador para caché offline y preferencias de UI.
+
+## System Verification
+- Run: `npm run build && npm run lint && npm test`

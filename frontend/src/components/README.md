@@ -1,54 +1,70 @@
 # Components (`components`)
 
 ## Overview
-Provides the unified navigation shell (`layout/`), universal QR scanner (`qr/`), design-system primitives (`ui/`), member dossier tabs (`detalle-miembro/`), and reusable feature modals and management panels for members, dynamic medical/authorization forms (`legajos`), branch progression (`pases`), treasury accounts/ledgers, fee plans, fundraising events, PDF viewing, offline status, PWA installation, and theme customization.
+Provides the unified navigation shell (`layout/`), push notification prompts (`avisos/`), universal QR scanner (`qr/`), design-system primitives (`ui/`), member dossier tabs (`detalle-miembro/`), personal progression views (`progresion/`), transfer proof workflows (`tesoreria/`), and reusable feature modals and management panels for members, dynamic medical/authorization forms (`legajos`), branch progression (`pases`), attendance, audit history, treasury accounts/ledgers, fee plans, fundraising events, SMTP/reminder settings, PDF viewing, offline status, PWA installation, and theme customization.
 
 ## Interface
-- [Layout (`./layout/`)](./layout/AppShell.tsx) — `AppShell` (desktop sidebar + topbar with Active Unit selector and `Ctrl+K`, mobile bottom bar + FAB + "Más" drawer) and `CommandPaletteModal`.
-- [QR Scanner (`./qr/`)](./qr/QrScannerUniversalModal.tsx) — `QrScannerUniversalModal` unifying legajo hash verification and event ticket QR scanning with continuous door mode and inline pending-payment collection.
-- [Detalle de Miembro](./detalle-miembro/README.md) — Modular tabs and assignment timeline for `ExpedienteMiembro` (`PestanaCuotasTesoreria`, `PestanaDatosMiembro`, `PestanaLegajosFichas`, `PestanaPaseRol`, `PestanaSeguridad`, `TrayectoriaMiembro`).
-- [UI Primitives](./ui/README.md) — Reusable design-system primitives (`Button`, `BrandLogo`, `Badge`, `Input`, `Select`, `Textarea`, `BotonExportar`, `Drawer`, `ConfirmImpactDialog`, `KpiCard`, `SegmentedTabs`, `ToastGlobal`).
+- [Avisos](./avisos/README.md) — `PRIORIDAD_AVISO_CONFIG`, `DESTINATARIO_AVISO_LABELS`, `BannerActivarPush`, and `InvitacionAlertasPush` for push notification opt-in/out.
+- [Detalle de Miembro](./detalle-miembro/README.md) — Modular tabs, shared family/notes blocks (`BloqueGrupoFamiliar`, `BloqueNotasMiembro`), and `TrayectoriaMiembro` timeline for `Expediente`.
+- [Layout](./layout/README.md) — `AppShell`, `InsideAppShellContext`, `useInsideAppShell`, `AppShellBreadcrumb`, and `CommandPaletteModal` (`Ctrl/Cmd + K`).
+- [Progresión](./progresion/README.md) — `VistaProgresionMiembro`, `VistaCartasExploracion`, `VistaProgresionRover`, `VistaExperienciasRama`, `VistaInsigniasMiembro`, `CartaExploracionModal`, `PanelCatalogoProgresion`, and `IconosCartasScout` SVG primitives.
+- [QR Scanner](./qr/README.md) — `QrScannerUniversalModal` unifying legajo hash verification and event ticket QR scanning with continuous door mode and inline pending-payment collection.
+- [Tesorería](./tesoreria/README.md) — `ModalInformarTransferencia` and `PanelComprobantesTesoreria` for family transfer proof submission and treasury reconciliation.
+- [UI Primitives](./ui/README.md) — Reusable design-system primitives (`Badge`, `BotonExportar`, `BotonVerContrasena`, `BrandLogo`, `Button`, `ConfirmImpactDialog`, `Drawer`, `EmptyState`, `Input`, `Select`, `Textarea`, `KpiCard`, `SegmentedTabs`, `Skeleton`, `SkeletonPagina`, `SkeletonExpediente`, `ToastGlobal`).
 - `[BannerOffline.tsx:BannerOffline]` — Sticky online/reconnected or offline/cached status banner using `useOfflineStore`.
-- `[BotonInstalarPwa.tsx:BotonInstalarPwa]` — PWA installation trigger and fallback guide modal via portal.
-- `[BotonLlamarMiembro.tsx:BotonLlamarMiembro]` — Call button and emergency/family phone sheet.
-- `[DynamicFormRenderer.tsx:DynamicFormRenderer]` — Multi-step dynamic form renderer with conditional fields, draft saving, PDF preview hook, and validation on finalization.
-- `[MiembroCard.tsx:MiembroCard]` — Touch-friendly member summary card with emergency call trigger and 1-tap physical validation.
-- `[ModalAltaMiembro.tsx:ModalAltaMiembro]` — New member creation form/sheet with sibling family lookup.
-- `[ModalCargarPedidoEvento.tsx:ModalCargarPedidoEvento]` — Event order creation/edition modal preserving `'PENDIENTE'` payment state when editing.
-- `[ModalCobrarDeuda.tsx:ModalCobrarDeuda]` — Partial/full debt collection form/drawer applying `Saldo a Favor` and surplus credit.
-- `[ModalCobroCampamento.tsx:ModalCobroCampamento]` — Camp and special charge concept creator/editor.
-- `[ModalConfirmacion.tsx:ModalConfirmacion]` — Confirmation and alert modal.
-- `[ModalCrearCuentaFinanciera.tsx:ModalCrearCuentaFinanciera]` — Financial account CRUD modal.
-- `[ModalCrearEventoEconomico.tsx:ModalCrearEventoEconomico]` — Economic event & item catalog CRUD modal.
-- `[ModalCrearRubro.tsx:ModalCrearRubro]` — Accounting category (`rubro`) CRUD modal.
-- `[ModalEditarFamilia.tsx:ModalEditarFamilia]` — Family group name and sibling discount editor.
+- `[BotonesEnvioRecibo.tsx:BotonesEnvioRecibo]` — WhatsApp (with multi-phone menu) and email PDF receipt delivery buttons for a given `pagoId`.
+- `[BotonInstalarPwa.tsx:BotonInstalarPwa]` — PWA installation trigger (`navbar` | `card`) and iOS/Android fallback guide modal via portal.
+- `[BotonLlamarMiembro.tsx:BotonLlamarMiembro]` — Call button and emergency/family phone sheet via portal.
+- `[CampanaAvisos.tsx:CampanaAvisos]` — Navbar notification bell with unread badge and slide-over `Drawer` inbox embedding `BannerActivarPush`.
+- `[DialogoDescartarCambios.tsx:DialogoDescartarCambios]` — Global `ConfirmImpactDialog` host connected to `useCambiosSinGuardarStore` for unsaved-changes navigation guards.
+- `[DynamicFormRenderer.tsx:DynamicFormRenderer]` — Multi-step dynamic form renderer (`CampoSchema`, `EsquemaCampos`, `MembreteDocumento`, `SeccionSchema`) with conditional fields, family sync, draft saving, PDF preview hook, and validation on finalization.
+- `[ErrorBoundary.tsx:ErrorBoundary]` — React class error boundary reporting errors via `reportarError` with retry/reload fallback UI.
+- `[MiembroCard.tsx:MiembroCard]` — Touch-friendly member summary card (`MiembroCardProps`) with branch badge, debt indicator, emergency call trigger, and 1-tap physical validation.
+- `[ModalAltaMiembro.tsx:ModalAltaMiembro]` — New member creation form/sheet with sibling family lookup and temporary password delivery.
+- `[ModalCargarPedidoEvento.tsx:ModalCargarPedidoEvento]` — Event order creation/edition modal (`PedidoAEditar`, `ModalCargarPedidoEventoProps`) preserving `'PENDIENTE'` payment state when editing and locking items if vouchers were redeemed.
+- `[ModalCobrarDeuda.tsx:ModalCobrarDeuda]` — Partial/full debt collection form/drawer applying `Saldo a Favor`, surplus credit, and idempotency key (`claveIdempotenciaRef`).
+- `[ModalCobroCampamento.tsx:ModalCobroCampamento]` — Camp and special charge concept creator/editor with `SelectorDestinatarios` and sibling discount options.
+- `[ModalConfirmacion.tsx:ModalConfirmacion]` — Confirmation and alert modal (`ModalConfirmacionProps`).
+- `[ModalCrearCuentaFinanciera.tsx:ModalCrearCuentaFinanciera]` — Financial account (`CuentaFinancieraItem`, `ModalCrearCuentaFinancieraProps`) CRUD modal.
+- `[ModalCrearEventoEconomico.tsx:ModalCrearEventoEconomico]` — Economic event & item catalog (`EventoAEditar`, `ModalCrearEventoEconomicoProps`) CRUD modal.
+- `[ModalCrearRubro.tsx:ModalCrearRubro]` — Accounting category (`RubroAEditarItem`, `ModalCrearRubroProps`) CRUD modal.
+- `[ModalEditarFamilia.tsx:ModalEditarFamilia]` — Family group name, member unlinking, dissolution, and sibling discount editor.
 - `[ModalGenerarDeudaManual.tsx:ModalGenerarDeudaManual]` — Individual manual charge generator.
-- `[ModalGestionRubros.tsx:ModalGestionRubros]` — Accounting categories drawer/modal.
-- `[ModalHistorialSeccion.tsx:ModalHistorialSeccion]` — Historical unit assignments drawer/modal.
-- `[ModalImportarMiembros.tsx:ModalImportarMiembros]` — 3-step Excel/CSV member importer.
-- `[ModalPlanCuotaMensual.tsx:ModalPlanCuotaMensual]` — Monthly fee plan configurator.
-- `[ModalRegistrarGasto.tsx:ModalRegistrarGasto]` — Treasury expense (`egreso`) creator/editor.
-- `[ModalRegistrarIngreso.tsx:ModalRegistrarIngreso]` — Treasury income (`ingreso`) creator/editor.
-- `[ModalTicketQR.tsx:ModalTicketQR]` — QR voucher viewer, PNG generator, clipboard copy, and fullscreen display.
-- `[ModalTraspasoCuentas.tsx:ModalTraspasoCuentas]` — Account-to-account transfer modal.
+- `[ModalGestionRubros.tsx:ModalGestionRubros]` — Accounting categories (`RubroContableCompleto`, `ModalGestionRubrosProps`) management modal.
+- `[ModalHistorialSeccion.tsx:ModalHistorialSeccion]` — Historical unit assignments modal (`ModalHistorialSeccionProps`).
+- `[ModalImportarMiembros.tsx:ModalImportarMiembros]` — Excel/CSV member importer (`FilaImportada`, `ModalImportarMiembrosProps`, `construirPayloadActualizacionMiembro`).
+- `[ModalPlanCuotaMensual.tsx:ModalPlanCuotaMensual]` — Monthly fee plan configurator (`PlanCuotaMensualData`).
+- `[ModalRegistrarGasto.tsx:ModalRegistrarGasto]` — Treasury expense (`GastoAEditarItem`, `ModalRegistrarGastoProps`, `RubroItem`, `CuentaItem`) creator/editor.
+- `[ModalRegistrarIngreso.tsx:ModalRegistrarIngreso]` — Treasury income (`IngresoAEditarItem`, `ModalRegistrarIngresoProps`, `RubroItem`, `CuentaItem`) creator/editor.
+- `[ModalTicketQR.tsx:ModalTicketQR]` — QR voucher viewer (`TicketData`, `ModalTicketQRProps`), PNG generator, clipboard copy, and fullscreen display.
+- `[ModalTraspasoCuentas.tsx:ModalTraspasoCuentas]` — Account-to-account transfer modal (`CuentaFinancieraItem`, `ModalTraspasoCuentasProps`).
 - `[ModalVincularHermano.tsx:ModalVincularHermano]` — Sibling family linking modal.
 - `[PanelAdminRamas.tsx:PanelAdminRamas]` — Pedagogical branches (`ramas`) and units (`unidades`) manager.
-- `[PanelCuadroResultados.tsx:PanelCuadroResultados]` — Annual/monthly income statement (`Cuadro de Resultados`) with print and Excel/CSV export.
-- `[PanelGastosTesoreria.tsx:PanelGastosTesoreria]` — Expenses ledger with filter, void, and restore.
-- `[PanelGestorRoles.tsx:PanelGestorRoles]` — RBAC roles and permissions editor grouped by domain with anti-lockout guards.
-- `[PanelPasesPorCamada.tsx:PanelPasesPorCamada]` — Cohort-based branch progression (`30/06` cutoff) with per-candidate destination override and batch execution.
-- `[PanelTesoreriaCajaBanco.tsx:PanelTesoreriaCajaBanco]` — Multi-account treasury ledger (`Libro Diario`), transfers, and Excel/CSV exports.
-- `[PdfViewerModal.tsx:PdfViewerModal]` — PDF document canvas viewer (`pdfjs-dist`) with zoom and download controls.
-- `[SelectorDestinatarios.tsx:SelectorDestinatarios]` — Target group and individual exclusion selector for fee plans and concepts.
-- `[ThemeCustomizerModal.tsx:ThemeCustomizerModal]` — Preset selector (`Claro`, `Oscuro`, `Alto Contraste AAA`, `Sistema`) and font scaling (`100%`, `110%`, `125%`).
+- `[PanelConfiguracionCorreo.tsx:PanelConfiguracionCorreo]` — Institutional SMTP/email configuration and test-send panel (`PanelConfiguracionCorreoProps`).
+- `[PanelCuadroResultados.tsx:PanelCuadroResultados]` — Annual/monthly income statement (`Cuadro de Resultados`, `PanelCuadroResultadosProps`) with print and Excel/CSV export.
+- `[PanelGastosTesoreria.tsx:PanelGastosTesoreria]` — Expenses ledger (`GastoItem`, `PanelGastosTesoreriaProps`) with filter, void, and restore.
+- `[PanelGestorRoles.tsx:PanelGestorRoles]` — RBAC roles and permissions editor (`PANELES_SISTEMA`) grouped by domain with anti-lockout guards.
+- `[PanelHistorialCambios.tsx:PanelHistorialCambios]` — Read-only audit log viewer (`GET /auditoria`) with entity/date filters and diff details.
+- `[PanelPasesPorCamada.tsx:PanelPasesPorCamada]` — Cohort-based branch progression with per-candidate destination override and batch execution.
+- `[PanelRecordatorios.tsx:PanelRecordatorios]` — Automated fee/legajo reminder scheduler configuration and manual trigger panel (`GET/PUT /configuracion/recordatorios`).
+- `[PanelSolicitudesPase.tsx:PanelSolicitudesPase]` — Pending inter-section branch transfer requests panel with approve/reject/cancel actions.
+- `[PanelTesoreriaCajaBanco.tsx:PanelTesoreriaCajaBanco]` — Multi-account treasury ledger (`MovimientoFinancieroItem`, `LibroDiarioRespuesta`, `PanelTesoreriaCajaBancoProps`, `debeMostrarErrorOfflineLibro`), transfers, and Excel/CSV exports.
+- `[PdfViewerModal.tsx:PdfViewerModal]` — PDF document canvas viewer (`pdfjs-dist`, `calcularAnchoPaginaPdf`) with lazy `IntersectionObserver` page rendering, zoom, and download controls.
+- `[PestanaMiAsistencia.tsx:PestanaMiAsistencia]` — Annual cycle attendance summary and meeting log (`PestanaMiAsistenciaProps`).
+- `[SelectorDestinatarios.tsx:SelectorDestinatarios]` — Target group and individual exclusion selector (`SelectorDestinatariosProps`) for fee plans and concepts.
+- `[ThemeCustomizerModal.tsx:ThemeCustomizerModal]` — Theme mode selector (`light`, `dark`, `system`) and font scaling (`100%`, `110%`, `125%`) (`ThemeCustomizerModalProps`).
 - `[ThemeToggle.tsx:ThemeToggle]` — Theme mode switcher (`icon` | `dropdown` | `segmented`).
 - `[VisorFichaMiembro.tsx:VisorFichaMiembro]` — Read-only medical, family, and authorization summary viewer.
 
 ## Invariants
-- `[ThemeCustomizerModal.tsx:ThemeCustomizerModal]` — Exposes strictly the 3 audited WCAG presets (`Claro`, `Oscuro`, `Alto Contraste AAA`) and typography scaling without arbitrary hex color pickers or button glow styles.
-- `[QrScannerUniversalModal.tsx]` — Auto-routes between legajo hashes and event ticket tokens, enforcing `scanInProgressRef` camera lock and inline pending-payment collection without nested modals.
-- `[PanelGestorRoles.tsx:solicitarEliminarRol]` — Blocks deleting the last global admin role or any role with active assignments.
-- `[PanelCuadroResultados.tsx]` / `[PanelTesoreriaCajaBanco.tsx]` — Sanitize spreadsheet cells against formula injection via `exportadorPlanillas.ts`.
+- `[ThemeCustomizerModal.tsx:ThemeCustomizerModal]` — Exposes strictly the audited theme modes (`light`, `dark`, `system`) and typography scaling (`100%`, `110%`, `125%`) without arbitrary hex color pickers or button glow styles.
+- `[qr/QrScannerUniversalModal.tsx:procesarCodigo]` — Auto-routes between legajo hashes and event ticket tokens, while `[qr/QrScannerUniversalModal.tsx:scanInProgressRef]` enforces the camera scan lock and `[qr/QrScannerUniversalModal.tsx:subVistaCobro]` provides inline pending-payment collection without nested modals.
+- `[PanelGestorRoles.tsx:solicitarEliminarRol]` — Blocks deleting system roles (`r.esSistema`), the last active global admin role for `roles.editar` or `organizacion.editar`, and roles with active assignments (`Number(r.asignacionesActivas || 0) > 0`, showing an informational modal), prompting confirmation before deleting/archiving roles with `asignacionesActivas === 0`.
+- `[PanelCuadroResultados.tsx:handleExportarExcel]` / `[PanelTesoreriaCajaBanco.tsx:prepararColumnasLibroDiario]` — Delegate Excel/CSV exports through `exportadorPlanillas.ts` (`exportarAExcel`, `exportarACSV`).
+- `[PanelConfiguracionCorreo.tsx:errorCarga]` — Hides the SMTP configuration form if loading fails so saving an empty form cannot overwrite existing credentials.
+
+## Side Effects
+- Direct modal and panel components execute REST calls via `api` (`../api/client`), manage React Query caches, register backdrop/Escape/`popstate`/focus-trap/scroll-lock behavior via `useModalOverlay` (with `createPortal(..., document.body)` in `BotonInstalarPwa.tsx`, `BotonLlamarMiembro.tsx`, `PanelGestorRoles.tsx`, and `Drawer`), trigger PDF/spreadsheet downloads, and invoke `reportarError` (`ErrorBoundary.tsx`).
 
 ## Verification
 - Run: `npm run build && npm run lint && npm test`

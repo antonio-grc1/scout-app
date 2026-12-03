@@ -1,23 +1,37 @@
 # Mailer (`backend/src/mailer`)
 
 ## Overview
-Provides global outbound SMTP email delivery for user onboarding welcome messages with HTML escaping and non-throwing fallback behavior when SMTP is unconfigured or fails.
+Provides global outbound email delivery (onboarding welcome, payment PDF receipts, temporary passwords, password-recovery links, bulk institutional notices, and SMTP/Brevo test messages) with AES-256-GCM encrypted DB configuration (`ConfiguracionCorreo` `id = 1`), environment fallback, Brevo HTTPS API or `nodemailer` SMTP transport, and administrative configuration endpoints.
 
 ## Interface
-- `[mailer.module.ts:MailerModule]` — `@Global()` `@Module` exporting `MailerService`
-- `[mailer.service.ts:DatosEmailBienvenida]` — Interface with fields `destinatario`, `nombre`, `apellido`, `dni`, `unidadNombre?`, `rolNombre?`
-- `[mailer.service.ts:MailerService.enviarBienvenidaAlta]` — `async (datos: DatosEmailBienvenida): Promise<boolean>`
+- `[mailer.module.ts:MailerModule]` — `@Global()` `@Module` registering `MailerController` and providing/exporting `MailerService`
+- `[mailer.dto.ts:GuardarConfigCorreoSchema]` / `[mailer.dto.ts:GuardarConfigCorreoDto]` — `{ habilitado, host?, port, user?, pass?, from?, appUrl? }`
+- `[mailer.dto.ts:ProbarCorreoSchema]` / `[mailer.dto.ts:ProbarCorreoDto]` — `{ destinatario }`
+- `[mailer.controller.ts:MailerController]` — `@Controller('configuracion/correo')` (`@RequirePermission('organizacion.editar')`, global-only):
+  - `[mailer.controller.ts:MailerController.obtener]` — `GET /configuracion/correo`
+  - `[mailer.controller.ts:MailerController.guardar]` — `PUT /configuracion/correo`
+  - `[mailer.controller.ts:MailerController.probar]` — `POST /configuracion/correo/probar` (`@HttpCode(200)`)
+- `[mailer.service.ts:DatosEmailBienvenida]`, `[mailer.service.ts:DatosEmailNuevaClave]`, `[mailer.service.ts:DatosEmailEnlaceRecuperacion]`, `[mailer.service.ts:DatosEmailRecibo]`, `[mailer.service.ts:DatosEmailAviso]`, `[mailer.service.ts:ConfiguracionCorreoPublica]`
+- `[mailer.service.ts:MailerService.estaDisponibleParaEnvio]` — `() => Promise<boolean>`
+- `[mailer.service.ts:MailerService.obtenerConfiguracionPublica]` — `() => Promise<ConfiguracionCorreoPublica>`
+- `[mailer.service.ts:MailerService.guardarConfiguracion]` — `(dto: GuardarConfigCorreoDto) => Promise<ConfiguracionCorreoPublica>`
+- `[mailer.service.ts:MailerService.enviarCorreoPrueba]` — `(destinatario: string) => Promise<{ ok: true; mensaje: string }>`
+- `[mailer.service.ts:MailerService.enviarBienvenidaAlta]` — `(datos: DatosEmailBienvenida) => Promise<boolean>`
+- `[mailer.service.ts:MailerService.enviarReciboPago]` — `(datos: DatosEmailRecibo) => Promise<boolean>`
+- `[mailer.service.ts:MailerService.enviarNuevaClaveTemporal]` — `(datos: DatosEmailNuevaClave) => Promise<boolean>`
+- `[mailer.service.ts:MailerService.enviarEnlaceRecuperacion]` — `(datos: DatosEmailEnlaceRecuperacion) => Promise<boolean>`
+- `[mailer.service.ts:MailerService.enviarAvisoMasivo]` — `(emails: readonly (string | null | undefined)[], datos: DatosEmailAviso) => Promise<{ enviados: number; fallidos: number; destinatariosUnicos: number }>`
 
 ## Invariants
-- `[mailer.service.ts:escapeHtml]` — Escapes `&`, `<`, `>`, `"`, and `'` characters on `nombre`, `apellido`, `unidadNombre`, `rolNombre`, and `dni` before interpolation into HTML
-- `[mailer.service.ts:MailerService.crearTransporter]` — Requires non-empty trimmed `SMTP_HOST`, `SMTP_USER`, and `SMTP_PASS` environment variables to create a transport; otherwise returns `null` (defaults `SMTP_PORT` to `587` and sets `secure: port === 465`)
-- `[mailer.service.ts:MailerService.enviarBienvenidaAlta]` — Returns `false` immediately if `datos.destinatario?.trim()` is empty, if `transporter` is `null`, or if `sendMail` throws an error; never throws on SMTP failure
+- `[mailer.controller.ts:MailerController.assertAlcanceGlobal]` — Rejects non-`GLOBAL` callers with `ForbiddenException`.
+- `[mailer.service.ts:cifrarSecreto]` & `[mailer.service.ts:descifrarSecretoConMigracion]` — Encrypts/decrypts `passEncrypted` with AES-256-GCM using SHA-256 of `env.ENCRYPTION_KEY ?? env.JWT_SECRET`, transparently decrypting legacy `JWT_SECRET`-encrypted rows and re-encrypting them on read when `ENCRYPTION_KEY` is configured.
+- `[mailer.service.ts:esModoBrevoApi]` — Selects Brevo HTTPS API (`https://api.brevo.com/v3/smtp/email`) when `host === 'api.brevo.com'` or `pass` starts with `'xkeysib-'` (rejecting `'xsmtpsib-'` keys in API mode); otherwise uses a cached `nodemailer` transporter (`secure: port === 465`).
+- `[mailer.service.ts:escapeHtml]` & `[mailer.service.ts:sanitizarAsuntoTextoPlano]` — Escapes HTML entities in interpolated user/domain text and strips CR/LF from email subjects.
+- `[mailer.service.ts:MailerService.enviarCorreoPrueba]` — Throws `BadRequestException` if mail is disabled, credentials are missing, or dispatch fails.
+- `[mailer.service.ts:MailerService.enviarCorreoHtml]` & `[mailer.service.ts:MailerService.enviarAvisoMasivo]` — Never throw on disabled/unconfigured/failed delivery (returning `false` or `{ enviados, fallidos, destinatariosUnicos }` after deduplicating emails and sending in batches of 5).
 
 ## Side Effects
-- `[mailer.service.ts:MailerService.crearTransporter]` — Reads `process.env.SMTP_HOST`, `process.env.SMTP_PORT`, `process.env.SMTP_USER`, `process.env.SMTP_PASS` and initializes a `nodemailer` SMTP transport
-- `[mailer.service.ts:MailerService.enviarBienvenidaAlta]` — Reads `process.env.APP_URL`, `process.env.SMTP_FROM`, `process.env.SMTP_USER`
-- `[mailer.service.ts:MailerService.enviarBienvenidaAlta]` — Sends an outbound HTML welcome email via `nodemailer` `transporter.sendMail` when SMTP is configured
-- `[mailer.service.ts:MailerService.logger]` — Writes info logs (`this.logger.log`) when SMTP is unconfigured or when email succeeds, and warning logs (`this.logger.warn`) when `sendMail` fails
+- `[mailer.service.ts:MailerService]` — Reads/upserts/updates `prisma.configuracionCorreo` (`id = 1`), reads `env` (`SMTP_*`, `APP_URL`, `ENCRYPTION_KEY`, `JWT_SECRET`), caches `nodemailer.Transporter`, sends outbound SMTP mail or HTTPS `fetch` requests to Brevo (`10s` timeout), and writes info/warn logs via `Logger`.
 
 ## Verification
-- Run: `npm test`
+- Run: `npm run typecheck && npm test`

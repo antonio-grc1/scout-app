@@ -1,40 +1,47 @@
 # Utils (`backend/src/common/utils`)
 
 ## Overview
-Pure utility modules providing UTC/Argentina (GMT-3) date and scout cohort (`camada` with June 30 cutoff) calculations, Zod schema validation and sibling-copyable field filtering for form templates (`esquemaCamposJson`), and HMAC-SHA256 signed QR token generation and timing-safe verification.
+Pure utility modules providing Argentina (GMT-3) / UTC calendar date and scout cohort (`camada` with June 30 cutoff) helpers (`fechas.util.ts`), CSPRNG temporary password generation (`password.util.ts`), Zod schema validation, prototype-pollution sanitization, and sibling-copyable field filtering for form templates (`plantillas.util.ts`), and HMAC-SHA256 signed QR token generation and timing-safe verification (`qr-token.util.ts`).
 
 ## Interface
+- `[fechas.util.ts:fechaIsoArgentinaHoy] (ahora?: Date): string`
+- `[fechas.util.ts:validarFechaCalendarioIso] (fechaStr: string): { anio: number; mes: number; dia: number }`
+- `[fechas.util.ts:finDelDiaArgentina] (fechaIso: string): Date`
 - `[fechas.util.ts:hoyUtc] (): Date`
+- `[fechas.util.ts:mesInicioCuotas] (fechaIngreso: Date | null | undefined, cicloAnio: number): number | null`
 - `[fechas.util.ts:calcularEdad] (fechaNacimiento: Date, referencia?: Date): number`
 - `[fechas.util.ts:anioActual] (): number`
 - `[fechas.util.ts:fechaCorteCicloEscolar] (anio?: number): Date`
 - `[fechas.util.ts:calcularAnioCamada] (fechaNacimiento: Date): number`
 - `[fechas.util.ts:parsearFechaOperacion] (fechaStr?: string | null): Date`
-- `[plantillas.util.ts:CampoFormularioSchema]` `z.ZodObject`
-- `[plantillas.util.ts:SeccionFormularioSchema]` `z.ZodObject`
-- `[plantillas.util.ts:EsquemaCamposSchema]` `z.ZodObject`
-- `[plantillas.util.ts:EsquemaCampos]` `type`
+- `[password.util.ts:generarClaveTemporal] (longitud?: number): string`
+- `[plantillas.util.ts:OpcionCampoSchema]` / `[plantillas.util.ts:CampoFormularioSchema]` / `[plantillas.util.ts:SeccionFormularioSchema]`
+- `[plantillas.util.ts:DestinatarioPlantillaSchema]` / `[plantillas.util.ts:DestinatarioPlantilla]`
+- `[plantillas.util.ts:MembreteDocumentoSchema]` / `[plantillas.util.ts:MembreteDocumento]`
+- `[plantillas.util.ts:EsquemaCamposSchema]` / `[plantillas.util.ts:EsquemaCampos]`
+- `[plantillas.util.ts:validarDestinatarioPlantilla] (plantilla, ctx): string | null`
+- `[plantillas.util.ts:extraerClavesPersistiblesEsquema] (esquemaRaw: unknown, basePermitidas: Set<string>): Set<string>`
 - `[plantillas.util.ts:clavesCopiablesEntreHermanos] (esquemas: unknown[]): Set<string>`
-- `[plantillas.util.ts:filtrarClaves] (datos: unknown, claves: Set<string>): Record<string, unknown>`
-- `[qr-token.util.ts:generateTokenQR] (): string`
-- `[qr-token.util.ts:verifyTokenQR] (token: string): { valid: boolean; uuid: string }`
+- `[plantillas.util.ts:CLAVES_FAMILIARES_CONTACTO_COMPARTIBLES]` / `[plantillas.util.ts:CLAVES_FAMILIARES_ESTANDAR]`
+- `[plantillas.util.ts:sanitizarValorJson]` / `[plantillas.util.ts:sanitizarJsonPlano]` / `[plantillas.util.ts:queryBooleanOptionalSchema]` / `[plantillas.util.ts:filtrarClaves]`
+- `[qr-token.util.ts:QrTokenContext]` / `[qr-token.util.ts:QrTokenVerificationResult]`
+- `[qr-token.util.ts:generateTokenQR] (context?: { eventoId: number; pedidoId: number }): string`
+- `[qr-token.util.ts:verifyTokenQR] (token: string, expectedContext?: QrTokenContext): QrTokenVerificationResult`
 
 ## Invariants
-- `[fechas.util.ts:hoyUtc]` Returns current local calendar date normalized to `00:00:00.000` UTC.
-- `[fechas.util.ts:calcularEdad]` Computes completed years between `fechaNacimiento` and `referencia` (defaults to `hoyUtc()`) using UTC year/month/day components.
-- `[fechas.util.ts:fechaCorteCicloEscolar]` Scout school cycle cutoff date is fixed at June 30 UTC (`Date.UTC(anio, 5, 30)`).
-- `[fechas.util.ts:calcularAnioCamada]` Birth dates in UTC months Jan-Jun (`mesNac < 6`) belong to cohort year `anioNac`; Jul-Dec belong to `anioNac + 1`.
-- `[fechas.util.ts:parsearFechaOperacion]` Empty/invalid date strings fallback to `new Date()`; `YYYY-MM-DD` strings matching today in `America/Argentina/Buenos_Aires` return `new Date()`, otherwise `T15:00:00.000Z` (12:00 GMT-3); zoneless `YYYY-MM-DDTHH:mm(:ss)?` strings append `-03:00`.
-- `[plantillas.util.ts:CampoFormularioSchema]` Requires non-empty string `key` (`min(1)`), string `label`, string `type`, optional boolean `required`, and allows extra properties (`z.looseObject`).
-- `[plantillas.util.ts:SeccionFormularioSchema]` Requires non-empty string `id` (`min(1)`), string `titulo`, optional boolean `permiteCopiarHermano`, array `campos` of `CampoFormularioSchema`, and allows extra properties (`z.looseObject`).
-- `[plantillas.util.ts:clavesCopiablesEntreHermanos]` Collects field `key`s only from sections where `permiteCopiarHermano` is truthy; invalid schemas are silently ignored via `safeParse`.
-- `[plantillas.util.ts:filtrarClaves]` Returns `{}` if `datos` is falsy, not an object, or an array; otherwise retains only entries whose key is in `claves`.
-- `[qr-token.util.ts:generateTokenQR]` Produces token formatted as `<uuid>.<64-char-hex-hmac-sha256>` signed with `process.env.QR_HMAC_SECRET` or fallback `DEFAULT_SECRET`.
-- `[qr-token.util.ts:verifyTokenQR]` Requires non-empty string with `<uuid>.<signature>` where `signature` matches `/^[a-f0-9]{64}$/i` and matches the expected HMAC-SHA256 digest via `crypto.timingSafeEqual`.
+- `[fechas.util.ts:validarFechaCalendarioIso]` & `[fechas.util.ts:parsearFechaOperacion]` Validate real calendar dates (no rollover) and throw `BadRequestException` on malformed or nonexistent dates; empty/null input in `parsearFechaOperacion` returns `new Date()`, `YYYY-MM-DD` matching today in `America/Argentina/Buenos_Aires` returns `new Date()`, other `YYYY-MM-DD` dates return `T15:00:00.000Z` (12:00 GMT-3), and zoneless `YYYY-MM-DDTHH:mm(:ss)?` strings append `-03:00`.
+- `[fechas.util.ts:hoyUtc]` Returns current `America/Argentina/Buenos_Aires` calendar date normalized to `00:00:00.000` UTC.
+- `[fechas.util.ts:calcularAnioCamada]` Birth dates in UTC months Jan–Jun (`mesNac < 6`) belong to cohort year `anioNac`; Jul–Dec belong to `anioNac + 1`.
+- `[password.util.ts:generarClaveTemporal]` Enforces minimum length `8` using `crypto.randomInt` over `ALFABETO_CLAVE_TEMPORAL` (excluding ambiguous `0/O/1/l/I`).
+- `[plantillas.util.ts:sanitizarValorJson]` & `[plantillas.util.ts:filtrarClaves]` Strip prototype-pollution keys (`__proto__`, `constructor`, `prototype`) and cap recursion depth at `10`.
+- `[plantillas.util.ts:validarDestinatarioPlantilla]` Enforces `destinatario` (`MENORES` < 18, `MAYORES`/`EDUCADORES` >= 18), `tipoMiembro`, and `edadMinima`/`edadMaxima` constraints.
+- `[qr-token.util.ts:getQrHmacSecret]` Requires `process.env.QR_HMAC_SECRET` (length >= 32), falling back to an ephemeral per-process secret only when `VITEST === 'true'` or `NODE_ENV === 'test'`.
+- `[qr-token.util.ts:generateTokenQR]` & `[qr-token.util.ts:verifyTokenQR]` Produce/verify `<uuid>[:<eventoId>:<pedidoId>].<64-char-hex-hmac-sha256>` using `crypto.timingSafeEqual` and optional `expectedContext` matching.
 
 ## Side Effects
-- `[qr-token.util.ts:generateTokenQR]` Reads environment variable `process.env.QR_HMAC_SECRET` and generates cryptographic randomness via `crypto.randomUUID()`.
-- `[qr-token.util.ts:verifyTokenQR]` Reads environment variable `process.env.QR_HMAC_SECRET`.
+- `[fechas.util.ts:fechaIsoArgentinaHoy]` Reads system clock via `new Date()` when `ahora` is omitted.
+- `[password.util.ts:generarClaveTemporal]` Consumes cryptographic randomness via `crypto.randomInt`.
+- `[qr-token.util.ts:generateTokenQR]` & `[qr-token.util.ts:verifyTokenQR]` Read `process.env.QR_HMAC_SECRET`, `process.env.VITEST`, and `process.env.NODE_ENV`; `generateTokenQR` invokes `crypto.randomUUID()`, and `getQrHmacSecret` lazily caches `ephemeralTestSecret` via `crypto.randomBytes(32)` in test environments.
 
 ## Verification
-- Run: `npm test`
+- Run: `npm run typecheck && npm test`
