@@ -2,6 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import { json, urlencoded, type NextFunction, type Request, type Response } from 'express';
 import { AppModule } from './app.module.js';
 import { PrismaExceptionFilter } from './common/filters/prisma-exception.filter.js';
+import { mantenerDespierto } from './common/monitoreo/mantener-despierto.js';
 import { iniciarSentry, SentryExceptionFilter } from './common/monitoreo/sentry.js';
 import { env } from './config/env.js';
 
@@ -52,5 +53,6 @@ async function bootstrap() {
   });
   app.enableShutdownHooks();
   await app.listen(env.PORT);
+  mantenerDespierto();
 }
 await bootstrap();
