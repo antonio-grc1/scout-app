@@ -65,4 +65,3 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 - El expediente del miembro se llama **Expediente** (sin "360" ni "°" en textos, comentarios, archivos o identificadores).
 - La cuota se llama **Cuota** (sin "Social").
-- `backend/test/terminos-prohibidos.spec.ts` falla si vuelven a aparecer.

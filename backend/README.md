@@ -56,7 +56,6 @@ npm run start:render
 ## Global Invariants
 - `[src/config/env.ts:EnvSchema]`: Valida variables críticas (`DATABASE_URL`, `JWT_SECRET`, `QR_HMAC_SECRET`) al iniciar el proceso antes de levantar NestJS.
 - `[package.json:scripts.start:render]`: En despliegue (`start:render`), ejecuta `prisma migrate deploy`, `seed-plantillas.ts` y `seed-progresion.ts` antes de iniciar `node dist/main.js`.
-- `[test/terminos-prohibidos.spec.ts]`: Garantiza que no reaparezcan términos retirados en el código ni en la documentación (`Expediente` sin sufijos numéricos, `Cuota` sin sufijos legacy).
 
 ## Global Side Effects
 - Mutates PostgreSQL schema and rows via Prisma migrations, seeders, and NestJS services.
