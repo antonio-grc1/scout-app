@@ -5,7 +5,7 @@ export const OpcionCampoSchema = z.looseObject({
   value: z.string(),
 });
 
-/** Contrato de `esquemaCamposJson` (AGENTS.md §6.2). Se aceptan propiedades extra. */
+/** Contrato de `esquemaCamposJson`. Se aceptan propiedades extra. */
 export const CampoFormularioSchema = z.looseObject({
   key: z.string().min(1),
   label: z.string(),

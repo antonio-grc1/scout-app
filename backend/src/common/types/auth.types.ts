@@ -2,7 +2,7 @@ import type { AlcanceRol, TipoUnidad } from '@prisma/client';
 import type { Request } from 'express';
 import { PERMISOS_SISTEMA, type PermisoSistema } from '../scope/permisos-catalogo.js';
 
-/** Asignación activa tal como viaja dentro del JWT / sesión hidratada (AGENTS.md §6.1). */
+/** Asignación activa tal como viaja dentro del JWT / sesión hidratada. */
 export interface AsignacionToken {
   unidadId: number;
   unidadNombre: string;

@@ -1,5 +1,5 @@
 /**
- * Seed de datos iniciales obligatorios del Grupo Scout (AGENTS.md §5).
+ * Seed de datos iniciales obligatorios del Grupo Scout.
  *
  * - Es idempotente: puede ejecutarse varias veces sin duplicar registros.
  * - Este archivo es la ÚNICA fuente de los valores iniciales; la aplicación
