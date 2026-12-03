@@ -12,6 +12,8 @@ export const GuardarConfigRecordatoriosSchema = z.object({
   comprobantesActivo: z.boolean(),
   actividadesActivo: z.boolean(),
   cumpleanosActivo: z.boolean(),
+  asistenciaActivo: z.boolean(),
+  asistenciaFaltasSeguidas: z.number().int().min(2).max(10),
   enviarPush: z.boolean(),
   enviarEmail: z.boolean(),
 });

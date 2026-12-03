@@ -83,6 +83,14 @@ export class AvisosService {
     };
   }
 
+  /** Canales externos que el servidor puede usar ahora (push configurado, correo configurado). */
+  async canalesDisponibles(): Promise<{ push: boolean; email: boolean }> {
+    return {
+      push: this.webPush?.estaHabilitado() ?? false,
+      email: this.mailer ? await this.mailer.estaDisponibleParaEnvio() : false,
+    };
+  }
+
   async suscribirPush(usuarioId: number, dto: SuscripcionPushDto, userAgent?: string) {
     if (!this.webPush || !this.webPush.estaHabilitado()) {
       throw new BadRequestException(

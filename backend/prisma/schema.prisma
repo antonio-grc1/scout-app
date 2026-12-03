@@ -952,7 +952,10 @@ model ConfiguracionRecordatorios {
   actividadesActivo         Boolean   @default(false) @map("actividades_activo")
   /// Resumen "Hoy cumple…" a educadores de la unidad y saludo al cumpleañero.
   cumpleanosActivo          Boolean   @default(false) @map("cumpleanos_activo")
-  enviarPush                Boolean   @default(true) @map("enviar_push")
+  /// Aviso a educadores de la unidad cuando un miembro falta N reuniones seguidas (una vez por racha).
+  asistenciaActivo          Boolean   @default(false) @map("asistencia_activo")
+  asistenciaFaltasSeguidas  Int       @default(3) @map("asistencia_faltas_seguidas")
+  enviarPush               Boolean   @default(true) @map("enviar_push")
   enviarEmail               Boolean   @default(false) @map("enviar_email")
   ultimaEjecucion           DateTime? @map("ultima_ejecucion")
   ultimoResultadoJson       Json      @default("{}") @map("ultimo_resultado_json")
