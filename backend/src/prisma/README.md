@@ -1,7 +1,7 @@
 # Prisma (`backend/src/prisma`)
 
 ## Overview
-Provides a global NestJS `PrismaService` wrapper around `PrismaClient` that manages database lifecycle connections and ensures dynamic role columns exist on startup.
+Provides a global NestJS `PrismaModule` and `PrismaService` wrapper around `PrismaClient` that manages PostgreSQL database connection lifecycle hooks on application startup and shutdown.
 
 ## Interface
 - `[prisma.module.ts:PrismaModule]` — `@Global()` `@Module` providing and exporting `PrismaService`
@@ -10,12 +10,11 @@ Provides a global NestJS `PrismaService` wrapper around `PrismaClient` that mana
 - `[prisma.service.ts:PrismaService.onModuleDestroy]` — `(): Promise<void>`
 
 ## Invariants
-- `[prisma.service.ts:asegurarColumnasRolesDinamicos]` — Ensures table `"roles"` has columns `"tipo_miembro"` (`VARCHAR(30) NOT NULL DEFAULT 'EDUCADOR'`) and `"requiere_rama"` (`BOOLEAN NOT NULL DEFAULT true`) when fewer than 2 of those columns exist in `information_schema.columns`; initializes rows where `"alcance_por_defecto" = 'PROPIO'` to (`"tipo_miembro" = 'PROTAGONISTA'`, `"requiere_rama" = true`) and where `"alcance_por_defecto" = 'GLOBAL'` to (`"tipo_miembro" = 'EDUCADOR'`, `"requiere_rama" = false`)
+- None
 
 ## Side Effects
-- `[prisma.service.ts:PrismaService.onModuleInit]` — Establishes database connection via `this.$connect()`, invokes `this.asegurarColumnasRolesDinamicos()`, and logs connection status via `Logger`
-- `[prisma.service.ts:asegurarColumnasRolesDinamicos]` — Queries `information_schema.columns` via `$queryRawUnsafe` and conditionally executes DDL (`ALTER TABLE "roles"`) and DML (`UPDATE "roles"`) statements via `$executeRawUnsafe`, suppressing any thrown errors
-- `[prisma.service.ts:PrismaService.onModuleDestroy]` — Closes database connection via `this.$disconnect()`
+- `[prisma.service.ts:PrismaService.onModuleInit]` — Establishes the database connection via `this.$connect()` and logs connection status via NestJS `Logger`.
+- `[prisma.service.ts:PrismaService.onModuleDestroy]` — Closes the database connection via `this.$disconnect()`.
 
 ## Verification
-- Run: `npm test`
+- Run: `npm run typecheck && npm test`

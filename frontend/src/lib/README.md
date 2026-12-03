@@ -1,90 +1,66 @@
-# lib
+# lib (`frontend/src/lib`)
 
 ## Overview
 
-Shared frontend utility modules providing domain formatting, age/cohort calculation, role and template selection helpers, QR voucher canvas rendering, localStorage offline API response caching, browser runtime polyfills for PDF generation, UI field-level permission hooks, branch (`rama`) color palettes, and Tailwind CSS class merging.
+Shared frontend utility modules providing domain formatting, cohort/age calculation, role/template selection (`formatters.ts`), scoped RBAC helpers and UI permission hooks (`permisos.ts`), medical alert extraction (`alertasMedicas.ts`), dynamic legajo form validation (`formValidation.ts`), fee sorting and debt splitting (`cuotas.ts`), audit diff formatting (`historialCambios.ts`), IndexedDB + memory offline API cache (`offlineCache.ts`), automatic DOM accessibility (`accesibilidadAuto.ts`), Sentry error monitoring (`monitoreo.ts`), list URL navigation state (`navegacionLista.ts`), payment receipt PDF/email/WhatsApp helpers (`reciboPago.ts`), QR voucher grouping and canvas card generation (`valesQr.ts`, `generadorValeQR.ts`), Web Push browser helpers (`webPush.ts`), PDF.js/mobile polyfills (`pdfPolyfills.ts`), branch color palettes (`ramaColors.ts`), and Tailwind CSS class merging (`utils.ts`).
 
 ## Interface
 
-- `[formatters.ts:ESTADO_FICHA_CONFIG]` — `Record<string, { label: string; shortLabel: string; badgeClass: string; dotClass: string }>` mapping legajo status codes (`VALIDADO_FISICAMENTE`, `PENDIENTE_FIRMA_FISICA`, `DESACTUALIZADO_REQUIERE_REIMPRESION`, `BORRADOR`, `SIN_FICHA`, `SIN_ENTREGAR`).
-- `[formatters.ts:ESTADO_CARGO_CONFIG]` — `Record<string, { label: string; badgeClass: string }>` mapping fee charge statuses (`PAGADO`, `PARCIAL`, `PENDIENTE`, `ANULADO`).
-- `[formatters.ts:METODO_PAGO_LABELS]` — `Record<string, string>` mapping payment methods (`EFECTIVO`, `TRANSFERENCIA`, `OTRO`).
-- `[formatters.ts:TIPO_UNIDAD_LABELS]` — `Record<string, string>` mapping organizational unit types (`SECCION_RAMA`, `JEFATURA`, `SIN_RAMA_APOYO`).
-- `[formatters.ts:NOMBRES_MESES_CORTOS]` — 1-indexed `string[]` of abbreviated Spanish month names.
-- `[formatters.ts:NOMBRES_MESES_LARGOS]` — 1-indexed `string[]` of full Spanish month names.
-- `[formatters.ts:formatearMoneda]` — `(valor: number | string | null | undefined) => string` currency formatter (`es-AR`).
-- `[formatters.ts:ahoraLocalDatetime]` — `() => string` current local timestamp formatted as `YYYY-MM-DDTHH:mm`.
-- `[formatters.ts:fechaAFormatoDatetimeLocal]` — `(fechaIso?: string | null) => string` ISO timestamp to `datetime-local` input converter.
-- `[formatters.ts:formatearFecha]` — `(fechaIso?: string | null) => string` date formatter (`DD/MM/YYYY`).
-- `[formatters.ts:formatearFechaHora]` — `(fechaIso?: string | null) => string` date-time formatter (`DD/MM/YYYY HH:mm`).
-- `[formatters.ts:calcularEdad]` — `(fechaNacStr?: string | null) => number | null` chronological age calculator.
-- `[formatters.ts:calcularCamada]` — `(fechaNacStr?: string | null) => number | null` school cohort year calculator based on the June 30 cutoff.
-- `[formatters.ts:calcularEdadAlCorte30Junio]` — `(fechaNacStr?: string | null, anioCiclo?: number) => number | null` age as of June 30 for a given cycle year.
-- `[formatters.ts:normalizarTextoBusqueda]` — `(valor: unknown) => string` accent-insensitive, lowercase search normalizer.
-- `[formatters.ts:formatearNombreFamilia]` — `(nombre?: string | null) => string` family display name normalizer.
-- `[formatters.ts:traducirErrorAmigable]` — `(err: any, mensajePorDefecto?: string) => string` API/network error message translator.
-- `[formatters.ts:OpcionTelefonoContacto]` — `interface { etiqueta: string; nombre?: string; telefono: string }`.
-- `[formatters.ts:extraerTelefonosMiembro]` — `(miembro: any, entrega?: any) => OpcionTelefonoContacto[]` extracts and deduplicates member and parent contact phone numbers.
-- `[formatters.ts:OpcionGrupoHermanos]` — `interface { key: string; esGrupoExistente: boolean; grupoFamiliarId?: number; nombreFamilia: string; representante: any; integrantes: Array<{ id: number; dni: string; nombre: string; apellido: string; ramaNombre: string }>; madreNombre?: string; padreNombre?: string; tutorNombre?: string; domicilio?: string }`.
-- `[formatters.ts:agruparCandidatosPorFamilia]` — `(candidatos: any[], excluirUsuarioId?: number) => OpcionGrupoHermanos[]` groups sibling/family candidates by existing family group or individual record.
-- `[formatters.ts:esRolDeEducador]` — `(rol: any) => boolean` checks whether a role represents an educator/adult leader.
-- `[formatters.ts:esRolDeProtagonista]` — `(rol: any) => boolean` checks whether a role represents a youth beneficiary (`PROTAGONISTA`).
-- `[formatters.ts:rolRequiereRama]` — `(rol: any) => boolean` checks whether a role requires a branch (`SECCION_RAMA`) unit.
-- `[formatters.ts:esRolAlcanceGlobal]` — `(rol: any) => boolean` checks whether a role has `GLOBAL` default scope.
-- `[formatters.ts:esRolJefe]` — `(rol: any) => boolean` checks whether a role corresponds to a Group Chief (`JEFE_GRUPO` / `SUBJEFE_GRUPO`).
-- `[formatters.ts:esRolSinRama]` — `(rol: any) => boolean` checks whether an adult role operates without a branch unit (`SIN_RAMA_APOYO`).
-- `[formatters.ts:esRolRama]` — `(rol: any) => boolean` checks whether a role belongs to a branch section.
-- `[formatters.ts:obtenerAsignacionesActivas]` — `(miembro: any) => any[]` filters active assignments (`activa !== false && !fechaFin`).
-- `[formatters.ts:obtenerRolPrincipal]` — `(miembro: any) => any | null` resolves the primary assignment for a member.
-- `[formatters.ts:obtenerRolesSecundarios]` — `(miembro: any) => any[]` returns active assignments excluding the primary role.
-- `[formatters.ts:seleccionarPlantillaPorMiembro]` — `(plantillas: any[], miembro: any, asignacionesFallback?: any[]) => any | null` selects the appropriate legajo template (`LEGAJO_EDUCADORES_*`, `LEGAJO_ROVERS_*`, or `LEGAJO_MENORES_*`).
+- `[accesibilidadAuto.ts:aplicarAccesibilidadAutomatica]` — `(raiz?: ParentNode) => void` auto-associates unlabelled controls and adds `aria-label` from placeholders/icon context.
+- `[accesibilidadAuto.ts:iniciarAccesibilidadAutomatica]` — `() => () => void` starts a debounced `MutationObserver` on `document.body` and returns a cleanup function.
+- `[alertasMedicas.ts:OpcionMedica]`, `[alertasMedicas.ts:CatalogosMedicosDinamicos]`, `[alertasMedicas.ts:AlertaMedicaItem]`, `[alertasMedicas.ts:InfoMedicaMiembro]` — Types for medical catalogs and extracted member alerts.
+- `[alertasMedicas.ts:OPCIONES_DIETA_ESTANDAR]`, `[alertasMedicas.ts:OPCIONES_ALERGIA_ESTANDAR]`, `[alertasMedicas.ts:OPCIONES_MEDICACION_ESTANDAR]`, `[alertasMedicas.ts:OPCIONES_CONDICION_ESTANDAR]` — Standard medical option arrays.
+- `[alertasMedicas.ts:esVerdadero]`, `[alertasMedicas.ts:extraerCatalogosMedicosDinamicos]`, `[alertasMedicas.ts:combinarRespuestas]`, `[alertasMedicas.ts:extraerInfoMedicaMiembro]` — Medical answer merging and alert extraction helpers.
+- `[cuotas.ts:hoyArgentinaIso]`, `[cuotas.ts:esCargoVencido]`, `[cuotas.ts:ordenarCargosParaFamilia]`, `[cuotas.ts:separarDeuda]` — Fee due-date evaluation (`America/Argentina/Buenos_Aires`), family display sorting, and overdue/upcoming debt aggregation.
+- `[formatters.ts:ESTADO_FICHA_CONFIG]`, `[formatters.ts:ESTADO_CARGO_CONFIG]`, `[formatters.ts:METODO_PAGO_LABELS]`, `[formatters.ts:TIPO_UNIDAD_LABELS]`, `[formatters.ts:NOMBRES_MESES_CORTOS]`, `[formatters.ts:NOMBRES_MESES_LARGOS]` — Domain status/label maps and Spanish month arrays.
+- `[formatters.ts:formatearMoneda]`, `[formatters.ts:parsearMontoAR]`, `[formatters.ts:obtenerHoyLocalISO]`, `[formatters.ts:obtenerCicloAnioActual]`, `[formatters.ts:plantillasDelCicloMasReciente]`, `[formatters.ts:esFechaCalendarioValida]`, `[formatters.ts:sumarDiasLocalISO]`, `[formatters.ts:formatearFechaLargaUTC]`, `[formatters.ts:esErrorOffline]`, `[formatters.ts:ahoraLocalDatetime]`, `[formatters.ts:fechaAFormatoDatetimeLocal]`, `[formatters.ts:formatearFecha]`, `[formatters.ts:formatearFechaHora]`, `[formatters.ts:calcularEdad]`, `[formatters.ts:calcularCamada]`, `[formatters.ts:calcularEdadAlCorte30Junio]`, `[formatters.ts:normalizarTextoBusqueda]`, `[formatters.ts:formatearNombreFamilia]`, `[formatters.ts:traducirErrorAmigable]`, `[formatters.ts:extraerTelefonosMiembro]`, `[formatters.ts:agruparCandidatosPorFamilia]` — Formatting, date/cohort math, contact extraction, and family grouping helpers (`OpcionTelefonoContacto`, `OpcionGrupoHermanos`).
+- `[formatters.ts:esRolDeEducador]`, `[formatters.ts:esRolDeProtagonista]`, `[formatters.ts:rolRequiereRama]`, `[formatters.ts:esRolAlcanceGlobal]`, `[formatters.ts:obtenerTipoUnidadRol]`, `[formatters.ts:esRolJefe]`, `[formatters.ts:esRolSinRama]`, `[formatters.ts:esRolRama]`, `[formatters.ts:obtenerAsignacionesActivas]`, `[formatters.ts:obtenerRolPrincipal]`, `[formatters.ts:obtenerRolesSecundarios]`, `[formatters.ts:resolverDestinatarioPlantilla]`, `[formatters.ts:esPlantillaPrincipal]`, `[formatters.ts:filtrarPlantillasParaMiembro]`, `[formatters.ts:seleccionarPlantillaPorMiembro]`, `[formatters.ts:MATERIALES_CONSTRUCCION]`, `[formatters.ts:MATERIALES_CAMPAMENTO]`, `[formatters.ts:resumirMaterialesAdultos]`, `[formatters.ts:desarmarConceptoIngreso]` — Role/template selection and material/concept helpers.
+- `[formValidation.ts:CampoSchema]`, `[formValidation.ts:MembreteDocumento]`, `[formValidation.ts:SeccionSchema]`, `[formValidation.ts:EsquemaCampos]`, `[formValidation.ts:FamiliarTab]`, `[formValidation.ts:EstadoFamiliar]`, `[formValidation.ts:ResultadoValidacion]` — Form schema and validation types.
+- `[formValidation.ts:FAMILIAR_TABS]`, `[formValidation.ts:FAMILIAR_CORE_SUFFIXES]`, `[formValidation.ts:VACUNAS_TEXTO_KEYS]`, `[formValidation.ts:NOMBRES_CORTOS_PASO]`, `[formValidation.ts:DETALLE_POR_BOOLEAN]`, `[formValidation.ts:CAMPOS_DETALLE_OCULTOS]`, `[formValidation.ts:SELECTOR_POR_BOOLEAN]`, `[formValidation.ts:CHIPS_RAPIDOS]` — Form configuration constants.
+- `[formValidation.ts:obtenerNombreCortoSeccion]`, `[formValidation.ts:normalizarValoresInicialesFormulario]`, `[formValidation.ts:evaluarEstadoFamiliar]`, `[formValidation.ts:requiereResponsableFamiliar]`, `[formValidation.ts:obtenerCamposOcultosEnSeccion]`, `[formValidation.ts:esCampoVisibleEnSeccion]`, `[formValidation.ts:esCampoRequeridoEnEsquema]`, `[formValidation.ts:validarFormatoCampo]`, `[formValidation.ts:validarSeccionFormulario]`, `[formValidation.ts:validarFormularioCompleto]`, `[formValidation.ts:limpiarDependenciasDesactivadas]`, `[formValidation.ts:validarNuevaContrasena]`, `[formValidation.ts:esDniValido]` — Schema validation, dependency cleanup, password, and DNI validation functions.
 - `[generadorValeQR.ts:generarTarjetaValeQR]` — `(ticket: TicketData) => Promise<string>` renders a printable PNG data URL for an event QR voucher.
-- `[offlineCache.ts:generarClaveCache]` — `(url?: string, params?: Record<string, unknown> | null) => string` builds deterministic `localStorage` cache keys.
-- `[offlineCache.ts:guardarEnCache]` — `<T = unknown>(url?: string, params?: Record<string, unknown> | null, data?: T) => void` stores API responses and pre-indexes individual member/legajo items.
-- `[offlineCache.ts:obtenerDeCache]` — `<T = unknown>(url?: string, params?: Record<string, unknown> | null) => ItemCache<T> | null` retrieves cached responses with fallback reconstruction from cached collections.
-- `[offlineCache.ts:contarMiembrosEnCache]` — `() => number` counts cached members from `/miembros` or individual `/miembros/:id` keys.
-- `[offlineCache.ts:obtenerUltimoTimestampCache]` — `() => number | null` returns the most recent cache entry timestamp.
-- `[offlineCache.ts:limpiarCacheApi]` — `() => void` clears all `scout_cache_v1:` entries from `localStorage`.
-- `[pdfPolyfills.ts:Uint8Array.prototype.toHex]` — `() => string` polyfill for legacy mobile WebViews.
-- `[pdfPolyfills.ts:Uint8Array.fromBase64]` — `(base64: string) => Uint8Array` polyfill for legacy mobile WebViews.
-- `[pdfPolyfills.ts:Promise.withResolvers]` — `<T>() => { promise: Promise<T>; resolve: (value: T | PromiseLike<T>) => void; reject: (reason?: any) => void }` polyfill for PDF.js compatibility.
-- `[permisos.ts:usePermisosUI]` — `() => { canEdit: (modulo: string, campo: string) => boolean; canView: (modulo: string) => boolean }` hook for checking field-level edit and module-level view permissions.
-- `[ramaColors.ts:RamaColorConfig]` — `interface { key: 'lobatos' | 'scout' | 'caminantes' | 'rover' | 'adultos' | 'otro'; nombre: string; colorName: string; badgeClases: string; avatarClases: string; dotColor: string; borderClases: string; bannerClases: string }`.
-- `[ramaColors.ts:RAMA_COLORS]` — `Record<string, RamaColorConfig>` color palette definitions keyed by branch.
-- `[ramaColors.ts:obtenerConfigRama]` — `(m: any, unidades?: any[]) => RamaColorConfig` resolves the visual color configuration for a member or unit.
-- `[ramaColors.ts:obtenerOrdenRama]` — `(m: any, unidades?: any[], ramas?: any[]) => number` returns the numeric sort order for a member's branch/unit.
+- `[historialCambios.ts:DetalleAuditoria]`, `[historialCambios.ts:LineaCambio]`, `[historialCambios.ts:formatearValorCampo]`, `[historialCambios.ts:describirCambios]` — Audit diff extraction and field formatting.
+- `[monitoreo.ts:iniciarMonitoreo]`, `[monitoreo.ts:reportarError]` — Opt-in Sentry error reporting (`VITE_SENTRY_DSN`).
+- `[navegacionLista.ts:EstadoRetornoLista]`, `[navegacionLista.ts:RetornoListaResuelto]`, `[navegacionLista.ts:esRutaInternaSegura]`, `[navegacionLista.ts:crearEstadoRetornoLista]`, `[navegacionLista.ts:leerEstadoRetornoLista]`, `[navegacionLista.ts:resolverRetornoLista]`, `[navegacionLista.ts:construirUrlLista]`, `[navegacionLista.ts:quitarParamsDeUrl]`, `[navegacionLista.ts:parsearEnteroPositivoParam]`, `[navegacionLista.ts:parsearIdsParam]`, `[navegacionLista.ts:serializarIdsParam]`, `[navegacionLista.ts:parsearEnumParam]`, `[navegacionLista.ts:actualizarSearchParams]` — Safe internal return-route and URL search-param helpers.
+- `[offlineCache.ts:CACHE_TTL_MS]`, `[offlineCache.ts:DURACION_SIN_CONEXION_MS]`, `[offlineCache.ts:hidratarCacheDesdeIndexedDB]`, `[offlineCache.ts:migrarCacheLegadaDesdeLocalStorage]`, `[offlineCache.ts:esperarCacheLista]`, `[offlineCache.ts:obtenerTamanoMemoriaCache]`, `[offlineCache.ts:generarClaveCache]`, `[offlineCache.ts:guardarEnCache]`, `[offlineCache.ts:obtenerDeCache]`, `[offlineCache.ts:contarMiembrosEnCache]`, `[offlineCache.ts:obtenerUltimoTimestampCache]`, `[offlineCache.ts:limpiarCacheApi]` — Memory + IndexedDB API response cache.
+- `[pdfPolyfills.ts:Uint8Array.prototype.toHex]`, `[pdfPolyfills.ts:Uint8Array.fromBase64]`, `[pdfPolyfills.ts:Promise.withResolvers]` — Legacy WebView polyfills for PDF.js.
+- `[permisos.ts:AlcanceRolUI]`, `[permisos.ts:AsignacionScopeLike]`, `[permisos.ts:AsignacionPermisosLike]`, `[permisos.ts:PermisosPanelGlobal]`, `[permisos.ts:tienePermisoConAlcance]`, `[permisos.ts:obtenerUnidadesConPermiso]`, `[permisos.ts:actorDominaPermisosRol]`, `[permisos.ts:tienePermisoEdicion]`, `[permisos.ts:usePermisosUI]`, `[permisos.ts:obtenerRutaInicialUsuario]`, `[permisos.ts:obtenerUnidadesEnAlcanceIds]`, `[permisos.ts:filtrarUnidadesPorAlcance]`, `[permisos.ts:puedeModificarPorAlcanceUnidad]`, `[permisos.ts:puedeEditarFamiliaPorAlcance]`, `[permisos.ts:calcularPermisosPanelGlobal]`, `[permisos.ts:esUnidadRama]`, `[permisos.ts:esUnidadJefatura]`, `[permisos.ts:esUnidadSinRama]`, `[permisos.ts:filtrarRolesAsignablesPorAlcance]`, `[permisos.ts:miembroTieneAlcanceGlobal]`, `[permisos.ts:miembroEsEducador]`, `[permisos.ts:obtenerRamasPermitidasParaPase]`, `[permisos.ts:puedeCerrarAsignacionPorAlcance]`, `[permisos.ts:filtrarRolesParaPase]`, `[permisos.ts:puedeDesvincularIntegrantePorAlcance]`, `[permisos.ts:unidadesActivasDeMiembro]`, `[permisos.ts:tienePermisoSobreUnidades]`, `[permisos.ts:tienePermisoSobreMiembro]`, `[permisos.ts:puedeVerDatosDeMiembro]` — Scoped RBAC evaluation and unit/member/transfer authorization guards.
+- `[ramaColors.ts:RamaColorConfig]`, `[ramaColors.ts:RAMA_COLORS]`, `[ramaColors.ts:obtenerConfigRama]`, `[ramaColors.ts:obtenerOrdenRama]` — Branch visual theme and sort-order resolution.
+- `[reciboPago.ts:TelefonoContacto]`, `[reciboPago.ts:generarReciboPagoPdf]`, `[reciboPago.ts:obtenerDatosRecibo]`, `[reciboPago.ts:descargarReciboPago]`, `[reciboPago.ts:enviarReciboPorMail]`, `[reciboPago.ts:numeroWhatsApp]`, `[reciboPago.ts:abrirWhatsAppRecibo]`, `[reciboPago.ts:avisarCobroConRecibo]` — Payment receipt PDF rendering and delivery actions.
 - `[utils.ts:cn]` — `(...inputs: ClassValue[]) => string` merges Tailwind CSS classes via `clsx` and `tailwind-merge`.
+- `[valesQr.ts:tieneRetiro]`, `[valesQr.ts:agruparValesPorQr]` — QR voucher withdrawal detection and grouping by `tokenQr`.
+- `[webPush.ts:SuscripcionPushSerializada]`, `[webPush.ts:soportaWebPush]`, `[webPush.ts:esIosSinInstalar]`, `[webPush.ts:urlBase64ToUint8Array]`, `[webPush.ts:obtenerSuscripcionPushActual]`, `[webPush.ts:leerSuscripcionPushActual]`, `[webPush.ts:activarPushEnDispositivo]`, `[webPush.ts:desactivarPushEnDispositivo]` — Browser Web Push capability and subscription helpers.
 
 ## Invariants
 
-- `[formatters.ts:fechaAFormatoDatetimeLocal]` — Pure date strings or midnight UTC ISO strings matching `/^\d{4}-\d{2}-\d{2}(T00:00:00(\.000)?Z?)?$/` are normalized to `12:00` local time (`${parteFecha}T12:00`) to prevent timezone day-shift.
-- `[formatters.ts:calcularCamada]` — School cohort cutoff is June 30 inclusive (`getUTCMonth() < 6` returns birth year `Y`; `getUTCMonth() >= 6` returns `Y + 1`).
-- `[formatters.ts:calcularEdadAlCorte30Junio]` — Age at the June 30 cutoff for `anioCiclo` equals `anioCiclo - calcularCamada(fechaNacStr)`.
-- `[formatters.ts:formatearNombreFamilia]` — Non-empty family names always begin with `'Familia '` (normalizing `'fam. '` prefixes and preventing duplicate `'Familia '` prefixes).
-- `[formatters.ts:traducirErrorAmigable]` — Raw technical messages containing `'prisma'`, `'sql'`, `'constraint'`, or `'exception'` are never returned to the caller; `mensajePorDefecto` is returned instead.
-- `[formatters.ts:extraerTelefonosMiembro]` — Duplicate `(etiqueta, telefono)` pairs are deduplicated, and `entrega.respuestasSnapshotJson` takes precedence over `miembro.datosFijosJson`.
-- `[formatters.ts:agruparCandidatosPorFamilia]` — Candidates sharing a `grupoFamiliar.id` are grouped under a single key `gf-${gf.id}`, and any candidate or family group containing `excluirUsuarioId` is excluded.
-- `[formatters.ts:obtenerRolPrincipal]` — Prioritizes active assignments where `unidad.tipo === 'SECCION_RAMA'` or the role is a protagonist role before falling back to the first active assignment, or the first historical assignment if none are active.
-- `[formatters.ts:seleccionarPlantillaPorMiembro]` — Selects `LEGAJO_EDUCADORES_*` for educators/`JEFATURA`/`SIN_RAMA_APOYO`, `LEGAJO_ROVERS_*` when branch minimum age `>= 18` or member age `>= 18`, and `LEGAJO_MENORES_*` (or `plantillas[0]`) otherwise.
-- `[generadorValeQR.ts:generarTarjetaValeQR]` — Outputs a `600x820` PNG data URL (or raw QR data URL if a 2D canvas context is unavailable) and stamps a diagonal `'CANJEADO / YA RETIRADO'` red banner when `ticket.estado === 'UTILIZADO'`.
-- `[offlineCache.ts:generarClaveCache]` — Cache keys are prefixed with `'scout_cache_v1:'` and query parameters are sorted alphabetically by key, omitting `null` and `undefined` values.
-- `[offlineCache.ts:purgarCachesAntiguos]` — On `localStorage` quota failure, sorts `'scout_cache_v1:'` entries by `timestamp` ascending and deletes at least `1` and up to `Math.floor(entradas.length / 2)` oldest entries.
-- `[permisos.ts:usePermisosUI]` — Evaluates UI edit and view permissions against `PERMISOS_EDICION` and `PERMISOS_LECTURA` maps via `useAuthStore(s => s.tienePermiso)`, subscribing to `s.asignaciones` so role permission updates trigger re-renders.
-- `[ramaColors.ts:obtenerOrdenRama]` — Returns `999` when no assignment exists or no progression order, minimum age, or unit name/type pattern matches.
+- `[accesibilidadAuto.ts:tieneNombre]` & `[accesibilidadAuto.ts:iniciarAccesibilidadAutomatica]` — Never overwrites controls that already have `aria-label`, `aria-labelledby`, an ancestor `<label>`, or `<label for="...">`; coalesces `MutationObserver` passes with a 120ms debounce timer.
+- `[alertasMedicas.ts:combinarRespuestas]` & `[alertasMedicas.ts:extraerInfoMedicaMiembro]` — Overlays `datosFijosJson` with `respuestasSnapshotJson` sorted by ascending `id`; rejects negative phrases (`FRASES_NEGATIVAS`); marks clinical alerts `critico: true` and diet/CUD/panic/mental/phobia `critico: false`; caps `resumenAlertas` at 2 items.
+- `[cuotas.ts:ordenarCargosParaFamilia]` & `[cuotas.ts:separarDeuda]` — Evaluates due dates in `America/Argentina/Buenos_Aires` (`YYYY-MM-DD < hoyIso` or missing `fechaVencimiento`), sorts non-mutatingly into 4 tiers (overdue pending/partial, upcoming pending/partial, paid/other desc, `ANULADO`), and excludes `ANULADO` from `vencida`/`proxima` debt totals rounded to 2 decimals.
+- `[formatters.ts:calcularCamada]` & `[formatters.ts:filtrarPlantillasParaMiembro]` — School cohort cutoff is June 30 UTC (`mes < 6 ? anio : anio + 1`); `traducirErrorAmigable` hides raw technical strings containing `'prisma'`, `'sql'`, `'constraint'`, or `'exception'`; `filtrarPlantillasParaMiembro` enforces `activa !== false`, `destinatario`, `tipoMiembro`, and age bounds.
+- `[formValidation.ts:validarSeccionFormulario]` & `[formValidation.ts:limpiarDependenciasDesactivadas]` — Validates only visible fields (plus integrated detail/selector fields when parent boolean is `=== true`); requires all 5 `FAMILIAR_CORE_SUFFIXES` on at least one tab when `requiereResponsableFamiliar` holds; validates DNI (`7..9` digits), password (`>= 8` chars, `!== dni`, `!== actual`), `peso_kg` `[5, 250]`, `talla_m` `[0.4, 2.5]`; clears disabled conditional fields and `VACUNAS_TEXTO_KEYS`.
+- `[generadorValeQR.ts:generarTarjetaValeQR]` — Caps product lines at `MAX_RENGLONES = 4`, draws `600x(820+dy)` PNG at `ESCALA = 2`, stamps `'CANJEADO / YA RETIRADO'` when `ticket.estado === 'UTILIZADO'`, and falls back to `qrDataUrl` if 2D canvas context is unavailable.
+- `[historialCambios.ts:describirCambios]` — Excludes `CAMPOS_OCULTOS` (`id`, `claveIdempotencia`, `repetido`) and emits diffs only when formatted before/after values differ.
+- `[monitoreo.ts:iniciarMonitoreo]` — No-ops when `VITE_SENTRY_DSN` is unset/blank; configures `tracesSampleRate: 0` and strips `user` and `request.{data, cookies, headers, query_string}` in `beforeSend`.
+- `[navegacionLista.ts:esRutaInternaSegura]` — Accepts only root-relative paths starting with `'/'` without `'//'` or `'\\'`.
+- `[offlineCache.ts:CACHE_TTL_MS]` & `[offlineCache.ts:DURACION_SIN_CONEXION_MS]` — Default TTL is 24h (`86400000` ms) and offline sync TTL is 15 days (`1296000000` ms); never caches `null`, `undefined`, or `/auth/` URLs; `guardarItemCrudo` preserves `Math.max(timestamp + duracionMs, expiraPrevio)`; `resolverFallbackInteligente` synthesizes `/tesoreria/estado-cuenta/:id` excluding `'ANULADO'` charges.
+- `[permisos.ts:PESO_ALCANCE]` & `[permisos.ts:actorDominaPermisosRol]` — Enforces `PROPIO (1) < UNIDAD (2) < GLOBAL (3)`; `ficha` read access requires `legajos.ver`/`legajos.editar`; non-GLOBAL actors cannot assign GLOBAL roles, close own/GLOBAL/educator assignments, or transfer across non-adjacent branches.
+- `[reciboPago.ts:numeroWhatsApp]` — Normalizes Argentine phone numbers to `'549' + 10 digits` (stripping leading `00`, `54`, `9`, and mobile `15`), returning `null` otherwise.
+- `[valesQr.ts:tieneRetiro]` & `[valesQr.ts:agruparValesPorQr]` — Returns `true` iff `estado === 'UTILIZADO' || (cantidadRetirada ?? 0) > 0`; grouped vouchers set `estado` to `'ACTIVO'` if any item is `'ACTIVO'`.
+- `[webPush.ts:activarPushEnDispositivo]` — Throws if `!soportaWebPush()`, permission !== `'granted'`, or serialized subscription lacks `endpoint`/`p256dh`/`auth`.
 
 ## Side Effects
 
-- `[generadorValeQR.ts:generarTarjetaValeQR]` — Creates offscreen DOM `Image` and `HTMLCanvasElement` (`document.createElement('canvas')`) instances to draw and export the QR voucher PNG.
-- `[offlineCache.ts:guardarEnCache]` — Writes primary API responses and pre-indexed secondary entities (`/miembros/:id`, `/legajos/entregas?usuarioId=:id`, `/legajos/plantillas/:id`) to `window.localStorage`, and purges oldest cache entries via `[offlineCache.ts:purgarCachesAntiguos]` if storage quota is exceeded.
-- `[offlineCache.ts:obtenerDeCache]` — Reads from `window.localStorage` (including `'scout_cache_v1:*'` keys and session keys `'scout_user'`, `'scout_asignaciones'`, `'scout_token'` during fallback resolution).
-- `[offlineCache.ts:contarMiembrosEnCache]` — Reads cached member entries from `window.localStorage`.
-- `[offlineCache.ts:obtenerUltimoTimestampCache]` — Iterates and reads `'scout_cache_v1:'` entries from `window.localStorage`.
-- `[offlineCache.ts:limpiarCacheApi]` — Removes all keys prefixed with `'scout_cache_v1:'` from `window.localStorage`.
-- `[pdfPolyfills.ts:Uint8Array.prototype.toHex]` — Mutates global `Uint8Array.prototype` at module load time if `toHex` is undefined.
-- `[pdfPolyfills.ts:Uint8Array.fromBase64]` — Mutates global `Uint8Array` constructor at module load time if `fromBase64` is undefined.
-- `[pdfPolyfills.ts:Promise.withResolvers]` — Mutates global `Promise` constructor at module load time if `withResolvers` is undefined.
-- `[permisos.ts:usePermisosUI]` — Subscribes to Zustand store `useAuthStore` (`s.tienePermiso` and `s.asignaciones`).
+- `[accesibilidadAuto.ts]` — Mutates DOM (`id`, `htmlFor`, `aria-label`), increments module counter `contador`, attaches `MutationObserver` to `document.body`, and manages 120ms `setTimeout`/`clearTimeout`.
+- `[cuotas.ts:hoyArgentinaIso]` — Reads current system clock via `new Date()` when `ahora` is omitted.
+- `[generadorValeQR.ts:generarTarjetaValeQR]` — Creates offscreen DOM `Image` and `HTMLCanvasElement` and encodes PNG/QR data URLs.
+- `[monitoreo.ts]` — Dynamically imports `@sentry/react`, initializes Sentry, and transmits exceptions via `sentry?.captureException`.
+- `[navegacionLista.ts:actualizarSearchParams]` — Mutates router URL search params and state via `setSearchParams`.
+- `[offlineCache.ts]` — Migrates legacy `localStorage` (`scout_cache_v1:*`) and hydrates `memoriaCache` from IndexedDB (`scout_offline_db`/`api_cache`) at module load; reads/writes/clears `memoriaCache`, IndexedDB, and `localStorage`.
+- `[pdfPolyfills.ts]` — Mutates global `Uint8Array.prototype.toHex`, `Uint8Array.fromBase64`, and `Promise.withResolvers` at module load when undefined.
+- `[permisos.ts:usePermisosUI]` — Subscribes to `useAuthStore`.
+- `[reciboPago.ts]` — Fetches `/tesoreria/pagos/:id/recibo`, posts `/tesoreria/pagos/:id/recibo/enviar-correo`, triggers PDF download (`descargarPdfBlob`), opens WhatsApp via `window.open`, and dispatches toasts via `useToastStore`.
+- `[webPush.ts]` — Queries `navigator.serviceWorker`, calls `Notification.requestPermission()`, subscribes via `pushManager.subscribe`, and unsubscribes via `sub.unsubscribe()`.
 
 ## Verification
 
-- Run: `npm run build && npm run lint`
+- Run: `npm run build && npm run lint && npm test`
