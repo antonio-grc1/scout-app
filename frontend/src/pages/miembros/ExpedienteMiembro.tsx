@@ -1882,9 +1882,31 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
                     : cfgRama?.avatarClases ||
                       (esEducador ? 'bg-paper-3 text-brand' : 'bg-brand text-brand-contrast')
                 }
+                accionVisor={
+                  miembro && puedeCambiarFoto
+                    ? { etiqueta: 'Cambiar foto', onClick: () => setModalFotoAbierto(true) }
+                    : undefined
+                }
               />
             );
             if (!miembro || !puedeCambiarFoto) return avatar;
+            // Con foto: un toque la amplía y la cámara abre el editor. Sin foto: el toque la agrega.
+            if (miembro.fotoArchivoId) {
+              return (
+                <div className="relative shrink-0">
+                  {avatar}
+                  <button
+                    type="button"
+                    onClick={() => setModalFotoAbierto(true)}
+                    title="Cambiar foto"
+                    aria-label="Cambiar foto de perfil"
+                    className="absolute -bottom-1.5 -right-1.5 w-6 h-6 rounded-full bg-paper border border-rule flex items-center justify-center shadow-sm cursor-pointer hover:bg-paper-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  >
+                    <Camera className="w-3 h-3 text-ink-2" aria-hidden="true" />
+                  </button>
+                </div>
+              );
+            }
             return (
               <button
                 type="button"

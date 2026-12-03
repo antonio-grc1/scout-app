@@ -2040,14 +2040,37 @@ export const MiEspacioPage: React.FC = () => {
                         apellido: perfil?.apellido || usuario?.apellido,
                         fotoArchivoId: perfil?.fotoArchivoId ?? null,
                       };
+                      const puedeCambiar = Boolean(perfil && isOnline);
                       const avatar = (
                         <AvatarMiembro
                           miembro={datosAvatar}
                           className="w-14 h-14 rounded-2xl font-black text-xl"
                           colorClases={cfgRamaPerfil?.avatarClases || 'bg-brand text-brand-contrast'}
+                          accionVisor={
+                            puedeCambiar
+                              ? { etiqueta: 'Cambiar foto', onClick: () => setModalFotoAbierto(true) }
+                              : undefined
+                          }
                         />
                       );
-                      if (!perfil || !isOnline) return avatar;
+                      if (!puedeCambiar) return avatar;
+                      // Con foto: un toque la amplía y la cámara abre el editor. Sin foto: el toque la agrega.
+                      if (perfil.fotoArchivoId) {
+                        return (
+                          <div className="relative shrink-0">
+                            {avatar}
+                            <button
+                              type="button"
+                              onClick={() => setModalFotoAbierto(true)}
+                              title="Cambiar mi foto"
+                              aria-label="Cambiar mi foto de perfil"
+                              className="absolute -bottom-1.5 -right-1.5 w-7 h-7 rounded-full bg-paper border border-rule flex items-center justify-center shadow-sm cursor-pointer hover:bg-paper-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                            >
+                              <Camera className="w-3.5 h-3.5 text-ink-2" aria-hidden="true" />
+                            </button>
+                          </div>
+                        );
+                      }
                       return (
                         <button
                           type="button"

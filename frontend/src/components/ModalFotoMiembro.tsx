@@ -214,6 +214,7 @@ export const ModalFotoMiembro: React.FC<ModalFotoMiembroProps> = ({
               miembro={miembro}
               className="w-40 h-40 rounded-3xl text-5xl font-black"
               colorClases="bg-paper-3 text-ink-muted"
+              ampliable={false}
             />
           </div>
         )}
