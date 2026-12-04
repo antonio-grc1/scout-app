@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Award,
@@ -28,7 +28,7 @@ import { useConfirmar } from '../../hooks/useConfirmar';
 import { useOfflineStore } from '../../store/offlineStore';
 import { useToastStore } from '../../store/toastStore';
 import { traducirErrorAmigable } from '../../lib/formatters';
-import { Button, Input, Textarea } from '../ui';
+import { Button, Drawer, Input, Textarea } from '../ui';
 
 const DATALIST_AREAS_ID = 'progresion-areas-crecimiento-list';
 
@@ -55,6 +55,7 @@ export const PanelCatalogoProgresion: React.FC = () => {
 
   const ramaActiva = ramas.find((r) => r.id === ramaActivaId) ?? ramas[0] ?? null;
   const puedeEditarRama = Boolean(ramaActiva?.puedeEditar);
+  const formNuevoHitoId = useId();
 
   // Estado para nueva etapa
   const [mostrandoNuevaEtapa, setMostrandoNuevaEtapa] = useState(false);
@@ -76,6 +77,10 @@ export const PanelCatalogoProgresion: React.FC = () => {
   const [hitoDescripcion, setHitoDescripcion] = useState('');
   const [hitoOrden, setHitoOrden] = useState('1');
   const [guardandoHito, setGuardandoHito] = useState(false);
+  const etapaNuevoHito =
+    nuevoHitoEtapaId === null
+      ? null
+      : (ramaActiva?.etapasProgresion.find((et) => et.id === nuevoHitoEtapaId) ?? null);
 
   // Estado para edición inline de hito
   const [editandoHitoId, setEditandoHitoId] = useState<number | null>(null);
@@ -296,6 +301,82 @@ export const PanelCatalogoProgresion: React.FC = () => {
   return (
     <div className="space-y-4">
       {dialogoConfirmacion}
+
+      {/* Alta de hito: hoja inferior en mobile, diálogo centrado en desktop */}
+      <Drawer
+        abierto={etapaNuevoHito !== null && puedeEditarRama}
+        onCerrar={() => setNuevoHitoEtapaId(null)}
+        bloqueado={guardandoHito}
+        mode="sheet"
+        maxWidthClass="sm:max-w-2xl"
+        titulo="Nuevo hito"
+        subtitulo={etapaNuevoHito ? `Etapa ${etapaNuevoHito.nombre}` : undefined}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={guardandoHito}
+              onClick={() => setNuevoHitoEtapaId(null)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              form={formNuevoHitoId}
+              loading={guardandoHito}
+              disabled={!hitoTitulo.trim()}
+            >
+              Agregar hito
+            </Button>
+          </div>
+        }
+      >
+        {etapaNuevoHito && (
+          <form
+            id={formNuevoHitoId}
+            onSubmit={(e) => void handleCrearHito(e, etapaNuevoHito.id)}
+            className="space-y-4"
+          >
+            <Input
+              label="Título"
+              required
+              autoFocus
+              maxLength={160}
+              value={hitoTitulo}
+              onChange={(e) => setHitoTitulo(e.target.value)}
+              placeholder="Ej.: Armado de carpa y nudos básicos"
+            />
+            <div className="grid grid-cols-[1fr_6rem] gap-2.5">
+              <Input
+                label="Área de crecimiento"
+                list={DATALIST_AREAS_ID}
+                maxLength={80}
+                value={hitoArea}
+                onChange={(e) => setHitoArea(e.target.value)}
+                placeholder="Ej.: Corporalidad"
+              />
+              <Input
+                label="Orden"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={999}
+                value={hitoOrden}
+                onChange={(e) => setHitoOrden(e.target.value)}
+              />
+            </div>
+            <Textarea
+              label="Descripción (opcional)"
+              rows={3}
+              maxLength={1000}
+              value={hitoDescripcion}
+              onChange={(e) => setHitoDescripcion(e.target.value)}
+              placeholder="Criterio o detalle opcional para los educadores"
+            />
+          </form>
+        )}
+      </Drawer>
 
       <datalist id={DATALIST_AREAS_ID}>
         {AREAS_CRECIMIENTO_SUGERIDAS.map((area) => (
@@ -664,77 +745,6 @@ export const PanelCatalogoProgresion: React.FC = () => {
                   </ul>
                 )}
 
-                {/* Formulario inline de nuevo hito en esta etapa */}
-                {nuevoHitoEtapaId === etapa.id && puedeEditarRama && (
-                  <form
-                    onSubmit={(e) => void handleCrearHito(e, etapa.id)}
-                    className="s-panel rounded-xl p-3.5 space-y-3 border border-brand/30"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-[13px] font-extrabold text-ink">
-                        Nuevo hito en {etapa.nombre}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setNuevoHitoEtapaId(null)}
-                        aria-label="Cerrar formulario de hito"
-                        className="p-1 text-ink-muted hover:text-ink cursor-pointer"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-6 gap-2.5">
-                      <div className="sm:col-span-3">
-                        <Input
-                          label="Título"
-                          required
-                          maxLength={160}
-                          value={hitoTitulo}
-                          onChange={(e) => setHitoTitulo(e.target.value)}
-                          placeholder="Ej.: Armado de carpa y nudos básicos"
-                        />
-                      </div>
-                      <div className="sm:col-span-2">
-                        <Input
-                          label="Área de crecimiento"
-                          list={DATALIST_AREAS_ID}
-                          maxLength={80}
-                          value={hitoArea}
-                          onChange={(e) => setHitoArea(e.target.value)}
-                          placeholder="Ej.: Corporalidad"
-                        />
-                      </div>
-                      <Input
-                        label="Orden"
-                        type="number"
-                        min={1}
-                        max={999}
-                        value={hitoOrden}
-                        onChange={(e) => setHitoOrden(e.target.value)}
-                      />
-                    </div>
-                    <Input
-                      label="Descripción (opcional)"
-                      maxLength={1000}
-                      value={hitoDescripcion}
-                      onChange={(e) => setHitoDescripcion(e.target.value)}
-                      placeholder="Criterio o detalle opcional para los educadores"
-                    />
-                    <div className="flex items-center justify-end gap-2">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => setNuevoHitoEtapaId(null)}
-                      >
-                        Cancelar
-                      </Button>
-                      <Button type="submit" size="sm" loading={guardandoHito}>
-                        Agregar hito
-                      </Button>
-                    </div>
-                  </form>
-                )}
               </section>
             );
           })}
