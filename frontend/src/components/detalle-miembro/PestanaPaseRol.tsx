@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Sparkles, ArrowRightLeft, PlusCircle, Trash2, ShieldCheck } from 'lucide-react';
+import { Sparkles, ArrowRightLeft, PlusCircle, Trash2, ShieldCheck, Star } from 'lucide-react';
 import { RAMA_COLORS } from '../../lib/ramaColors';
 import {
   esUnidadRama,
@@ -35,6 +35,7 @@ export interface PestanaPaseRolProps {
   puedeCerrarAsignacion?: (asignacion: any) => boolean;
   onCerrarAsignacion?: (asignacionId: number) => Promise<void>;
   onAgregarAsignacion?: (datos: { rolId: number; unidadId?: number }) => Promise<void>;
+  onMarcarPrincipal?: (asignacionId: number) => Promise<void>;
   asignacionPrincipalId?: number;
 }
 
@@ -75,11 +76,13 @@ export const PestanaPaseRol: React.FC<PestanaPaseRolProps> = ({
   puedeCerrarAsignacion,
   onCerrarAsignacion,
   onAgregarAsignacion,
+  onMarcarPrincipal,
   asignacionPrincipalId,
 }) => {
   const [modoAccion, setModoAccion] = useState<'MUDAR' | 'AGREGAR'>('MUDAR');
   const [cerrandoId, setCerrandoId] = useState<number | null>(null);
   const [asigACerrarId, setAsigACerrarId] = useState<number | null>(null);
+  const [marcandoPrincipalId, setMarcandoPrincipalId] = useState<number | null>(null);
 
   const esGlobal = tieneGlobal();
   const alcanceSet = useMemo(() => new Set(unidadesEnAlcanceIds), [unidadesEnAlcanceIds]);
@@ -198,6 +201,16 @@ export const PestanaPaseRol: React.FC<PestanaPaseRolProps> = ({
     }
   };
 
+  const handleMarcarPrincipal = async (asigId: number) => {
+    if (!onMarcarPrincipal) return;
+    setMarcandoPrincipalId(asigId);
+    try {
+      await onMarcarPrincipal(asigId);
+    } finally {
+      setMarcandoPrincipalId(null);
+    }
+  };
+
   const handleConfirmar = async () => {
     if (modoAccion === 'MUDAR') {
       await onEjecutarPase();
@@ -260,41 +273,58 @@ export const PestanaPaseRol: React.FC<PestanaPaseRolProps> = ({
                   </div>
 
                   {asignacionesActivas.length > 1 &&
-                    onCerrarAsignacion &&
-                    (!puedeCerrarAsignacion || puedeCerrarAsignacion(asig)) &&
-                    (enConfirmacion ? (
-                      <div className="flex items-center gap-2 shrink-0 ml-auto">
-                        <span className="text-xs font-bold text-rose-700 dark:text-rose-300">
-                          ¿Finalizar rol?
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setAsigACerrarId(null)}
-                          className="min-h-[34px] px-2.5 py-1 text-xs font-bold text-ink-2 rounded-lg border border-rule hover:bg-paper-2 transition cursor-pointer"
-                        >
-                          Cancelar
-                        </button>
-                        <button
-                          type="button"
-                          disabled={cerrandoId === asig.id || ejecutandoPase}
-                          onClick={confirmarCierreAsignacion}
-                          className="min-h-[34px] px-2.5 py-1 text-xs font-bold bg-rose-600 text-white rounded-lg hover:opacity-90 transition cursor-pointer disabled:opacity-40"
-                        >
-                          Sí, finalizar
-                        </button>
+                    ((!esPrincipal && onMarcarPrincipal) ||
+                      (onCerrarAsignacion && (!puedeCerrarAsignacion || puedeCerrarAsignacion(asig)))) && (
+                      <div className="flex flex-wrap items-center gap-2 shrink-0 ml-auto">
+                        {!esPrincipal && onMarcarPrincipal && !enConfirmacion && (
+                          <button
+                            type="button"
+                            disabled={marcandoPrincipalId === asig.id || cerrandoId === asig.id || ejecutandoPase}
+                            onClick={() => handleMarcarPrincipal(asig.id)}
+                            title="Definir como rol principal"
+                            className="min-h-[34px] px-2.5 py-1 text-xs font-bold text-brand hover:bg-brand/10 rounded-lg border border-brand/30 transition cursor-pointer shrink-0 disabled:opacity-40"
+                          >
+                            <Star className="w-3.5 h-3.5 inline mr-1" />
+                            Hacer principal
+                          </button>
+                        )}
+                        {onCerrarAsignacion &&
+                          (!puedeCerrarAsignacion || puedeCerrarAsignacion(asig)) &&
+                          (enConfirmacion ? (
+                            <>
+                              <span className="text-xs font-bold text-rose-700 dark:text-rose-300">
+                                ¿Finalizar rol?
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setAsigACerrarId(null)}
+                                className="min-h-[34px] px-2.5 py-1 text-xs font-bold text-ink-2 rounded-lg border border-rule hover:bg-paper-2 transition cursor-pointer"
+                              >
+                                Cancelar
+                              </button>
+                              <button
+                                type="button"
+                                disabled={cerrandoId === asig.id || ejecutandoPase}
+                                onClick={confirmarCierreAsignacion}
+                                className="min-h-[34px] px-2.5 py-1 text-xs font-bold bg-rose-600 text-white rounded-lg hover:opacity-90 transition cursor-pointer disabled:opacity-40"
+                              >
+                                Sí, finalizar
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={cerrandoId === asig.id || marcandoPrincipalId === asig.id || ejecutandoPase}
+                              onClick={() => handleCerrar(asig.id)}
+                              title="Finalizar este rol"
+                              className="min-h-[34px] px-2.5 py-1 text-xs font-bold text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg border border-red-200 dark:border-red-800 transition cursor-pointer shrink-0 disabled:opacity-40"
+                            >
+                              <Trash2 className="w-3.5 h-3.5 inline mr-1" />
+                              Cerrar rol
+                            </button>
+                          ))}
                       </div>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={cerrandoId === asig.id || ejecutandoPase}
-                        onClick={() => handleCerrar(asig.id)}
-                        title="Finalizar este rol"
-                        className="min-h-[34px] px-2.5 py-1 text-xs font-bold text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg border border-red-200 dark:border-red-800 transition cursor-pointer shrink-0 disabled:opacity-40"
-                      >
-                        <Trash2 className="w-3.5 h-3.5 inline mr-1" />
-                        Cerrar rol
-                      </button>
-                    ))}
+                    )}
                 </div>
               );
             })}
@@ -338,33 +368,40 @@ export const PestanaPaseRol: React.FC<PestanaPaseRolProps> = ({
         </div>
       {/* Selector de Modo: Mudar Rol vs Asignar Rol Adicional */}
       {onAgregarAsignacion && (
-        <div className="flex rounded-xl p-1 bg-paper-2 border border-rule gap-1">
-          <button
-            aria-pressed={modoAccion === 'MUDAR'}
-            type="button"
-            onClick={() => setModoAccion('MUDAR')}
-            className={`flex-1 min-h-[38px] py-1.5 px-3 rounded-lg text-[13px] font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
-              modoAccion === 'MUDAR'
-                ? 'bg-surface text-ink border border-rule'
-                : 'text-ink-muted hover:text-ink'
-            }`}
-          >
-            <ArrowRightLeft className="w-4 h-4" />
-            Pase de rama / mudar rol
-          </button>
-          <button
-            aria-pressed={modoAccion === 'AGREGAR'}
-            type="button"
-            onClick={() => setModoAccion('AGREGAR')}
-            className={`flex-1 min-h-[38px] py-1.5 px-3 rounded-lg text-[13px] font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
-              modoAccion === 'AGREGAR'
-                ? 'bg-surface text-ink border border-rule'
-                : 'text-ink-muted hover:text-ink'
-            }`}
-          >
-            <PlusCircle className="w-4 h-4" />
-            Asignar rol adicional
-          </button>
+        <div className="space-y-2">
+          <div className="flex rounded-xl p-1 bg-paper-2 border border-rule gap-1">
+            <button
+              aria-pressed={modoAccion === 'MUDAR'}
+              type="button"
+              onClick={() => setModoAccion('MUDAR')}
+              className={`flex-1 min-h-[38px] py-1.5 px-3 rounded-lg text-[13px] font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                modoAccion === 'MUDAR'
+                  ? 'bg-surface text-ink border border-rule'
+                  : 'text-ink-muted hover:text-ink'
+              }`}
+            >
+              <ArrowRightLeft className="w-4 h-4" />
+              Pase de rama / mudar rol
+            </button>
+            <button
+              aria-pressed={modoAccion === 'AGREGAR'}
+              type="button"
+              onClick={() => setModoAccion('AGREGAR')}
+              className={`flex-1 min-h-[38px] py-1.5 px-3 rounded-lg text-[13px] font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                modoAccion === 'AGREGAR'
+                  ? 'bg-surface text-ink border border-rule'
+                  : 'text-ink-muted hover:text-ink'
+              }`}
+            >
+              <PlusCircle className="w-4 h-4" />
+              Asignar rol adicional
+            </button>
+          </div>
+          {modoAccion === 'AGREGAR' && (
+            <p className="text-xs text-ink-muted">
+              El rol adicional se suma como secundario. Podés cambiar el rol principal desde la lista de roles activos.
+            </p>
+          )}
         </div>
       )}
 

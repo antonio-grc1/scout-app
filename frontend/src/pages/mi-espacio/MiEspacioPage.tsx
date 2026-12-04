@@ -1074,8 +1074,7 @@ export const MiEspacioPage: React.FC = () => {
   );
 
   // Datos de perfil
-  const asigPrincipal =
-    perfil?.asignaciones?.find((a: any) => a.activo !== false) ?? perfil?.asignaciones?.[0];
+  const asigPrincipal = obtenerRolPrincipal(perfil) ?? perfil?.asignaciones?.[0];
   const cfgRamaPerfil = obtenerConfigRama(asigPrincipal ? { asignaciones: [asigPrincipal] } : null);
   const hermanos = (perfil?.grupoFamiliar?.miembros || []).filter((h: any) => h.id !== perfil?.id);
   const asignacionesActivasPerfil = (perfil?.asignaciones || []).filter((a: any) => a.activo);

@@ -421,6 +421,7 @@ export class AuthService {
           requiereRama: a.rol.requiereRama ?? true,
           tipoUnidad: a.rol.tipoUnidad,
           alcance: a.rol.alcancePorDefecto,
+          esPrincipal: a.esPrincipal ?? false,
           permisos,
           permisosAlcance,
         };

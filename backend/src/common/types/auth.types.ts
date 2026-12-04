@@ -12,6 +12,7 @@ export interface AsignacionToken {
   requiereRama?: boolean;
   tipoUnidad?: TipoUnidad;
   alcance: AlcanceRol;
+  esPrincipal?: boolean;
   permisos: string[];
   permisosAlcance?: Record<string, AlcanceRol>;
 }

@@ -2054,3 +2054,118 @@ describe('MiembrosService.crear - clave inicial', () => {
     expect(res.claveTemporal).not.toBe('44555999');
   });
 });
+
+describe('MiembrosService - rol principal', () => {
+  const actorGlobal: AuthUser = {
+    sub: 1,
+    dni: '10000001',
+    requiereCambioClave: false,
+    asignaciones: [
+      {
+        unidadId: 1,
+        unidadNombre: 'Jefatura',
+        rol: 'Admin',
+        alcance: AlcanceRol.GLOBAL,
+        permisos: ['pases.editar'],
+      },
+    ],
+  };
+
+  it('agregarAsignacion: cuando el miembro ya tiene un rol activo, el nuevo se crea con esPrincipal: false', async () => {
+    const createAsignacion = vi.fn().mockResolvedValue({ id: 99 });
+    const updateManyAsignacion = vi.fn().mockResolvedValue({ count: 1 });
+    const mockPrisma: any = {
+      rol: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 2,
+          alcancePorDefecto: AlcanceRol.UNIDAD,
+          requiereRama: true,
+          activo: true,
+          permisos: [],
+        }),
+      },
+      unidadOrganizativa: {
+        findUnique: vi.fn().mockResolvedValue({ id: 20, activa: true, tipo: TipoUnidad.SECCION_RAMA }),
+      },
+      usuario: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: 5,
+          activo: true,
+          asignaciones: [
+            {
+              id: 10,
+              esPrincipal: true,
+              rol: { id: 1, alcancePorDefecto: AlcanceRol.PROPIO, permisos: [] },
+            },
+          ],
+        }),
+        findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 5, asignaciones: [] }),
+      },
+      asignacionMiembro: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        findMany: vi.fn().mockResolvedValue([
+          { id: 10, esPrincipal: true, unidad: { tipo: TipoUnidad.SECCION_RAMA }, rol: { tipoMiembro: 'PROTAGONISTA' } },
+          { id: 99, esPrincipal: false, unidad: { tipo: TipoUnidad.SECCION_RAMA }, rol: { tipoMiembro: 'EDUCADOR' } },
+        ]),
+        create: createAsignacion,
+        updateMany: updateManyAsignacion,
+      },
+      $transaction: vi.fn((cb: any) => cb(mockPrisma)),
+    };
+
+    const service = new MiembrosService(mockPrisma);
+    await service.agregarAsignacion(actorGlobal, { tipo: 'GLOBAL' }, 5, { rolId: 2, unidadId: 20 });
+
+    expect(createAsignacion).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        usuarioId: 5,
+        unidadId: 20,
+        rolId: 2,
+        esPrincipal: false,
+      }),
+    });
+  });
+
+  it('marcarAsignacionPrincipal: desmarca las demás asignaciones activas y marca la elegida', async () => {
+    const updateManyAsignacion = vi.fn().mockResolvedValue({ count: 1 });
+    const updateAsignacion = vi.fn().mockResolvedValue({ id: 20, esPrincipal: true });
+    const mockPrisma: any = {
+      usuario: {
+        findFirst: vi.fn().mockResolvedValue({ id: 5 }),
+        findUniqueOrThrow: vi.fn().mockResolvedValue({
+          id: 5,
+          asignaciones: [
+            { id: 10, esPrincipal: false },
+            { id: 20, esPrincipal: true },
+          ],
+        }),
+      },
+      asignacionMiembro: {
+        findFirst: vi.fn().mockResolvedValue({ id: 20, usuarioId: 5, activo: true }),
+        updateMany: updateManyAsignacion,
+        update: updateAsignacion,
+      },
+      $transaction: vi.fn((cb: any) => cb(mockPrisma)),
+    };
+
+    const service = new MiembrosService(mockPrisma);
+    const res = await service.marcarAsignacionPrincipal(actorGlobal, { tipo: 'GLOBAL' }, 5, 20);
+
+    expect(updateManyAsignacion).toHaveBeenCalledWith({
+      where: { usuarioId: 5, activo: true, id: { not: 20 } },
+      data: { esPrincipal: false },
+    });
+    expect(updateAsignacion).toHaveBeenCalledWith({
+      where: { id: 20 },
+      data: { esPrincipal: true },
+    });
+    expect(res.asignaciones).toHaveLength(2);
+  });
+
+  it('marcarAsignacionPrincipal: rechaza acceso si alcance es PROPIO', async () => {
+    const service = new MiembrosService({} as any);
+    await expect(
+      service.marcarAsignacionPrincipal(actorGlobal, { tipo: 'PROPIO', usuarioId: 5 }, 5, 20),
+    ).rejects.toThrow(ForbiddenException);
+  });
+});

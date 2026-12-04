@@ -84,6 +84,7 @@ export class JwtAuthGuard implements CanActivate {
           where: { activo: true },
           select: {
             unidadId: true,
+            esPrincipal: true,
             unidad: { select: { nombre: true, activa: true } },
             rol: {
               select: {
@@ -139,6 +140,7 @@ export class JwtAuthGuard implements CanActivate {
           requiereRama: a.rol.requiereRama ?? true,
           tipoUnidad: a.rol.tipoUnidad,
           alcance: a.rol.alcancePorDefecto,
+          esPrincipal: a.esPrincipal ?? false,
           permisos: a.rol.permisos.map((rp) => rp.permiso.clave),
           permisosAlcance: Object.fromEntries(
             a.rol.permisos.map((rp) => [rp.permiso.clave, rp.alcance ?? a.rol.alcancePorDefecto]),

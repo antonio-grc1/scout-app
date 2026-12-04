@@ -14,6 +14,7 @@ import {
   EditarPagoSchema,
   RegistrarPagoSchema,
 } from './tesoreria.dto.js';
+import { TesoreriaCajaService } from './tesoreria-caja.service.js';
 import { TesoreriaService } from './tesoreria.service.js';
 
 describe('TesoreriaService - Flujo Completo Reversible y Modificable', () => {
@@ -1743,6 +1744,61 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
           data: { anulado: true },
         }),
       );
+    });
+
+    it('eliminarGasto: borra movimientos, el gasto y el comprobante adjunto', async () => {
+      const actor = { sub: 1 } as any;
+      const orden: string[] = [];
+      const tx = {
+        $queryRaw: vi.fn().mockImplementation((q: Prisma.Sql) => {
+          orden.push(q.sql.includes('FROM gastos') ? 'lock-gasto' : 'lock-otro');
+          return Promise.resolve([]);
+        }),
+        gasto: {
+          findUnique: vi.fn().mockImplementation(() => {
+            orden.push('leer-gasto');
+            return Promise.resolve({
+              id: 10,
+              descripcion: 'Compra materiales',
+              monto: '4500.00',
+              anulado: false,
+              comprobanteArchivoId: 77,
+              cuenta: { id: 1, nombre: 'Caja Chica', activa: true, unidadId: null },
+              rubro: { id: 3, nombre: 'Programa Manada', unidadId: null },
+            });
+          }),
+          delete: vi.fn().mockResolvedValue({ id: 10 }),
+        },
+        movimientoFinanciero: {
+          deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+        },
+      };
+      const mockPrisma = {
+        $transaction: vi.fn().mockImplementation((cb) => cb(tx)),
+      } as any;
+      const mockStorage = {
+        eliminar: vi.fn().mockResolvedValue(undefined),
+      } as any;
+      const caja = new TesoreriaCajaService(mockPrisma, mockStorage);
+      const service = new TesoreriaService(mockPrisma, undefined, caja);
+
+      const res = await service.eliminarGasto(actor, alcanceGlobal, 10);
+      expect(res).toEqual({ id: 10, descripcion: 'Compra materiales', eliminado: true });
+      expect(orden.slice(0, 2)).toEqual(['lock-gasto', 'leer-gasto']);
+      expect(tx.movimientoFinanciero.deleteMany).toHaveBeenCalledWith({
+        where: { gastoId: 10 },
+      });
+      expect(tx.gasto.delete).toHaveBeenCalledWith({
+        where: { id: 10 },
+      });
+      expect(mockStorage.eliminar).toHaveBeenCalledWith(77);
+    });
+
+    it('eliminarGasto: rechaza acceso si alcance es PROPIO', async () => {
+      const actor = { sub: 2 } as any;
+      const service = new TesoreriaService({} as any);
+
+      await expect(service.eliminarGasto(actor, alcancePropio, 10)).rejects.toThrow(ForbiddenException);
     });
   });
 

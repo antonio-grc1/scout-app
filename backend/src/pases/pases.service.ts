@@ -14,6 +14,7 @@ import { usuariosConPermiso } from '../common/scope/usuarios-con-permiso.js';
 import { AvisosService } from '../avisos/avisos.service.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import { anioActual, calcularEdad, fechaCorteCicloEscolar, hoyUtc } from '../common/utils/fechas.util.js';
+import { asegurarAsignacionPrincipalEnTx } from '../common/utils/asignacion-principal.util.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { TesoreriaService } from '../tesoreria/tesoreria.service.js';
 import type {
@@ -593,6 +594,8 @@ export class PasesService {
         cicloAnio: p.cicloAnio ?? anioActual(),
         fechaHoy: hoy,
         convertirAEducador: convierteAEducador,
+        origenEsPrincipal: Boolean((origen as { esPrincipal?: boolean }).esPrincipal),
+        asegurarPrincipal: false,
       });
 
       resultados.push(paseEjecutado);
@@ -610,8 +613,22 @@ export class PasesService {
       cicloAnio: number;
       fechaHoy: Date;
       convertirAEducador?: boolean;
+      origenEsPrincipal?: boolean;
+      asegurarPrincipal?: boolean;
     },
   ) {
+    const origenPrincipal =
+      params.origenEsPrincipal !== undefined
+        ? params.origenEsPrincipal
+        : tx.asignacionMiembro.findUnique
+          ? ((
+              await tx.asignacionMiembro.findUnique({
+                where: { id: params.asignacionOrigenId },
+                select: { esPrincipal: true },
+              })
+            )?.esPrincipal ?? false)
+          : false;
+
     // Cierre condicional: evita que dos pases concurrentes cierren la misma asignación.
     const cierre = await tx.asignacionMiembro.updateMany({
       where: { id: params.asignacionOrigenId, activo: true },
@@ -635,9 +652,14 @@ export class PasesService {
         rolId: params.rolDestinoId,
         cicloAnio: params.cicloAnio,
         fechaInicio: params.fechaHoy,
+        esPrincipal: origenPrincipal,
       },
       include: { unidad: { select: { id: true, nombre: true } }, rol: { select: { id: true, nombre: true } } },
     });
+
+    if (params.asegurarPrincipal !== false) {
+      await asegurarAsignacionPrincipalEnTx(tx, params.usuarioId);
+    }
 
     if (this.tesoreria) {
       const mesActual = params.fechaHoy.getUTCMonth() + 1;
@@ -818,6 +840,7 @@ export class PasesService {
         rolDestinoId: solicitud.rolDestinoId,
         cicloAnio: anioActual(),
         fechaHoy: hoy,
+        origenEsPrincipal: Boolean((origen as { esPrincipal?: boolean }).esPrincipal),
       });
 
       return { solicitudId, aprobada: true, ...pase };
