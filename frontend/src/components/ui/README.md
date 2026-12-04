@@ -21,6 +21,7 @@ Provides reusable design-system primitives (`Badge`, `BotonExportar`, `BotonVerC
 - `[ToastGlobal.tsx:ToastGlobal]` — Exported `React.FC` rendering global portal toast notifications (`z-[600]`) with pause-on-hover/focus countdown bar and optional undo/action button.
 
 ## Invariants
+- `[KpiCard.tsx:KpiCard]` — On phones the card is compact (`p-3`) and hides its `hint`: KPIs are a glance and the hints used to push the real content below the first screen.
 - `[Button.tsx:Button]` — Defaults `type` to `'button'`; disables while `disabled || loading`; enforces flat crisp controls (`shadow-none`) using CSS design tokens with `asChild` polymorphic support.
 - `[Drawer.tsx:Drawer]` — Registers with `useModalOverlay` (with optional `onEscape` and `manejarHistorial`) and renders via `createPortal` into `document.body` so `Escape` and browser back dismiss cleanly without breaking body scroll lock counts.
 - `[SegmentedTabs.tsx:SegmentedTabs]` — Implements WAI-ARIA `tablist`/`tab` keyboard navigation (`ArrowLeft`/`ArrowRight`/`ArrowUp`/`ArrowDown`/`Home`/`End`) and horizontal overflow detection via `ResizeObserver`.

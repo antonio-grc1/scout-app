@@ -40,7 +40,7 @@ export const KpiCard: React.FC<KpiCardProps> = ({
         ? { type: 'button' as const, onClick, 'aria-pressed': active }
         : {})}
       className={cn(
-        's-card rounded-2xl p-4 sm:p-5 text-left flex flex-col justify-between gap-2 min-w-0',
+        's-card rounded-2xl p-3 sm:p-5 text-left flex flex-col justify-between gap-1.5 sm:gap-2 min-w-0',
         interactive && 's-card-hover w-full',
         active && 'border-brand bg-brand-soft/20',
         className,
@@ -58,7 +58,8 @@ export const KpiCard: React.FC<KpiCardProps> = ({
       </div>
 
       {hint && (
-        <div className="text-xs sm:text-[13px] text-ink-muted leading-snug line-clamp-2">
+        // En celular la pista se oculta: los KPI son un vistazo y le quitaban media pantalla al contenido.
+        <div className="hidden sm:block text-[13px] text-ink-muted leading-snug line-clamp-2">
           {hint}
         </div>
       )}

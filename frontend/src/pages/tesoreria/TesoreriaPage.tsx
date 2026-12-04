@@ -686,9 +686,9 @@ export const TesoreriaPage: React.FC = () => {
   }
 
   return (
-    <div className="space-y-4 sm:space-y-5 s-anim-view">
-      {/* Cabecera de módulo + SegmentedTabs por capacidades */}
-      <section className="s-card rounded-2xl p-5 sm:p-6 space-y-4">
+    <div className="s-zona-tactil space-y-3 sm:space-y-4 s-anim-view">
+      {/* Cabecera de módulo + SegmentedTabs por capacidades (compacta en celular) */}
+      <section className="s-card rounded-2xl p-3 sm:p-5 space-y-3 sm:space-y-4">
         <div className="flex flex-col @3xl/main:flex-row @3xl/main:items-center justify-between gap-3">
           <div className="space-y-1.5 min-w-0 flex-1">
             <div className="flex items-center gap-2.5 flex-wrap">
@@ -696,17 +696,18 @@ export const TesoreriaPage: React.FC = () => {
                 Tesorería y finanzas
               </h1>
             </div>
-            <p className="text-sm text-ink-muted">
+            <p className="hidden sm:block text-sm text-ink-muted">
               Cobranzas familiares, cobros mensuales, cobros puntuales, libro diario y balance del grupo.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 shrink-0">
             {puedeCobrarEnCiclo && puedeBuscarMiembros && (
               <Button
                 type="button"
                 variant="primary"
                 size="sm"
+                className="flex-1 sm:flex-initial min-h-11 sm:min-h-10"
                 onClick={() => {
                   if (subTab !== 'cobranzas') cambiarSubTab('cobranzas');
                   setEnfocarBusquedaCobro(true);
@@ -722,9 +723,12 @@ export const TesoreriaPage: React.FC = () => {
                 variant="secondary"
                 size="sm"
                 onClick={() => setModalGestionRubrosAbierto(true)}
+                aria-label="Rubros contables"
+                title="Rubros contables"
+                className="min-h-11 min-w-11 sm:min-h-10 sm:min-w-0"
               >
                 <Tag className="w-4 h-4 text-brand" />
-                <span>Rubros contables</span>
+                <span className="hidden sm:inline">Rubros contables</span>
               </Button>
             )}
             <Button
@@ -733,9 +737,12 @@ export const TesoreriaPage: React.FC = () => {
               size="sm"
               loading={cargando}
               onClick={() => void cargarDatos()}
+              aria-label="Actualizar"
+              title="Actualizar"
+              className="min-h-11 min-w-11 sm:min-h-10 sm:min-w-0"
             >
               <RefreshCw className="w-4 h-4" />
-              <span>Actualizar</span>
+              <span className="hidden sm:inline">Actualizar</span>
             </Button>
           </div>
         </div>
@@ -750,7 +757,7 @@ export const TesoreriaPage: React.FC = () => {
 
       {/* Resumen compacto de indicadores (familias y planes): solo en las pestañas a las que se refieren */}
       {(puedeVerCobranzas || puedeVerPlanesYConceptos) && (subTab === 'cobranzas' || subTab === 'planes') && (
-        <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <section className="grid grid-cols-2 @4xl/main:grid-cols-4 gap-2.5 sm:gap-3">
           {puedeVerCobranzas && (
           <KpiCard
             label="Grupos familiares"
@@ -850,7 +857,7 @@ export const TesoreriaPage: React.FC = () => {
                     No encontramos integrantes que coincidan con &ldquo;{busquedaCobranzas.trim()}&rdquo;.
                   </p>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-1 @3xl/main:grid-cols-2 @6xl/main:grid-cols-3 gap-2.5">
                     {miembrosBuscados.map((m) => {
                       const uNombre = obtenerRolPrincipal(m)?.unidad?.nombre || 'Sin sección';
                       return (
@@ -905,7 +912,7 @@ export const TesoreriaPage: React.FC = () => {
           </div>
 
           {/* Grilla de Grupos Familiares */}
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 @3xl/main:grid-cols-2 @6xl/main:grid-cols-3 @[100rem]/main:grid-cols-4 gap-3 sm:gap-4">
             {cargando && familias.length === 0 &&
               Array.from({ length: 3 }).map((_, i) => (
                 <div
@@ -1277,7 +1284,7 @@ export const TesoreriaPage: React.FC = () => {
               )}
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 @3xl/main:grid-cols-2 @6xl/main:grid-cols-3 @[100rem]/main:grid-cols-4 gap-3 sm:gap-4">
               {conceptosPuntuales.map((con) => {
                 const rec = con.recaudacion;
                 const excepciones: number[] = Array.isArray(con.excepcionesJson)
@@ -1430,12 +1437,12 @@ export const TesoreriaPage: React.FC = () => {
                 items={[
                   {
                     id: 'caja',
-                    label: 'Libro diario (caja y bancos)',
+                    label: 'Libro diario',
                     icon: <Landmark className="w-4 h-4" />,
                   },
                   {
                     id: 'gastos',
-                    label: 'Gastos y egresos',
+                    label: 'Gastos',
                     icon: <Receipt className="w-4 h-4" />,
                   },
                 ]}
@@ -1446,7 +1453,9 @@ export const TesoreriaPage: React.FC = () => {
             </div>
           )}
 
-          <div className="s-card rounded-2xl p-4 sm:p-5">
+          {/* En celular el panel va sin tarjeta envolvente: ya trae sus propias tarjetas y el doble margen
+              le quitaba ancho. Desde tablet vuelve el marco (equivalente a s-card). */}
+          <div className="sm:rounded-2xl sm:p-5 sm:bg-surface sm:border sm:border-rule sm:shadow-[var(--shadow-card)]">
             {vistaCajaGastos === 'caja' && caps.canSeeCajaContabilidad ? (
               <PanelTesoreriaCajaBanco onToast={mostrarToast} />
             ) : (
@@ -1458,7 +1467,7 @@ export const TesoreriaPage: React.FC = () => {
 
       {/* SUB-TAB 4: CUADRO DE RESULTADOS (Solo GLOBAL) */}
       {subTab === 'balance' && puedeVerBalance && (
-        <div key="balance" className="s-card rounded-2xl p-4 sm:p-5 s-anim-tab">
+        <div key="balance" className="s-card rounded-2xl p-3 sm:p-5 s-anim-tab max-w-7xl">
           <PanelCuadroResultados onToast={mostrarToast} />
         </div>
       )}

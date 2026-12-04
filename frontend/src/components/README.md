@@ -58,6 +58,7 @@ Provides the unified navigation shell (`layout/`), push notification prompts (`a
 - `[VisorFichaMiembro.tsx:VisorFichaMiembro]` — Read-only medical, family, and authorization summary viewer.
 
 ## Invariants
+- `[PanelTesoreriaCajaBanco.tsx:PanelTesoreriaCajaBanco]` — Narrow layout (`< @xl/caja`): accounts strip and icon-only "archivadas"/"nueva cuenta" share one row, account name and balance share one row, the four account actions sit in one row (icon above text), and the exact from/to dates stay folded behind the "Fechas" chip (`mostrarFechas`); from `@xl/caja` everything is inline as before.
 - `[ThemeCustomizerModal.tsx:ThemeCustomizerModal]` — Exposes strictly the audited theme modes (`light`, `dark`, `system`) and typography scaling (`100%`, `110%`, `125%`) without arbitrary hex color pickers or button glow styles.
 - `[qr/QrScannerUniversalModal.tsx:procesarCodigo]` — Auto-routes between legajo hashes and event ticket tokens, while `[qr/QrScannerUniversalModal.tsx:scanInProgressRef]` enforces the camera scan lock and `[qr/QrScannerUniversalModal.tsx:subVistaCobro]` provides inline pending-payment collection without nested modals.
 - `[PanelGestorRoles.tsx:solicitarEliminarRol]` — Blocks deleting system roles (`r.esSistema`), the last active global admin role for `roles.editar` or `organizacion.editar`, and roles with active assignments (`Number(r.asignacionesActivas || 0) > 0`, showing an informational modal), prompting confirmation before deleting/archiving roles with `asignacionesActivas === 0`.

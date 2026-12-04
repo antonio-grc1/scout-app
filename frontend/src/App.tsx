@@ -413,7 +413,7 @@ const RaizApp: React.FC = () => {
             path="/tesoreria"
             element={
               <RutaProtegida allow={(c) => c.canSeeTesoreriaGestion}>
-                <AppShell title="Tesorería">
+                <AppShell title="Tesorería" anchoCompleto>
                   <TesoreriaPage />
                 </AppShell>
               </RutaProtegida>
