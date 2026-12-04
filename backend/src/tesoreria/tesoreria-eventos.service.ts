@@ -35,6 +35,7 @@ import {
   deCentavos,
   lockFilasPorIds,
   runInTransaction,
+  type MontoDecimal,
 } from './tesoreria-shared.js';
 
 /** Respuesta del canje de un QR de evento (validación, selección de unidades o rechazo). */
@@ -68,6 +69,58 @@ export interface ResultadoValidacionQr {
 /** Un vale cuenta como retirado si se entregó alguna de sus unidades (retiro parcial incluido). */
 const tieneRetiro = (t: { estado: EstadoTicketEvento; cantidadRetirada?: number | null }) =>
   t.estado === EstadoTicketEvento.UTILIZADO || (t.cantidadRetirada ?? 0) > 0;
+
+interface MetricasEventoCts {
+  cantidadPedidos: number;
+  totalVentaCts: number;
+  totalGananciaCts: number;
+  totalTickets: number;
+  ticketsRetirados: number;
+}
+
+/**
+ * Suma las métricas de un evento a partir de sus pedidos. Cuenta todos los
+ * pedidos, pero los cancelados no suman venta, ganancia ni vales.
+ */
+function acumularMetricasPedidos(
+  pedidos: Array<{
+    estado: EstadoPedidoEvento;
+    total: MontoDecimal;
+    totalGanancia: MontoDecimal;
+    tickets?: Array<{ cantidad: number; cantidadRetirada: number | null }>;
+  }>,
+): MetricasEventoCts {
+  const m: MetricasEventoCts = {
+    cantidadPedidos: pedidos.length,
+    totalVentaCts: 0,
+    totalGananciaCts: 0,
+    totalTickets: 0,
+    ticketsRetirados: 0,
+  };
+  for (const p of pedidos) {
+    if (p.estado === EstadoPedidoEvento.CANCELADO) continue;
+    m.totalVentaCts += aCentavos(p.total);
+    m.totalGananciaCts += aCentavos(p.totalGanancia);
+    for (const t of p.tickets ?? []) {
+      m.totalTickets += t.cantidad;
+      // Unidades entregadas, incluidos los retiros parciales
+      m.ticketsRetirados += t.cantidadRetirada ?? 0;
+    }
+  }
+  return m;
+}
+
+function formatearMetricas(m: MetricasEventoCts) {
+  return {
+    cantidadPedidos: m.cantidadPedidos,
+    totalVenta: deCentavos(m.totalVentaCts),
+    totalGanancia: deCentavos(m.totalGananciaCts),
+    totalTickets: m.totalTickets,
+    ticketsRetirados: m.ticketsRetirados,
+    porcentajeRetirado:
+      m.totalTickets > 0 ? Math.round((m.ticketsRetirados / m.totalTickets) * 10000) / 100 : 0,
+  };
+}
 
 @Injectable()
 export class TesoreriaEventosService {
@@ -305,18 +358,8 @@ export class TesoreriaEventosService {
             ticketsRetirados = m.ticketsRetirados;
           }
         } else {
-          const pedidos = Array.isArray(ev.pedidos) ? ev.pedidos : [];
-          cantidadPedidos = pedidos.length;
-          for (const p of pedidos) {
-            if (p.estado !== EstadoPedidoEvento.CANCELADO) {
-              totalVentaCts += aCentavos(p.total);
-              totalGananciaCts += aCentavos(p.totalGanancia);
-              for (const t of p.tickets ?? []) {
-                totalTickets += t.cantidad;
-                ticketsRetirados += t.cantidadRetirada ?? 0;
-              }
-            }
-          }
+          ({ cantidadPedidos, totalVentaCts, totalGananciaCts, totalTickets, ticketsRetirados } =
+            acumularMetricasPedidos(Array.isArray(ev.pedidos) ? ev.pedidos : []));
         }
       }
 
@@ -338,15 +381,13 @@ export class TesoreriaEventosService {
         ...(esPropio
           ? {}
           : {
-              metricas: {
+              metricas: formatearMetricas({
                 cantidadPedidos,
-                totalVenta: deCentavos(totalVentaCts),
-                totalGanancia: deCentavos(totalGananciaCts),
+                totalVentaCts,
+                totalGananciaCts,
                 totalTickets,
                 ticketsRetirados,
-                porcentajeRetirado:
-                  totalTickets > 0 ? Math.round((ticketsRetirados / totalTickets) * 10000) / 100 : 0,
-              },
+              }),
             }),
       };
     });
@@ -419,14 +460,17 @@ export class TesoreriaEventosService {
         items: this.sanitizeItemsEventoParaPropio(ev.items),
       };
     }
+    // Mismas métricas que el listado, sobre los pedidos que este alcance puede ver.
+    const metricas = formatearMetricas(acumularMetricasPedidos(ev.pedidos));
     if (alcance.tipo === 'UNIDAD') {
       return {
         ...ev,
         cuenta: null,
         cuentaId: null,
+        metricas,
       };
     }
-    return ev;
+    return { ...ev, metricas };
   }
 
   async crearEvento(actor: AuthUser, alcance: AlcanceAcceso, dto: CrearEventoDto) {

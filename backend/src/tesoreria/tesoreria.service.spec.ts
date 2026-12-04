@@ -3580,6 +3580,60 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
       });
     });
 
+    it('obtenerEventoPorId devuelve las métricas del panel del evento (sin sumar cancelados)', async () => {
+      const eventoDetalle = {
+        id: 10,
+        titulo: 'Locro 25 de Mayo',
+        estado: 'PUBLICADO',
+        cuenta: null,
+        cuentaId: null,
+        items: [],
+        pedidos: [
+          {
+            id: 1,
+            estado: 'PAGADO',
+            total: new Prisma.Decimal('8000.00'),
+            totalGanancia: new Prisma.Decimal('2500.50'),
+            tickets: [{ cantidad: 2, cantidadRetirada: 2 }],
+          },
+          {
+            id: 2,
+            estado: 'PENDIENTE',
+            total: new Prisma.Decimal('4000.00'),
+            totalGanancia: new Prisma.Decimal('1500.00'),
+            tickets: [{ cantidad: 2, cantidadRetirada: 1 }],
+          },
+          {
+            id: 3,
+            estado: 'CANCELADO',
+            total: new Prisma.Decimal('6000.00'),
+            totalGanancia: new Prisma.Decimal('2000.00'),
+            tickets: [{ cantidad: 3, cantidadRetirada: 0 }],
+          },
+        ],
+      };
+      const serviceDetalle = new TesoreriaService({
+        evento: { findUnique: vi.fn().mockResolvedValue(eventoDetalle) },
+      } as any);
+
+      const metricasEsperadas = {
+        cantidadPedidos: 3,
+        totalVenta: 12000,
+        totalGanancia: 4000.5,
+        totalTickets: 4,
+        ticketsRetirados: 3,
+        porcentajeRetirado: 75,
+      };
+      const global = await serviceDetalle.obtenerEventoPorId(alcanceGlobal, 10);
+      expect((global as any).metricas).toEqual(metricasEsperadas);
+
+      const unidad = await serviceDetalle.obtenerEventoPorId(
+        { tipo: 'UNIDAD', unidadIds: [1], usuarioIdPropio: 99 },
+        10,
+      );
+      expect((unidad as any).metricas).toEqual(metricasEsperadas);
+    });
+
     it('Etapa 2 (A2 & COD-08): caja por rama UNIDAD, bloqueo de secuestro de rubros/cuentas y validaciones de cuotas', async () => {
       const alcanceManada: AlcanceAcceso = { tipo: 'UNIDAD', unidadIds: [1], usuarioIdPropio: 99 };
       const actorCobradorSinAjuste: any = {
