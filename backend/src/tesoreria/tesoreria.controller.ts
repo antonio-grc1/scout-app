@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -23,6 +24,7 @@ import {
   RequirePermission,
 } from '../common/decorators/auth.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
+import { resolverAlcance } from '../common/scope/alcance.util.js';
 import { enviarArchivoInline } from '../common/storage/descarga.util.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import {
@@ -115,6 +117,20 @@ const TESORERIA_GESTIONAR = 'caja.editar';
 const EVENTOS_VER = 'eventos.ver';
 const EVENTOS_VENDER = 'eventos.editar';
 const EVENTOS_GESTIONAR = 'eventos.editar';
+
+/**
+ * Alcance con el que se listan las cuentas. Sin `ambito` vale cualquiera de los permisos de la ruta
+ * (cobrar o vender eventos también necesitan elegir cuenta). Con `ambito=caja` cuenta solo el alcance
+ * de caja: un educador con eventos o cobranzas de todo el grupo pero caja de su rama ve solo las
+ * cuentas de su rama, las únicas cuyo libro diario puede abrir.
+ */
+export function alcanceListadoCuentas(u: AuthUser, alcance: AlcanceAcceso, ambito?: string): AlcanceAcceso {
+  if (ambito === undefined || ambito === '') return alcance;
+  if (ambito !== 'caja') {
+    throw new BadRequestException('Ámbito de cuentas inválido');
+  }
+  return resolverAlcance(u, [TESORERIA_CAJA, TESORERIA_GASTOS]) ?? { tipo: 'PROPIO', usuarioId: u.sub };
+}
 
 @Controller('tesoreria')
 export class TesoreriaController {
@@ -411,10 +427,12 @@ export class TesoreriaController {
   )
   @Get('cuentas')
   listarCuentas(
+    @CurrentUser() u: AuthUser,
     @Alcance() a: AlcanceAcceso,
     @Query('incluirInactivas', new ParseBoolPipe({ optional: true })) incluirInactivas?: boolean,
+    @Query('ambito') ambito?: string,
   ) {
-    return this.tesoreria.listarCuentasFinancieras(a, incluirInactivas);
+    return this.tesoreria.listarCuentasFinancieras(alcanceListadoCuentas(u, a, ambito), incluirInactivas);
   }
 
   @RequireAnyPermission(TESORERIA_GASTOS, TESORERIA_GESTIONAR)

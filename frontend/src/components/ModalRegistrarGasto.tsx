@@ -128,7 +128,7 @@ export const ModalRegistrarGasto: React.FC<ModalRegistrarGastoProps> = ({
     try {
       const [resRubros, resCuentas] = await Promise.all([
         api.get('/tesoreria/rubros?tipo=EGRESO'),
-        api.get('/tesoreria/cuentas'),
+        api.get('/tesoreria/cuentas?ambito=caja'),
       ]);
       const rubrosList = Array.isArray(resRubros.data) ? resRubros.data : [];
       const cuentasList = Array.isArray(resCuentas.data) ? resCuentas.data : [];

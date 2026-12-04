@@ -254,7 +254,7 @@ export const TesoreriaPage: React.FC = () => {
     queryKey: ['tesoreria-cuentas-precarga', usuarioId],
     enabled: hayTabs && caps.canSeeCajaContabilidad,
     ...opcionesTesoreria,
-    queryFn: async () => listaDe(await api.get('/tesoreria/cuentas')),
+    queryFn: async () => listaDe(await api.get('/tesoreria/cuentas?ambito=caja')),
   });
 
   const planesMensuales = useMemo(() => planesQuery.data ?? [], [planesQuery.data]);
