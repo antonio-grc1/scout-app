@@ -230,7 +230,7 @@ export const VistaCartasExploracion: React.FC<VistaCartasExploracionProps> = ({
   const esLobatos = mazo === 'LOBATOS';
   const esCaminantes = mazo === 'CAMINANTES';
 
-  const [filtroEstado, setFiltroEstado] = useState<FiltroEstadoCarta>('todas');
+  const [filtroEstado, setFiltroEstado] = useState<FiltroEstadoCarta>('elegidas');
   const [filtroArea, setFiltroArea] = useState<AreaCartaScoutId | 'todas'>('todas');
   const [busqueda, setBusqueda] = useState('');
   const [guiaAbierta, setGuiaAbierta] = useState(false);
