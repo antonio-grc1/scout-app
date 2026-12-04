@@ -778,6 +778,7 @@ export class CalendarioService {
             where: { activo: true },
             select: {
               unidadId: true,
+              esPrincipal: true,
               unidad: { select: { id: true, nombre: true, tipo: true } },
             },
           },
@@ -971,6 +972,7 @@ export class CalendarioService {
       const nacDia = miembro.fechaNacimiento.getUTCDate();
 
       const asigPrincipal =
+        miembro.asignaciones.find((a) => a.esPrincipal) ??
         miembro.asignaciones.find((a) => a.unidad.tipo === TipoUnidad.SECCION_RAMA) ??
         miembro.asignaciones[0] ??
         null;

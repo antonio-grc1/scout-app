@@ -430,8 +430,11 @@ async function seedAdmin(unidadIds: Map<string, number>, rolIds: Map<string, num
     where: { usuarioId: usuario.id, unidadId, rolId, activo: true },
   });
   if (!asignacion) {
+    const tienePrincipal = await prisma.asignacionMiembro.findFirst({
+      where: { usuarioId: usuario.id, activo: true, esPrincipal: true },
+    });
     await prisma.asignacionMiembro.create({
-      data: { usuarioId: usuario.id, unidadId, rolId, cicloAnio },
+      data: { usuarioId: usuario.id, unidadId, rolId, cicloAnio, esPrincipal: !tienePrincipal },
     });
   }
   console.log(`👤 Jefe de Grupo inicial: DNI ${dni}`);

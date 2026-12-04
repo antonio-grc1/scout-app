@@ -242,6 +242,7 @@ model AsignacionMiembro {
   fechaInicio     DateTime           @default(now()) @map("fecha_inicio") @db.Date
   fechaFin        DateTime?          @map("fecha_fin") @db.Date
   activo          Boolean            @default(true)
+  esPrincipal     Boolean            @default(false) @map("es_principal")
 
   usuario         Usuario            @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
   unidad          UnidadOrganizativa @relation(fields: [unidadId], references: [id])

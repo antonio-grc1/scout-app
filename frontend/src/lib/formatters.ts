@@ -678,15 +678,18 @@ export function obtenerAsignacionesActivas(miembro: any): any[] {
 
 /**
  * Determina la asignación principal de un miembro:
- * 1. Prioriza asignación activa con unidad de tipo SECCION_RAMA o rol de PROTAGONISTA.
- * 2. Si no, la primera asignación activa.
- * 3. Si no hay activas, la primera asignación del historial o null.
+ * 1. Prioriza la asignación activa marcada explícitamente como `esPrincipal`.
+ * 2. Si ninguna está marcada, prioriza asignación activa con unidad de tipo SECCION_RAMA o rol de PROTAGONISTA.
+ * 3. Si no, la primera asignación activa.
+ * 4. Si no hay activas, la primera asignación del historial o null.
  */
 export function obtenerRolPrincipal(miembro: any): any | null {
   const activas = obtenerAsignacionesActivas(miembro);
   if (activas.length === 0) {
     return miembro?.asignaciones?.[0] || null;
   }
+  const marcada = activas.find((a: any) => a.esPrincipal === true);
+  if (marcada) return marcada;
   const principal =
     activas.find(
       (a: any) =>

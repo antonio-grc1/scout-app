@@ -33,6 +33,7 @@ import {
 } from '../common/utils/plantillas.util.js';
 import { cambiaDatosSalud, quitarDatosSalud } from '../common/utils/datos-salud.util.js';
 import { generarClaveTemporal } from '../common/utils/password.util.js';
+import { asegurarAsignacionPrincipalEnTx } from '../common/utils/asignacion-principal.util.js';
 import { StorageService } from '../common/storage/storage.service.js';
 import { MailerService } from '../mailer/mailer.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -169,6 +170,7 @@ export const MIEMBRO_SELECT = {
       fechaInicio: true,
       fechaFin: true,
       activo: true,
+      esPrincipal: true,
       unidad: {
         select: {
           id: true,
@@ -578,6 +580,7 @@ export class MiembrosService {
             fechaInicio: true,
             fechaFin: true,
             activo: true,
+            esPrincipal: true,
             unidad: {
               select: {
                 id: true,
@@ -612,6 +615,7 @@ export class MiembrosService {
         const m = cicloHistorico !== undefined ? this.proyectarMiembroEnCiclo(raw, cicloHistorico) : raw;
         const asigsActivas = m.asignaciones.filter((a) => a.activo);
         const asigPrincipal =
+          asigsActivas.find((a) => a.esPrincipal) ??
           asigsActivas.find((a) => a.unidad?.tipo === TipoUnidad.SECCION_RAMA) ??
           asigsActivas[0] ??
           m.asignaciones[0];
@@ -1045,7 +1049,7 @@ export class MiembrosService {
           datosFijosJson: datosFijos as Prisma.InputJsonObject,
           requiereCambioClave: true,
           asignaciones: {
-            create: { unidadId: unidadIdResuelta, rolId: dto.rolId, cicloAnio: ciclo },
+            create: { unidadId: unidadIdResuelta, rolId: dto.rolId, cicloAnio: ciclo, esPrincipal: true },
           },
         },
       });
@@ -1555,8 +1559,11 @@ export class MiembrosService {
           unidadId: unidadIdResuelta,
           rolId: dto.rolId,
           cicloAnio: ciclo,
+          esPrincipal: usuario.asignaciones.length === 0,
         },
       });
+
+      await asegurarAsignacionPrincipalEnTx(tx, usuarioId);
 
       if (this.tesoreria) {
         const mesActual = hoyUtc().getUTCMonth() + 1;
@@ -1627,6 +1634,8 @@ export class MiembrosService {
         });
       }
 
+      await asegurarAsignacionPrincipalEnTx(tx, usuarioId);
+
       if (this.tesoreria) {
         const hoy = hoyUtc();
         await this.tesoreria.sincronizarCuotasMiembroActivoEnTx(
@@ -1636,6 +1645,45 @@ export class MiembrosService {
           anioActual(),
         );
       }
+    });
+
+    return this.prisma.usuario.findUniqueOrThrow({ where: { id: usuarioId }, select: MIEMBRO_SELECT });
+  }
+
+  /** Marca una asignación activa como el rol principal del miembro (desmarca el resto). */
+  async marcarAsignacionPrincipal(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    usuarioId: number,
+    asignacionId: number,
+  ) {
+    if (alcance.tipo === 'PROPIO') throw new ForbiddenException('No puede gestionar asignaciones');
+
+    const usuario = await this.prisma.usuario.findFirst({
+      where: { AND: [{ id: usuarioId }, filtroUsuariosPorAlcance(alcance)] },
+      select: { id: true },
+    });
+    if (!usuario) throw new NotFoundException('Miembro no encontrado en su alcance');
+
+    const trans = this.prisma.$transaction
+      ? (cb: (tx: any) => Promise<any>) => this.prisma.$transaction(cb)
+      : async (cb: (tx: any) => Promise<any>) => cb(this.prisma);
+
+    await trans(async (tx) => {
+      const asig = await tx.asignacionMiembro.findFirst({
+        where: { id: asignacionId, usuarioId, activo: true },
+      });
+      if (!asig) throw new NotFoundException('Asignación activa no encontrada');
+
+      await tx.asignacionMiembro.updateMany({
+        where: { usuarioId, activo: true, id: { not: asignacionId } },
+        data: { esPrincipal: false },
+      });
+
+      await tx.asignacionMiembro.update({
+        where: { id: asignacionId },
+        data: { esPrincipal: true },
+      });
     });
 
     return this.prisma.usuario.findUniqueOrThrow({ where: { id: usuarioId }, select: MIEMBRO_SELECT });

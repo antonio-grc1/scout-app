@@ -1220,6 +1220,29 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
     }
   };
 
+  const handleMarcarPrincipal = async (asigId: number) => {
+    if (!miembro || guardOffline('cambiar el rol principal')) return;
+    setEjecutandoPase(true);
+    setAlerta(null);
+    try {
+      await api.patch(`/miembros/${miembro.id}/asignaciones/${asigId}/principal`);
+      setAlerta({
+        tipo: 'exito',
+        texto: 'Rol principal actualizado.',
+      });
+      await refrescarSesionDesdeServidor();
+      onActualizado?.();
+      void cargarDatos(miembro.id);
+    } catch (err: any) {
+      setAlerta({
+        tipo: 'error',
+        texto: traducirErrorAmigable(err, 'No se pudo cambiar el rol principal.'),
+      });
+    } finally {
+      setEjecutandoPase(false);
+    }
+  };
+
   const handleResetClave = (soloPorCorreo = false) => {
     if (!miembro || guardOffline('restablecer la contraseña')) return;
     setConfirmInline({
@@ -2607,6 +2630,11 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
                   onAgregarAsignacion={
                     esGlobalPases || unidadesPasesIds.length > 0
                       ? handleAgregarAsignacion
+                      : undefined
+                  }
+                  onMarcarPrincipal={
+                    esGlobalPases || unidadesPasesIds.length > 0
+                      ? handleMarcarPrincipal
                       : undefined
                   }
                   asignacionPrincipalId={asignacionPrincipal?.id}

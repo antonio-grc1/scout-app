@@ -172,6 +172,7 @@ export function computeCapabilities(asignaciones: readonly AsignacionUsuario[]):
     );
 
   const rolPrincipal =
+    asignaciones.find((a) => a.esPrincipal)?.rol ||
     asignaciones.find((a) => a.alcance === 'GLOBAL')?.rol ||
     asignaciones.find((a) => a.alcance === 'UNIDAD')?.rol ||
     asignaciones[0]?.rol ||

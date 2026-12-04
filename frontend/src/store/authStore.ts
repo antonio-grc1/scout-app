@@ -92,6 +92,7 @@ export interface AsignacionUsuario {
   requiereRama?: boolean;
   tipoUnidad?: TipoUnidad;
   alcance: 'PROPIO' | 'UNIDAD' | 'GLOBAL';
+  esPrincipal?: boolean;
   permisos: string[];
   permisosAlcance?: Record<string, 'PROPIO' | 'UNIDAD' | 'GLOBAL'>;
 }

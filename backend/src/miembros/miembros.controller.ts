@@ -224,6 +224,19 @@ export class MiembrosController {
     return this.miembros.cerrarAsignacion(u, a, id, asignacionId);
   }
 
+  /** Define cuál asignación activa es el rol principal del miembro. */
+  @RequirePermission('pases.editar')
+  @Auditar({ entidad: 'AsignacionRol', accion: 'EDITAR' })
+  @Patch(':id/asignaciones/:asignacionId/principal')
+  marcarAsignacionPrincipal(
+    @CurrentUser() u: AuthUser,
+    @Alcance() a: AlcanceAcceso,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('asignacionId', ParseIntPipe) asignacionId: number,
+  ) {
+    return this.miembros.marcarAsignacionPrincipal(u, a, id, asignacionId);
+  }
+
   /** Notas internas del miembro: visibles únicamente con permiso de padrón (alcance UNIDAD o GLOBAL). */
   @RequirePermission('padron.ver')
   @Get(':id/notas')
