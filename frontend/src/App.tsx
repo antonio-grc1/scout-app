@@ -436,6 +436,7 @@ const RaizApp: React.FC = () => {
                 <AppShell
                   title="Evento"
                   breadcrumb={{ parentLabel: 'Eventos', parentTo: '/eventos', currentLabel: 'Panel del evento' }}
+                  anchoCompleto
                 >
                   <EventoWorkspacePage />
                 </AppShell>
