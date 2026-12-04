@@ -1,10 +1,22 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { api } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import { puedeModificarPorAlcanceUnidad } from '../lib/permisos';
 import { Button } from './ui/Button';
 import { Input } from './ui/Input';
-import { X, Receipt, PlusCircle, AlertCircle, Pencil } from 'lucide-react';
+import {
+  X,
+  Receipt,
+  PlusCircle,
+  AlertCircle,
+  Pencil,
+  Paperclip,
+  FileText,
+  Image as ImageIcon,
+  Loader2,
+  Trash2,
+  Eye,
+} from 'lucide-react';
 import {
   formatearMoneda,
   traducirErrorAmigable,
@@ -13,6 +25,13 @@ import {
 } from '../lib/formatters';
 import { ModalCrearRubro, type RubroAEditarItem } from './ModalCrearRubro';
 import { useModalOverlay } from '../hooks/useModalOverlay';
+import {
+  formatearTamanoArchivo,
+  prepararArchivoAdjunto,
+  type ArchivoAdjuntoPreparado,
+} from '../utils/prepararArchivoAdjunto';
+import type { ArchivoMeta } from '../services/comprobantes.service';
+import { abrirComprobanteGasto } from '../services/gastos.service';
 
 export interface GastoAEditarItem {
   id: number;
@@ -22,6 +41,8 @@ export interface GastoAEditarItem {
   rubroId: number;
   cuentaId: number;
   comprobanteNro: string | null;
+  /** Foto o PDF del ticket ya adjunto, si tiene. */
+  comprobanteArchivo?: ArchivoMeta | null;
 }
 
 export interface ModalRegistrarGastoProps {
@@ -82,6 +103,12 @@ export const ModalRegistrarGasto: React.FC<ModalRegistrarGastoProps> = ({
   const [rubroId, setRubroId] = useState<number | ''>('');
   const [cuentaId, setCuentaId] = useState<number | ''>('');
   const [comprobanteNro, setComprobanteNro] = useState('');
+  // Archivo nuevo elegido en este formulario y si se quitó el que ya tenía el gasto.
+  const [archivoNuevo, setArchivoNuevo] = useState<ArchivoAdjuntoPreparado | null>(null);
+  const [quitarArchivoExistente, setQuitarArchivoExistente] = useState(false);
+  const [procesandoArchivo, setProcesandoArchivo] = useState(false);
+  const [abriendoArchivo, setAbriendoArchivo] = useState(false);
+  const inputArchivoRef = useRef<HTMLInputElement>(null);
 
   const [rubros, setRubros] = useState<RubroItem[]>([]);
   const [cuentas, setCuentas] = useState<CuentaItem[]>([]);
@@ -140,12 +167,43 @@ export const ModalRegistrarGasto: React.FC<ModalRegistrarGastoProps> = ({
         setComprobanteNro('');
         if (cuentaIdInicial) setCuentaId(cuentaIdInicial);
       }
+      setArchivoNuevo(null);
+      setQuitarArchivoExistente(false);
       setError(null);
       cargarCuentasYRubros();
     }
   }, [abierto, gastoAEditar, cuentaIdInicial]);
 
   if (!abierto) return null;
+
+  const archivoExistente =
+    esModoEdicion && !quitarArchivoExistente ? gastoAEditar?.comprobanteArchivo ?? null : null;
+
+  const handleSeleccionArchivo = async (file: File | undefined | null) => {
+    if (!file) return;
+    setProcesandoArchivo(true);
+    setError(null);
+    try {
+      setArchivoNuevo(await prepararArchivoAdjunto(file));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo cargar el archivo seleccionado.');
+    } finally {
+      setProcesandoArchivo(false);
+      if (inputArchivoRef.current) inputArchivoRef.current.value = '';
+    }
+  };
+
+  const handleVerArchivoExistente = async () => {
+    if (!gastoAEditar?.comprobanteArchivo) return;
+    setAbriendoArchivo(true);
+    try {
+      await abrirComprobanteGasto(gastoAEditar.id, gastoAEditar.comprobanteArchivo);
+    } catch (err) {
+      setError(traducirErrorAmigable(err, 'No se pudo abrir el comprobante.'));
+    } finally {
+      setAbriendoArchivo(false);
+    }
+  };
 
   const cuentaSeleccionada = cuentas.find((c) => c.id === cuentaId);
   const saldoBase = Number(cuentaSeleccionada?.saldoActual ?? cuentaSeleccionada?.saldoActualConsolidado ?? 0);
@@ -194,6 +252,17 @@ export const ModalRegistrarGasto: React.FC<ModalRegistrarGastoProps> = ({
         rubroId: Number(rubroId),
         cuentaId: Number(cuentaId),
         comprobanteNro: comprobanteNro.trim() || undefined,
+        ...(archivoNuevo
+          ? {
+              comprobanteArchivo: {
+                nombreOriginal: archivoNuevo.nombreOriginal,
+                mimeType: archivoNuevo.mimeType,
+                contenidoBase64: archivoNuevo.contenidoBase64,
+              },
+            }
+          : esModoEdicion && quitarArchivoExistente
+          ? { comprobanteArchivo: null }
+          : {}),
       };
 
       if (esModoEdicion && gastoAEditar) {
@@ -399,6 +468,124 @@ export const ModalRegistrarGasto: React.FC<ModalRegistrarGastoProps> = ({
               />
             </div>
 
+            {/* Foto o PDF del comprobante */}
+            <div>
+              <label className="text-[13px] font-bold text-ink block mb-1.5">
+                Foto o PDF del comprobante (Opcional)
+              </label>
+              <input
+                ref={inputArchivoRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,application/pdf"
+                className="hidden"
+                onChange={(e) => void handleSeleccionArchivo(e.target.files?.[0])}
+              />
+
+              {archivoNuevo || archivoExistente ? (
+                <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-paper-2 border border-rule">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-brand/10 text-brand flex items-center justify-center shrink-0">
+                      {(archivoNuevo ?? archivoExistente)?.mimeType === 'application/pdf' ? (
+                        <FileText className="w-4 h-4" />
+                      ) : (
+                        <ImageIcon className="w-4 h-4" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-ink truncate">
+                        {(archivoNuevo ?? archivoExistente)?.nombreOriginal}
+                      </p>
+                      <p className="text-xs text-ink-muted">
+                        {formatearTamanoArchivo((archivoNuevo ?? archivoExistente)?.tamanoBytes ?? 0)}
+                        {archivoNuevo && esModoEdicion && gastoAEditar?.comprobanteArchivo
+                          ? ' · reemplaza al anterior'
+                          : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {!archivoNuevo && archivoExistente && (
+                      <button
+                        type="button"
+                        onClick={() => void handleVerArchivoExistente()}
+                        disabled={abriendoArchivo}
+                        className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-lg text-ink-muted hover:text-ink hover:bg-paper transition cursor-pointer disabled:opacity-60"
+                        title="Ver comprobante"
+                        aria-label="Ver comprobante"
+                      >
+                        {abriendoArchivo ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => inputArchivoRef.current?.click()}
+                      disabled={procesandoArchivo}
+                      className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-lg text-ink-muted hover:text-ink hover:bg-paper transition cursor-pointer disabled:opacity-60"
+                      title="Cambiar archivo"
+                      aria-label="Cambiar archivo"
+                    >
+                      {procesandoArchivo ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Pencil className="w-4 h-4" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (archivoNuevo) setArchivoNuevo(null);
+                        else setQuitarArchivoExistente(true);
+                      }}
+                      className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer"
+                      title="Quitar archivo"
+                      aria-label="Quitar archivo"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={procesandoArchivo}
+                  onClick={() => inputArchivoRef.current?.click()}
+                  className="w-full min-h-[46px] px-3.5 py-3 rounded-xl border-2 border-dashed border-rule hover:border-brand/60 bg-paper-2/50 hover:bg-paper-2 flex items-center justify-center gap-2 text-sm font-bold text-ink cursor-pointer transition disabled:opacity-60"
+                >
+                  {procesandoArchivo ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin text-brand" />
+                      <span>Optimizando archivo…</span>
+                    </>
+                  ) : (
+                    <>
+                      <Paperclip className="w-4 h-4 text-brand" />
+                      <span>Adjuntar foto o PDF</span>
+                    </>
+                  )}
+                </button>
+              )}
+              <p className="text-xs text-ink-muted mt-1.5">
+                JPG, PNG o WebP (se comprimen solas) o PDF hasta 2 MB.
+                {esModoEdicion && quitarArchivoExistente && !archivoNuevo && (
+                  <>
+                    {' '}
+                    Se va a quitar el archivo al guardar.{' '}
+                    <button
+                      type="button"
+                      onClick={() => setQuitarArchivoExistente(false)}
+                      className="font-bold text-brand hover:underline cursor-pointer"
+                    >
+                      Deshacer
+                    </button>
+                  </>
+                )}
+              </p>
+            </div>
+
             <div className="pt-3 flex justify-end gap-2.5 border-t border-rule">
               <Button
                 type="button"
@@ -411,7 +598,7 @@ export const ModalRegistrarGasto: React.FC<ModalRegistrarGastoProps> = ({
               <Button
                 type="submit"
                 variant="primary"
-                disabled={guardando || !monto || saldoInsuficiente || !descripcion.trim()}
+                disabled={guardando || procesandoArchivo || !monto || saldoInsuficiente || !descripcion.trim()}
                 className="gap-1.5"
               >
                 <Receipt className="w-4 h-4" />

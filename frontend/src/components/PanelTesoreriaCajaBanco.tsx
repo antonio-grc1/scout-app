@@ -18,6 +18,8 @@ import { ModalCrearCuentaFinanciera } from './ModalCrearCuentaFinanciera';
 import { ModalTraspasoCuentas, type CuentaFinancieraItem } from './ModalTraspasoCuentas';
 import { ModalRegistrarIngreso, type IngresoAEditarItem } from './ModalRegistrarIngreso';
 import { ModalRegistrarGasto, type GastoAEditarItem } from './ModalRegistrarGasto';
+import { BotonComprobanteGasto } from './tesoreria/BotonComprobanteGasto';
+import type { ArchivoMeta } from '../services/comprobantes.service';
 import { ModalConfirmacion } from './ModalConfirmacion';
 import {
   Landmark,
@@ -70,6 +72,7 @@ export interface MovimientoFinancieroItem {
     descripcion: string;
     anulado: boolean;
     comprobanteNro: string | null;
+    comprobanteArchivo?: ArchivoMeta | null;
   } | null;
   creadoPorUsuarioId: number;
   creadoPor?: {
@@ -1252,6 +1255,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
                                     rubroId: m.rubroId || m.rubro?.id || 0,
                                     cuentaId: m.cuentaId,
                                     comprobanteNro: m.gasto?.comprobanteNro ?? null,
+                                    comprobanteArchivo: m.gasto?.comprobanteArchivo ?? null,
                                   });
                                   setModalGastoAbierto(true);
                                 }}
@@ -1260,6 +1264,13 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
                               >
                                 <Pencil className="w-3.5 h-3.5" />
                               </button>
+                              {m.gasto?.comprobanteArchivo && (
+                                <BotonComprobanteGasto
+                                  gastoId={m.gastoId}
+                                  archivo={m.gasto.comprobanteArchivo}
+                                  className="p-1.5"
+                                />
+                              )}
                             </div>
                           )}
                         </td>
@@ -1409,6 +1420,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
                                 rubroId: m.rubroId || m.rubro?.id || 0,
                                 cuentaId: m.cuentaId,
                                 comprobanteNro: m.gasto?.comprobanteNro ?? null,
+                                comprobanteArchivo: m.gasto?.comprobanteArchivo ?? null,
                               });
                               setModalGastoAbierto(true);
                             }}
@@ -1419,6 +1431,13 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
                         </div>
+                      )}
+                      {m.tipo === 'EGRESO_GASTO' && m.gastoId && m.gasto?.comprobanteArchivo && (
+                        <BotonComprobanteGasto
+                          gastoId={m.gastoId}
+                          archivo={m.gasto.comprobanteArchivo}
+                          className="p-1.5 s-touch-icon"
+                        />
                       )}
                     </div>
                   </div>

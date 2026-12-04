@@ -1,7 +1,7 @@
 # Storage (`backend/src/common/storage`)
 
 ## Overview
-Global NestJS file-attachment storage module (`StorageModule`, `StorageService`) that validates base64-encoded uploads (MIME allowlist, size limits, and binary magic-byte inspection) and persists/retrieves binary payloads in PostgreSQL (`ArchivoAdjunto` / `archivos_adjuntos`) for transfer receipts and library resources.
+Global NestJS file-attachment storage module (`StorageModule`, `StorageService`) that validates base64-encoded uploads (MIME allowlist, size limits, and binary magic-byte inspection) and persists/retrieves binary payloads in PostgreSQL (`ArchivoAdjunto` / `archivos_adjuntos`) for transfer receipts, cash expense receipts (`Gasto.comprobanteArchivo`) and library resources.
 
 ## Interface
 - `[storage.module.ts:StorageModule]` — `@Global()` `@Module` providing and exporting `StorageService`

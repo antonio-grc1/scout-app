@@ -6,12 +6,13 @@ export const LIMITE_BODY_GENERAL = '1mb';
 export const LIMITE_BODY_ARCHIVOS = '10mb';
 
 /**
- * Rutas que reciben archivos en el cuerpo JSON: comprobantes, biblioteca, el recibo en PDF que se
+ * Rutas que reciben archivos en el cuerpo JSON: comprobantes, gastos de caja (ticket o factura), biblioteca, el recibo en PDF que se
  * manda por correo y las plantillas de legajo (pueden traer el PDF base). El resto queda en 1 MB:
  * con 10 MB en todas, cualquier usuario podía mandar cuerpos enormes a cualquier ruta.
  */
 const RUTAS_CON_ARCHIVOS: readonly RegExp[] = [
   /^\/api\/tesoreria\/comprobantes\/?$/,
+  /^\/api\/tesoreria\/gastos(\/\d+)?\/?$/,
   /^\/api\/biblioteca(\/\d+)?\/?$/,
   /^\/api\/tesoreria\/pagos\/\d+\/recibo\/enviar-correo\/?$/,
   /^\/api\/legajos\/plantillas(\/\d+)?\/?$/,
