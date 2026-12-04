@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Award,
@@ -13,7 +13,6 @@ import {
   RefreshCw,
   Sparkles,
   Trash2,
-  X,
 } from 'lucide-react';
 import {
   ESPECIALIDADES_OFICIALES_POR_AREA,
@@ -39,7 +38,7 @@ import {
 import { useOfflineStore } from '../../store/offlineStore';
 import { useToastStore } from '../../store/toastStore';
 import { traducirErrorAmigable } from '../../lib/formatters';
-import { Button } from '../ui';
+import { Button, Drawer } from '../ui';
 
 export interface VistaInsigniasMiembroProps {
   usuarioId: number;
@@ -102,6 +101,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
   const [fechaEntrega, setFechaEntrega] = useState('');
   const [observaciones, setObservaciones] = useState('');
   const [guardando, setGuardando] = useState(false);
+  const formAltaId = useId();
   const [procesandoId, setProcesandoId] = useState<number | null>(null);
 
   useEffect(() => {
@@ -256,7 +256,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
           {traducirErrorAmigable(error, 'No se pudieron cargar las insignias.')}
         </p>
         <Button type="button" variant="secondary" size="sm" onClick={() => void refetch()}>
-          <RefreshCw className="w-3.5 h-3.5" />
+          <RefreshCw className="w-4 h-4" />
           Reintentar
         </Button>
       </div>
@@ -292,7 +292,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                 Insignias, Promesa, Especialidades y Marco Mundo Mejor
               </h3>
             </div>
-            <p className="text-xs sm:text-[13px] text-ink-muted">
+            <p className="text-[13px] sm:text-sm text-ink-muted">
               Organizadas por rama para que cada etapa, promesa y reconocimiento tenga claro su
               significado y recorrido.
             </p>
@@ -301,12 +301,11 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
           {puedeEditar && (
             <Button
               type="button"
-              size="sm"
-              onClick={() => setMostrandoForm((v) => !v)}
-              className="self-start shrink-0"
+              onClick={() => setMostrandoForm(true)}
+              className="self-start shrink-0 w-full sm:w-auto"
             >
-              {mostrandoForm ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-              {mostrandoForm ? 'Cerrar' : 'Registrar insignia'}
+              <Plus className="w-4.5 h-4.5" />
+              Registrar insignia
             </Button>
           )}
         </div>
@@ -316,14 +315,14 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="space-y-0.5">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs sm:text-[13px] font-extrabold text-ink">
+                <span className="text-[13px] sm:text-sm font-extrabold text-ink">
                   Insignias de la Rama {catalogoRamaGuia.nombre}
                 </span>
-                <span className="px-2 py-0.5 rounded-full text-[11px] font-extrabold s-badge-info s-tabular">
+                <span className="px-2 py-0.5 rounded-full text-xs font-extrabold s-badge-info s-tabular">
                   {entregadasEnRamaGuia}/{catalogoRamaGuia.items.length} entregadas
                 </span>
               </div>
-              <p className="text-[11.5px] text-ink-muted leading-snug">
+              <p className="text-xs text-ink-muted leading-snug">
                 {catalogoRamaGuia.resumen}
               </p>
             </div>
@@ -345,7 +344,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                     role="tab"
                     aria-selected={activa}
                     onClick={() => setRamaGuiaClave(clave)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                       activa
                         ? 'bg-brand text-brand-contrast shadow-xs'
                         : 'text-ink-muted hover:text-ink hover:bg-paper-2'
@@ -376,7 +375,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                           className="w-2.5 h-2.5 rounded-full shrink-0"
                           style={{ backgroundColor: item.color ?? catalogoRamaGuia.colorAcento }}
                         />
-                        <span className="text-xs font-extrabold text-ink leading-tight">
+                        <span className="text-[13px] font-extrabold text-ink leading-tight">
                           {item.nombre}
                         </span>
                       </div>
@@ -386,7 +385,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                         <button
                           type="button"
                           onClick={() => abrirConItemCatalogo(item, ramaGuiaClave)}
-                          className="text-[11px] font-extrabold text-brand hover:underline shrink-0 cursor-pointer"
+                          className="text-xs font-extrabold text-brand hover:underline shrink-0 cursor-pointer"
                         >
                           + Entregar
                         </button>
@@ -394,16 +393,16 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                     </div>
 
                     {item.subtitulo && (
-                      <div className="text-[10.5px] font-bold uppercase tracking-wide text-ink-muted">
+                      <div className="text-xs font-bold uppercase tracking-wide text-ink-muted">
                         {item.subtitulo}
                       </div>
                     )}
 
-                    <p className="text-[11.5px] text-ink-2 leading-snug">{item.descripcion}</p>
+                    <p className="text-xs text-ink-2 leading-snug">{item.descripcion}</p>
                   </div>
 
                   {reg?.fechaEntrega && (
-                    <div className="text-[10.5px] font-bold text-emerald-700 dark:text-emerald-400 pt-1 border-t border-rule">
+                    <div className="text-xs font-bold text-emerald-700 dark:text-emerald-400 pt-1 border-t border-rule">
                       Entregada el {fmtFechaCorta(reg.fechaEntrega)}
                     </div>
                   )}
@@ -418,24 +417,24 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
               type="button"
               onClick={() => setMostrandoMundoMejor((v) => !v)}
               aria-expanded={mostrandoMundoMejor}
-              className="text-xs font-extrabold text-ink-2 hover:text-ink inline-flex items-center gap-1.5 cursor-pointer"
+              className="text-[13px] font-extrabold text-ink-2 hover:text-ink inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <Globe className="w-3.5 h-3.5 text-brand" />
+              <Globe className="w-4 h-4 text-brand" />
               <span>Marco Mundo Mejor y Especialidades (transversales a todas las ramas)</span>
               {mostrandoMundoMejor ? (
-                <ChevronUp className="w-3.5 h-3.5" />
+                <ChevronUp className="w-4 h-4" />
               ) : (
-                <ChevronDown className="w-3.5 h-3.5" />
+                <ChevronDown className="w-4 h-4" />
               )}
             </button>
 
             {mostrandoMundoMejor && (
               <div className="mt-3 space-y-3">
                 <div className="rounded-xl bg-surface border border-rule p-3 space-y-1.5">
-                  <div className="text-xs font-extrabold text-ink">
+                  <div className="text-[13px] font-extrabold text-ink">
                     ¿Cómo funcionan las Especialidades? (65 oficiales en 4 áreas)
                   </div>
-                  <p className="text-[11.5px] text-ink-2 leading-snug">
+                  <p className="text-xs text-ink-2 leading-snug">
                     Son voluntarias e individuales: cada joven elige un tema que le apasiona y lo
                     transita con acompañamiento de una persona experta (educador, externo o
                     Caminante/Rover en tutoría) en 3 fases:
@@ -446,8 +445,8 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                         key={f.id}
                         className="rounded-lg bg-paper-2 border border-rule px-2.5 py-1.5"
                       >
-                        <div className="text-[11px] font-extrabold text-ink">{f.label}</div>
-                        <p className="text-[11px] text-ink-muted leading-snug">{f.descripcion}</p>
+                        <div className="text-xs font-extrabold text-ink">{f.label}</div>
+                        <p className="text-xs text-ink-muted leading-snug">{f.descripcion}</p>
                       </div>
                     ))}
                   </div>
@@ -464,7 +463,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
-                          <span className="text-xs font-extrabold text-ink leading-tight">
+                          <span className="text-[13px] font-extrabold text-ink leading-tight">
                             {item.nombre}
                           </span>
                           {reg ? (
@@ -473,18 +472,18 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                             <button
                               type="button"
                               onClick={() => abrirConItemCatalogo(item)}
-                              className="text-[11px] font-extrabold text-brand hover:underline shrink-0 cursor-pointer"
+                              className="text-xs font-extrabold text-brand hover:underline shrink-0 cursor-pointer"
                             >
                               + Registrar
                             </button>
                           ) : null}
                         </div>
                         {item.subtitulo && (
-                          <div className="text-[10.5px] font-bold text-ink-muted">
+                          <div className="text-xs font-bold text-ink-muted">
                             {item.subtitulo}
                           </div>
                         )}
-                        <p className="text-[11px] text-ink-2 leading-snug">{item.descripcion}</p>
+                        <p className="text-xs text-ink-2 leading-snug">{item.descripcion}</p>
                       </div>
                     );
                   })}
@@ -495,17 +494,33 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
         </div>
 
         {/* 2. Formulario de alta (solo educadores) */}
-        {mostrandoForm && puedeEditar && (
-          <form
-            onSubmit={(e) => void handleCrear(e)}
-            className="s-panel rounded-2xl p-4 space-y-3 border border-brand/30"
-          >
-            <h4 className="text-xs font-extrabold uppercase tracking-wider text-ink">
-              Registrar entrega o seguimiento
-            </h4>
+        <Drawer
+          abierto={mostrandoForm && puedeEditar}
+          onCerrar={() => setMostrandoForm(false)}
+          bloqueado={guardando}
+          mode="sheet"
+          maxWidthClass="sm:max-w-2xl"
+          titulo="Registrar entrega o seguimiento"
+          footer={
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={guardando}
+                onClick={() => setMostrandoForm(false)}
+              >
+                Cancelar
+              </Button>
+              <Button type="submit" form={formAltaId} loading={guardando} disabled={!nombre.trim()}>
+                Guardar
+              </Button>
+            </div>
+          }
+        >
+          <form id={formAltaId} onSubmit={(e) => void handleCrear(e)} className="space-y-4">
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <label className="space-y-1 text-xs font-bold text-ink-2">
+              <label className="space-y-1 text-[13px] font-bold text-ink-2">
                 <span>Categoría</span>
                 <select
                   value={tipo}
@@ -513,7 +528,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                     setTipo(e.target.value);
                     setNombre('');
                   }}
-                  className="s-input w-full px-2.5 py-2 rounded-xl text-xs"
+                  className="s-input w-full px-3 py-2.5 rounded-xl text-sm"
                 >
                   {TIPOS_INSIGNIA_CATALOGO.map((t) => (
                     <option key={t.id} value={t.id}>
@@ -522,31 +537,31 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                   ))}
                 </select>
                 {infoTipoActual && (
-                  <span className="block text-[11px] font-normal text-ink-muted">
+                  <span className="block text-xs font-normal text-ink-muted">
                     {infoTipoActual.descripcion}
                   </span>
                 )}
               </label>
 
-              <label className="space-y-1 text-xs font-bold text-ink-2">
+              <label className="space-y-1 text-[13px] font-bold text-ink-2">
                 <span>Fecha de entrega (opcional)</span>
                 <input
                   type="date"
                   value={fechaEntrega}
                   onChange={(e) => setFechaEntrega(e.target.value)}
-                  className="s-input w-full px-2.5 py-2 rounded-xl text-xs"
+                  className="s-input w-full px-3 py-2.5 rounded-xl text-sm"
                 />
               </label>
             </div>
 
             {tipo === 'ESPECIALIDAD' && (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <label className="space-y-1 text-xs font-bold text-ink-2">
+                <label className="space-y-1 text-[13px] font-bold text-ink-2">
                   <span>Área de desarrollo</span>
                   <select
                     value={area}
                     onChange={(e) => setArea(e.target.value)}
-                    className="s-input w-full px-2.5 py-2 rounded-xl text-xs"
+                    className="s-input w-full px-3 py-2.5 rounded-xl text-sm"
                   >
                     {ESPECIALIDADES_OFICIALES_POR_AREA.map((a) => (
                       <option key={a.area} value={a.area}>
@@ -556,12 +571,12 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                   </select>
                 </label>
 
-                <label className="space-y-1 text-xs font-bold text-ink-2">
+                <label className="space-y-1 text-[13px] font-bold text-ink-2">
                   <span>Fase actual</span>
                   <select
                     value={fase}
                     onChange={(e) => setFase(e.target.value)}
-                    className="s-input w-full px-2.5 py-2 rounded-xl text-xs"
+                    className="s-input w-full px-3 py-2.5 rounded-xl text-sm"
                   >
                     {FASES_ESPECIALIDAD_CATALOGO.map((f) => (
                       <option key={f.id} value={f.id}>
@@ -571,7 +586,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                   </select>
                 </label>
 
-                <label className="space-y-1 text-xs font-bold text-ink-2">
+                <label className="space-y-1 text-[13px] font-bold text-ink-2">
                   <span>Persona experta / tutor (opc.)</span>
                   <input
                     type="text"
@@ -579,7 +594,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                     value={personaExperta}
                     onChange={(e) => setPersonaExperta(e.target.value)}
                     placeholder="Educador, experto o Rover tutor"
-                    className="s-input w-full px-2.5 py-2 rounded-xl text-xs"
+                    className="s-input w-full px-3 py-2.5 rounded-xl text-sm"
                   />
                 </label>
               </div>
@@ -588,7 +603,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
             {/* Selector de rama solo cuando el miembro no tiene rama detectada */}
             {esTipoPorRama && !ramaActivaClave && (
               <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-[11px] font-bold text-ink-muted">
+                <span className="text-xs font-bold text-ink-muted">
                   Rama del catálogo:
                 </span>
                 {RAMAS_INSIGNIA_ORDEN.map((clave) => {
@@ -598,7 +613,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                       key={clave}
                       type="button"
                       onClick={() => setRamaSugerencias(clave)}
-                      className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                      className={`px-2 py-0.5 rounded-lg text-xs font-bold border cursor-pointer ${
                         activa
                           ? 'bg-brand text-brand-contrast border-brand'
                           : 'bg-surface text-ink-2 border-rule hover:bg-paper-3'
@@ -611,7 +626,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
               </div>
             )}
 
-            <label className="block space-y-1 text-xs font-bold text-ink-2">
+            <label className="block space-y-1 text-[13px] font-bold text-ink-2">
               <span>Nombre de la insignia o especialidad</span>
               <input
                 type="text"
@@ -625,7 +640,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                     ? 'Elegí de la lista oficial o escribí una nueva…'
                     : 'Elegí una insignia sugerida o escribí el nombre…'
                 }
-                className="s-input w-full px-3 py-2 rounded-xl text-xs"
+                className="s-input w-full px-3 py-2.5 rounded-xl text-sm"
               />
               <datalist id="insignias-sugerencias-datalist">
                 {(tipo === 'ESPECIALIDAD'
@@ -643,7 +658,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
               : sugerenciasFiltradas.map((s) => s.nombre)
             ).length > 0 && (
               <div className="flex items-center gap-1 flex-wrap">
-                <span className="text-[11px] font-bold text-ink-muted mr-1">
+                <span className="text-xs font-bold text-ink-muted mr-1">
                   {esTipoPorRama
                     ? `${INSIGNIAS_OFICIALES_POR_RAMA[ramaSugerencias].nombre}:`
                     : 'Sugeridas:'}
@@ -656,7 +671,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                     key={sug}
                     type="button"
                     onClick={() => setNombre(sug)}
-                    className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                    className={`px-2 py-0.5 rounded-lg text-xs font-bold border cursor-pointer ${
                       nombre === sug
                         ? 'bg-brand text-brand-contrast border-brand'
                         : 'bg-surface border-rule text-ink-2 hover:bg-paper-3'
@@ -670,7 +685,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
 
             {/* Explicación automática de la insignia elegida */}
             {infoSeleccionada && (
-              <div className="rounded-xl bg-surface border border-rule px-3 py-2 flex items-start gap-2 text-xs text-ink-2">
+              <div className="rounded-xl bg-surface border border-rule px-3 py-2 flex items-start gap-2 text-[13px] text-ink-2">
                 <Info className="w-4 h-4 text-brand shrink-0 mt-0.5" />
                 <div>
                   <span className="font-extrabold text-ink">{infoSeleccionada.nombre}: </span>
@@ -679,7 +694,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
               </div>
             )}
 
-            <label className="block space-y-1 text-xs font-bold text-ink-2">
+            <label className="block space-y-1 text-[13px] font-bold text-ink-2">
               <span>Observaciones (opcional)</span>
               <input
                 type="text"
@@ -687,32 +702,19 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                 value={observaciones}
                 onChange={(e) => setObservaciones(e.target.value)}
                 placeholder="Ej.: Entregada en campamento de verano / ceremonia de fogón"
-                className="s-input w-full px-3 py-2 rounded-xl text-xs"
+                className="s-input w-full px-3 py-2.5 rounded-xl text-sm"
               />
             </label>
 
-            <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => setMostrandoForm(false)}
-              >
-                Cancelar
-              </Button>
-              <Button type="submit" size="sm" loading={guardando} disabled={!nombre.trim()}>
-                Guardar
-              </Button>
-            </div>
           </form>
-        )}
+        </Drawer>
 
         {/* 3. Filtros por categoría sobre el historial registrado */}
         <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-rule">
           <button
             type="button"
             onClick={() => setFiltroTipo('TODAS')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+            className={`px-3 py-1.5 rounded-xl text-[13px] font-bold border transition-colors cursor-pointer ${
               filtroTipo === 'TODAS'
                 ? 'bg-ink text-surface border-ink'
                 : 'bg-paper-2 text-ink-2 border-rule hover:bg-paper-3'
@@ -728,7 +730,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                 key={t.id}
                 type="button"
                 onClick={() => setFiltroTipo(activa ? 'TODAS' : t.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                className={`px-3 py-1.5 rounded-xl text-[13px] font-bold border transition-colors cursor-pointer ${
                   activa
                     ? 'bg-brand text-brand-contrast border-brand'
                     : 'bg-paper-2 text-ink-2 border-rule hover:bg-paper-3'
@@ -748,7 +750,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
           <p className="text-sm font-bold text-ink">
             Todavía no hay insignias registradas en esta categoría
           </p>
-          <p className="text-xs text-ink-muted">
+          <p className="text-[13px] text-ink-muted">
             {puedeEditar
               ? 'Usá "+ Entregar" en la guía de la rama o "Registrar insignia" para anotar entregas y especialidades.'
               : 'Cuando el equipo de educadores registre entregas o especialidades, aparecerán aquí separadas por rama.'}
@@ -759,15 +761,15 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
           {gruposPorRama.map((grupo) => (
             <section key={grupo.key} className="space-y-2.5">
               <div className="flex items-center gap-2 px-1">
-                <h4 className="text-xs sm:text-[13px] font-extrabold uppercase tracking-wider text-ink-2">
+                <h4 className="text-[13px] sm:text-sm font-extrabold uppercase tracking-wider text-ink-2">
                   {grupo.titulo}
                 </h4>
                 {grupo.esActual && (
-                  <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold s-badge-brand">
+                  <span className="px-2 py-0.5 rounded-full text-xs font-bold s-badge-brand">
                     Rama actual
                   </span>
                 )}
-                <span className="text-xs font-bold text-ink-muted s-tabular">
+                <span className="text-[13px] font-bold text-ink-muted s-tabular">
                   ({grupo.items.length})
                 </span>
               </div>
@@ -784,16 +786,16 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                       <div className="space-y-1.5">
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-extrabold s-badge-brand">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-extrabold s-badge-brand">
                               {ins.tipo === 'MUNDO_MEJOR' ? (
-                                <Globe className="w-3 h-3" />
+                                <Globe className="w-3.5 h-3.5" />
                               ) : (
-                                <Award className="w-3 h-3" />
+                                <Award className="w-3.5 h-3.5" />
                               )}
                               {etiquetaTipoInsignia(ins.tipo)}
                             </span>
                             {ins.area && (
-                              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold s-badge-info">
+                              <span className="px-2 py-0.5 rounded-full text-xs font-bold s-badge-info">
                                 {ins.area}
                               </span>
                             )}
@@ -807,7 +809,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                               aria-label="Eliminar insignia"
                               className="p-1 rounded-lg text-ink-muted hover:text-rose-600 hover:bg-paper-2 cursor-pointer"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-4 h-4" />
                             </button>
                           )}
                         </div>
@@ -817,12 +819,12 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                         </h4>
 
                         {infoOficial && (
-                          <p className="text-xs text-ink-muted leading-snug">
+                          <p className="text-[13px] text-ink-muted leading-snug">
                             {infoOficial.descripcion}
                           </p>
                         )}
 
-                        <div className="text-[11px] text-ink-muted flex items-center gap-2 flex-wrap">
+                        <div className="text-xs text-ink-muted flex items-center gap-2 flex-wrap">
                           {ins.fechaEntrega && (
                             <span className="font-semibold text-ink-2">
                               Entregada el {fmtFechaCorta(ins.fechaEntrega)}
@@ -837,7 +839,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                         </div>
 
                         {ins.observaciones && (
-                          <p className="text-xs text-ink-2 bg-paper-2 rounded-xl px-2.5 py-1.5 border border-rule">
+                          <p className="text-[13px] text-ink-2 bg-paper-2 rounded-xl px-2.5 py-1.5 border border-rule">
                             {ins.observaciones}
                           </p>
                         )}
@@ -854,7 +856,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                                 disabled={!puedeEditar || cargando}
                                 onClick={() => void handleCambiarFase(ins, f.id)}
                                 title={f.descripcion}
-                                className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                                className={`px-3 py-2 rounded-lg text-sm font-bold border transition-colors ${
                                   activa
                                     ? f.id === 'COMPLETADA'
                                       ? 'bg-emerald-600 text-white border-emerald-600'

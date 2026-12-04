@@ -144,40 +144,40 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
         id: 'mazo',
         label: 'Rastros',
         activoClass: 'bg-amber-600 text-white shadow-xs',
-        icon: <Compass className="w-3.5 h-3.5" />,
+        icon: <Compass className="w-4 h-4" />,
       });
     } else if (tipoRama === 'SCOUT') {
       lista.push({
         id: 'mazo',
         label: 'Cartas de Exploración',
         activoClass: 'bg-emerald-600 text-white shadow-xs',
-        icon: <Compass className="w-3.5 h-3.5" />,
+        icon: <Compass className="w-4 h-4" />,
       });
     } else if (tipoRama === 'CAMINANTES') {
       lista.push({
         id: 'mazo',
         label: 'Fichas (Diario de Marcha)',
         activoClass: 'bg-sky-600 text-white shadow-xs',
-        icon: <Compass className="w-3.5 h-3.5" />,
+        icon: <Compass className="w-4 h-4" />,
       });
       lista.push({
         id: 'experiencias',
         label: 'Proyectos y Raids',
         activoClass: 'bg-sky-700 text-white shadow-xs',
-        icon: <Flag className="w-3.5 h-3.5" />,
+        icon: <Flag className="w-4 h-4" />,
       });
     } else if (tipoRama === 'ROVERS') {
       lista.push({
         id: 'plan_rover',
         label: 'Plan Personal',
         activoClass: 'bg-red-600 text-white shadow-xs',
-        icon: <BookOpen className="w-3.5 h-3.5" />,
+        icon: <BookOpen className="w-4 h-4" />,
       });
       lista.push({
         id: 'experiencias',
         label: 'Proyectos y Descubiertas',
         activoClass: 'bg-red-700 text-white shadow-xs',
-        icon: <Flag className="w-3.5 h-3.5" />,
+        icon: <Flag className="w-4 h-4" />,
       });
     }
 
@@ -191,14 +191,14 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
             : 'Etapas e hitos',
       badge: ramaActiva ? `${ramaActiva.logrados}/${ramaActiva.totalHitos}` : undefined,
       activoClass: 'bg-surface text-ink shadow-xs',
-      icon: <Layers className="w-3.5 h-3.5" />,
+      icon: <Layers className="w-4 h-4" />,
     });
 
     lista.push({
       id: 'insignias',
       label: tipoRama === 'ROVERS' ? 'Insignias y Ciudadanía' : 'Insignias y Especialidades',
       activoClass: 'bg-surface text-ink shadow-xs',
-      icon: <Medal className="w-3.5 h-3.5" />,
+      icon: <Medal className="w-4 h-4" />,
     });
 
     return lista;
@@ -288,7 +288,7 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
           {traducirErrorAmigable(error, 'No se pudo cargar la progresión personal.')}
         </p>
         <Button type="button" variant="secondary" size="sm" onClick={() => void refetch()}>
-          <RefreshCw className="w-3.5 h-3.5" />
+          <RefreshCw className="w-4 h-4" />
           Reintentar
         </Button>
       </div>
@@ -326,8 +326,8 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
               : 'Seguimiento de etapas e hitos validados por el equipo de educadores.';
 
   return (
-    <div className="space-y-4">
-      <section className="s-card rounded-2xl p-4 sm:p-5 space-y-4">
+    <div className="space-y-3">
+      <section className="s-card rounded-2xl p-3.5 sm:p-5 space-y-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
@@ -336,14 +336,14 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
                 Progresión · Rama {ramaActiva.ramaNombre}
               </h2>
               <span
-                className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                className={`px-2.5 py-0.5 rounded-full text-[13px] font-bold ${
                   ramaActiva.esActual ? 's-badge-brand' : 'bg-paper-3 text-ink-2 border border-rule'
                 }`}
               >
                 {ramaActiva.esActual ? 'Rama actual' : 'Historial'}
               </span>
             </div>
-            <p className="text-xs sm:text-[13px] text-ink-muted">{descripcionCabecera}</p>
+            <p className="text-[13px] sm:text-sm text-ink-muted">{descripcionCabecera}</p>
           </div>
 
           {mostrandoEtapas && (
@@ -352,7 +352,7 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
                 <div className="text-xl font-extrabold text-ink s-tabular leading-tight">
                   {ramaActiva.porcentaje}%
                 </div>
-                <div className="text-xs text-ink-muted font-semibold s-tabular">
+                <div className="text-[13px] text-ink-muted font-semibold s-tabular">
                   {ramaActiva.logrados}/{ramaActiva.totalHitos} logrados
                   {ramaActiva.enProgreso > 0 ? ` · ${ramaActiva.enProgreso} en curso` : ''}
                 </div>
@@ -377,9 +377,9 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
           </div>
         )}
 
-        {/* Sub-pestañas adaptadas a la rama activa */}
+        {/* Sub-pestañas adaptadas a la rama activa: en pantallas chicas se deslizan en una fila */}
         <div
-          className="inline-flex flex-wrap rounded-xl border border-rule bg-paper-2 p-1 gap-1"
+          className="flex overflow-x-auto no-scrollbar rounded-xl border border-rule bg-paper-2 p-1 gap-1 -mx-1 sm:mx-0 @4xl/main:inline-flex @4xl/main:max-w-full"
           role="tablist"
           aria-label={`Vistas de progresión de Rama ${ramaActiva.ramaNombre}`}
         >
@@ -392,7 +392,7 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
                 role="tab"
                 aria-selected={activa}
                 onClick={() => setSubVista(tab.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs sm:text-[13px] font-extrabold transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                className={`min-h-11 px-4 rounded-lg text-sm font-extrabold whitespace-nowrap shrink-0 transition-colors inline-flex items-center gap-2 cursor-pointer ${
                   activa ? tab.activoClass : 'text-ink-2 hover:text-ink hover:bg-paper-3'
                 }`}
               >
@@ -406,7 +406,7 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
 
         {ramas.length > 1 && (
           <div className="flex items-center gap-2 flex-wrap pt-1 border-t border-rule">
-            <span className="text-xs font-bold text-ink-muted">Recorrido por rama:</span>
+            <span className="text-[13px] font-bold text-ink-muted">Recorrido por rama:</span>
             {ramas.map((r) => {
               const activa = r.ramaId === ramaActiva.ramaId;
               return (
@@ -417,7 +417,7 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
                     setRamaSeleccionadaId(r.ramaId);
                     setNotaEditandoHitoId(null);
                   }}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                  className={`min-h-10 px-3.5 rounded-xl text-sm font-bold border transition-colors cursor-pointer ${
                     activa
                       ? 'bg-brand text-brand-contrast border-brand'
                       : 'bg-paper-2 text-ink-2 border-rule hover:bg-paper-3'
@@ -501,7 +501,7 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
           <p className="text-sm font-bold text-ink">
             Todavía no hay etapas configuradas para la rama {ramaActiva.ramaNombre}.
           </p>
-          <p className="text-xs text-ink-muted">
+          <p className="text-[13px] text-ink-muted">
             {puedeEditarEfectivo ? (
               <>
                 Podés definir etapas e hitos desde{' '}
@@ -526,7 +526,7 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span
-                      className={`inline-flex items-center justify-center w-6 h-6 rounded-lg text-xs font-extrabold shrink-0 ${
+                      className={`inline-flex items-center justify-center w-6 h-6 rounded-lg text-[13px] font-extrabold shrink-0 ${
                         etapa.color ? '' : 'bg-paper-3 text-ink-2'
                       }`}
                       style={
@@ -539,13 +539,13 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
                     </span>
                     <h3 className="text-[15px] font-extrabold text-ink">{etapa.nombre}</h3>
                     {etapa.totalHitos > 0 && etapa.logrados === etapa.totalHitos && (
-                      <span className="px-2 py-0.5 rounded-full text-[11px] font-bold s-badge-ok">
+                      <span className="px-2 py-0.5 rounded-full text-xs font-bold s-badge-ok">
                         Completa
                       </span>
                     )}
                   </div>
                   {etapa.descripcion && (
-                    <p className="text-xs text-ink-muted leading-relaxed">{etapa.descripcion}</p>
+                    <p className="text-[13px] text-ink-muted leading-relaxed">{etapa.descripcion}</p>
                   )}
                 </div>
 
@@ -561,14 +561,14 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
                       }}
                     />
                   </div>
-                  <span className="text-xs font-extrabold text-ink-2 s-tabular whitespace-nowrap">
+                  <span className="text-[13px] font-extrabold text-ink-2 s-tabular whitespace-nowrap">
                     {etapa.logrados}/{etapa.totalHitos}
                   </span>
                 </div>
               </div>
 
               {etapa.hitos.length === 0 ? (
-                <p className="text-xs text-ink-muted italic">
+                <p className="text-[13px] text-ink-muted italic">
                   Sin hitos cargados en esta etapa todavía.
                 </p>
               ) : (
@@ -595,18 +595,18 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
                               <div className="flex items-center gap-2 flex-wrap">
                                 <span className="text-sm font-bold text-ink">{hito.titulo}</span>
                                 {hito.areaCrecimiento && (
-                                  <span className="px-2 py-0.5 rounded-full text-[11px] font-bold s-badge-info">
+                                  <span className="px-2 py-0.5 rounded-full text-xs font-bold s-badge-info">
                                     {hito.areaCrecimiento}
                                   </span>
                                 )}
                               </div>
                               {hito.descripcion && (
-                                <p className="text-xs text-ink-muted leading-relaxed">
+                                <p className="text-[13px] text-ink-muted leading-relaxed">
                                   {hito.descripcion}
                                 </p>
                               )}
                               {(fechaFmt || hito.validadoPor) && hito.estado !== 'PENDIENTE' && (
-                                <div className="text-[11px] text-ink-muted flex items-center gap-2 flex-wrap">
+                                <div className="text-xs text-ink-muted flex items-center gap-2 flex-wrap">
                                   {fechaFmt && <span>Logrado el {fechaFmt}</span>}
                                   {hito.validadoPor && (
                                     <span>
@@ -617,7 +617,7 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
                                 </div>
                               )}
                               {hito.observaciones && !editandoNota && (
-                                <p className="text-xs text-ink-2 bg-surface/70 border border-rule rounded-lg px-2.5 py-1.5">
+                                <p className="text-[13px] text-ink-2 bg-surface/70 border border-rule rounded-lg px-2.5 py-1.5">
                                   {hito.observaciones}
                                 </p>
                               )}
@@ -640,7 +640,7 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
                                         type="button"
                                         disabled={estaGuardando}
                                         onClick={() => void cambiarEstado(hito, opt.id)}
-                                        className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors cursor-pointer disabled:opacity-50 ${
+                                        className={`px-3.5 py-2 rounded-lg text-sm font-bold border transition-colors cursor-pointer disabled:opacity-50 ${
                                           seleccionado
                                             ? opt.claseActiva
                                             : 'border-transparent text-ink-muted hover:text-ink hover:bg-paper-2'
@@ -662,9 +662,9 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
                                     }
                                     title="Editar fecha u observación"
                                     aria-label="Editar fecha u observación"
-                                    className="s-btn-sec min-h-[30px] px-2 rounded-lg text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                                    className="s-btn-sec min-h-10 px-3 rounded-lg text-[13px] font-bold inline-flex items-center gap-1 cursor-pointer"
                                   >
-                                    <MessageSquare className="w-3.5 h-3.5" />
+                                    <MessageSquare className="w-4 h-4" />
                                     <span className="hidden sm:inline">Nota</span>
                                   </button>
                                 )}
@@ -674,7 +674,7 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
                               </>
                             ) : (
                               <span
-                                className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                                className={`px-2.5 py-0.5 rounded-full text-[13px] font-bold ${
                                   hito.estado === 'LOGRADO'
                                     ? 's-badge-ok'
                                     : hito.estado === 'EN_PROGRESO'
@@ -696,18 +696,18 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
                           <div className="pt-2.5 border-t border-rule grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2.5 items-end">
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                               {hito.estado === 'LOGRADO' && (
-                                <label className="space-y-1 text-xs font-bold text-ink-2">
+                                <label className="space-y-1 text-[13px] font-bold text-ink-2">
                                   <span>Fecha de logro</span>
                                   <input
                                     type="date"
                                     value={notaFecha}
                                     onChange={(e) => setNotaFecha(e.target.value)}
-                                    className="s-input w-full px-2.5 py-1.5 rounded-lg text-xs"
+                                    className="s-input w-full px-3 py-2.5 rounded-lg text-sm"
                                   />
                                 </label>
                               )}
                               <label
-                                className={`space-y-1 text-xs font-bold text-ink-2 ${
+                                className={`space-y-1 text-[13px] font-bold text-ink-2 ${
                                   hito.estado === 'LOGRADO' ? 'sm:col-span-2' : 'sm:col-span-3'
                                 }`}
                               >
@@ -718,7 +718,7 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
                                   value={notaTexto}
                                   onChange={(e) => setNotaTexto(e.target.value)}
                                   placeholder="Ej.: Presentado en fogón de campamento"
-                                  className="s-input w-full px-2.5 py-1.5 rounded-lg text-xs"
+                                  className="s-input w-full px-3 py-2.5 rounded-lg text-sm"
                                 />
                               </label>
                             </div>
@@ -729,7 +729,7 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
                                 size="sm"
                                 onClick={() => setNotaEditandoHitoId(null)}
                               >
-                                <X className="w-3.5 h-3.5" />
+                                <X className="w-4 h-4" />
                               </Button>
                               <Button
                                 type="button"
@@ -737,7 +737,7 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
                                 loading={estaGuardando}
                                 onClick={() => void guardarNota(hito)}
                               >
-                                <Save className="w-3.5 h-3.5" />
+                                <Save className="w-4 h-4" />
                                 Guardar
                               </Button>
                             </div>

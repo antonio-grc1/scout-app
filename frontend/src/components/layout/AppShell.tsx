@@ -72,6 +72,8 @@ interface AppShellProps {
   children: React.ReactNode;
   title?: string;
   breadcrumb?: AppShellBreadcrumb;
+  /** Espacio de trabajo: ocupa todo el ancho disponible, sin tope de ancho y con menos margen. */
+  anchoCompleto?: boolean;
 }
 
 type NavGroup = 'Personal' | 'Grupo y actividades' | 'Operación scout' | 'Administración';
@@ -88,7 +90,12 @@ interface NavItem {
 
 const SIDEBAR_COMPACTA_KEY = 'scout_sidebar_compacta';
 
-export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb }) => {
+export const AppShell: React.FC<AppShellProps> = ({
+  children,
+  title,
+  breadcrumb,
+  anchoCompleto = false,
+}) => {
   const { usuario, logout } = useAuthStore();
   const isOnline = useOfflineStore((s) => s.isOnline);
   const openCustomizer = useThemeStore((s) => s.openCustomizer);
@@ -863,10 +870,16 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
         )}
 
         {/* Contenido de Vista */}
-        <main className="@container/main flex-1 min-w-0 p-4 sm:p-6 pb-26 md:pb-8">
+        <main
+          className={`@container/main flex-1 min-w-0 pb-26 md:pb-8 ${
+            anchoCompleto ? 'px-2.5 pt-2.5 sm:px-4 sm:pt-4' : 'p-4 sm:p-6'
+          }`}
+        >
           <div
             key={location.pathname}
-            className={`${sidebarCompacta ? 'max-w-[1440px]' : 'max-w-7xl'} mx-auto s-anim-view`}
+            className={`${
+              anchoCompleto ? 'w-full' : sidebarCompacta ? 'max-w-[1440px]' : 'max-w-7xl'
+            } mx-auto s-anim-view`}
           >
             {breadcrumb && (() => {
               const retorno = leerEstadoRetornoLista(location.state);

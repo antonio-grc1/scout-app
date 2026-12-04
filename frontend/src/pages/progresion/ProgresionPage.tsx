@@ -220,25 +220,27 @@ export const ProgresionPage: React.FC = () => {
     setSearchParams(next, { replace: false });
   };
 
+  const enFichaMiembro = tabActiva === 'seguimiento' && miembroSeleccionadoId !== null;
+
   return (
-    <div className="space-y-4">
-      {/* Cabecera de la página dedicada de Progresión */}
-      <section className="s-card rounded-2xl p-4 sm:p-5 space-y-3.5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-1 min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <Award className="w-5 h-5 text-brand shrink-0" />
-              <h1 className="text-lg sm:text-xl font-extrabold text-ink tracking-tight">
+    <div className="s-zona-tactil space-y-3">
+      {/* Cabecera: compacta, y oculta mientras se trabaja sobre un protagonista */}
+      {!enFichaMiembro && (
+        <section className="s-card rounded-2xl px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col @3xl/main:flex-row @3xl/main:items-center justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <Award className="w-6 h-6 text-brand shrink-0" />
+              <h1 className="text-xl sm:text-2xl font-extrabold text-ink tracking-tight">
                 Progresión Personal
               </h1>
               {resumen.totalPendientes > 0 && tabActiva === 'seguimiento' && (
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold s-badge-warn s-tabular">
+                <span className="px-3 py-1 rounded-full text-[13px] font-extrabold s-badge-warn s-tabular">
                   {resumen.totalPendientes} pendiente{resumen.totalPendientes === 1 ? '' : 's'} de
                   validar
                 </span>
               )}
             </div>
-            <p className="text-xs sm:text-sm text-ink-muted">
+            <p className="hidden sm:block text-sm text-ink-muted">
               Acompañá el recorrido de los protagonistas de tu rama, validá desafíos y administrá
               etapas, proyectos e insignias desde un solo lugar.
             </p>
@@ -246,75 +248,74 @@ export const ProgresionPage: React.FC = () => {
 
           {puedeEditarCatalogo && (
             <div
-              className="inline-flex rounded-xl border border-rule bg-paper-2 p-1 gap-1 self-start shrink-0"
+              className="grid grid-cols-2 rounded-xl border border-rule bg-paper-2 p-1 gap-1 shrink-0 w-full @3xl/main:w-auto"
               role="tablist"
               aria-label="Secciones de progresión"
             >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tabActiva === 'seguimiento'}
-                onClick={() => cambiarTab('seguimiento')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
-                  tabActiva === 'seguimiento'
-                    ? 'bg-brand text-brand-contrast shadow-xs'
-                    : 'text-ink-2 hover:text-ink hover:bg-paper-3'
-                }`}
-              >
-                <Users className="w-3.5 h-3.5" />
-                <span>Seguimiento</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tabActiva === 'catalogo'}
-                onClick={() => cambiarTab('catalogo')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
-                  tabActiva === 'catalogo'
-                    ? 'bg-brand text-brand-contrast shadow-xs'
-                    : 'text-ink-2 hover:text-ink hover:bg-paper-3'
-                }`}
-              >
-                <Layers className="w-3.5 h-3.5" />
-                <span>Catálogo de etapas</span>
-              </button>
+              {(
+                [
+                  { id: 'seguimiento', label: 'Seguimiento', corto: 'Seguimiento', icon: Users },
+                  { id: 'catalogo', label: 'Catálogo de etapas', corto: 'Catálogo', icon: Layers },
+                ] as const
+              ).map(({ id, label, corto, icon: Icono }) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tabActiva === id}
+                  onClick={() => cambiarTab(id)}
+                  className={`min-h-11 px-4 rounded-lg text-sm font-extrabold transition-colors inline-flex items-center justify-center gap-2 cursor-pointer ${
+                    tabActiva === id
+                      ? 'bg-brand text-brand-contrast shadow-xs'
+                      : 'text-ink-2 hover:text-ink hover:bg-paper-3'
+                  }`}
+                >
+                  <Icono className="w-4 h-4 shrink-0" />
+                  <span className="truncate @sm/main:hidden">{corto}</span>
+                  <span className="truncate hidden @sm/main:inline">{label}</span>
+                </button>
+              ))}
             </div>
           )}
-        </div>
-      </section>
+        </section>
+      )}
 
       {tabActiva === 'catalogo' && puedeEditarCatalogo ? (
         <PanelCatalogoProgresion />
       ) : miembroSeleccionadoId ? (
         /* Vista completa de progresión del protagonista elegido (sin salir de /progresion) */
-        <div className="space-y-3.5">
-          <div className="s-card rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => seleccionarMiembro(null)}
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                Volver al listado
-              </Button>
+        <div className="space-y-3">
+          {/* Barra del protagonista: queda fija arriba para cambiar de persona o volver sin scrollear */}
+          <div className="sticky top-16 z-20 s-card bg-surface shadow-md rounded-2xl px-2.5 py-2 sm:px-3.5 flex items-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              onClick={() => seleccionarMiembro(null)}
+              aria-label="Volver al listado"
+              title="Volver al listado"
+              className="s-btn-sec min-h-11 min-w-11 px-3 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-5 h-5" />
+              <span className="hidden @2xl/main:inline">Listado</span>
+            </button>
 
-              {miembroSeleccionado && (
-                <div className="min-w-0">
-                  <div className="text-sm sm:text-base font-extrabold text-ink leading-tight truncate">
+            <div className="min-w-0 flex-1">
+              {miembroSeleccionado ? (
+                <>
+                  <div className="text-base sm:text-lg font-extrabold text-ink leading-tight truncate">
                     {miembroSeleccionado.apellido}, {miembroSeleccionado.nombre}
                   </div>
-                  <div className="text-xs text-ink-muted truncate">
+                  <div className="text-[13px] text-ink-muted truncate">
                     {miembroSeleccionado.unidadNombre} · DNI {miembroSeleccionado.dni}
                   </div>
-                </div>
+                </>
+              ) : (
+                <div className="text-base font-extrabold text-ink">Progresión del protagonista</div>
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               {indiceSeleccionado >= 0 && miembrosFiltrados.length > 1 && (
-                <div className="inline-flex items-center gap-1 mr-1">
+                <>
                   <button
                     type="button"
                     disabled={indiceSeleccionado <= 0}
@@ -323,12 +324,12 @@ export const ProgresionPage: React.FC = () => {
                     }
                     aria-label="Protagonista anterior"
                     title="Protagonista anterior"
-                    className="s-btn-sec px-2 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1 disabled:opacity-35 cursor-pointer"
+                    className="s-btn-sec min-h-11 min-w-11 px-2.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-1 disabled:opacity-35 cursor-pointer"
                   >
-                    <ChevronLeft className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Anterior</span>
+                    <ChevronLeft className="w-5 h-5" />
+                    <span className="hidden @4xl/main:inline">Anterior</span>
                   </button>
-                  <span className="text-[11px] font-bold text-ink-muted s-tabular px-1">
+                  <span className="hidden sm:inline text-[13px] font-bold text-ink-muted s-tabular px-1">
                     {indiceSeleccionado + 1}/{miembrosFiltrados.length}
                   </span>
                   <button
@@ -339,12 +340,12 @@ export const ProgresionPage: React.FC = () => {
                     }
                     aria-label="Protagonista siguiente"
                     title="Protagonista siguiente"
-                    className="s-btn-sec px-2 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1 disabled:opacity-35 cursor-pointer"
+                    className="s-btn-sec min-h-11 min-w-11 px-2.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-1 disabled:opacity-35 cursor-pointer"
                   >
-                    <span className="hidden sm:inline">Siguiente</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
+                    <span className="hidden @4xl/main:inline">Siguiente</span>
+                    <ChevronRight className="w-5 h-5" />
                   </button>
-                </div>
+                </>
               )}
 
               <Link
@@ -353,10 +354,12 @@ export const ProgresionPage: React.FC = () => {
                   construirUrlLista('/progresion', searchParams, { q: busqueda.trim() || null }),
                   'Progresión',
                 )}
-                className="s-btn-sec px-2.5 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1"
+                aria-label="Abrir expediente"
+                title="Abrir expediente"
+                className="s-btn-sec min-h-11 min-w-11 px-3 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2"
               >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>Expediente</span>
+                <ExternalLink className="w-4.5 h-4.5" />
+                <span className="hidden @3xl/main:inline">Expediente</span>
               </Link>
             </div>
           </div>
@@ -364,28 +367,28 @@ export const ProgresionPage: React.FC = () => {
           <VistaProgresionMiembro usuarioId={miembroSeleccionadoId} esHistorico={esHistorico} />
         </div>
       ) : isLoading ? (
-        <div className="s-card rounded-2xl p-10 flex flex-col items-center justify-center gap-2.5 text-ink-muted">
-          <Loader2 className="w-6 h-6 animate-spin text-brand" />
-          <span className="text-sm font-bold">Cargando progreso de la rama…</span>
+        <div className="s-card rounded-2xl p-12 flex flex-col items-center justify-center gap-3 text-ink-muted">
+          <Loader2 className="w-7 h-7 animate-spin text-brand" />
+          <span className="text-base font-bold">Cargando progreso de la rama…</span>
         </div>
       ) : isError ? (
-        <div className="s-card rounded-2xl p-6 text-center space-y-3">
-          <p className="text-sm font-semibold text-ink-2">
+        <div className="s-card rounded-2xl p-8 text-center space-y-4">
+          <p className="text-base font-semibold text-ink-2">
             {traducirErrorAmigable(error, 'No se pudo cargar el panel de progresión.')}
           </p>
-          <Button type="button" variant="secondary" size="sm" onClick={() => void refetch()}>
-            <RefreshCw className="w-3.5 h-3.5" />
+          <Button type="button" variant="secondary" onClick={() => void refetch()}>
+            <RefreshCw className="w-4 h-4" />
             Reintentar
           </Button>
         </div>
       ) : (
         /* Panel de seguimiento de protagonistas de la rama */
-        <div className="space-y-4">
+        <div className="space-y-3">
           {/* Métricas rápidas */}
-          <div className="grid grid-cols-2 @2xl/main:grid-cols-4 gap-2.5">
-            <div className="s-card rounded-2xl px-4 py-3">
-              <div className="text-[11px] font-bold text-ink-muted">Protagonistas</div>
-              <div className="text-xl font-extrabold text-ink s-tabular mt-0.5">
+          <div className="grid grid-cols-2 @3xl/main:grid-cols-4 gap-2.5 sm:gap-3">
+            <div className="s-card rounded-2xl px-4 py-3.5">
+              <div className="text-[13px] font-bold text-ink-muted">Protagonistas</div>
+              <div className="text-2xl font-extrabold text-ink s-tabular mt-0.5">
                 {resumen.total}
               </div>
             </div>
@@ -394,66 +397,69 @@ export const ProgresionPage: React.FC = () => {
               onClick={() =>
                 setFiltroLista((f) => (f === 'pendientes' ? 'todos' : 'pendientes'))
               }
-              className={`s-card rounded-2xl px-4 py-3 text-left transition-colors cursor-pointer ${
+              aria-pressed={filtroLista === 'pendientes'}
+              className={`s-card rounded-2xl px-4 py-3.5 text-left transition-colors cursor-pointer ${
                 filtroLista === 'pendientes' ? 'ring-2 ring-amber-500' : 'hover:bg-paper-2'
               }`}
             >
-              <div className="text-[11px] font-bold text-ink-muted">Pendientes de validar</div>
-              <div className="text-xl font-extrabold text-amber-600 dark:text-amber-400 s-tabular mt-0.5">
+              <div className="text-[13px] font-bold text-ink-muted">Pendientes de validar</div>
+              <div className="text-2xl font-extrabold text-amber-600 dark:text-amber-400 s-tabular mt-0.5">
                 {resumen.totalPendientes}
                 {resumen.conPendientes > 0 && (
-                  <span className="text-xs font-semibold text-ink-muted ml-1">
+                  <span className="text-sm font-semibold text-ink-muted ml-1.5">
                     ({resumen.conPendientes} pers.)
                   </span>
                 )}
               </div>
             </button>
-            <div className="s-card rounded-2xl px-4 py-3">
-              <div className="text-[11px] font-bold text-ink-muted">Avance promedio etapas</div>
-              <div className="text-xl font-extrabold text-ink s-tabular mt-0.5">
+            <div className="s-card rounded-2xl px-4 py-3.5">
+              <div className="text-[13px] font-bold text-ink-muted">Avance promedio etapas</div>
+              <div className="text-2xl font-extrabold text-ink s-tabular mt-0.5">
                 {resumen.promedioHitos}%
               </div>
             </div>
-            <div className="s-card rounded-2xl px-4 py-3">
-              <div className="text-[11px] font-bold text-ink-muted">Insignias registradas</div>
-              <div className="text-xl font-extrabold text-emerald-700 dark:text-emerald-400 s-tabular mt-0.5">
+            <div className="s-card rounded-2xl px-4 py-3.5">
+              <div className="text-[13px] font-bold text-ink-muted">Insignias registradas</div>
+              <div className="text-2xl font-extrabold text-emerald-700 dark:text-emerald-400 s-tabular mt-0.5">
                 {resumen.totalInsignias}
               </div>
             </div>
           </div>
 
-          {/* Filtros de sección, estado y buscador */}
-          <section className="s-card rounded-2xl p-4 space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          {/* Filtros de estado, buscador y sección */}
+          <section className="s-card rounded-2xl p-3 sm:p-4 space-y-3">
+            <div className="flex flex-col @3xl/main:flex-row @3xl/main:items-center justify-between gap-2.5">
               <div
-                className="inline-flex rounded-xl border border-rule bg-paper-2 p-0.5 self-start flex-wrap"
+                className="grid grid-cols-3 rounded-xl border border-rule bg-paper-2 p-1 gap-1 w-full @3xl/main:w-auto"
                 role="group"
                 aria-label="Filtrar protagonistas"
               >
                 {(
                   [
-                    { id: 'todos', label: `Todos (${resumen.total})` },
-                    { id: 'pendientes', label: `Por validar (${resumen.conPendientes})` },
-                    { id: 'sin_avance', label: `Sin inicio (${resumen.sinAvance})` },
+                    { id: 'todos', label: 'Todos', cant: resumen.total },
+                    { id: 'pendientes', label: 'Por validar', cant: resumen.conPendientes },
+                    { id: 'sin_avance', label: 'Sin inicio', cant: resumen.sinAvance },
                   ] as const
                 ).map((opt) => (
                   <button
                     key={opt.id}
                     type="button"
+                    aria-pressed={filtroLista === opt.id}
                     onClick={() => setFiltroLista(opt.id)}
-                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                    className={`min-h-12 px-2 @3xl/main:px-4 rounded-lg text-sm font-bold transition-colors cursor-pointer inline-flex flex-col @xl/main:flex-row items-center justify-center gap-0.5 @xl/main:gap-1.5 leading-tight ${
                       filtroLista === opt.id
                         ? 'bg-surface text-ink shadow-xs'
                         : 'text-ink-muted hover:text-ink'
                     }`}
                   >
-                    {opt.label}
+                    <span className="truncate">{opt.label}</span>
+                    <span className="s-tabular min-w-5 px-1.5 rounded-full bg-paper-3 text-xs leading-5">{opt.cant}</span>
                   </button>
                 ))}
               </div>
 
-              <div className="relative w-full sm:w-64">
-                <Search className="w-3.5 h-3.5 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <div className="relative w-full @3xl/main:w-80">
+                <Search className="w-4.5 h-4.5 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="search"
                   value={busqueda}
@@ -461,16 +467,16 @@ export const ProgresionPage: React.FC = () => {
                   onBlur={onBlurBusqueda}
                   placeholder="Buscar protagonista o DNI…"
                   aria-label="Buscar protagonista"
-                  className="s-input w-full pl-8 pr-7 py-1.5 rounded-xl text-xs"
+                  className="s-input w-full min-h-11 pl-10 pr-11 py-2.5 rounded-xl text-base sm:text-sm"
                 />
                 {busqueda && (
                   <button
                     type="button"
                     onClick={() => setBusqueda('')}
                     aria-label="Limpiar búsqueda"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink p-0.5 cursor-pointer"
+                    className="absolute right-1 top-1/2 -translate-y-1/2 rounded-lg text-ink-muted hover:text-ink inline-flex items-center justify-center cursor-pointer"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-4.5 h-4.5" />
                   </button>
                 )}
               </div>
@@ -478,12 +484,13 @@ export const ProgresionPage: React.FC = () => {
 
             {/* Selector rápido de sección cuando el usuario ve más de una rama/sección y no fijó una arriba */}
             {activeUnitId === 'ALL' && unidades.length > 1 && (
-              <div className="flex items-center gap-1.5 flex-wrap pt-2 border-t border-rule">
-                <span className="text-xs font-bold text-ink-muted mr-1">Sección:</span>
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-3 border-t border-rule -mx-3 px-3 sm:mx-0 sm:px-0 sm:flex-wrap">
+                <span className="text-sm font-bold text-ink-muted shrink-0">Sección:</span>
                 <button
                   type="button"
+                  aria-pressed={unidadFiltroLocal === 'ALL'}
                   onClick={() => setUnidadFiltroLocal('ALL')}
-                  className={`px-2.5 py-1 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                  className={`min-h-10 px-3.5 rounded-xl text-sm font-bold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     unidadFiltroLocal === 'ALL'
                       ? 'bg-ink text-surface border-ink'
                       : 'bg-paper-2 text-ink-2 border-rule hover:bg-paper-3'
@@ -497,8 +504,9 @@ export const ProgresionPage: React.FC = () => {
                     <button
                       key={u.id}
                       type="button"
+                      aria-pressed={activa}
                       onClick={() => setUnidadFiltroLocal(activa ? 'ALL' : u.id)}
-                      className={`px-2.5 py-1 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                      className={`min-h-10 px-3.5 rounded-xl text-sm font-bold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         activa
                           ? 'bg-brand text-brand-contrast border-brand'
                           : 'bg-paper-2 text-ink-2 border-rule hover:bg-paper-3'
@@ -512,11 +520,11 @@ export const ProgresionPage: React.FC = () => {
             )}
           </section>
 
-          {/* Grilla de tarjetas de protagonistas */}
+          {/* Grilla de tarjetas de protagonistas: ocupa todo el ancho disponible */}
           {miembrosFiltrados.length === 0 ? (
-            <div className="s-panel rounded-2xl p-8 text-center space-y-2">
-              <Compass className="w-8 h-8 text-ink-muted mx-auto opacity-60" />
-              <p className="text-sm font-bold text-ink">
+            <div className="s-panel rounded-2xl p-10 text-center space-y-3">
+              <Compass className="w-10 h-10 text-ink-muted mx-auto opacity-60" />
+              <p className="text-base font-bold text-ink">
                 {filtroLista === 'pendientes'
                   ? 'No hay desafíos ni acciones pendientes de validar.'
                   : 'No se encontraron protagonistas con ese filtro.'}
@@ -525,7 +533,6 @@ export const ProgresionPage: React.FC = () => {
                 <Button
                   type="button"
                   variant="secondary"
-                  size="sm"
                   onClick={() => {
                     sincronizarBusquedaLocal('');
                     actualizarSearchParams(
@@ -540,7 +547,7 @@ export const ProgresionPage: React.FC = () => {
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 @2xl/main:grid-cols-2 @5xl/main:grid-cols-3 @7xl/main:grid-cols-4 gap-3">
               {miembrosFiltrados.map((m) => {
                 const cfgRama = colorDeRama(m.ramaNombre);
                 const esLobatos = esRamaTipo(m.ramaNombre, 'lobat');
@@ -553,29 +560,29 @@ export const ProgresionPage: React.FC = () => {
                     key={m.usuarioId}
                     type="button"
                     onClick={() => seleccionarMiembro(m.usuarioId)}
-                    className={`s-card s-card-hover rounded-2xl border-l-4 ${cfgRama.borderClases} p-4 text-left flex flex-col justify-between gap-3 cursor-pointer focus-visible:outline-2 focus-visible:outline-focus`}
+                    className={`s-card s-card-hover rounded-2xl border-l-4 ${cfgRama.borderClases} p-4 sm:p-5 text-left flex flex-col justify-between gap-3.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-focus`}
                   >
-                    <div className="space-y-2">
+                    <div className="space-y-3 w-full">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <h3 className="text-sm sm:text-[15px] font-extrabold text-ink leading-tight truncate">
+                          <h3 className="text-base sm:text-lg font-extrabold text-ink leading-tight truncate">
                             {m.apellido}, {m.nombre}
                           </h3>
-                          <div className="text-[11px] text-ink-muted mt-0.5 truncate">
+                          <div className="text-[13px] text-ink-muted mt-0.5 truncate">
                             {m.unidadNombre}
                           </div>
                         </div>
 
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10.5px] font-extrabold border shrink-0 ${cfgRama.badgeClases}`}
+                          className={`px-2.5 py-1 rounded-full text-xs font-extrabold border shrink-0 ${cfgRama.badgeClases}`}
                         >
                           {m.ramaNombre}
                         </span>
                       </div>
 
                       {/* Barra de progreso de etapas/hitos */}
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[11.5px]">
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-[13px]">
                           <span className="font-bold text-ink-muted">
                             {esCaminantes
                               ? '4 Elementos / hitos'
@@ -588,7 +595,7 @@ export const ProgresionPage: React.FC = () => {
                             {m.porcentajeHitos}%
                           </span>
                         </div>
-                        <div className="h-1.5 w-full rounded-full bg-paper-3 overflow-hidden">
+                        <div className="h-2 w-full rounded-full bg-paper-3 overflow-hidden">
                           <div
                             className="h-full rounded-full bg-brand transition-all duration-300"
                             style={{ width: `${Math.min(100, m.porcentajeHitos)}%` }}
@@ -597,9 +604,9 @@ export const ProgresionPage: React.FC = () => {
                       </div>
 
                       {/* Chips específicos por rama */}
-                      <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         {(esLobatos || esScout || esCaminantes) && (
-                          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-paper-2 border border-rule text-ink-2 s-tabular">
+                          <span className="px-2.5 py-1 rounded-full text-[13px] font-bold bg-paper-2 border border-rule text-ink-2 s-tabular">
                             {m.cartasElegidas}{' '}
                             {esLobatos ? 'rastros' : esCaminantes ? 'fichas' : 'cartas'} ·{' '}
                             {m.desafiosCumplidos} acciones
@@ -607,7 +614,7 @@ export const ProgresionPage: React.FC = () => {
                         )}
 
                         {esRovers && (
-                          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-paper-2 border border-rule text-ink-2">
+                          <span className="px-2.5 py-1 rounded-full text-[13px] font-bold bg-paper-2 border border-rule text-ink-2">
                             {etiquetaEtapaRover(m.etapaRoverActual)} · {m.metasRoverLogradas}/
                             {m.metasRoverTotal} metas
                           </span>
@@ -615,7 +622,7 @@ export const ProgresionPage: React.FC = () => {
 
                         {(esCaminantes || esRovers) && (
                           <span
-                            className={`px-2 py-0.5 rounded-full text-[11px] font-bold s-tabular ${
+                            className={`px-2.5 py-1 rounded-full text-[13px] font-bold s-tabular ${
                               m.camposCubiertos >= 4
                                 ? 's-badge-ok'
                                 : 'bg-paper-2 border border-rule text-ink-2'
@@ -626,30 +633,30 @@ export const ProgresionPage: React.FC = () => {
                         )}
 
                         {m.insigniasTotal > 0 && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-paper-2 border border-rule text-ink-2 s-tabular">
-                            <Medal className="w-3 h-3 text-brand" />
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[13px] font-bold bg-paper-2 border border-rule text-ink-2 s-tabular">
+                            <Medal className="w-4 h-4 text-brand" />
                             {m.insigniasTotal}
                           </span>
                         )}
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-rule">
+                    <div className="w-full flex items-center justify-between gap-2 pt-3 border-t border-rule">
                       {m.pendientesValidar > 0 ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-extrabold s-badge-warn s-tabular">
-                          <Clock className="w-3 h-3" />
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[13px] font-extrabold s-badge-warn s-tabular">
+                          <Clock className="w-4 h-4" />
                           {m.pendientesValidar} por validar
                         </span>
                       ) : m.desafiosValidados > 0 || m.hitosLogrados > 0 ? (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span className="inline-flex items-center gap-1.5 text-[13px] font-bold text-emerald-700 dark:text-emerald-400">
+                          <CheckCircle2 className="w-4 h-4" />
                           Al día
                         </span>
                       ) : (
-                        <span className="text-[11px] font-semibold text-ink-muted">Sin avances aún</span>
+                        <span className="text-[13px] font-semibold text-ink-muted">Sin avances aún</span>
                       )}
 
-                      <span className="text-xs font-extrabold text-brand">Abrir progresión →</span>
+                      <span className="text-sm font-extrabold text-brand">Abrir progresión →</span>
                     </div>
                   </button>
                 );

@@ -303,7 +303,7 @@ const RaizApp: React.FC = () => {
             path="/progresion"
             element={
               <RutaProtegida allow={(c) => c.canViewProgresionUnidad || c.canEditProgresion}>
-                <AppShell title="Progresión">
+                <AppShell title="Progresión" anchoCompleto>
                   <ProgresionPage />
                 </AppShell>
               </RutaProtegida>

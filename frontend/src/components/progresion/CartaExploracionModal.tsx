@@ -265,7 +265,7 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
               </span>
 
               {(cumplido || validado) && (
-                <span className="flex items-center gap-1.5 flex-wrap text-[11px] font-semibold">
+                <span className="flex items-center gap-1.5 flex-wrap text-xs font-semibold">
                   {validado ? (
                     <span
                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full ${
@@ -274,7 +274,7 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                           : 'bg-emerald-100 text-emerald-900 border border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-200 dark:border-emerald-700'
                       }`}
                     >
-                      <ShieldCheck className="w-3 h-3 shrink-0" />
+                      <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                       <span>
                         Validado
                         {estado?.validadoPor
@@ -291,7 +291,7 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                           : 'bg-amber-100 text-amber-900 border border-amber-300 dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-700'
                       }`}
                     >
-                      <Clock className="w-3 h-3 shrink-0" />
+                      <Clock className="w-3.5 h-3.5 shrink-0" />
                       <span>
                         Cumplido{fechaCumplidoFmt ? ` el ${fechaCumplidoFmt}` : ''} · Pendiente de
                         revisión
@@ -311,7 +311,7 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                 void onToggleDesafio(carta.numero, desafio.codigo, { validado: !validado })
               }
               title={validado ? 'Quitar validación de educador' : 'Validar como educador'}
-              className={`shrink-0 mt-0.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+              className={`shrink-0 mt-0.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
                 validado
                   ? invertido
                     ? 'bg-emerald-500 text-white border-emerald-300 hover:bg-emerald-600'
@@ -321,7 +321,7 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                     : 'bg-surface text-ink-2 border-rule-strong hover:bg-paper-2'
               }`}
             >
-              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              <ShieldCheck className="w-4 h-4 shrink-0" />
               <span className="hidden sm:inline">{validado ? 'Validado' : 'Validar'}</span>
             </button>
           )}
@@ -382,13 +382,13 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                 type="button"
                 disabled={guardandoCarta}
                 onClick={() => void onToggleElegida(carta.numero, !elegida)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border transition-colors inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 ${
+                className={`px-3 py-1.5 rounded-xl text-[13px] font-extrabold border transition-colors inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 ${
                   elegida
                     ? 'bg-brand text-brand-contrast border-brand'
                     : 'bg-paper-2 text-ink-2 border-rule hover:bg-paper-3'
                 }`}
               >
-                <Bookmark className={`w-3.5 h-3.5 ${elegida ? 'fill-current' : ''}`} />
+                <Bookmark className={`w-4 h-4 ${elegida ? 'fill-current' : ''}`} />
                 <span>
                   {elegida
                     ? esLobatos
@@ -409,7 +409,7 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                 role="tab"
                 aria-selected={cara === 'frente'}
                 onClick={() => setCara('frente')}
-                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                className={`px-2.5 py-1 rounded-lg text-[13px] font-bold transition-colors cursor-pointer ${
                   cara === 'frente'
                     ? 'bg-surface text-ink shadow-xs'
                     : 'text-ink-muted hover:text-ink'
@@ -422,13 +422,13 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                 role="tab"
                 aria-selected={cara === 'dorso'}
                 onClick={() => setCara('dorso')}
-                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors inline-flex items-center gap-1 cursor-pointer ${
+                className={`px-2.5 py-1 rounded-lg text-[13px] font-bold transition-colors inline-flex items-center gap-1 cursor-pointer ${
                   cara === 'dorso'
                     ? 'bg-surface text-ink shadow-xs'
                     : 'text-ink-muted hover:text-ink'
                 }`}
               >
-                <RotateCw className="w-3 h-3" />
+                <RotateCw className="w-3.5 h-3.5" />
                 <span>{esCaminantes ? 'Dorso y Propuestas' : 'Dorso y Notas'}</span>
                 {tieneContenidoDorso && (
                   <span
@@ -489,10 +489,10 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                   {renderEmblema()}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span className="text-[11px] uppercase tracking-wider font-extrabold text-white/80">
+                      <span className="text-xs uppercase tracking-wider font-extrabold text-white/80">
                         {nombreMazoHeader}
                       </span>
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-black/20 text-white border border-white/25 s-tabular">
+                      <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-black/20 text-white border border-white/25 s-tabular">
                         {esCaminantes
                           ? `${sugeridasCumplidas + propiasCumplidas} acciones logradas`
                           : `${requeridosCumplidos}/${requeridos.length} requeridas`}
@@ -502,7 +502,7 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                       {senderoLobatos ? senderoLobatos.sendero : area.nombre}
                     </h2>
                     {senderoLobatos && (
-                      <div className="text-xs font-bold text-white/85 mt-0.5">
+                      <div className="text-[13px] font-bold text-white/85 mt-0.5">
                         Acompaña: {senderoLobatos.viejoLobo}
                       </div>
                     )}
@@ -533,19 +533,19 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                         >
                           Acciones sugeridas
                         </h3>
-                        <span className="text-xs font-bold text-ink-muted">
+                        <span className="text-[13px] font-bold text-ink-muted">
                           ({sugeridasCumplidas}/{sugeridas.length} tildadas)
                         </span>
                       </div>
                       <button
                         type="button"
                         onClick={() => setCara('dorso')}
-                        className="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-paper-2 border border-rule text-ink hover:bg-paper-3 cursor-pointer"
+                        className="text-[13px] font-extrabold px-2.5 py-1 rounded-lg bg-paper-2 border border-rule text-ink hover:bg-paper-3 cursor-pointer"
                       >
                         + Propongo mis acciones ({accionesPropias.length})
                       </button>
                     </div>
-                    <p className="text-xs text-ink-muted mb-2.5">
+                    <p className="text-[13px] text-ink-muted mb-2.5">
                       Son propuestas orientadoras: elegí las que tengan sentido para tu camino o
                       proponé tus propias acciones en el dorso.
                     </p>
@@ -569,14 +569,14 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                           >
                             {esLobatos ? 'Acciones Requeridas' : 'Desafíos'}
                           </h3>
-                          <span className="text-xs font-bold text-ink-muted">
+                          <span className="text-[13px] font-bold text-ink-muted">
                             {esLobatos ? '' : 'Requeridos '}({requeridosCumplidos}/
                             {requeridos.length})
                           </span>
                         </div>
                         {todosRequeridosCumplidos && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold s-badge-ok">
-                            <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-extrabold s-badge-ok">
+                            <CheckCircle2 className="w-4 h-4" />
                             {requeridosValidados === requeridos.length
                               ? 'Competencia validada'
                               : 'Requeridas completas'}
@@ -596,7 +596,7 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                     >
                       <div className="flex items-center gap-2 mb-2">
                         <span
-                          className={`text-xs font-extrabold uppercase tracking-wider ${
+                          className={`text-[13px] font-extrabold uppercase tracking-wider ${
                             area.opcionalTextoBlanco ? 'text-white/90' : ''
                           }`}
                           style={
@@ -608,7 +608,7 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                           {esLobatos ? 'Acciones Opcionales' : 'Opcionales'}
                         </span>
                         <span
-                          className={`text-[11px] font-semibold ${
+                          className={`text-xs font-semibold ${
                             area.opcionalTextoBlanco ? 'text-white/75' : 'text-ink-muted'
                           }`}
                         >
@@ -633,7 +633,7 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                     >
                       <div className="flex items-center gap-2 mb-2">
                         <span
-                          className="text-xs font-extrabold uppercase tracking-wider"
+                          className="text-[13px] font-extrabold uppercase tracking-wider"
                           style={{ color: isDark ? '#e4e4e7' : area.tintaOscura }}
                         >
                           {esLobatos ? 'Especialidades e Insignias' : 'Especialidades y roles'}
@@ -652,7 +652,7 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                 </>
               )}
 
-              <footer className="px-4 py-3 sm:px-6 bg-paper-2/90 dark:bg-[#11151d] border-t border-rule flex items-center justify-between gap-2 flex-wrap text-xs text-ink-muted">
+              <footer className="px-4 py-3 sm:px-6 bg-paper-2/90 dark:bg-[#11151d] border-t border-rule flex items-center justify-between gap-2 flex-wrap text-[13px] text-ink-muted">
                 <div className="flex items-center gap-2">
                   <span
                     className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -672,7 +672,7 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                   className="font-extrabold inline-flex items-center gap-1 hover:underline cursor-pointer"
                   style={{ color: isDark ? '#fbbf24' : area.primarioOscuro }}
                 >
-                  <BookOpen className="w-3.5 h-3.5" />
+                  <BookOpen className="w-4 h-4" />
                   <span>{esCaminantes ? 'Ir al dorso (Preguntas y Propuestas)' : 'Ir al dorso'}</span>
                 </button>
               </footer>
@@ -687,7 +687,7 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
             >
               <div className="flex items-center justify-between gap-3 pb-3 text-white">
                 <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-white/80">
+                  <span className="text-xs font-bold uppercase tracking-wider text-white/80">
                     Dorso · {nombreItem} {numeroFmt}
                   </span>
                   <h2 className="text-lg sm:text-xl font-black leading-tight">
@@ -704,7 +704,7 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
 
                 <div className="relative z-10 space-y-4">
                   <div className="pb-2 border-b border-rule">
-                    <p className="text-xs font-bold text-ink-2 leading-snug">
+                    <p className="text-[13px] font-bold text-ink-2 leading-snug">
                       {numeroFmt} · {carta.competencia}
                     </p>
                   </div>
@@ -712,7 +712,7 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                   {/* Texto reflexivo opcional (ej. Ficha 32 Caminantes) */}
                   {carta.textoReflexivo && (
                     <blockquote
-                      className="rounded-xl p-3 text-xs text-ink-2 leading-relaxed border-l-4 bg-paper-2"
+                      className="rounded-xl p-3 text-[13px] text-ink-2 leading-relaxed border-l-4 bg-paper-2"
                       style={{ borderLeftColor: area.primario }}
                     >
                       {carta.textoReflexivo}
@@ -722,14 +722,14 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                   {/* Preguntas Orientadoras oficiales (Caminantes) */}
                   {carta.preguntasOrientadoras && carta.preguntasOrientadoras.length > 0 && (
                     <div className="rounded-xl bg-paper-2/90 border border-rule p-3.5 space-y-2">
-                      <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-ink">
+                      <div className="flex items-center gap-1.5 text-[13px] font-extrabold uppercase tracking-wider text-ink">
                         <HelpCircle
-                          className="w-3.5 h-3.5 shrink-0"
+                          className="w-4 h-4 shrink-0"
                           style={{ color: isDark ? area.acentoOscuro : area.primario }}
                         />
                         <span>Preguntas orientadoras</span>
                       </div>
-                      <ul className="space-y-1.5 text-xs sm:text-[13px] text-ink-2 list-disc pl-4">
+                      <ul className="space-y-1.5 text-[13px] sm:text-sm text-ink-2 list-disc pl-4">
                         {carta.preguntasOrientadoras.map((preg, idx) => (
                           <li key={idx} className="leading-snug">
                             {preg}
@@ -743,18 +743,18 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                   {soportaAccionesPropias && (
                     <div className="rounded-xl border border-rule bg-surface/90 p-3.5 space-y-3">
                       <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-xs font-extrabold uppercase tracking-wider text-ink">
+                        <h3 className="text-[13px] font-extrabold uppercase tracking-wider text-ink">
                           {esCaminantes
                             ? 'Propongo estas acciones…'
                             : 'Otras acciones que quiero realizar'}
                         </h3>
-                        <span className="text-[11px] font-bold text-ink-muted s-tabular">
+                        <span className="text-xs font-bold text-ink-muted s-tabular">
                           {propiasCumplidas}/{accionesPropias.length}
                         </span>
                       </div>
 
                       {accionesPropias.length === 0 ? (
-                        <p className="text-xs text-ink-muted italic">
+                        <p className="text-[13px] text-ink-muted italic">
                           Todavía no agregaste acciones propias en{' '}
                           {esLobatos ? 'este rastro.' : 'esta ficha.'}
                         </p>
@@ -793,12 +793,12 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                                     )}
                                   </span>
                                   <span className="min-w-0 flex-1">
-                                    <span className="block text-xs sm:text-[13px] font-semibold text-ink leading-snug">
+                                    <span className="block text-[13px] sm:text-sm font-semibold text-ink leading-snug">
                                       {acc.texto}
                                     </span>
                                     {validada && acc.validadoPor && (
-                                      <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">
-                                        <ShieldCheck className="w-3 h-3" />
+                                      <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">
+                                        <ShieldCheck className="w-3.5 h-3.5" />
                                         Validada por {acc.validadoPor.nombre} {acc.validadoPor.apellido}
                                       </span>
                                     )}
@@ -816,13 +816,13 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                                         })
                                       }
                                       title={validada ? 'Quitar validación' : 'Validar acción'}
-                                      className={`px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                                      className={`px-2 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
                                         validada
                                           ? 'bg-emerald-600 text-white border-emerald-600'
                                           : 'bg-surface text-ink-2 border-rule hover:bg-paper-3'
                                       }`}
                                     >
-                                      <ShieldCheck className="w-3.5 h-3.5" />
+                                      <ShieldCheck className="w-4 h-4" />
                                     </button>
                                   )}
                                   {puedeEditar && !bloqueada && onEliminarAccionPropia && (
@@ -834,7 +834,7 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                                       aria-label="Eliminar acción propuesta"
                                       className="p-1 rounded-lg text-ink-muted hover:text-rose-600 hover:bg-paper-3 cursor-pointer"
                                     >
-                                      <Trash2 className="w-3.5 h-3.5" />
+                                      <Trash2 className="w-4 h-4" />
                                     </button>
                                   )}
                                 </div>
@@ -852,7 +852,7 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                             value={nuevaAccionTexto}
                             onChange={(e) => setNuevaAccionTexto(e.target.value)}
                             placeholder="Escribí una acción propia para esta competencia…"
-                            className="s-input flex-1 px-3 py-1.5 rounded-xl text-xs"
+                            className="s-input flex-1 px-3 py-2.5 rounded-xl text-sm"
                           />
                           <Button
                             type="submit"
@@ -860,7 +860,7 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                             disabled={!nuevaAccionTexto.trim()}
                             loading={guardandoAccionPropiaId === 'nueva'}
                           >
-                            <Plus className="w-3.5 h-3.5" />
+                            <Plus className="w-4 h-4" />
                             Sumar
                           </Button>
                         </form>
@@ -870,7 +870,7 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
 
                   {/* Hoja rayada de notas / reflexiones */}
                   <label className="block space-y-1.5">
-                    <span className="text-xs font-bold text-ink-muted">
+                    <span className="text-[13px] font-bold text-ink-muted">
                       {esCaminantes
                         ? 'Notas y reflexiones del Diario de Marcha:'
                         : esLobatos
@@ -904,7 +904,7 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                   </label>
 
                   <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
-                    <span className="text-[11px] font-semibold text-ink-muted s-tabular">
+                    <span className="text-xs font-semibold text-ink-muted s-tabular">
                       {notasDraft.length} / 4000 caracteres
                       {notasConCambios ? ' · Cambios sin guardar' : ''}
                     </span>
@@ -916,7 +916,7 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                         size="sm"
                         onClick={() => setCara('frente')}
                       >
-                        <RotateCw className="w-3.5 h-3.5" />
+                        <RotateCw className="w-4 h-4" />
                         Ver frente
                       </Button>
                       {puedeEditar && (
@@ -927,7 +927,7 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                           loading={guardandoCarta}
                           onClick={() => void handleGuardarNotasClick()}
                         >
-                          <Save className="w-3.5 h-3.5" />
+                          <Save className="w-4 h-4" />
                           Guardar notas
                         </Button>
                       )}
