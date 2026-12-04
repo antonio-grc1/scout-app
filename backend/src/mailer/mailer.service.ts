@@ -174,6 +174,36 @@ function parsearRemitenteBrevo(rawFrom: string): { name?: string; email: string 
   return { email: trimmed };
 }
 
+/** Error de configuración armado por este servicio: su mensaje es seguro para mostrarle al admin. */
+class ErrorConfiguracionCorreo extends Error {}
+
+/**
+ * Motivo de una falla de envío para mostrar en la app. El mensaje crudo de la conexión (direcciones,
+ * puertos, respuestas del servidor) queda solo en el log: devolverlo convertía la prueba de correo
+ * en un escáner de la red interna.
+ */
+export function motivoFallaCorreo(err: unknown): string {
+  if (err instanceof ErrorConfiguracionCorreo) return err.message;
+  const code = (err as { code?: string } | null)?.code;
+  switch (code) {
+    case 'EAUTH':
+      return 'el servidor rechazó el usuario o la contraseña.';
+    case 'EENVELOPE':
+      return 'el servidor rechazó el remitente o el destinatario.';
+    case 'ECONNECTION':
+    case 'ETIMEDOUT':
+    case 'ESOCKET':
+    case 'EDNS':
+    case 'ECONNREFUSED':
+    case 'ENOTFOUND':
+      return 'no se pudo conectar con el servidor de correo. Revisá el servidor y el puerto.';
+    case 'ETLS':
+      return 'falló la conexión segura (TLS) con el servidor de correo. Revisá el puerto.';
+    default:
+      return 'error con el servidor de correo.';
+  }
+}
+
 function tieneCredencialesEnvio(
   config: Pick<ConfiguracionCorreoInterna, 'host' | 'user' | 'pass' | 'from'>,
 ): boolean {
@@ -255,13 +285,24 @@ export class MailerService {
         };
       }
 
+      // Una configuración de servidor guardada en la BD, aunque esté incompleta, nunca se completa con
+      // las credenciales del entorno: si no, un host cargado desde la app recibiría el usuario y la
+      // clave SMTP del servidor. Las del entorno se usan solo si la BD no define servidor alguno.
+      if (dbHost || dbUser || dbPass) {
+        return {
+          habilitado: db.habilitado,
+          host: dbHost,
+          port: db.port || 587,
+          user: dbUser,
+          pass: dbPass,
+          from: dbFrom || fallbackEnv.from,
+          appUrl: dbAppUrl,
+          fuente: 'sin_configurar',
+        };
+      }
       return {
         ...fallbackEnv,
         habilitado: db.habilitado,
-        host: dbHost ?? fallbackEnv.host,
-        port: db.port || fallbackEnv.port,
-        user: dbUser ?? fallbackEnv.user,
-        pass: dbPass ?? fallbackEnv.pass,
         from: dbFrom ?? fallbackEnv.from,
         appUrl: dbAppUrl,
       };
@@ -313,12 +354,12 @@ export class MailerService {
   ): Promise<void> {
     const sender = parsearRemitenteBrevo(params.from);
     if (!sender.email || !sender.email.includes('@')) {
-      throw new Error('Falta configurar un Remitente (From) con email verificado en Brevo.');
+      throw new ErrorConfiguracionCorreo('Falta configurar un Remitente (From) con email verificado en Brevo.');
     }
 
     const apiKey = config.pass!.trim();
     if (apiKey.startsWith('xsmtpsib-')) {
-      throw new Error(
+      throw new ErrorConfiguracionCorreo(
         'La clave guardada es una clave SMTP (xsmtpsib-...). Para Brevo API HTTPS necesitás una API Key (xkeysib-...) de la pestaña "Claves API".',
       );
     }
@@ -358,11 +399,11 @@ export class MailerService {
         // Ignorar si el cuerpo no es JSON válido
       }
       if (response.status === 401) {
-        throw new Error(
+        throw new ErrorConfiguracionCorreo(
           `Brevo rechazó la API Key (${detalle}). Verificá haber pegado una API Key válida (xkeysib-...) de la pestaña "Claves API".`,
         );
       }
-      throw new Error(`Brevo API rechazó el envío (${detalle})`);
+      throw new ErrorConfiguracionCorreo(`Brevo API rechazó el envío (${detalle})`);
     }
   }
 
@@ -383,7 +424,7 @@ export class MailerService {
 
     const transporter = this.obtenerTransporter(config);
     if (!transporter) {
-      throw new Error('Configuración SMTP incompleta.');
+      throw new ErrorConfiguracionCorreo('Configuración SMTP incompleta.');
     }
 
     await transporter.sendMail({
@@ -493,9 +534,7 @@ export class MailerService {
       };
     } catch (err: any) {
       this.logger.warn(`Error enviando correo de prueba a ${destino}: ${err?.message || err}`);
-      throw new BadRequestException(
-        `No se pudo enviar el correo de prueba: ${err?.message || 'Error de conexión con el servidor de correo'}`,
-      );
+      throw new BadRequestException(`No se pudo enviar el correo de prueba: ${motivoFallaCorreo(err)}`);
     }
   }
 

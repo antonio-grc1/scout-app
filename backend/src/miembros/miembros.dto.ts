@@ -3,9 +3,15 @@ import { queryBooleanOptionalSchema } from '../common/utils/plantillas.util.js';
 
 const dni = z.string().trim().regex(/^[0-9A-Za-z]{6,20}$/, 'DNI inválido');
 const fecha = z.iso.date('Fecha inválida (AAAA-MM-DD)');
+/** Tope de `datosFijosJson` serializado: la fila del miembro viaja en cada listado del padrón. */
+export const MAX_BYTES_DATOS_FIJOS = 64 * 1024;
 const datosJson = z
   .record(z.string().max(100), z.unknown())
-  .refine((obj) => Object.keys(obj).length <= 100, 'Demasiadas claves en datosFijosJson');
+  .refine((obj) => Object.keys(obj).length <= 100, 'Demasiadas claves en datosFijosJson')
+  .refine(
+    (obj) => Buffer.byteLength(JSON.stringify(obj), 'utf8') <= MAX_BYTES_DATOS_FIJOS,
+    'Los datos del perfil son demasiado extensos',
+  );
 const email = z.email('Email inválido').max(150);
 
 export const TipoMiembroSchema = z.enum(['PROTAGONISTA', 'EDUCADOR']);

@@ -15,7 +15,7 @@ Manages member profiles (`Usuario`), sibling lookups and family group linking (`
   - `[miembros.controller.ts:MiembrosController.buscarHermanosPorCriterio]` — `GET /miembros/hermanos/buscar` (`@RequireAnyPermission('padron.editar', 'cobranzas.editar', 'caja.editar')`).
   - `[miembros.controller.ts:MiembrosController.buscarHermano]` — `GET /miembros/hermano/:dni` (`@RequirePermission('padron.editar')`).
   - `[miembros.controller.ts:MiembrosController.obtener]` — `GET /miembros/:id` (`@RequirePermission('padron.ver')`, `@PermitirAutogestionPropia()`), optional `cicloAnio`.
-  - `[miembros.controller.ts:MiembrosController.obtenerFoto]` — `GET /miembros/:id/foto` (`@RequirePermission('padron.ver')`, `@PermitirAutogestionPropia()`): serves the profile photo bytes; with `?v=<fotoArchivoId>` it is cached as `private, immutable`, otherwise `private, no-cache`; answers `304` on a matching `ETag`.
+  - `[miembros.controller.ts:MiembrosController.obtenerFoto]` — `GET /miembros/:id/foto` (`@RequirePermission('padron.ver')`, `@PermitirAutogestionPropia()`): serves the profile photo bytes via `enviarArchivoInline`; with `?v=<fotoArchivoId>` it is cached as `private, immutable`, otherwise `private, no-cache`; answers `304` on a matching `ETag`.
   - `[miembros.controller.ts:MiembrosController.subirFoto]` — `PUT /miembros/:id/foto` (`@RequirePermission('padron.editar')`, `@PermitirAutogestionPropia()`, `@Auditar({ entidad: 'FotoMiembro', accion: 'EDITAR' })`), validated by `SubirFotoPerfilSchema`.
   - `[miembros.controller.ts:MiembrosController.eliminarFoto]` — `DELETE /miembros/:id/foto` (same permissions, `@Auditar({ entidad: 'FotoMiembro', accion: 'ELIMINAR' })`).
   - `[miembros.controller.ts:MiembrosController.crear]` — `POST /miembros` (`@RequirePermission('padron.editar')`), validated by `CrearMiembroSchema`.
@@ -34,7 +34,7 @@ Manages member profiles (`Usuario`), sibling lookups and family group linking (`
 
 ## Invariants
 
-- `[miembros.dto.ts:CrearMiembroSchema]` & `[miembros.dto.ts:EditarMiembroSchema]` — `dni` matches `/^[0-9A-Za-z]{6,20}$/`, `fechaNacimiento`/`fechaIngreso` are ISO dates (`YYYY-MM-DD`), `nombre`/`apellido` are 1–100 chars, `emailContacto` <= 150 chars, `telefonoContacto` <= 50 chars, `datosFijosJson` has <= 100 keys, and `cicloAnio` is in `2000..2100`.
+- `[miembros.dto.ts:CrearMiembroSchema]` & `[miembros.dto.ts:EditarMiembroSchema]` — `dni` matches `/^[0-9A-Za-z]{6,20}$/`, `fechaNacimiento`/`fechaIngreso` are ISO dates (`YYYY-MM-DD`), `nombre`/`apellido` are 1–100 chars, `emailContacto` <= 150 chars, `telefonoContacto` <= 50 chars, `datosFijosJson` has <= 100 keys and serializes to <= `MAX_BYTES_DATOS_FIJOS` (64 KB), and `cicloAnio` is in `2000..2100`.
 - `[miembros.dto.ts:ListarMiembrosSchema]` — `pagina >= 1` (default `1`), `porPagina`/`limite` in `1..200` (default `50`), `ids` deduplicated up to `200` positive ints.
 - `[miembros.service.ts:MIEMBRO_SELECT]` — Never exposes `passwordHash` and filters out `EstadoCargo.ANULADO` charges.
 - `[miembros.service.ts:MiembrosService.exportarAfiliacion]` — Rejects `PROPIO` scope (`ForbiddenException`); enriches non-clinical dossier fields only when caller has `legajos.ver` (`GLOBAL` or matching `UNIDAD`).

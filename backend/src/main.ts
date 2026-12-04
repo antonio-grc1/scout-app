@@ -1,7 +1,8 @@
 import { NestFactory } from '@nestjs/core';
-import { json, urlencoded, type NextFunction, type Request, type Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module.js';
 import { PrismaExceptionFilter } from './common/filters/prisma-exception.filter.js';
+import { parsersConLimite } from './common/http/limites-body.js';
 import { mantenerDespierto } from './common/monitoreo/mantener-despierto.js';
 import { env } from './config/env.js';
 
@@ -17,8 +18,7 @@ async function bootstrap() {
     res.setHeader('Referrer-Policy', 'no-referrer');
     next();
   });
-  app.use(json({ limit: '10mb' }));
-  app.use(urlencoded({ extended: true, limit: '10mb' }));
+  app.use(...parsersConLimite());
   app.setGlobalPrefix('api');
   app.useGlobalFilters(new PrismaExceptionFilter());
   const normalizarOrigen = (o: string) => o.trim().replace(/\/+$/, '');

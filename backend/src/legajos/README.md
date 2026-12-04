@@ -20,7 +20,7 @@ Manages dynamic member dossier templates (`PlantillaFormulario`), form preloadin
   - `[legajos.controller.ts:LegajosController.validarFisico]` — `POST /legajos/qr/validar/:hash` (`@HttpCode(200)`, `@RequirePermission('legajos.editar')`). Requires exact `hashVerificacion` and atomically validates physical signature.
 - `[legajos.dto.ts:CrearPlantillaSchema]` / `[legajos.dto.ts:CrearPlantillaDto]` — Zod schema and DTO (`codigo`, `titulo`, `version`, `cicloAnio`, `esquemaCamposJson`, `mapeoPdfJson`, `activa`).
 - `[legajos.dto.ts:EditarPlantillaSchema]` / `[legajos.dto.ts:EditarPlantillaDto]` — Partial Zod schema (`CrearPlantillaSchema.partial()`) and DTO.
-- `[legajos.dto.ts:GuardarEntregaSchema]` / `[legajos.dto.ts:GuardarEntregaDto]` — Zod schema and DTO (`usuarioId`, `plantillaId`, `cicloAnio`, `respuestas`, `finalizarParaFirma`, `actualizarDatosFijos`).
+- `[legajos.dto.ts:GuardarEntregaSchema]` / `[legajos.dto.ts:GuardarEntregaDto]` — Zod schema and DTO (`usuarioId`, `plantillaId`, `cicloAnio`, `respuestas`, `finalizarParaFirma`, `actualizarDatosFijos`); `respuestas` serializes to <= `MAX_BYTES_RESPUESTAS_LEGAJO` (256 KB).
 - `[legajos.dto.ts:ListarEntregasQuerySchema]` / `[legajos.dto.ts:ListarEntregasQueryDto]` — Zod query schema and DTO (`usuarioId`, `unidadId`, `plantillaId`, `cicloAnio`, `estado`).
 - `[legajos.service.ts:SELECT_DETALLE_ENTREGA_QR]` — Prisma `EntregaFormularioSelect` projection used by QR verification and physical validation.
 - `[legajos.service.ts:CAMPOS_DATOS_FIJOS_PERMITIDOS]` — Read-only `Set<string>` of base response keys allowed to synchronize into `usuario.datosFijosJson`; its health keys come from `CLAVES_SALUD_DATOS_FIJOS` (`common/utils/datos-salud.util.ts`).

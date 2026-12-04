@@ -104,8 +104,8 @@ export const PanelConfiguracionCorreo: React.FC<PanelConfiguracionCorreoProps> =
       onToast('Indicá el servidor SMTP (host) para habilitar el envío de correos.', 'error');
       return;
     }
-    if (port.trim() && (!Number.isInteger(puertoNum) || puertoNum < 1 || puertoNum > 65535)) {
-      onToast('El puerto debe ser un número entre 1 y 65535.', 'error');
+    if (port.trim() && ![25, 443, 465, 587, 2525].includes(puertoNum)) {
+      onToast('El puerto debe ser 25, 443, 465, 587 o 2525.', 'error');
       return;
     }
     setGuardando(true);

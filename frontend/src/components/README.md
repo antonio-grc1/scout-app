@@ -63,6 +63,7 @@ Provides the unified navigation shell (`layout/`), push notification prompts (`a
 - `[PanelGestorRoles.tsx:solicitarEliminarRol]` — Blocks deleting system roles (`r.esSistema`), the last active global admin role for `roles.editar` or `organizacion.editar`, and roles with active assignments (`Number(r.asignacionesActivas || 0) > 0`, showing an informational modal), prompting confirmation before deleting/archiving roles with `asignacionesActivas === 0`.
 - `[PanelCuadroResultados.tsx:handleExportarExcel]` / `[PanelTesoreriaCajaBanco.tsx:prepararColumnasLibroDiario]` — Delegate Excel/CSV exports through `exportadorPlanillas.ts` (`exportarAExcel`, `exportarACSV`).
 - `[PanelConfiguracionCorreo.tsx:errorCarga]` — Hides the SMTP configuration form if loading fails so saving an empty form cannot overwrite existing credentials.
+- `[PanelConfiguracionCorreo.tsx:handleGuardar]` — Accepts only the ports the backend allows (25, 443, 465, 587, 2525) before saving.
 
 ## Side Effects
 - Direct modal and panel components execute REST calls via `api` (`../api/client`), manage React Query caches, register backdrop/Escape/`popstate`/focus-trap/scroll-lock behavior via `useModalOverlay` (with `createPortal(..., document.body)` in `BotonInstalarPwa.tsx`, `BotonLlamarMiembro.tsx`, `PanelGestorRoles.tsx`, and `Drawer`), and trigger PDF/spreadsheet downloads.

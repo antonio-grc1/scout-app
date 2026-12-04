@@ -1,7 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as webpush from 'web-push';
 import { PrismaService } from '../prisma/prisma.service.js';
-import type { SuscripcionPushDto } from './avisos.dto.js';
+import { esEndpointPushPermitido, type SuscripcionPushDto } from './avisos.dto.js';
+
+/** Dispositivos por persona: al pasar el tope se descartan las suscripciones más viejas. */
+export const MAX_SUSCRIPCIONES_PUSH_POR_USUARIO = 10;
+/** Un servicio push que no responde no puede trabar el envío de un aviso. */
+const TIMEOUT_ENVIO_PUSH_MS = 10_000;
 
 export interface PayloadPushAviso {
   avisoId: number;
@@ -62,6 +67,7 @@ export class WebPushService {
 
   async suscribir(usuarioId: number, dto: SuscripcionPushDto, userAgent?: string) {
     const ua = userAgent ? userAgent.slice(0, 255) : null;
+    await this.liberarLugarParaSuscripcion(usuarioId, dto.endpoint);
     const reg = await this.prisma.suscripcionPush.upsert({
       where: { endpoint: dto.endpoint },
       create: {
@@ -82,6 +88,21 @@ export class WebPushService {
     return { ok: true, id: reg.id };
   }
 
+  /** Si el endpoint es nuevo para la persona y ya llegó al tope, borra sus suscripciones más viejas. */
+  private async liberarLugarParaSuscripcion(usuarioId: number, endpoint: string): Promise<void> {
+    if (!this.prisma.suscripcionPush?.findMany) return;
+    const existentes = await this.prisma.suscripcionPush.findMany({
+      where: { usuarioId },
+      select: { id: true, endpoint: true },
+      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+    });
+    if (existentes.some((s) => s.endpoint === endpoint)) return;
+    const sobrantes = existentes.slice(MAX_SUSCRIPCIONES_PUSH_POR_USUARIO - 1).map((s) => s.id);
+    if (sobrantes.length > 0) {
+      await this.prisma.suscripcionPush.deleteMany({ where: { id: { in: sobrantes } } });
+    }
+  }
+
   async desuscribir(usuarioId: number, endpoint: string) {
     const res = await this.prisma.suscripcionPush.deleteMany({
       where: { usuarioId, endpoint },
@@ -97,10 +118,16 @@ export class WebPushService {
       return { enviados: 0, fallidos: 0, eliminadas: 0 };
     }
 
-    const suscripciones = await this.prisma.suscripcionPush.findMany({
+    let suscripciones = await this.prisma.suscripcionPush.findMany({
       where: { usuarioId: { in: [...new Set(usuarioIds)] } },
       select: { id: true, endpoint: true, p256dh: true, auth: true },
     });
+    // Suscripciones guardadas antes de validar el host: no se les envía y se borran.
+    const invalidas = suscripciones.filter((s) => !esEndpointPushPermitido(s.endpoint)).map((s) => s.id);
+    if (invalidas.length > 0) {
+      await this.prisma.suscripcionPush.deleteMany({ where: { id: { in: invalidas } } });
+      suscripciones = suscripciones.filter((s) => !invalidas.includes(s.id));
+    }
 
     if (suscripciones.length === 0) {
       return { enviados: 0, fallidos: 0, eliminadas: 0 };
@@ -135,6 +162,7 @@ export class WebPushService {
               keys: { p256dh: sub.p256dh, auth: sub.auth },
             },
             dataJson,
+            { timeout: TIMEOUT_ENVIO_PUSH_MS },
           ),
         ),
       );

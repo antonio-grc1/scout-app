@@ -5,10 +5,19 @@ const optionalTrimmed = z.preprocess(
   z.string().trim().max(255).nullable().optional(),
 );
 
+/** Puertos SMTP estándar, el alternativo 2525 y 443 (modo Brevo API HTTPS): el servidor no se conecta a otros. */
+export const PUERTOS_SMTP_PERMITIDOS = [25, 443, 465, 587, 2525] as const;
+
 export const GuardarConfigCorreoSchema = z.object({
   habilitado: z.boolean().default(true),
   host: optionalTrimmed,
-  port: z.coerce.number().int().min(1).max(65535).default(587),
+  port: z.coerce
+    .number()
+    .int()
+    .default(587)
+    .refine((p) => (PUERTOS_SMTP_PERMITIDOS as readonly number[]).includes(p), {
+      message: `El puerto SMTP debe ser ${PUERTOS_SMTP_PERMITIDOS.join(', ')}`,
+    }),
   user: optionalTrimmed,
   /** Si se omite o viene undefined, mantiene la contraseña guardada; si viene null, la borra. */
   pass: z.preprocess(

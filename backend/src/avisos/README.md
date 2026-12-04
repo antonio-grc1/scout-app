@@ -23,6 +23,8 @@ Manages internal announcements (`Aviso` and `AvisoDestinatario`), read-receipt t
 - `[avisos.dto.ts:EnviadosQuerySchema]` / `[avisos.dto.ts:EnviadosQueryDto]` — Sent announcements query filters (`unidadId`, `pagina`, `porPagina`).
 - `[avisos.dto.ts:CrearAvisoSchema]` / `[avisos.dto.ts:CrearAvisoDto]` — Creation schema (`titulo`, `mensaje`, `prioridad`, `destinatarioTipo`, `unidadId`, `usuariosIds`, `excepcionesIds`, `fechaExpiracion`, `enviarPush`, `enviarEmail`).
 - `[avisos.dto.ts:SuscripcionPushSchema]` / `[avisos.dto.ts:SuscripcionPushDto]` — Web Push subscription schema (`endpoint`, `keys.p256dh`, `keys.auth`).
+- `[avisos.dto.ts:esEndpointPushPermitido]` / `[avisos.dto.ts:SUFIJOS_HOSTS_PUSH]` — `https:` on port 443, no credentials, host equal to or a subdomain of `googleapis.com`, `push.services.mozilla.com`, `push.apple.com` or `notify.windows.com`. `SuscripcionPushSchema` refines `endpoint` with it and requires base64url keys.
+- `[web-push.service.ts:MAX_SUSCRIPCIONES_PUSH_POR_USUARIO]` — `10`.
 - `[avisos.dto.ts:DesuscripcionPushSchema]` / `[avisos.dto.ts:DesuscripcionPushDto]` — Web Push unsubscription schema (`endpoint`).
 - `[avisos.service.ts:CrearAvisoInput]` — Internal service input type extending `CrearAvisoDto` with optional `campamentoId?: number | null`.
 - `[avisos.service.ts:AvisosService]` — Injectable service implementing inbox, sent list, read tracking, announcement creation/deletion, and external channel dispatch (`despacharCanalesExternos`).
@@ -42,7 +44,7 @@ Manages internal announcements (`Aviso` and `AvisoDestinatario`), read-receipt t
 - `[avisos.service.ts:AvisosService.marcarLeido]` & `[avisos.service.ts:AvisosService.marcarTodosLeidos]` — Update `prisma.avisoDestinatario.leidoAt`.
 - `[avisos.service.ts:AvisosService.crear]` — Inserts `prisma.aviso` and bulk `prisma.avisoDestinatario` rows; asynchronously dispatches Web Push (`WebPushService.enviarAUsuarios`) and emails (`MailerService.enviarAvisoMasivo`) to recipients (excluding the sender unless `destinatarioTipo === 'USUARIOS'`) and updates `prisma.aviso` counters (`pushEnviados`, `emailsEnviados`).
 - `[avisos.service.ts:AvisosService.eliminar]` — Deletes the `prisma.aviso` row.
-- `[web-push.service.ts:WebPushService.suscribir]` / `[web-push.service.ts:WebPushService.desuscribir]` / `[web-push.service.ts:WebPushService.enviarAUsuarios]` — Upsert or delete `prisma.suscripcionPush` rows and perform outbound Web Push HTTP requests via `web-push`.
+- `[web-push.service.ts:WebPushService.suscribir]` / `[web-push.service.ts:WebPushService.desuscribir]` / `[web-push.service.ts:WebPushService.enviarAUsuarios]` — Upsert or delete `prisma.suscripcionPush` rows and perform outbound Web Push HTTP requests via `web-push` (10 s timeout). `suscribir` deletes the user's least recently updated subscriptions when a new endpoint would exceed `MAX_SUSCRIPCIONES_PUSH_POR_USUARIO`; `enviarAUsuarios` deletes and skips stored subscriptions whose endpoint fails `esEndpointPushPermitido`.
 
 ## Verification
 

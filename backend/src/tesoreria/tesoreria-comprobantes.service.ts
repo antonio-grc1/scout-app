@@ -41,6 +41,9 @@ function normalizarCargosSugeridos(json: Prisma.JsonValue): number[] {
     .filter((n) => Number.isInteger(n) && n > 0);
 }
 
+/** Comprobantes sin revisar que puede tener a la vez quien los envía. */
+export const MAX_COMPROBANTES_PENDIENTES_POR_USUARIO = 10;
+
 @Injectable()
 export class TesoreriaComprobantesService {
   private readonly logger = new Logger(TesoreriaComprobantesService.name);
@@ -146,6 +149,17 @@ export class TesoreriaComprobantesService {
           );
         }
       }
+    }
+
+    // Cada comprobante guarda un archivo de hasta 2 MB en la base: sin tope, cualquier miembro podía
+    // llenarla subiendo comprobantes en loop. Tesorería los revisa y libera el cupo.
+    const pendientes = await this.prisma.comprobanteTransferencia.count({
+      where: { enviadoPorUsuarioId: actor.sub, estado: EstadoComprobanteTransferencia.PENDIENTE },
+    });
+    if (pendientes >= MAX_COMPROBANTES_PENDIENTES_POR_USUARIO) {
+      throw new ConflictException(
+        `Ya tenés ${pendientes} comprobantes esperando revisión. Cuando tesorería los revise vas a poder informar más.`,
+      );
     }
 
     const archivo = await this.storage.guardarBase64({

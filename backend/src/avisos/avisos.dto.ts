@@ -53,11 +53,44 @@ export const CrearAvisoSchema = z
   });
 export type CrearAvisoDto = z.infer<typeof CrearAvisoSchema>;
 
+/**
+ * Servicios push de los navegadores (Chrome/Edge Android/Opera/Samsung → FCM, Firefox → Mozilla,
+ * Safari → Apple, Edge de escritorio → WNS). El backend le hace una petición firmada al endpoint de
+ * cada suscripción: aceptar cualquier URL le permitía a cualquier usuario hacerlo llamar a hosts
+ * arbitrarios o internos.
+ */
+export const SUFIJOS_HOSTS_PUSH = [
+  'googleapis.com',
+  'push.services.mozilla.com',
+  'push.apple.com',
+  'notify.windows.com',
+] as const;
+
+export function esEndpointPushPermitido(endpoint: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'https:' || (url.port !== '' && url.port !== '443')) return false;
+  if (url.username || url.password) return false;
+  const host = url.hostname.toLowerCase();
+  return SUFIJOS_HOSTS_PUSH.some((s) => host === s || host.endsWith(`.${s}`));
+}
+
+const BASE64URL = /^[A-Za-z0-9_-]+={0,2}$/;
+
 export const SuscripcionPushSchema = z.object({
-  endpoint: z.string().trim().url('Endpoint push inválido').max(2000),
+  endpoint: z
+    .string()
+    .trim()
+    .url('Endpoint push inválido')
+    .max(2000)
+    .refine(esEndpointPushPermitido, 'El endpoint no pertenece a un servicio push conocido'),
   keys: z.object({
-    p256dh: z.string().trim().min(10).max(500),
-    auth: z.string().trim().min(6).max(200),
+    p256dh: z.string().trim().min(10).max(500).regex(BASE64URL, 'Clave push inválida'),
+    auth: z.string().trim().min(6).max(200).regex(BASE64URL, 'Clave push inválida'),
   }),
 });
 export type SuscripcionPushDto = z.infer<typeof SuscripcionPushSchema>;

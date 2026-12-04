@@ -2,7 +2,10 @@ import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { EstadoCargo, EstadoComprobanteTransferencia, MetodoPago } from '@prisma/client';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthUser } from '../common/types/auth.types.js';
-import { TesoreriaComprobantesService } from './tesoreria-comprobantes.service.js';
+import {
+  MAX_COMPROBANTES_PENDIENTES_POR_USUARIO,
+  TesoreriaComprobantesService,
+} from './tesoreria-comprobantes.service.js';
 
 const familiaActor: AuthUser = {
   sub: 50,
@@ -107,6 +110,30 @@ describe('TesoreriaComprobantesService', () => {
         },
       }),
     ).rejects.toThrow(ForbiddenException);
+    expect(storage.guardarBase64).not.toHaveBeenCalled();
+  });
+
+  it('no deja informar más comprobantes con el tope de pendientes alcanzado', async () => {
+    const { prisma, storage, cuotas, avisos } = crearDeps();
+    prisma.usuario.findUnique.mockResolvedValueOnce({ id: 50, activo: true, grupoFamiliarId: 5 });
+    prisma.comprobanteTransferencia.count.mockResolvedValueOnce(MAX_COMPROBANTES_PENDIENTES_POR_USUARIO);
+    const service = new TesoreriaComprobantesService(prisma, storage, cuotas, avisos);
+
+    await expect(
+      service.informar(familiaActor, {
+        montoInformado: 15000,
+        fechaTransferencia: '2026-05-10',
+        cargosIds: [],
+        archivo: {
+          nombreOriginal: 'comp.pdf',
+          mimeType: 'application/pdf',
+          contenidoBase64: Buffer.from('%PDF-1.4 test').toString('base64'),
+        },
+      }),
+    ).rejects.toThrow(ConflictException);
+    expect(prisma.comprobanteTransferencia.count).toHaveBeenCalledWith({
+      where: { enviadoPorUsuarioId: 50, estado: EstadoComprobanteTransferencia.PENDIENTE },
+    });
     expect(storage.guardarBase64).not.toHaveBeenCalled();
   });
 
