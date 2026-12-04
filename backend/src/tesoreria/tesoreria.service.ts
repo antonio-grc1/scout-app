@@ -292,6 +292,10 @@ export class TesoreriaService {
     return this.caja.restaurarGasto(actor, alcance, id);
   }
 
+  eliminarGasto(actor: AuthUser, alcance: AlcanceAcceso, id: number) {
+    return this.caja.eliminarGasto(actor, alcance, id);
+  }
+
   registrarIngreso(actor: AuthUser, alcance: AlcanceAcceso, dto: RegistrarIngresoDto) {
     return this.caja.registrarIngreso(actor, alcance, dto);
   }

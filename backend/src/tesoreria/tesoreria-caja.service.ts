@@ -1191,6 +1191,55 @@ export class TesoreriaCajaService {
     });
   }
 
+  async eliminarGasto(actor: AuthUser, alcance: AlcanceAcceso, id: number) {
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('No tiene permisos para eliminar gastos');
+    }
+
+    const { resultado, archivoId } = await this.prisma.$transaction(async (tx) => {
+      await lockFilasPorIds(tx, 'gastos', [id]);
+      const findGasto = (tx as any).gasto?.findUnique
+        ? (tx as any).gasto.findUnique.bind((tx as any).gasto)
+        : this.prisma.gasto.findUnique.bind(this.prisma.gasto);
+
+      const gasto = await findGasto({
+        where: { id },
+        include: { cuenta: true, rubro: true },
+      });
+      if (!gasto) throw new NotFoundException('Gasto no encontrado');
+
+      if (gasto.rubro?.unidadId != null) {
+        assertUnidadEnAlcance(alcance, gasto.rubro.unidadId);
+      }
+      this.assertCuentaEnAlcance(alcance, gasto.cuenta);
+
+      const comprobanteArchivoId: number | null = gasto.comprobanteArchivoId ?? null;
+
+      await tx.movimientoFinanciero.deleteMany({
+        where: { gastoId: gasto.id },
+      });
+
+      await tx.gasto.delete({
+        where: { id: gasto.id },
+      });
+
+      return {
+        resultado: {
+          id: gasto.id,
+          descripcion: gasto.descripcion,
+          eliminado: true,
+        },
+        archivoId: comprobanteArchivoId,
+      };
+    });
+
+    if (archivoId != null) {
+      await this.storage.eliminar(archivoId);
+    }
+
+    return resultado;
+  }
+
   // ===========================================================================
   // INGRESOS DIRECTOS / MANUALES
   // ===========================================================================
