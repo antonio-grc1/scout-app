@@ -10,6 +10,7 @@ Attendance tracking page (`AsistenciaPage.tsx`) allowing educators to mark and e
 - `[AsistenciaPage.tsx:guardarM]` — `useMutation` calling `guardarGrillaAsistencia(unidadId!, ...)` for modified dates with `fecha`, normalized `titulo`, and non-null `registros` (`{ usuarioId, presente }`).
 
 ## Invariants
+- `[AsistenciaPage.tsx]` — Workspace layout: the route uses `AppShell anchoCompleto` and the page root is `s-zona-tactil`. On phones the section and Saturday range collapse into a one-line summary that opens a `Drawer` sheet (`filtrosAbiertos`), so the roll call is visible on the first screen; from `sm` the same `filtrosPeriodo` selects render inline. "Agregar día extra" always opens a `Drawer` sheet (never inline). In "Pase de lista" the meeting navigator with the live present/absent/unmarked counters is `sticky top-16`, and the planilla table stretches to the available width (`min-w-full`).
 - `[AsistenciaPage.tsx:editable]` — Editing requires `caps.canTomarAsistencia && !esHistorico`; per-date cells and titles are also disabled when `fecha > hoy` (`futura`).
 - `[AsistenciaPage.tsx:desde]` — Date range enforces `desde <= hasta` (adjusting the opposite bound on cross-selection); `grillaQ` is only enabled when `unidadId !== null && desde <= hasta`.
 - `[AsistenciaPage.tsx:opcionesSabados]` — Saturday selector spans all Saturdays of `cicloAnio` (reversed) when `esHistorico` is true, or 52 weeks before to 8 weeks after `ultimoSabado` (reversed) in the active cycle.

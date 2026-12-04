@@ -310,7 +310,7 @@ const RaizApp: React.FC = () => {
             path="/asistencia"
             element={
               <RutaProtegida allow={(c) => c.canTomarAsistencia || c.canVerAsistenciaUnidad}>
-                <AppShell title="Asistencia">
+                <AppShell title="Asistencia" anchoCompleto>
                   <AsistenciaPage />
                 </AppShell>
               </RutaProtegida>
