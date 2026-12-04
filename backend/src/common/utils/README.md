@@ -1,7 +1,7 @@
 # Utils (`backend/src/common/utils`)
 
 ## Overview
-Pure utility modules providing Argentina (GMT-3) / UTC calendar date and scout cohort (`camada` with June 30 cutoff) helpers (`fechas.util.ts`), CSPRNG temporary password generation (`password.util.ts`), Zod schema validation, prototype-pollution sanitization, and sibling-copyable field filtering for form templates (`plantillas.util.ts`), and HMAC-SHA256 signed QR token generation and timing-safe verification (`qr-token.util.ts`).
+Pure utility modules providing Argentina (GMT-3) / UTC calendar date and scout cohort (`camada` with June 30 cutoff) helpers (`fechas.util.ts`), CSPRNG temporary password generation (`password.util.ts`), the single list of health keys in `datosFijosJson` (`datos-salud.util.ts`), Zod schema validation, prototype-pollution sanitization, and sibling-copyable field filtering for form templates (`plantillas.util.ts`), and HMAC-SHA256 signed QR token generation and timing-safe verification (`qr-token.util.ts`).
 
 ## Interface
 - `[fechas.util.ts:fechaIsoArgentinaHoy] (ahora?: Date): string`
@@ -15,6 +15,9 @@ Pure utility modules providing Argentina (GMT-3) / UTC calendar date and scout c
 - `[fechas.util.ts:calcularAnioCamada] (fechaNacimiento: Date): number`
 - `[fechas.util.ts:parsearFechaOperacion] (fechaStr?: string | null): Date`
 - `[password.util.ts:generarClaveTemporal] (longitud?: number): string`
+- `[datos-salud.util.ts:CLAVES_SALUD_DATOS_FIJOS]` — `ReadonlySet<string>` of clinical keys copied from the legajo to `datosFijosJson`.
+- `[datos-salud.util.ts:quitarDatosSalud] <T>(datos: T): T` — Copy without the health keys (non-objects returned as is).
+- `[datos-salud.util.ts:cambiaDatosSalud] (entrante: unknown, actual: unknown): boolean` — True if `entrante` changes any health key.
 - `[plantillas.util.ts:OpcionCampoSchema]` / `[plantillas.util.ts:CampoFormularioSchema]` / `[plantillas.util.ts:SeccionFormularioSchema]`
 - `[plantillas.util.ts:DestinatarioPlantillaSchema]` / `[plantillas.util.ts:DestinatarioPlantilla]`
 - `[plantillas.util.ts:MembreteDocumentoSchema]` / `[plantillas.util.ts:MembreteDocumento]`

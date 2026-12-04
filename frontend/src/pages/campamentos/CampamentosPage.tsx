@@ -706,7 +706,7 @@ export const CampamentosPage: React.FC = () => {
                             Asistentes ({c.resumen.confirmados}/{c.resumen.totalInvitados})
                           </span>
                         </button>
-                        {caps.canEditCampamentos && !esHistorico && (
+                        {caps.canEditCampamentos && !esHistorico && c.puedeEditar !== false && (
                           <>
                             <button
                               type="button"

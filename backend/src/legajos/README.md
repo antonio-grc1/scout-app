@@ -23,7 +23,7 @@ Manages dynamic member dossier templates (`PlantillaFormulario`), form preloadin
 - `[legajos.dto.ts:GuardarEntregaSchema]` / `[legajos.dto.ts:GuardarEntregaDto]` — Zod schema and DTO (`usuarioId`, `plantillaId`, `cicloAnio`, `respuestas`, `finalizarParaFirma`, `actualizarDatosFijos`).
 - `[legajos.dto.ts:ListarEntregasQuerySchema]` / `[legajos.dto.ts:ListarEntregasQueryDto]` — Zod query schema and DTO (`usuarioId`, `unidadId`, `plantillaId`, `cicloAnio`, `estado`).
 - `[legajos.service.ts:SELECT_DETALLE_ENTREGA_QR]` — Prisma `EntregaFormularioSelect` projection used by QR verification and physical validation.
-- `[legajos.service.ts:CAMPOS_DATOS_FIJOS_PERMITIDOS]` — Read-only `Set<string>` of base response keys allowed to synchronize into `usuario.datosFijosJson`.
+- `[legajos.service.ts:CAMPOS_DATOS_FIJOS_PERMITIDOS]` — Read-only `Set<string>` of base response keys allowed to synchronize into `usuario.datosFijosJson`; its health keys come from `CLAVES_SALUD_DATOS_FIJOS` (`common/utils/datos-salud.util.ts`).
 - `[legajos.service.ts:CAMPOS_FAMILIARES_PERMITIDOS_COMPARTIR]` — Read-only `Set<string>` (`CLAVES_FAMILIARES_CONTACTO_COMPARTIBLES`) eligible for prefill suggestions from siblings in the same `grupoFamiliar`.
 - `[legajos.service.ts:calcularHashVerificacion]` — Generates a SHA-256 hex digest over `(usuarioId, plantillaId, cicloAnio, versionImpresion, respuestas, salt)`.
 - `[legajos.service.ts:LegajosService]` — Injectable service implementing template management, preloading, submission persistence, listing, QR verification, physical validation, and adult collaborator extraction.

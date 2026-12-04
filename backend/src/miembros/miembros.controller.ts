@@ -50,8 +50,12 @@ export class MiembrosController {
 
   @RequirePermission('padron.ver')
   @Get()
-  listar(@Alcance() a: AlcanceAcceso, @Query(new ZodValidationPipe(ListarMiembrosSchema)) q: ListarMiembrosDto) {
-    return this.miembros.listar(a, q);
+  listar(
+    @CurrentUser() u: AuthUser,
+    @Alcance() a: AlcanceAcceso,
+    @Query(new ZodValidationPipe(ListarMiembrosSchema)) q: ListarMiembrosDto,
+  ) {
+    return this.miembros.listar(a, q, u);
   }
 
   /** Planilla de afiliación (Cruz del Sur): padrón + datos no clínicos del legajo ordenados por rama. */
@@ -98,11 +102,12 @@ export class MiembrosController {
   @PermitirAutogestionPropia()
   @Get(':id')
   obtener(
+    @CurrentUser() u: AuthUser,
     @Alcance() a: AlcanceAcceso,
     @Param('id', ParseIntPipe) id: number,
     @Query('cicloAnio', new ParseIntPipe({ optional: true })) cicloAnio?: number,
   ) {
-    return this.miembros.obtener(a, id, cicloAnio);
+    return this.miembros.obtener(a, id, cicloAnio, u);
   }
 
   /**

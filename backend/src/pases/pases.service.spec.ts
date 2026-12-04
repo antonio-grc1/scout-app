@@ -130,6 +130,31 @@ describe('PasesService - Validaciones de Rama y Rol', () => {
     ).rejects.toThrow(ForbiddenException);
   });
 
+  it('un educador de unidad no mueve a alguien que además tiene una asignación global', async () => {
+    const asignacionesActivas = vi.fn().mockResolvedValue([
+      { id: 10, usuarioId: 100, unidadId: 2, rol: { alcancePorDefecto: AlcanceRol.PROPIO, permisos: [] } },
+      { id: 12, usuarioId: 100, unidadId: 1, rol: { alcancePorDefecto: AlcanceRol.GLOBAL, permisos: [] } },
+    ]);
+    const tx: any = {
+      asignacionMiembro: {
+        findMany: vi.fn().mockResolvedValueOnce([mockOrigen]).mockImplementation(asignacionesActivas),
+        updateMany: vi.fn(),
+        create: vi.fn(),
+      },
+    };
+    const svc = new PasesService({ $transaction: vi.fn(async (cb: any) => cb(tx)) } as any);
+
+    await expect(
+      svc.ejecutar(
+        { tipo: 'UNIDAD', unidadIds: [2] },
+        { asignacionOrigenId: 10, unidadDestinoId: 3, rolDestinoId: 1 },
+        mkActorUnidadPases([2]),
+      ),
+    ).rejects.toThrow(/mover a alguien con alcance global/);
+    expect(tx.asignacionMiembro.updateMany).not.toHaveBeenCalled();
+    expect(tx.asignacionMiembro.create).not.toHaveBeenCalled();
+  });
+
   it('permite que un Educador de Unidad ejecute el pase entre ramas con rol Protagonista', async () => {
     mockTx.asignacionMiembro.findUnique.mockResolvedValueOnce(mockOrigen);
     mockTx.unidadOrganizativa.findUnique.mockResolvedValueOnce({

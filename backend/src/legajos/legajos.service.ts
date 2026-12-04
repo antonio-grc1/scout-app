@@ -16,6 +16,7 @@ import {
   filtroUsuariosPorAlcance,
 } from '../common/scope/alcance.util.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
+import { CLAVES_SALUD_DATOS_FIJOS } from '../common/utils/datos-salud.util.js';
 import { anioActual, calcularEdad } from '../common/utils/fechas.util.js';
 import {
   CLAVES_FAMILIARES_CONTACTO_COMPARTIBLES,
@@ -73,45 +74,9 @@ export const CAMPOS_DATOS_FIJOS_PERMITIDOS = new Set([
   'nivel_formacion_scout',
   'posee_licencia_conducir',
   'menor_nacionalidad',
-  'grupo_sanguineo',
-  'factor_rh',
-  'peso_kg',
-  'talla_m',
-  'alergias',
-  'alergias_detalle',
-  'sufre_alergia',
-  'alergias_tipos',
-  'sufre_alergia_detalle',
-  'enfermedades_cronicas',
-  'enfermedades_cronicas_detalle',
-  'enfermedad_cronica',
-  'condiciones_medicas_tipos',
-  'enfermedad_cronica_detalle',
-  'medicacion_habitual',
-  'medicacion_habitual_detalle',
-  'toma_medicacion',
-  'medicacion_tipos',
-  'toma_medicacion_detalle',
-  'tratamientos_actuales',
-  'requiere_tratamiento',
-  'requiere_tratamiento_detalle',
-  'dieta_especial',
-  'dieta_especial_detalle',
-  'regimen_dietario',
-  'regimen_dietario_tipos',
-  'regimen_dietario_detalle',
-  'tiene_cud',
-  'esta_anticoagulado',
-  'anticoagulado_droga',
-  'sit_cualquier_actividad_fisica',
-  'sit_actividad_fisica_no_especifique',
-  'vacunas_completas',
-  'observaciones_medicas',
   'telefono_urgencias_medicas',
   'tel_emergencia_1',
   'tel_emergencia_2',
-  'medico_cabecera_nombre',
-  'medico_cabecera_telefono',
   'emergencia_nombre',
   'emergencia_vinculo',
   'emergencia_telefono',
@@ -140,6 +105,8 @@ export const CAMPOS_DATOS_FIJOS_PERMITIDOS = new Set([
   'tutor_profesion',
   'tutor_estado_civil',
   'tutor_vinculo',
+  // Ficha médica: la lista vive en un solo lugar, compartida con el padrón.
+  ...CLAVES_SALUD_DATOS_FIJOS,
 ]);
 
 export const CAMPOS_FAMILIARES_PERMITIDOS_COMPARTIR = new Set<string>(

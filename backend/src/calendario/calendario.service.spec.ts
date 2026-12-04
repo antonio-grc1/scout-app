@@ -637,24 +637,86 @@ describe('CalendarioService', () => {
     expect(guardada.mostrarEdadAProtagonistas).toBe(true);
   });
 
-  it('permite que cada persona configure sus cumpleaños (todos, secciones específicas o volver al default) manteniendo privacidad', async () => {
+  it('para protagonistas la regla del grupo es un tope: la preferencia personal solo achica lo que se ve', async () => {
     const prisma = crearMockPrisma();
     const service = new CalendarioService(prisma as any);
-
+    const propio = { tipo: 'PROPIO' as const, usuarioId: 50 };
+    const rango = { desde: '2026-05-01', hasta: '2026-05-31' };
+    const configCon = (protagonistas: AlcanceCumpleanosCalendario) => ({
+      id: 1,
+      alcanceCumpleanosProtagonistas: protagonistas,
+      alcanceCumpleanosEducadores: AlcanceCumpleanosCalendario.UNIDAD,
+      alcanceCumpleanosGlobales: AlcanceCumpleanosCalendario.GLOBAL,
+      mostrarEdadAProtagonistas: false,
+    });
     const unidadesGrupo = [
       { id: 1, nombre: 'Manada Lobatos', tipo: TipoUnidad.SECCION_RAMA, rama: { nombre: 'Lobatos', ordenProgresion: 1 } },
       { id: 2, nombre: 'Unidad Scout', tipo: TipoUnidad.SECCION_RAMA, rama: { nombre: 'Scouts', ordenProgresion: 2 } },
       { id: 3, nombre: 'Jefatura', tipo: TipoUnidad.JEFATURA, rama: null },
     ];
 
-    // 1. Protagonista con default NADIE en grupo pero preferencia personal GLOBAL -> ve todos sin edad ni link a expediente
-    prisma.configuracionCalendario.findUnique.mockResolvedValueOnce({
-      id: 1,
-      alcanceCumpleanosProtagonistas: AlcanceCumpleanosCalendario.NADIE,
-      alcanceCumpleanosEducadores: AlcanceCumpleanosCalendario.UNIDAD,
-      alcanceCumpleanosGlobales: AlcanceCumpleanosCalendario.GLOBAL,
-      mostrarEdadAProtagonistas: false,
+    // 1. El grupo dice NADIE: pedir "todos" no muestra ningún cumpleaños.
+    prisma.configuracionCalendario.findUnique.mockResolvedValueOnce(configCon(AlcanceCumpleanosCalendario.NADIE));
+    prisma.usuario.findUnique.mockResolvedValueOnce({
+      calendarioCumpleanosModo: ModoCumpleanosUsuario.GLOBAL,
+      calendarioCumpleanosUnidadIds: null,
     });
+    const resNadie = await service.listarUnificado(protagonistaLobatos, propio, rango);
+    expect(resNadie.items.some((i) => i.origen === 'CUMPLEANOS')).toBe(false);
+    expect(prisma.usuario.findMany).not.toHaveBeenCalled();
+
+    // 2. El grupo dice UNIDAD (valor por defecto): pedir "todos" se recorta a la propia sección.
+    prisma.usuario.findUnique.mockResolvedValueOnce({
+      calendarioCumpleanosModo: ModoCumpleanosUsuario.GLOBAL,
+      calendarioCumpleanosUnidadIds: null,
+    });
+    await service.listarUnificado(protagonistaLobatos, propio, rango);
+    expect(prisma.usuario.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: { activo: true, asignaciones: { some: { activo: true, unidadId: { in: [1] } } } },
+      }),
+    );
+
+    // 3. Secciones elegidas: se guardan, pero solo cuentan las secciones donde está el miembro.
+    prisma.unidadOrganizativa.findMany.mockResolvedValueOnce(unidadesGrupo);
+    await expect(
+      service.actualizarPreferenciaCumpleanos(protagonistaLobatos, propio, {
+        modo: ModoCumpleanosUsuario.SECCIONES,
+        unidadIds: [999],
+      }),
+    ).rejects.toThrow(BadRequestException);
+    prisma.unidadOrganizativa.findMany.mockResolvedValueOnce(unidadesGrupo);
+    const prefSecciones = await service.actualizarPreferenciaCumpleanos(protagonistaLobatos, propio, {
+      modo: ModoCumpleanosUsuario.SECCIONES,
+      unidadIds: [1, 2, 1],
+    });
+    expect(prefSecciones.unidadIds).toEqual([1, 2]);
+    expect(prisma.usuario.update).toHaveBeenLastCalledWith({
+      where: { id: 50 },
+      data: { calendarioCumpleanosModo: ModoCumpleanosUsuario.SECCIONES, calendarioCumpleanosUnidadIds: [1, 2] },
+    });
+    prisma.usuario.findUnique.mockResolvedValueOnce({
+      calendarioCumpleanosModo: ModoCumpleanosUsuario.SECCIONES,
+      calendarioCumpleanosUnidadIds: [1, 2],
+    });
+    await service.listarUnificado(protagonistaLobatos, propio, rango);
+    expect(prisma.usuario.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: { activo: true, asignaciones: { some: { activo: true, unidadId: { in: [1] } } } },
+      }),
+    );
+
+    // 4. Volver al valor del grupo limpia las secciones.
+    prisma.unidadOrganizativa.findMany.mockResolvedValueOnce(unidadesGrupo);
+    const prefReset = await service.actualizarPreferenciaCumpleanos(protagonistaLobatos, propio, { modo: null });
+    expect(prefReset.modoEfectivo).toBe(ModoCumpleanosUsuario.UNIDAD);
+    expect(prisma.usuario.update).toHaveBeenLastCalledWith({
+      where: { id: 50 },
+      data: { calendarioCumpleanosModo: null, calendarioCumpleanosUnidadIds: Prisma.DbNull },
+    });
+
+    // 5. Si el grupo habilita GLOBAL, la preferencia "todos" se respeta, sin edad ni link al legajo.
+    prisma.configuracionCalendario.findUnique.mockResolvedValueOnce(configCon(AlcanceCumpleanosCalendario.GLOBAL));
     prisma.usuario.findUnique.mockResolvedValueOnce({
       calendarioCumpleanosModo: ModoCumpleanosUsuario.GLOBAL,
       calendarioCumpleanosUnidadIds: null,
@@ -665,110 +727,76 @@ describe('CalendarioService', () => {
         nombre: 'Camila',
         apellido: 'Rojas',
         fechaNacimiento: new Date('2012-05-14T00:00:00.000Z'),
-        asignaciones: [
-          { unidadId: 2, unidad: { id: 2, nombre: 'Unidad Scout', tipo: TipoUnidad.SECCION_RAMA } },
-        ],
+        asignaciones: [{ unidadId: 2, unidad: { id: 2, nombre: 'Unidad Scout', tipo: TipoUnidad.SECCION_RAMA } }],
       },
     ]);
-
-    const resGlobal = await service.listarUnificado(
-      protagonistaLobatos,
-      { tipo: 'PROPIO', usuarioId: 50 },
-      { desde: '2026-05-01', hasta: '2026-05-31' },
-    );
+    const resGlobal = await service.listarUnificado(protagonistaLobatos, propio, rango);
     const cumpleCamila = resGlobal.items.find((i) => i.origen === 'CUMPLEANOS');
-    expect(cumpleCamila).toBeDefined();
     expect(cumpleCamila?.titulo).toBe('Cumpleaños de Camila Rojas');
-    expect(cumpleCamila?.descripcion).toBe('Unidad Scout'); // sin edad por privacidad
+    expect(cumpleCamila?.descripcion).toBe('Unidad Scout');
     expect(cumpleCamila?.rutaInterna).toBeNull();
-    expect(prisma.usuario.findMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({ where: { activo: true } }),
-    );
+    expect(prisma.usuario.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { activo: true } }));
 
-    // 2. Guardar preferencia SECCIONES valida unidades activas y filtra por ellas
-    prisma.unidadOrganizativa.findMany.mockResolvedValueOnce(unidadesGrupo);
-    await expect(
-      service.actualizarPreferenciaCumpleanos(
-        protagonistaLobatos,
-        { tipo: 'PROPIO', usuarioId: 50 },
-        { modo: ModoCumpleanosUsuario.SECCIONES, unidadIds: [999] },
-      ),
-    ).rejects.toThrow(BadRequestException);
-
-    prisma.unidadOrganizativa.findMany.mockResolvedValueOnce(unidadesGrupo);
-    const prefSecciones = await service.actualizarPreferenciaCumpleanos(
-      protagonistaLobatos,
-      { tipo: 'PROPIO', usuarioId: 50 },
-      { modo: ModoCumpleanosUsuario.SECCIONES, unidadIds: [2, 3, 2] },
-    );
-    expect(prefSecciones.modo).toBe(ModoCumpleanosUsuario.SECCIONES);
-    expect(prefSecciones.modoEfectivo).toBe(ModoCumpleanosUsuario.SECCIONES);
-    expect(prefSecciones.unidadIds).toEqual([2, 3]);
-    expect(prefSecciones.unidadesDisponibles).toHaveLength(3);
-    expect(prisma.usuario.update).toHaveBeenLastCalledWith({
-      where: { id: 50 },
-      data: {
-        calendarioCumpleanosModo: ModoCumpleanosUsuario.SECCIONES,
-        calendarioCumpleanosUnidadIds: [2, 3],
-      },
-    });
-
-    // Consulta con preferencia SECCIONES usa exactamente [2, 3]
+    // 6. La suscripción tampoco ofrece cumpleaños si el grupo dice NADIE.
+    prisma.configuracionCalendario.findUnique.mockResolvedValueOnce(configCon(AlcanceCumpleanosCalendario.NADIE));
     prisma.usuario.findUnique.mockResolvedValueOnce({
-      calendarioCumpleanosModo: ModoCumpleanosUsuario.SECCIONES,
-      calendarioCumpleanosUnidadIds: [2, 3],
-    });
-    await service.listarUnificado(
-      protagonistaLobatos,
-      { tipo: 'PROPIO', usuarioId: 50 },
-      { desde: '2026-05-01', hasta: '2026-05-31' },
-    );
-    expect(prisma.usuario.findMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        where: {
-          activo: true,
-          asignaciones: { some: { activo: true, unidadId: { in: [2, 3] } } },
-        },
-      }),
-    );
-
-    // 3. Volver al valor por defecto del grupo (modo = null) limpia unidadIds con DbNull
-    prisma.unidadOrganizativa.findMany.mockResolvedValueOnce(unidadesGrupo);
-    const prefReset = await service.actualizarPreferenciaCumpleanos(
-      protagonistaLobatos,
-      { tipo: 'PROPIO', usuarioId: 50 },
-      { modo: null },
-    );
-    expect(prefReset.modo).toBeNull();
-    expect(prefReset.modoEfectivo).toBe(ModoCumpleanosUsuario.UNIDAD);
-    expect(prisma.usuario.update).toHaveBeenLastCalledWith({
-      where: { id: 50 },
-      data: {
-        calendarioCumpleanosModo: null,
-        calendarioCumpleanosUnidadIds: Prisma.DbNull,
-      },
-    });
-
-    // 4. Suscripción Google Calendar refleja puedeVerCumpleanos según preferencia personal
-    prisma.configuracionCalendario.findUnique.mockResolvedValueOnce({
-      id: 1,
-      alcanceCumpleanosProtagonistas: AlcanceCumpleanosCalendario.NADIE,
-      alcanceCumpleanosEducadores: AlcanceCumpleanosCalendario.UNIDAD,
-      alcanceCumpleanosGlobales: AlcanceCumpleanosCalendario.GLOBAL,
-      mostrarEdadAProtagonistas: false,
-    });
-    prisma.usuario.findUnique.mockResolvedValueOnce({
+      id: 50,
       activo: true,
       calendarioFeedToken: null,
       calendarioFeedOrigenes: null,
       calendarioCumpleanosModo: ModoCumpleanosUsuario.GLOBAL,
       calendarioCumpleanosUnidadIds: null,
     });
-    const subGlobal = await service.obtenerSuscripcion(protagonistaLobatos, {
-      tipo: 'PROPIO',
-      usuarioId: 50,
+    const sub = await service.obtenerSuscripcion(protagonistaLobatos, propio);
+    expect(sub.puedeVerCumpleanos).toBe(false);
+  });
+
+  it('el feed iCal no responde si el usuario no tiene asignaciones vigentes o no cambió la clave inicial', async () => {
+    const prisma = crearMockPrisma();
+    const service = new CalendarioService(prisma as any);
+    const token = 'a'.repeat(64);
+    const asignacionVigente = {
+      unidadId: 1,
+      unidad: { id: 1, nombre: 'Manada', activa: true },
+      rol: { id: 1, nombre: 'Protagonista', activo: true, alcancePorDefecto: 'PROPIO', permisos: [] },
+    };
+
+    prisma.usuario.findUnique.mockResolvedValueOnce({ id: 50, activo: true, requiereCambioClave: false, asignaciones: [] });
+    await expect(service.generarFeedIcsPorToken(token)).rejects.toThrow(NotFoundException);
+
+    prisma.usuario.findUnique.mockResolvedValueOnce({
+      id: 50,
+      activo: true,
+      requiereCambioClave: true,
+      asignaciones: [asignacionVigente],
     });
-    expect(subGlobal.puedeVerCumpleanos).toBe(true);
+    await expect(service.generarFeedIcsPorToken(token)).rejects.toThrow(NotFoundException);
+    // Llegó a buscar al usuario: el rechazo no vino del formato del token.
+    expect(prisma.usuario.findUnique).toHaveBeenCalledTimes(2);
+  });
+
+  it('los vencimientos de una unidad pedida fuera del alcance de tesorería no aparecen', async () => {
+    const prisma = crearMockPrisma();
+    const service = new CalendarioService(prisma as any);
+    // calendario.ver en las unidades 1 y 2, pero cobranzas.ver solo en la 1.
+    const educador: AuthUser = {
+      sub: 20,
+      dni: '20',
+      requiereCambioClave: false,
+      asignaciones: [
+        { unidadId: 1, unidadNombre: 'Manada', rol: 'Educador', alcance: 'UNIDAD', permisos: ['calendario.ver', 'cobranzas.ver'] },
+        { unidadId: 2, unidadNombre: 'Scouts', rol: 'Apoyo', alcance: 'UNIDAD', permisos: ['calendario.ver'] },
+      ],
+    };
+
+    await service.listarUnificado(
+      educador,
+      { tipo: 'UNIDAD', unidadIds: [1, 2], usuarioIdPropio: 20 },
+      { desde: '2026-05-01', hasta: '2026-05-31', unidadId: 2, incluirCumpleanos: false },
+    );
+    expect(prisma.conceptoCuota.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ id: { in: [] } }) }),
+    );
   });
 
   it('crearActividad avisa a los destinatarios solo si se marca la casilla, sin incluir a quien la crea', async () => {

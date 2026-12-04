@@ -249,6 +249,7 @@ describe('CampamentosService', () => {
       estado: 'CONFIRMADO',
       cargo: { id: 300, montoPagado: 15000, estado: EstadoCargo.PAGADO },
       campamento: { id: 7, unidadId: 3, creadoPorUsuarioId: 20 },
+      usuario: { asignaciones: [{ unidadId: 3 }] },
     });
     prisma.pagoImputacion.findMany.mockResolvedValueOnce([]);
     prisma.usuario.update = vi.fn().mockResolvedValueOnce({ id: 10 });
@@ -806,6 +807,83 @@ describe('CampamentosService', () => {
     await expect(service.eliminar({ tipo: 'GLOBAL' }, 1, 7)).rejects.toThrow(ConflictException);
     expect(prisma.cargoMiembro.deleteMany).not.toHaveBeenCalled();
     expect(prisma.campamento.delete).not.toHaveBeenCalled();
+  });
+
+  describe('campamento compartido entre unidades', () => {
+    const compartido = {
+      id: 7,
+      unidadId: null,
+      conceptoCuotaId: null,
+      creadoPorUsuarioId: 20,
+      estado: 'PUBLICADO',
+      unidades: [{ unidadId: 2 }, { unidadId: 3 }],
+      inscripciones: [],
+    };
+    const alcanceUnidad3: AlcanceAcceso = { tipo: 'UNIDAD', unidadIds: [3], usuarioIdPropio: 20 };
+
+    it('una unidad que cubre solo parte no edita ni elimina el campamento, aunque lo haya creado', async () => {
+      const prisma = crearMockPrisma();
+      prisma.campamento.findUnique.mockResolvedValue(compartido);
+      const service = new CampamentosService(prisma);
+
+      await expect(service.editar(alcanceUnidad3, actorUnidad, 7, { titulo: 'Nuevo' })).rejects.toThrow(
+        /jefatura de grupo/,
+      );
+      await expect(service.eliminar(alcanceUnidad3, 20, 7)).rejects.toThrow(/jefatura de grupo/);
+      expect(prisma.campamento.update).not.toHaveBeenCalled();
+      expect(prisma.campamento.delete).not.toHaveBeenCalled();
+    });
+
+    it('el detalle solo trae los inscriptos de las unidades del educador', async () => {
+      const prisma = crearMockPrisma();
+      prisma.campamento.findUnique.mockResolvedValueOnce({
+        ...compartido,
+        titulo: 'Camp',
+        costoBase: 0,
+        porcentajeDescuentoHermanos: null,
+        unidad: null,
+        unidades: [
+          { unidadId: 2, unidad: { id: 2, nombre: 'Manada' } },
+          { unidadId: 3, unidad: { id: 3, nombre: 'Scouts' } },
+        ],
+      });
+      prisma.entregaFormulario.findMany.mockResolvedValueOnce([]);
+      const service = new CampamentosService(prisma);
+
+      const res = await service.obtenerDetalle(alcanceUnidad3, 20, 7);
+      expect(res.campamento.puedeEditar).toBe(false);
+      const where = prisma.campamento.findUnique.mock.calls[0][0].include.inscripciones.where;
+      expect(JSON.stringify(where)).toContain('"unidadId":{"in":[3]}');
+    });
+
+    it('no gestiona la inscripción de un miembro de la otra unidad', async () => {
+      const prisma = crearMockPrisma();
+      prisma.campamentoInscripcion.findUnique.mockResolvedValueOnce({
+        id: 21,
+        campamentoId: 7,
+        usuarioId: 10,
+        estado: 'CONFIRMADO',
+        cargo: null,
+        campamento: compartido,
+        usuario: { asignaciones: [{ unidadId: 2 }] },
+      });
+      const service = new CampamentosService(prisma);
+
+      await expect(
+        service.gestionarInscripcion(alcanceUnidad3, actorUnidad, 7, 10, { estado: 'CANCELADO' }),
+      ).rejects.toThrow(/no pertenece a sus unidades/);
+      expect(prisma.campamentoInscripcion.update).not.toHaveBeenCalled();
+    });
+
+    it('quien lo creó pierde el acceso si ya no está en ninguna de sus unidades', async () => {
+      const prisma = crearMockPrisma();
+      prisma.campamento.findUnique.mockResolvedValue(compartido);
+      const service = new CampamentosService(prisma);
+
+      await expect(
+        service.obtenerDetalle({ tipo: 'UNIDAD', unidadIds: [9], usuarioIdPropio: 20 }, 20, 7),
+      ).rejects.toThrow(ForbiddenException);
+    });
   });
 
   it('envía el aviso a nombre del sistema aunque el usuario no tenga permiso de avisos', async () => {

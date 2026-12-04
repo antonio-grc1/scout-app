@@ -114,6 +114,27 @@ describe('MiembrosService - Foto de perfil', () => {
     expect(prisma.archivoAdjunto.create).not.toHaveBeenCalled();
   });
 
+  it('un educador no cambia la foto de alguien de su unidad con más permisos', async () => {
+    const prisma = crearPrisma({ fotoArchivoId: null });
+    prisma.usuario.findFirst.mockResolvedValueOnce({
+      id: 30,
+      asignaciones: [
+        {
+          unidadId: 1,
+          rol: {
+            alcancePorDefecto: 'UNIDAD',
+            tipoMiembro: 'EDUCADOR',
+            permisos: [{ alcance: 'UNIDAD', permiso: { clave: 'roles.editar' } }],
+          },
+        },
+      ],
+    });
+    const { service } = crearServicio(prisma);
+
+    await expect(service.subirFoto(actorUnidad, alcanceUnidad, 30, dtoFoto)).rejects.toThrow(ForbiddenException);
+    expect(prisma.archivoAdjunto.create).not.toHaveBeenCalled();
+  });
+
   it('un usuario global puede cambiar su propia foto con alcance de unidad', async () => {
     const prisma = crearPrisma({ fotoArchivoId: null, alcanceRol: 'GLOBAL' });
     prisma.usuario.findFirst.mockResolvedValueOnce({ id: 88, asignaciones: [{ rol: { alcancePorDefecto: 'GLOBAL' } }] });

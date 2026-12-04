@@ -145,7 +145,14 @@ export class CampamentosService {
     return { unidades, unidadesIds, unidadNombre };
   }
 
-  private assertAccesoCampamento(
+  /**
+   * Acceso a un campamento según las unidades a las que está dirigido:
+   * - `TOTAL`: alcance global, o una unidad que cubre todas las del campamento. Puede editarlo y borrarlo.
+   * - `PARCIAL`: cubre solo algunas. Ve y gestiona únicamente a los inscriptos de sus unidades.
+   * Quien lo creó ya no conserva acceso por eso: si cambia de unidad, lo pierde. La única excepción
+   * es un campamento por invitación sin unidades, que no tiene otra unidad que lo gestione.
+   */
+  private accesoCampamento(
     alcance: AlcanceAcceso,
     actorId: number,
     camp: {
@@ -153,19 +160,43 @@ export class CampamentosService {
       creadoPorUsuarioId: number;
       unidades?: Array<{ unidadId?: number; unidad?: { id: number } | null }>;
     },
-  ): void {
-    if (alcance.tipo === 'GLOBAL') return;
+  ): 'TOTAL' | 'PARCIAL' {
+    if (alcance.tipo === 'GLOBAL') return 'TOTAL';
     if (alcance.tipo === 'UNIDAD') {
-      const ids = new Set<number>([
-        ...(camp.unidadId != null ? [camp.unidadId] : []),
-        ...(camp.unidades ?? [])
-          .map((u) => u.unidadId ?? u.unidad?.id)
-          .filter((id): id is number => typeof id === 'number'),
-      ]);
-      const enUnidad = [...ids].some((id) => alcance.unidadIds.includes(id));
-      if (camp.creadoPorUsuarioId === actorId || enUnidad) return;
+      const ids = [
+        ...new Set<number>([
+          ...(camp.unidadId != null ? [camp.unidadId] : []),
+          ...(camp.unidades ?? [])
+            .map((u) => u.unidadId ?? u.unidad?.id)
+            .filter((id): id is number => typeof id === 'number'),
+        ]),
+      ];
+      if (ids.length === 0) {
+        if (camp.creadoPorUsuarioId === actorId) return 'TOTAL';
+      } else {
+        const cubiertas = ids.filter((id) => alcance.unidadIds.includes(id)).length;
+        if (cubiertas === ids.length) return 'TOTAL';
+        if (cubiertas > 0) return 'PARCIAL';
+      }
     }
     throw new ForbiddenException('Este campamento está fuera de su alcance');
+  }
+
+  private assertAccesoTotalCampamento(
+    alcance: AlcanceAcceso,
+    actorId: number,
+    camp: Parameters<CampamentosService['accesoCampamento']>[2],
+  ): void {
+    if (this.accesoCampamento(alcance, actorId, camp) !== 'TOTAL') {
+      throw new ForbiddenException(
+        'Este campamento incluye otras unidades: editarlo o eliminarlo le corresponde a la jefatura de grupo.',
+      );
+    }
+  }
+
+  /** Inscriptos visibles para el actor: sin alcance global, solo los de sus unidades (y él mismo). */
+  private filtroInscripcionesVisibles(alcance: AlcanceAcceso): Prisma.CampamentoInscripcionWhereInput | undefined {
+    return alcance.tipo === 'GLOBAL' ? undefined : { usuario: filtroUsuariosPorAlcance(alcance) };
   }
 
   private parsearFechaDate(fechaIso: string): Date {
@@ -655,7 +686,8 @@ export class CampamentosService {
           : {
               OR: [
                 filtroPorUnidades((alcance as Extract<AlcanceAcceso, { tipo: 'UNIDAD' }>).unidadIds),
-                { creadoPorUsuarioId: actorId },
+                // Por invitación y sin unidades: solo lo gestiona quien lo creó.
+                { creadoPorUsuarioId: actorId, unidadId: null, unidades: { none: {} } },
               ],
             }),
     };
@@ -669,6 +701,7 @@ export class CampamentosService {
         rubro: { select: { id: true, nombre: true } },
         creadoPor: { select: { id: true, nombre: true, apellido: true } },
         inscripciones: {
+          where: this.filtroInscripcionesVisibles(alcance),
           select: {
             estado: true,
             usuario: { select: { id: true, nombre: true, apellido: true, dni: true } },
@@ -732,6 +765,7 @@ export class CampamentosService {
         rubroNombre: c.rubro?.nombre ?? null,
         creadoPor: c.creadoPor,
         createdAt: c.createdAt,
+        puedeEditar: this.accesoCampamento(alcance, actorId, c) === 'TOTAL',
         resumen: {
           totalInvitados: c.inscripciones.length,
           confirmados,
@@ -756,6 +790,7 @@ export class CampamentosService {
         rubro: { select: { id: true, nombre: true } },
         creadoPor: { select: { id: true, nombre: true, apellido: true } },
         inscripciones: {
+          where: this.filtroInscripcionesVisibles(alcance),
           include: {
             usuario: {
               select: {
@@ -790,7 +825,7 @@ export class CampamentosService {
       throw new NotFoundException('Campamento no encontrado');
     }
 
-    this.assertAccesoCampamento(alcance, actorId, camp);
+    const acceso = this.accesoCampamento(alcance, actorId, camp);
 
     const { unidades, unidadesIds, unidadNombre } = this.mapearUnidadesCampamento(camp);
 
@@ -885,6 +920,7 @@ export class CampamentosService {
         rubroId: camp.rubroId,
         rubroNombre: camp.rubro?.nombre ?? null,
         creadoPor: camp.creadoPor,
+        puedeEditar: acceso === 'TOTAL',
       },
       resumen: {
         totalInvitados: inscripciones.length,
@@ -1040,7 +1076,7 @@ export class CampamentosService {
       throw new NotFoundException('Campamento no encontrado');
     }
 
-    this.assertAccesoCampamento(alcance, actor.sub, actual);
+    this.assertAccesoTotalCampamento(alcance, actor.sub, actual);
 
     if (actual.estado === 'CANCELADO' && dto.estado !== undefined && dto.estado !== 'CANCELADO') {
       throw new ConflictException(
@@ -1468,6 +1504,7 @@ export class CampamentosService {
             include: { unidades: { select: { unidadId: true } } },
           },
           cargo: true,
+          usuario: { select: { asignaciones: { where: { activo: true }, select: { unidadId: true } } } },
         },
       });
       if (!inscripcion) {
@@ -1475,7 +1512,14 @@ export class CampamentosService {
       }
 
       const camp = inscripcion.campamento;
-      this.assertAccesoCampamento(alcance, actor.sub, camp);
+      this.accesoCampamento(alcance, actor.sub, camp);
+      // En un campamento compartido cada unidad gestiona solo a sus miembros.
+      if (alcance.tipo === 'UNIDAD' && usuarioId !== alcance.usuarioIdPropio) {
+        const unidadesMiembro = (inscripcion.usuario?.asignaciones ?? []).map((a) => a.unidadId);
+        if (!unidadesMiembro.some((id) => alcance.unidadIds.includes(id))) {
+          throw new ForbiddenException('Este miembro no pertenece a sus unidades');
+        }
+      }
 
       if (dto.estado === 'CONFIRMADO') {
         const cargo = await this.asegurarCargoDeConfirmacionEnTx(tx, inscripcion, camp);
@@ -1540,7 +1584,7 @@ export class CampamentosService {
       throw new NotFoundException('Campamento no encontrado');
     }
 
-    this.assertAccesoCampamento(alcance, actorId, camp);
+    this.assertAccesoTotalCampamento(alcance, actorId, camp);
 
     // Se revisan todos los cargos del concepto, no solo los vinculados: tras una baja o un
     // "No asisto" el cargo anulado queda desvinculado de la inscripción.
