@@ -389,6 +389,8 @@ model Pago {
   observaciones          String?          @db.Text
   /// Clave que manda el navegador por cada intento de cobro: si reintenta (p. ej. tras un timeout), no se duplica.
   claveIdempotencia      String?          @unique @map("clave_idempotencia") @db.VarChar(64)
+  /// Pago interno que aplica saldo a favor (no entra plata). Se fija al crearlo y no se edita.
+  esAplicacionSaldoAFavor Boolean         @default(false) @map("es_aplicacion_saldo_a_favor")
 
   registradoPor          Usuario          @relation("PagosRegistrados", fields: [registradoPorUsuarioId], references: [id])
   usuario                Usuario?               @relation("PagosTitular", fields: [usuarioId], references: [id])

@@ -18,6 +18,7 @@ import {
   calcularMontosCargo,
   deCentavos,
   liberarMontoPagadoDeCargoEnTx,
+  lockFilasPorIds,
 } from '../tesoreria/tesoreria-shared.js';
 import type {
   CrearCampamentoDto,
@@ -59,6 +60,37 @@ export class CampamentosService {
     return this.prisma.$transaction
       ? this.prisma.$transaction(fn)
       : fn(this.prisma as unknown as Prisma.TransactionClient);
+  }
+
+  /**
+   * Toma el campamento en exclusiva dentro de la transacción: dos operaciones sobre el mismo
+   * campamento (editar, dar de baja, responder, eliminar) se ejecutan una después de la otra.
+   * Sin esto, dos bajas simultáneas (un doble toque alcanza) leían el mismo monto pagado y lo
+   * acreditaban dos veces como saldo a favor.
+   */
+  private async bloquearCampamentoEnTx(tx: Prisma.TransactionClient, campamentoId: number): Promise<void> {
+    await lockFilasPorIds(tx, 'campamentos', [campamentoId]);
+  }
+
+  /**
+   * Bloquea los cargos y los vuelve a leer: un cobro registrado entre la lectura previa y la
+   * transacción cambia `montoPagado`, y anular con el dato viejo perdía ese pago.
+   */
+  private async releerCargosBloqueadosEnTx(
+    tx: Prisma.TransactionClient,
+    cargoIds: Array<number | null | undefined>,
+  ): Promise<Map<number, { id: number; montoPagado: Prisma.Decimal | number; estado: EstadoCargo }>> {
+    const ids = [...new Set(cargoIds.filter((id): id is number => typeof id === 'number'))];
+    const res = new Map<number, { id: number; montoPagado: Prisma.Decimal | number; estado: EstadoCargo }>();
+    if (ids.length === 0) return res;
+    await lockFilasPorIds(tx, 'cargos_miembro', ids);
+    if (!tx.cargoMiembro?.findMany) return res;
+    const cargos = await tx.cargoMiembro.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, montoPagado: true, estado: true },
+    });
+    for (const c of Array.isArray(cargos) ? cargos : []) res.set(c.id, c);
+    return res;
   }
 
   private assertGestionPermitida(alcance: AlcanceAcceso, mensaje: string): void {
@@ -493,6 +525,7 @@ export class CampamentosService {
     const ahora = new Date();
 
     return this.runInTx(async (tx) => {
+      await this.bloquearCampamentoEnTx(tx, campamentoId);
       const inscripcion = await tx.campamentoInscripcion.findUnique({
         where: { campamentoId_usuarioId: { campamentoId, usuarioId } },
         include: {
@@ -557,15 +590,20 @@ export class CampamentosService {
       }
 
       if (inscripcion.cargo && inscripcion.cargo.estado !== EstadoCargo.ANULADO) {
-        if (Number(inscripcion.cargo.montoPagado) > 0) {
+        const cargoActual =
+          (await this.releerCargosBloqueadosEnTx(tx, [inscripcion.cargo.id])).get(inscripcion.cargo.id) ??
+          inscripcion.cargo;
+        if (Number(cargoActual.montoPagado) > 0) {
           throw new BadRequestException(
             'Ya registrás pagos para este campamento. Pedile a tu educador o tesorería que gestione la baja.',
           );
         }
-        await tx.cargoMiembro.update({
-          where: { id: inscripcion.cargo.id },
-          data: { estado: EstadoCargo.ANULADO },
-        });
+        if (cargoActual.estado !== EstadoCargo.ANULADO) {
+          await tx.cargoMiembro.update({
+            where: { id: inscripcion.cargo.id },
+            data: { estado: EstadoCargo.ANULADO },
+          });
+        }
       }
 
       const act = await tx.campamentoInscripcion.update({
@@ -1100,6 +1138,29 @@ export class CampamentosService {
     const nuevoTitulo = dto.titulo ?? actual.titulo;
 
     const actualizado = await this.runInTx(async (tx) => {
+      await this.bloquearCampamentoEnTx(tx, campamentoId);
+      // Lo leído antes de la transacción puede estar viejo: inscripciones y cargos se releen acá.
+      const releidas = tx.campamentoInscripcion?.findMany
+        ? await tx.campamentoInscripcion.findMany({
+            where: { campamentoId },
+            select: {
+              id: true,
+              usuarioId: true,
+              estado: true,
+              cargoId: true,
+              cargo: { select: { id: true, montoPagado: true, estado: true } },
+            },
+          })
+        : null;
+      const inscripcionesTx = Array.isArray(releidas) ? releidas : actual.inscripciones;
+      const cargosTx = await this.releerCargosBloqueadosEnTx(
+        tx,
+        inscripcionesTx.map((i) => i.cargo?.id),
+      );
+      const inscripciones = inscripcionesTx.map((i) => ({
+        ...i,
+        cargo: i.cargo ? (cargosTx.get(i.cargo.id) ?? i.cargo) : null,
+      }));
       let conceptoCuotaId = actual.conceptoCuotaId;
 
       if (nuevoCostoBase > 0) {
@@ -1139,10 +1200,19 @@ export class CampamentosService {
       }
 
       if (cambiaDestinatarios) {
-        const existentesIds = new Set(actual.inscripciones.map((i) => i.usuarioId));
+        const existentesIds = new Set(inscripciones.map((i) => i.usuarioId));
         const nuevosSet = new Set(nuevosInvitadosIds);
         const aAgregar = nuevosInvitadosIds.filter((uid) => !existentesIds.has(uid));
-        const aQuitar = actual.inscripciones.filter((i) => !nuevosSet.has(i.usuarioId));
+        const aQuitar = inscripciones.filter((i) => !nuevosSet.has(i.usuarioId));
+        if (
+          aQuitar.some(
+            (i) => i.cargo && i.cargo.estado !== EstadoCargo.ANULADO && Number(i.cargo.montoPagado) > 0,
+          )
+        ) {
+          throw new ConflictException(
+            'Hay miembros confirmados con pagos registrados en las ramas o personas que intentás quitar. Dalos de baja primero desde "Asistentes" para pasar sus pagos a Saldo a favor.',
+          );
+        }
 
         if (aQuitar.length > 0) {
           const cargoIdsAAnular = aQuitar
@@ -1186,7 +1256,7 @@ export class CampamentosService {
       if (pasaACancelado) {
         // Al cancelar: se anulan las deudas vigentes y lo pagado pasa a Saldo a favor.
         const vigentesIds = new Set(nuevosInvitadosIds);
-        for (const ins of actual.inscripciones) {
+        for (const ins of inscripciones) {
           if (!vigentesIds.has(ins.usuarioId)) continue;
           if (!ins.cargo || ins.cargo.estado === EstadoCargo.ANULADO) continue;
           const pagado = Number(ins.cargo.montoPagado);
@@ -1245,7 +1315,7 @@ export class CampamentosService {
         actual.estado !== 'CANCELADO'
       ) {
         const vigentesIds = new Set(nuevosInvitadosIds);
-        const confirmadosSinCargo = actual.inscripciones.filter(
+        const confirmadosSinCargo = inscripciones.filter(
           (i) => vigentesIds.has(i.usuarioId) && i.estado === 'CONFIRMADO' && !i.cargo,
         );
         if (confirmadosSinCargo.length > 0) {
@@ -1390,6 +1460,7 @@ export class CampamentosService {
     this.assertGestionPermitida(alcance, 'No posee permiso para gestionar inscripciones');
 
     return this.runInTx(async (tx) => {
+      await this.bloquearCampamentoEnTx(tx, campamentoId);
       const inscripcion = await tx.campamentoInscripcion.findUnique({
         where: { campamentoId_usuarioId: { campamentoId, usuarioId } },
         include: {
@@ -1423,8 +1494,12 @@ export class CampamentosService {
       }
 
       let saldoLiberado = 0;
-      if (inscripcion.cargo && inscripcion.cargo.estado !== EstadoCargo.ANULADO) {
-        const pagado = Number(inscripcion.cargo.montoPagado);
+      const cargoActual = inscripcion.cargo
+        ? ((await this.releerCargosBloqueadosEnTx(tx, [inscripcion.cargo.id])).get(inscripcion.cargo.id) ??
+          inscripcion.cargo)
+        : null;
+      if (inscripcion.cargo && cargoActual && cargoActual.estado !== EstadoCargo.ANULADO) {
+        const pagado = Number(cargoActual.montoPagado);
         if (pagado > 0) {
           await liberarMontoPagadoDeCargoEnTx(tx, inscripcion.cargo.id, usuarioId, pagado);
           saldoLiberado = pagado;
@@ -1484,6 +1559,23 @@ export class CampamentosService {
     }
 
     await this.runInTx(async (tx) => {
+      await this.bloquearCampamentoEnTx(tx, campamentoId);
+      // Se vuelve a revisar con los cargos bloqueados: un cobro pudo entrar después del chequeo de arriba.
+      if (camp.conceptoCuotaId != null && tx.cargoMiembro?.findMany) {
+        const cargosConcepto = await tx.cargoMiembro.findMany({
+          where: { conceptoId: camp.conceptoCuotaId },
+          select: { id: true },
+        });
+        const cargosTx = await this.releerCargosBloqueadosEnTx(
+          tx,
+          (Array.isArray(cargosConcepto) ? cargosConcepto : []).map((c) => c.id),
+        );
+        if ([...cargosTx.values()].some((c) => Number(c.montoPagado) > 0)) {
+          throw new ConflictException(
+            'No se puede eliminar un campamento que ya tiene pagos registrados. Cambiá su estado a CANCELADO.',
+          );
+        }
+      }
       if (camp.conceptoCuotaId != null && tx.cargoMiembro?.deleteMany) {
         await tx.cargoMiembro.deleteMany({
           where: { conceptoId: camp.conceptoCuotaId, montoPagado: 0 },

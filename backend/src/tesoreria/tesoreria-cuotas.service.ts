@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import {
   EstadoCargo,
+  EstadoComprobanteTransferencia,
   MetodoPago,
   Prisma,
   TipoCuenta,
@@ -29,6 +30,7 @@ import {
   tipoMiembroEfectivo,
 } from '../common/scope/alcance.util.js';
 import { CLAVES_FAMILIARES_ESTANDAR } from '../common/utils/plantillas.util.js';
+import { REFERENCIA_APLICACION_SALDO } from './tesoreria.dto.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import type {
   ActualizarDescuentoFamiliaDto,
@@ -106,6 +108,14 @@ function esCuotaAnteriorAlIngreso(
   if (concepto.planCuotaMensualId == null || concepto.mes == null) return false;
   const desde = mesInicioCuotas(fechaIngreso, concepto.cicloAnio);
   return desde === null || concepto.mes < desde;
+}
+
+export interface OpcionesRegistrarPago {
+  /**
+   * Paso extra que corre en la misma transacción que el cobro, ya guardado. Si falla, el cobro
+   * tampoco queda: así la aprobación de un comprobante y su pago se guardan juntos o ninguno.
+   */
+  alRegistrarEnTx?: (tx: Prisma.TransactionClient, pago: { id: number }) => Promise<void>;
 }
 
 @Injectable()
@@ -1671,6 +1681,13 @@ export class TesoreriaCuotasService {
       },
     });
     if (!concepto) throw new NotFoundException('Concepto no encontrado');
+    // Los cargos de un campamento se generan cuando cada miembro confirma: generarlos acá en
+    // bloque le cobraba el campamento a gente que no va.
+    if (concepto.destinatarioTipo === 'POR_CONFIRMACION') {
+      throw new ConflictException(
+        'Este cobro pertenece a un campamento: los cargos se generan cuando cada miembro confirma su asistencia.',
+      );
+    }
 
     if (concepto.unidadId) {
       assertUnidadEnAlcance(alcance, concepto.unidadId);
@@ -1693,10 +1710,15 @@ export class TesoreriaCuotasService {
 
     const tipoUsuarioFiltro = construirFiltroRol(concepto.destinatarioTipo, concepto.esParaEducadores);
 
+    // `in` y `notIn` van en el mismo filtro: con dos spreads de `id`, el segundo pisaba al primero
+    // y, si había excluidos, se generaban cargos para todo el grupo en vez de los elegidos.
+    const filtroId: Prisma.IntFilter = {
+      ...(dto.usuarioIds ? { in: dto.usuarioIds } : {}),
+      ...(excluirIds.length > 0 ? { notIn: excluirIds } : {}),
+    };
     const usuariosWhere: Prisma.UsuarioWhereInput = {
       activo: true,
-      ...(dto.usuarioIds ? { id: { in: dto.usuarioIds } } : {}),
-      ...(excluirIds.length > 0 ? { id: { notIn: excluirIds } } : {}),
+      ...(Object.keys(filtroId).length > 0 ? { id: filtroId } : {}),
       ...tipoUsuarioFiltro,
       asignaciones: {
         some: {
@@ -1723,10 +1745,25 @@ export class TesoreriaCuotasService {
     const montoBaseNum = Number(concepto.montoBase);
 
     return this.prisma.$transaction(async (tx) => {
+      // Toma el concepto y vuelve a mirar quién ya tiene cargo: dos generaciones simultáneas (un
+      // doble clic alcanza) leían a los mismos candidatos sin cargo y creaban cada cargo dos veces.
+      await lockFilasPorIds(tx, 'conceptos_cuota', [concepto.id]);
+      const yaConCargo = new Set<number>();
+      if (tx.cargoMiembro?.findMany) {
+        const existentes = await tx.cargoMiembro.findMany({
+          where: {
+            conceptoId: concepto.id,
+            estado: { not: EstadoCargo.ANULADO },
+            usuarioId: { in: candidatos.map((u) => u.id) },
+          },
+          select: { usuarioId: true },
+        });
+        for (const c of Array.isArray(existentes) ? existentes : []) yaConCargo.add(c.usuarioId);
+      }
       const cargosCreados = [];
 
       for (const u of candidatos) {
-        if (u.cargos.length > 0) continue;
+        if (u.cargos.length > 0 || yaConCargo.has(u.id)) continue;
         if (esCuotaAnteriorAlIngreso(concepto, u.fechaIngreso)) continue;
 
         const permiteDesc = Boolean(dto.aplicarDescuentoFamiliar && (concepto.permiteDescuentoHermanos ?? true));
@@ -2300,14 +2337,19 @@ export class TesoreriaCuotasService {
    * reintentó, p. ej. tras un timeout, un cobro que sí se había guardado), devuelve ese pago con
    * `repetido: true` en lugar de registrar otro.
    */
-  async registrarPago(actor: AuthUser, alcance: AlcanceAcceso, dto: RegistrarPagoDto) {
+  async registrarPago(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    dto: RegistrarPagoDto,
+    opciones: OpcionesRegistrarPago = {},
+  ) {
     const clave = dto.claveIdempotencia;
     if (clave) {
       const previo = await this.buscarPagoPorClaveIdempotencia(actor, clave);
       if (previo) return previo;
     }
     try {
-      return await this.registrarPagoNuevo(actor, alcance, dto);
+      return await this.registrarPagoNuevo(actor, alcance, dto, opciones);
     } catch (e) {
       // Dos reintentos simultáneos: el segundo choca con el índice único y se responde con el primero.
       if (clave && e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
@@ -2330,7 +2372,12 @@ export class TesoreriaCuotasService {
     return { ...pago, repetido: true as const };
   }
 
-  private async registrarPagoNuevo(actor: AuthUser, alcance: AlcanceAcceso, dto: RegistrarPagoDto) {
+  private async registrarPagoNuevo(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    dto: RegistrarPagoDto,
+    opciones: OpcionesRegistrarPago,
+  ) {
     if (alcance.tipo === 'PROPIO') {
       throw new ForbiddenException('No tiene permisos para registrar pagos');
     }
@@ -2344,7 +2391,7 @@ export class TesoreriaCuotasService {
     const montoTotalCts = aCentavos(dto.montoTotal);
     const montoTotalRedondeado = deCentavos(montoTotalCts);
 
-    return this.prisma.$transaction(async (tx) => {
+    const ejecutar = async (tx: Prisma.TransactionClient) => {
       await lockFilasPorIds(tx, 'cargos_miembro', cargoIds);
 
       let targetUsuarioId = dto.usuarioId;
@@ -2536,7 +2583,8 @@ export class TesoreriaCuotasService {
           data: {
             montoTotal: centavosADecimal(saldoAAplicarCts),
             metodoPago: MetodoPago.OTRO,
-            referenciaComprobante: 'APLICACION_SALDO_A_FAVOR',
+            referenciaComprobante: REFERENCIA_APLICACION_SALDO,
+            esAplicacionSaldoAFavor: true,
             observaciones: dto.observaciones
               ? `${dto.observaciones} (Aplicación de saldo a favor)`
               : 'Imputación de saldo a favor del miembro',
@@ -2677,6 +2725,14 @@ export class TesoreriaCuotasService {
         saldoAFavorUsado: saldoAAplicar,
         excedenteAcreditado: excedente,
       };
+    };
+
+    return this.prisma.$transaction(async (tx) => {
+      const resultado = await ejecutar(tx);
+      if (opciones.alRegistrarEnTx) {
+        await opciones.alRegistrarEnTx(tx, { id: resultado.id });
+      }
+      return resultado;
     });
   }
 
@@ -2731,6 +2787,35 @@ export class TesoreriaCuotasService {
     if (!pago) throw new NotFoundException('Pago no encontrado');
 
     this.assertUsuariosPagoEnAlcanceUnidad(alcance, pago);
+
+    if (pago.esAplicacionSaldoAFavor && (dto.metodoPago !== undefined || dto.referenciaComprobante !== undefined)) {
+      throw new BadRequestException(
+        'Una aplicación de saldo a favor no tiene medio de pago ni comprobante: solo se pueden editar la fecha y las observaciones.',
+      );
+    }
+
+    if (dto.metodoPago !== undefined && dto.metodoPago !== pago.metodoPago) {
+      // El medio de pago tiene que seguir coincidiendo con la cuenta donde entró la plata.
+      const tipoRequerido =
+        dto.metodoPago === MetodoPago.EFECTIVO
+          ? TipoCuenta.CAJA_EFECTIVO
+          : dto.metodoPago === MetodoPago.TRANSFERENCIA
+            ? TipoCuenta.BANCO
+            : null;
+      if (tipoRequerido) {
+        const cuentaIncompatible = await this.prisma.movimientoFinanciero.findFirst({
+          where: { pagoId: id, cuenta: { tipo: { not: tipoRequerido } } },
+          select: { id: true },
+        });
+        if (cuentaIncompatible) {
+          throw new BadRequestException(
+            dto.metodoPago === MetodoPago.EFECTIVO
+              ? 'El cobro ingresó a una cuenta bancaria: no puede figurar como efectivo. Revertilo y registralo de nuevo en la caja.'
+              : 'El cobro ingresó a la caja de efectivo: no puede figurar como transferencia. Revertilo y registralo de nuevo en el banco.',
+          );
+        }
+      }
+    }
 
     return this.prisma.$transaction(async (tx) => {
       const fechaOp = dto.fechaPago !== undefined ? parsearFechaOperacion(dto.fechaPago) : undefined;
@@ -2821,7 +2906,7 @@ export class TesoreriaCuotasService {
 
       // 2. Revertir impacto en Saldo a Favor
       if (targetUsuarioId) {
-        if (pago.referenciaComprobante === 'APLICACION_SALDO_A_FAVOR') {
+        if (pago.esAplicacionSaldoAFavor) {
           const devolverASaldoCts = Math.max(sumaImputadaCts, pagoTotalCts);
           if (devolverASaldoCts > 0) {
             await tx.usuario.update({
@@ -2856,7 +2941,7 @@ export class TesoreriaCuotasService {
               const aplicacionesSaldo = await tx.pago.findMany({
                 where: {
                   usuarioId: targetUsuarioId,
-                  referenciaComprobante: 'APLICACION_SALDO_A_FAVOR',
+                  esAplicacionSaldoAFavor: true,
                   id: { not: pago.id },
                 },
                 orderBy: { id: 'desc' },
@@ -2914,6 +2999,10 @@ export class TesoreriaCuotasService {
             movsFinancieros.map((m: any) => m.cuentaId),
           );
           for (const mov of movsFinancieros) {
+            // Revertir saca la plata de esa cuenta: una unidad no puede tocar cuentas ajenas ni centrales.
+            if (alcance.tipo === 'UNIDAD') {
+              assertUnidadEnAlcance(alcance, mov.cuenta?.unidadId);
+            }
             if (mov.cuenta && 'activa' in mov.cuenta && !mov.cuenta.activa) {
               throw new BadRequestException(`La cuenta financiera ${mov.cuenta.nombre} se encuentra inactiva.`);
             }
@@ -2937,7 +3026,21 @@ export class TesoreriaCuotasService {
         }
       }
 
-      // 4. Eliminar el pago (cascada borra sus PagoImputacion)
+      // 4. Si el pago salió de aprobar un comprobante de transferencia, el comprobante vuelve a
+      // pendiente: antes quedaba APROBADO sin pago, figurando como acreditado sin estarlo.
+      if (tx.comprobanteTransferencia?.updateMany) {
+        await tx.comprobanteTransferencia.updateMany({
+          where: { pagoId: pago.id },
+          data: {
+            estado: EstadoComprobanteTransferencia.PENDIENTE,
+            pagoId: null,
+            revisadoPorId: null,
+            revisadoAt: null,
+          },
+        });
+      }
+
+      // 5. Eliminar el pago (cascada borra sus PagoImputacion)
       await tx.pago.delete({ where: { id: pago.id } });
 
       return {
@@ -3098,7 +3201,8 @@ export class TesoreriaCuotasService {
         data: {
           montoTotal: sumaDec,
           metodoPago: MetodoPago.OTRO,
-          referenciaComprobante: 'APLICACION_SALDO_A_FAVOR',
+          referenciaComprobante: REFERENCIA_APLICACION_SALDO,
+          esAplicacionSaldoAFavor: true,
           observaciones: 'Imputación de saldo a favor del miembro para cancelación de deuda',
           registradoPorUsuarioId: actor.sub,
           usuarioId: dto.usuarioId,
@@ -3224,39 +3328,39 @@ export class TesoreriaCuotasService {
       return c.id;
     }
 
-    const tipoBuscar = tipoEsperado ?? TipoCuenta.CAJA_EFECTIVO;
-    let c =
-      alcance.tipo === 'UNIDAD' && alcance.unidadIds.length > 0
-        ? await tx.cuentaFinanciera.findFirst({
-            where: { activa: true, tipo: tipoBuscar, unidadId: { in: alcance.unidadIds } },
-            orderBy: { id: 'asc' },
-          })
-        : null;
+    // "Otro medio" sin cuenta elegida no entra en ninguna caja ni banco (así lo avisa la pantalla
+    // de cobro). Antes caía en la caja de efectivo y descuadraba el arqueo.
+    if (!tipoEsperado) return null;
 
-    if (!c) {
-      c =
-        (await tx.cuentaFinanciera.findFirst({
-          where: { activa: true, tipo: tipoBuscar, unidadId: null },
-          orderBy: { id: 'asc' },
-        })) ??
-        (alcance.tipo === 'GLOBAL'
-          ? await tx.cuentaFinanciera.findFirst({
-              where: { activa: true, tipo: tipoBuscar },
-              orderBy: { id: 'asc' },
-            })
-          : null);
+    // Una unidad solo imputa en sus propias cuentas: no ve las centrales en Caja, así que el
+    // ingreso no puede ir a parar ahí (ni crearlas). Sin cuenta propia, el cobro queda fuera del
+    // libro diario, como avisa la pantalla.
+    if (alcance.tipo === 'UNIDAD') {
+      if (alcance.unidadIds.length === 0) return null;
+      const propia = await tx.cuentaFinanciera.findFirst({
+        where: { activa: true, tipo: tipoEsperado, unidadId: { in: alcance.unidadIds } },
+        orderBy: { id: 'asc' },
+      });
+      return propia?.id ?? null;
     }
 
+    let c =
+      (await tx.cuentaFinanciera.findFirst({
+        where: { activa: true, tipo: tipoEsperado, unidadId: null },
+        orderBy: { id: 'asc' },
+      })) ??
+      (await tx.cuentaFinanciera.findFirst({
+        where: { activa: true, tipo: tipoEsperado },
+        orderBy: { id: 'asc' },
+      }));
+
     if (!c && tx.cuentaFinanciera.create) {
-      if (dto.metodoPago === MetodoPago.EFECTIVO) {
-        c = await tx.cuentaFinanciera.create({
-          data: { nombre: 'Caja Chica Central', tipo: TipoCuenta.CAJA_EFECTIVO, unidadId: null, activa: true },
-        });
-      } else if (dto.metodoPago === MetodoPago.TRANSFERENCIA) {
-        c = await tx.cuentaFinanciera.create({
-          data: { nombre: 'Banco Principal', tipo: TipoCuenta.BANCO, unidadId: null, activa: true },
-        });
-      }
+      c = await tx.cuentaFinanciera.create({
+        data:
+          tipoEsperado === TipoCuenta.CAJA_EFECTIVO
+            ? { nombre: 'Caja Chica Central', tipo: TipoCuenta.CAJA_EFECTIVO, unidadId: null, activa: true }
+            : { nombre: 'Banco Principal', tipo: TipoCuenta.BANCO, unidadId: null, activa: true },
+      });
     }
 
     return c?.id ?? null;

@@ -2,6 +2,22 @@ import { EstadoCargo, MetodoPago, TipoCuenta, TipoRubro } from '@prisma/client';
 import { z } from 'zod';
 import { anioActual, validarFechaCalendarioIso } from '../common/utils/fechas.util.js';
 
+/**
+ * Texto que llevan los pagos internos de aplicación de saldo a favor (lo muestran los recibos).
+ * Está reservado: un pago real no puede llevarlo, para que nadie lo confunda con uno de esos.
+ * Qué pago es aplicación de saldo lo dice `Pago.esAplicacionSaldoAFavor`, nunca este texto.
+ */
+export const REFERENCIA_APLICACION_SALDO = 'APLICACION_SALDO_A_FAVOR';
+
+export const referenciaComprobanteSchema = z
+  .string()
+  .trim()
+  .max(100)
+  .refine(
+    (v) => v.toUpperCase() !== REFERENCIA_APLICACION_SALDO,
+    'Esa referencia está reservada para las aplicaciones de saldo a favor',
+  );
+
 const tieneMaximoDosDecimales = (val: number) => Math.abs(val * 100 - Math.round(val * 100)) < 1e-6;
 
 const montoDecimal = z
@@ -168,7 +184,7 @@ export const RegistrarPagoSchema = z
     usarSaldoAFavor: z.boolean().default(false).optional(),
     montoSaldoAFavor: montoNoNegativo.optional(),
     metodoPago: z.enum(MetodoPago),
-    referenciaComprobante: z.string().trim().max(100).optional(),
+    referenciaComprobante: referenciaComprobanteSchema.optional(),
     observaciones: z.string().trim().max(500).optional(),
     imputaciones: z.array(ImputacionItemSchema).default([]),
     /** Una por intento de cobro (la genera el navegador): reintentar con la misma no duplica el pago. */
@@ -191,7 +207,7 @@ export type EnviarReciboCorreoDto = z.infer<typeof EnviarReciboCorreoSchema>;
 
 export const EditarPagoSchema = z.object({
   metodoPago: z.enum(MetodoPago).optional(),
-  referenciaComprobante: z.string().trim().max(100).nullable().optional(),
+  referenciaComprobante: referenciaComprobanteSchema.nullable().optional(),
   observaciones: z.string().trim().max(500).nullable().optional(),
   fechaPago: z.iso.date().optional(),
 });

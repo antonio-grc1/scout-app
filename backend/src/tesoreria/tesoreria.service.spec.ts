@@ -7,7 +7,13 @@ import {
 import { Prisma } from '@prisma/client';
 import { describe, expect, it, vi } from 'vitest';
 import type { AlcanceAcceso } from '../common/types/auth.types.js';
-import { CrearConceptoSchema, CrearItemEventoSchema, CrearTransferenciaSchema } from './tesoreria.dto.js';
+import {
+  CrearConceptoSchema,
+  CrearItemEventoSchema,
+  CrearTransferenciaSchema,
+  EditarPagoSchema,
+  RegistrarPagoSchema,
+} from './tesoreria.dto.js';
 import { TesoreriaService } from './tesoreria.service.js';
 
 describe('TesoreriaService - Flujo Completo Reversible y Modificable', () => {
@@ -274,6 +280,79 @@ describe('TesoreriaService - Flujo Completo Reversible y Modificable', () => {
     expect(Number(res.cargos[0].montoFinal)).toBe(10000);
   });
 
+  it('generarCargos: rechaza los cobros de campamento (se generan al confirmar asistencia)', async () => {
+    const mockPrisma = {
+      conceptoCuota: {
+        findUnique: vi.fn().mockResolvedValue({ id: 3, montoBase: '9000.00', unidadId: null, destinatarioTipo: 'POR_CONFIRMACION' }),
+      },
+      usuario: { findMany: vi.fn() },
+      $transaction: vi.fn(),
+    } as any;
+
+    await expect(
+      new TesoreriaService(mockPrisma).generarCargos(alcanceGlobal, { conceptoId: 3, aplicarDescuentoFamiliar: false }),
+    ).rejects.toThrow(ConflictException);
+    expect(mockPrisma.usuario.findMany).not.toHaveBeenCalled();
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('generarCargos: con elegidos y excluidos genera solo para los elegidos que no están excluidos', async () => {
+    const mockPrisma = {
+      conceptoCuota: {
+        findUnique: vi.fn().mockResolvedValue({ id: 4, montoBase: '1000.00', unidadId: null, excepciones: [{ usuarioId: 12 }] }),
+      },
+      usuario: { findMany: vi.fn().mockResolvedValue([]) },
+      $transaction: vi.fn(),
+    } as any;
+
+    await new TesoreriaService(mockPrisma).generarCargos(alcanceGlobal, {
+      conceptoId: 4,
+      usuarioIds: [10, 11, 12],
+      aplicarDescuentoFamiliar: false,
+    });
+
+    expect(mockPrisma.usuario.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: { in: [10, 11, 12], notIn: [12] } }),
+      }),
+    );
+  });
+
+  it('generarCargos: bloquea el concepto y no duplica cargos creados por otra generación simultánea', async () => {
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      cargoMiembro: {
+        // El miembro 20 recibió su cargo en otra generación que terminó mientras esta esperaba.
+        findMany: vi.fn().mockResolvedValue([{ usuarioId: 20 }]),
+        create: vi.fn().mockImplementation(({ data }) => Promise.resolve(data)),
+      },
+    };
+    const mockPrisma = {
+      conceptoCuota: {
+        findUnique: vi.fn().mockResolvedValue({ id: 5, montoBase: '1000.00', unidadId: null, excepciones: [] }),
+      },
+      usuario: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: 20, cargos: [], grupoFamiliar: null },
+          { id: 21, cargos: [], grupoFamiliar: null },
+        ]),
+      },
+      $transaction: vi.fn().mockImplementation((cb) => cb(tx)),
+    } as any;
+
+    const res = await new TesoreriaService(mockPrisma).generarCargos(alcanceGlobal, {
+      conceptoId: 5,
+      aplicarDescuentoFamiliar: false,
+    });
+
+    expect(res.totalGenerados).toBe(1);
+    expect(tx.cargoMiembro.create).toHaveBeenCalledTimes(1);
+    expect(tx.cargoMiembro.create.mock.calls[0][0].data.usuarioId).toBe(21);
+    const sql = (tx.$queryRaw.mock.calls[0][0] as Prisma.Sql).sql;
+    expect(sql).toContain('FROM conceptos_cuota');
+    expect(sql).toContain('FOR UPDATE');
+  });
+
   it('generarCargos: aplica porcentaje específico del concepto si está definido', async () => {
     const mockPrisma = {
       conceptoCuota: {
@@ -453,6 +532,136 @@ describe('TesoreriaService - Flujo Completo Reversible y Modificable', () => {
       }),
     );
     expect(tx.pago.delete).toHaveBeenCalledWith({ where: { id: 15 } });
+  });
+
+  it('revertirPago: un pago real no acredita saldo a favor aunque su referencia diga APLICACION_SALDO_A_FAVOR', async () => {
+    const tx = {
+      cargoMiembro: {
+        findUnique: vi.fn().mockResolvedValue({ id: 101, montoFinal: '5000.00', montoPagado: '5000.00', estado: 'PAGADO' }),
+        update: vi.fn().mockResolvedValue({ id: 101, estado: 'PENDIENTE' }),
+      },
+      usuario: {
+        findUnique: vi.fn().mockResolvedValue({ id: 7, saldoAFavor: '0.00' }),
+        update: vi.fn().mockResolvedValue({ id: 7 }),
+      },
+      pago: { delete: vi.fn().mockResolvedValue({ id: 16 }) },
+    };
+    const mockPrisma = {
+      pago: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 16,
+          montoTotal: '5000.00',
+          referenciaComprobante: 'APLICACION_SALDO_A_FAVOR',
+          esAplicacionSaldoAFavor: false,
+          usuario: { id: 7, saldoAFavor: '0.00', asignaciones: [] },
+          imputaciones: [
+            { id: 202, cargoId: 101, montoImputado: '5000.00', cargo: { usuario: { id: 7, asignaciones: [] } } },
+          ],
+        }),
+      },
+      $transaction: vi.fn().mockImplementation((cb) => cb(tx)),
+    } as any;
+
+    await new TesoreriaService(mockPrisma).revertirPago(alcanceGlobal, 16);
+
+    const incrementos = tx.usuario.update.mock.calls.filter((c: any[]) => c[0]?.data?.saldoAFavor?.increment);
+    expect(incrementos).toHaveLength(0);
+  });
+
+  it('revertirPago: el comprobante de transferencia que originó el pago vuelve a pendiente', async () => {
+    const tx = {
+      cargoMiembro: {
+        findUnique: vi.fn().mockResolvedValue({ id: 101, montoFinal: '5000.00', montoPagado: '5000.00', estado: 'PAGADO' }),
+        update: vi.fn().mockResolvedValue({ id: 101, estado: 'PENDIENTE' }),
+      },
+      usuario: {
+        findUnique: vi.fn().mockResolvedValue({ id: 7, saldoAFavor: '0.00' }),
+        update: vi.fn().mockResolvedValue({ id: 7 }),
+      },
+      comprobanteTransferencia: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      pago: { delete: vi.fn().mockResolvedValue({ id: 17 }) },
+    };
+    const mockPrisma = {
+      pago: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 17,
+          montoTotal: '5000.00',
+          esAplicacionSaldoAFavor: false,
+          usuario: { id: 7, saldoAFavor: '0.00', asignaciones: [] },
+          imputaciones: [
+            { id: 203, cargoId: 101, montoImputado: '5000.00', cargo: { usuario: { id: 7, asignaciones: [] } } },
+          ],
+        }),
+      },
+      $transaction: vi.fn().mockImplementation((cb) => cb(tx)),
+    } as any;
+
+    await new TesoreriaService(mockPrisma).revertirPago(alcanceGlobal, 17);
+
+    expect(tx.comprobanteTransferencia.updateMany).toHaveBeenCalledWith({
+      where: { pagoId: 17 },
+      data: { estado: 'PENDIENTE', pagoId: null, revisadoPorId: null, revisadoAt: null },
+    });
+    // Se reabre antes de borrar el pago, dentro de la misma transacción.
+    expect(tx.comprobanteTransferencia.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
+      tx.pago.delete.mock.invocationCallOrder[0],
+    );
+  });
+
+  describe('editarPago', () => {
+    const pagoBase = {
+      id: 20,
+      metodoPago: 'EFECTIVO',
+      esAplicacionSaldoAFavor: false,
+      usuario: { id: 7, asignaciones: [] },
+      imputaciones: [],
+    };
+    const crearPrisma = (pago: any, movimientoIncompatible: unknown = null) =>
+      ({
+        pago: { findUnique: vi.fn().mockResolvedValue(pago) },
+        movimientoFinanciero: { findFirst: vi.fn().mockResolvedValue(movimientoIncompatible) },
+        $transaction: vi.fn().mockImplementation((cb) =>
+          cb({
+            pago: { update: vi.fn().mockResolvedValue({ ...pago }) },
+            movimientoFinanciero: { updateMany: vi.fn() },
+          }),
+        ),
+      }) as any;
+
+    it('no deja cambiar medio de pago ni referencia de una aplicación de saldo a favor', async () => {
+      const prisma = crearPrisma({ ...pagoBase, metodoPago: 'OTRO', esAplicacionSaldoAFavor: true });
+      const service = new TesoreriaService(prisma);
+      await expect(service.editarPago(alcanceGlobal, 20, { referenciaComprobante: 'EF-1' })).rejects.toThrow(
+        /aplicación de saldo a favor/,
+      );
+      await expect(service.editarPago(alcanceGlobal, 20, { metodoPago: 'EFECTIVO' as any })).rejects.toThrow(
+        /aplicación de saldo a favor/,
+      );
+      await expect(service.editarPago(alcanceGlobal, 20, { observaciones: 'ok' })).resolves.toBeDefined();
+    });
+
+    it('no deja pasar a transferencia un cobro que ingresó a la caja de efectivo', async () => {
+      const prisma = crearPrisma(pagoBase, { id: 99 });
+      await expect(
+        new TesoreriaService(prisma).editarPago(alcanceGlobal, 20, { metodoPago: 'TRANSFERENCIA' as any }),
+      ).rejects.toThrow(/caja de efectivo/);
+      expect(prisma.movimientoFinanciero.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { pagoId: 20, cuenta: { tipo: { not: 'BANCO' } } } }),
+      );
+    });
+
+    it('el texto reservado APLICACION_SALDO_A_FAVOR no se acepta como referencia', () => {
+      expect(EditarPagoSchema.safeParse({ referenciaComprobante: 'aplicacion_saldo_a_favor' }).success).toBe(false);
+      expect(
+        RegistrarPagoSchema.safeParse({
+          montoTotal: 100,
+          metodoPago: 'EFECTIVO',
+          referenciaComprobante: 'APLICACION_SALDO_A_FAVOR',
+          usuarioId: 1,
+        }).success,
+      ).toBe(false);
+      expect(EditarPagoSchema.safeParse({ referenciaComprobante: 'EF-0001' }).success).toBe(true);
+    });
   });
 
   it('aplicarSaldoAFavor: descuenta saldo disponible e imputa a las deudas', async () => {
@@ -1108,6 +1317,109 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
       );
     });
 
+    const crearTxCobro = (cuenta: any) => ({
+      cargoMiembro: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 101,
+          montoFinal: '5000.00',
+          montoPagado: '0.00',
+          estado: 'PENDIENTE',
+          usuario: { id: 7, asignaciones: [{ unidadId: 3 }] },
+        }),
+        update: vi.fn().mockResolvedValue({ id: 101, estado: 'PAGADO' }),
+      },
+      usuario: {
+        findUnique: vi.fn().mockResolvedValue({ id: 7, saldoAFavor: '0.00', asignaciones: [{ unidadId: 3 }] }),
+        update: vi.fn().mockResolvedValue({ id: 7 }),
+      },
+      pago: {
+        create: vi.fn().mockImplementation(({ data }) => Promise.resolve({ id: 90, ...data })),
+      },
+      cuentaFinanciera: {
+        findFirst: vi.fn().mockResolvedValue(cuenta),
+        create: vi.fn().mockResolvedValue({ id: 99, tipo: 'CAJA_EFECTIVO', activa: true, unidadId: null }),
+      },
+      movimientoFinanciero: { create: vi.fn().mockResolvedValue({ id: 503 }) },
+    });
+
+    it('registrarPago: con "Otro medio" y sin cuenta elegida no imputa en ninguna caja', async () => {
+      const tx = crearTxCobro({ id: 1, tipo: 'CAJA_EFECTIVO', activa: true, unidadId: null });
+      const service = new TesoreriaService({ $transaction: vi.fn().mockImplementation((cb) => cb(tx)) } as any);
+
+      await service.registrarPago(actor, alcanceGlobal, {
+        usuarioId: 7,
+        montoTotal: 5000,
+        metodoPago: 'OTRO',
+        imputaciones: [{ cargoId: 101, monto: 5000 }],
+      });
+
+      expect(tx.cuentaFinanciera.findFirst).not.toHaveBeenCalled();
+      expect(tx.movimientoFinanciero.create).not.toHaveBeenCalled();
+    });
+
+    it('registrarPago: una unidad sin caja propia no imputa en la caja central ni la crea', async () => {
+      const alcanceUnidad: AlcanceAcceso = { tipo: 'UNIDAD', unidadIds: [3], usuarioIdPropio: 10 };
+      const tx = crearTxCobro(null);
+      const service = new TesoreriaService({ $transaction: vi.fn().mockImplementation((cb) => cb(tx)) } as any);
+
+      await service.registrarPago(actor, alcanceUnidad, {
+        usuarioId: 7,
+        montoTotal: 5000,
+        metodoPago: 'EFECTIVO',
+        imputaciones: [{ cargoId: 101, monto: 5000 }],
+      });
+
+      expect(tx.cuentaFinanciera.findFirst).toHaveBeenCalledTimes(1);
+      expect(tx.cuentaFinanciera.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { activa: true, tipo: 'CAJA_EFECTIVO', unidadId: { in: [3] } },
+        }),
+      );
+      expect(tx.cuentaFinanciera.create).not.toHaveBeenCalled();
+      expect(tx.movimientoFinanciero.create).not.toHaveBeenCalled();
+    });
+
+    it('revertirPago: una unidad no revierte un cobro que entró en una cuenta central', async () => {
+      const alcanceUnidad: AlcanceAcceso = { tipo: 'UNIDAD', unidadIds: [3], usuarioIdPropio: 10 };
+      const tx = {
+        cargoMiembro: {
+          findUnique: vi.fn().mockResolvedValue({ id: 101, montoFinal: '5000.00', montoPagado: '5000.00', estado: 'PAGADO' }),
+          update: vi.fn().mockResolvedValue({ id: 101, estado: 'PENDIENTE' }),
+        },
+        usuario: {
+          findUnique: vi.fn().mockResolvedValue({ id: 7, saldoAFavor: '0.00' }),
+          update: vi.fn().mockResolvedValue({ id: 7 }),
+        },
+        movimientoFinanciero: {
+          findMany: vi.fn().mockResolvedValue([
+            { id: 600, cuentaId: 1, montoIngreso: '5000.00', cuenta: { id: 1, nombre: 'Caja Central', activa: true, unidadId: null } },
+          ]),
+          deleteMany: vi.fn(),
+        },
+        pago: { delete: vi.fn() },
+      };
+      const mockPrisma = {
+        pago: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 18,
+            montoTotal: '5000.00',
+            esAplicacionSaldoAFavor: false,
+            usuario: { id: 7, saldoAFavor: '0.00', asignaciones: [{ unidadId: 3 }] },
+            imputaciones: [
+              { id: 204, cargoId: 101, montoImputado: '5000.00', cargo: { usuario: { id: 7, asignaciones: [{ unidadId: 3 }] } } },
+            ],
+          }),
+        },
+        $transaction: vi.fn().mockImplementation((cb) => cb(tx)),
+      } as any;
+
+      await expect(new TesoreriaService(mockPrisma).revertirPago(alcanceUnidad, 18)).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(tx.movimientoFinanciero.deleteMany).not.toHaveBeenCalled();
+      expect(tx.pago.delete).not.toHaveBeenCalled();
+    });
+
     it('revertirPago: elimina atómicamente el MovimientoFinanciero asociado al pago', async () => {
       const tx = {
         cargoMiembro: {
@@ -1338,6 +1650,38 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
           }),
         }),
       );
+    });
+
+    it('restaurarGasto: toma el gasto antes de leerlo para no duplicar el egreso', async () => {
+      const actor = { sub: 1 } as any;
+      const orden: string[] = [];
+      const tx = {
+        $queryRaw: vi.fn().mockImplementation((q: Prisma.Sql) => {
+          orden.push(q.sql.includes('FROM gastos') ? 'lock-gasto' : 'lock-otro');
+          return Promise.resolve([]);
+        }),
+        gasto: {
+          findUnique: vi.fn().mockImplementation(() => {
+            orden.push('leer-gasto');
+            // Otra restauración ya terminó mientras esta esperaba el bloqueo.
+            return Promise.resolve({
+              id: 10,
+              monto: '4500.00',
+              anulado: false,
+              cuentaId: 1,
+              cuenta: { id: 1, nombre: 'Caja Chica', activa: true, unidadId: null },
+              rubro: { id: 3, nombre: 'Programa Manada', unidadId: null },
+            });
+          }),
+          update: vi.fn(),
+        },
+        movimientoFinanciero: { create: vi.fn() },
+      };
+      const service = new TesoreriaService({ $transaction: vi.fn().mockImplementation((cb) => cb(tx)) } as any);
+
+      await expect(service.restaurarGasto(actor, alcanceGlobal, 10)).rejects.toThrow(BadRequestException);
+      expect(orden.slice(0, 2)).toEqual(['lock-gasto', 'leer-gasto']);
+      expect(tx.movimientoFinanciero.create).not.toHaveBeenCalled();
     });
 
     it('anularGasto: marca el gasto como anulado y remueve los movimientos financieros asociados', async () => {
@@ -1592,12 +1936,7 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
 
       expect(mockPrisma.pago.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: expect.objectContaining({
-            OR: [
-              { referenciaComprobante: null },
-              { referenciaComprobante: { not: 'APLICACION_SALDO_A_FAVOR' } },
-            ],
-          }),
+          where: expect.objectContaining({ esAplicacionSaldoAFavor: false }),
         }),
       );
 
@@ -2684,7 +3023,11 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
       const res = await service.eliminarIngreso({ sub: 1 } as any, alcanceGlobal, 50);
       expect(res.exito).toBe(true);
       expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
-      expect(txMock.$queryRaw).toHaveBeenCalledTimes(1);
+      // Primero el ingreso, después la cuenta (para el chequeo de saldo).
+      const sqls = txMock.$queryRaw.mock.calls.map((c: any[]) => (c[0] as Prisma.Sql).sql);
+      expect(sqls).toHaveLength(2);
+      expect(sqls[0]).toContain('FROM movimientos_financieros');
+      expect(sqls[1]).toContain('FROM cuentas_financieras');
     });
 
     it('P0-6: acreditarGananciasEvento omite pedido ya reclamado concurrentemente (count === 0)', async () => {

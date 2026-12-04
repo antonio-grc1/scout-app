@@ -476,7 +476,10 @@ describe('CampamentosService', () => {
         { id: 100, usuarioId: 10, estado: 'CONFIRMADO', cargoId: 300, cargo: { id: 300, montoPagado: 5000, estado: EstadoCargo.PARCIAL } },
       ],
     });
-    prisma.cargoMiembro.findMany.mockResolvedValueOnce([]);
+    // Relectura bloqueada de los cargos de las inscripciones, y después los cargos pendientes.
+    prisma.cargoMiembro.findMany
+      .mockResolvedValueOnce([{ id: 300, montoPagado: 5000, estado: EstadoCargo.PARCIAL }])
+      .mockResolvedValueOnce([]);
     prisma.campamento.update.mockResolvedValueOnce({ id: 7, titulo: 'Camp corregido', estado: 'PUBLICADO' });
 
     const res = await service.editar({ tipo: 'GLOBAL' }, actorGlobal, 7, {
@@ -719,6 +722,89 @@ describe('CampamentosService', () => {
     expect(prisma.cargoMiembro.count).toHaveBeenCalledWith({
       where: { conceptoId: 50, montoPagado: { gt: 0 } },
     });
+    expect(prisma.campamento.delete).not.toHaveBeenCalled();
+  });
+
+  it('"No asisto" bloquea el campamento y relee el cargo: un pago que entró recién impide anularlo', async () => {
+    const prisma = crearMockPrisma();
+    prisma.$queryRaw = vi.fn().mockResolvedValue([]);
+    const service = new CampamentosService(prisma);
+
+    prisma.campamentoInscripcion.findUnique.mockResolvedValueOnce({
+      id: 21,
+      campamentoId: 7,
+      usuarioId: 10,
+      estado: 'CONFIRMADO',
+      // Lectura vieja: impago. La relectura bloqueada ve el pago recién registrado.
+      cargo: { id: 300, montoPagado: 0, estado: EstadoCargo.PENDIENTE },
+      campamento: {
+        id: 7,
+        estado: 'PUBLICADO',
+        cicloAnio: 2026,
+        fechaLimiteConfirmacion: new Date('2028-01-01T23:59:59.000Z'),
+      },
+    });
+    prisma.entregaFormulario.findFirst.mockResolvedValueOnce({ id: 1 });
+    prisma.cargoMiembro.findMany.mockResolvedValueOnce([
+      { id: 300, montoPagado: 2000, estado: EstadoCargo.PARCIAL },
+    ]);
+
+    await expect(service.responder(10, 7, { accion: 'NO_ASISTE' })).rejects.toThrow(BadRequestException);
+    expect(prisma.cargoMiembro.update).not.toHaveBeenCalled();
+
+    const sqls = prisma.$queryRaw.mock.calls.map((c: any[]) => (c[0] as Prisma.Sql).sql);
+    expect(sqls[0]).toContain('FROM campamentos');
+    expect(sqls[0]).toContain('FOR UPDATE');
+    expect(sqls.some((q: string) => q.includes('FROM cargos_miembro') && q.includes('FOR UPDATE'))).toBe(true);
+  });
+
+  it('"No asisto" no vuelve a anular un cargo que otra operación ya anuló', async () => {
+    const prisma = crearMockPrisma();
+    const service = new CampamentosService(prisma);
+
+    prisma.campamentoInscripcion.findUnique.mockResolvedValueOnce({
+      id: 21,
+      campamentoId: 7,
+      usuarioId: 10,
+      estado: 'CONFIRMADO',
+      cargo: { id: 300, montoPagado: 0, estado: EstadoCargo.PENDIENTE },
+      campamento: {
+        id: 7,
+        estado: 'PUBLICADO',
+        cicloAnio: 2026,
+        fechaLimiteConfirmacion: new Date('2028-01-01T23:59:59.000Z'),
+      },
+    });
+    prisma.entregaFormulario.findFirst.mockResolvedValueOnce({ id: 1 });
+    prisma.cargoMiembro.findMany.mockResolvedValueOnce([
+      { id: 300, montoPagado: 0, estado: EstadoCargo.ANULADO },
+    ]);
+    prisma.campamentoInscripcion.update.mockResolvedValueOnce({ id: 21, estado: 'NO_ASISTE', confirmadoAt: null });
+
+    const res = await service.responder(10, 7, { accion: 'NO_ASISTE' });
+    expect(res.estado).toBe('NO_ASISTE');
+    expect(prisma.cargoMiembro.update).not.toHaveBeenCalled();
+  });
+
+  it('no elimina el campamento si un cobro entró entre el chequeo previo y la transacción', async () => {
+    const prisma = crearMockPrisma();
+    const service = new CampamentosService(prisma);
+
+    prisma.campamento.findUnique.mockResolvedValueOnce({
+      id: 7,
+      unidadId: 3,
+      conceptoCuotaId: 50,
+      creadoPorUsuarioId: 1,
+      unidades: [{ unidadId: 3 }],
+      inscripciones: [{ cargo: { id: 300, montoPagado: 0, estado: EstadoCargo.PENDIENTE } }],
+    });
+    prisma.cargoMiembro.count.mockResolvedValueOnce(0);
+    prisma.cargoMiembro.findMany
+      .mockResolvedValueOnce([{ id: 300 }])
+      .mockResolvedValueOnce([{ id: 300, montoPagado: 1500, estado: EstadoCargo.PARCIAL }]);
+
+    await expect(service.eliminar({ tipo: 'GLOBAL' }, 1, 7)).rejects.toThrow(ConflictException);
+    expect(prisma.cargoMiembro.deleteMany).not.toHaveBeenCalled();
     expect(prisma.campamento.delete).not.toHaveBeenCalled();
   });
 

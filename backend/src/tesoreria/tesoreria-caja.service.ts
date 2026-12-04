@@ -867,6 +867,8 @@ export class TesoreriaCajaService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      // Toma el gasto antes de leerlo: dos ediciones (o editar y anular) a la vez se ejecutan en fila.
+      await lockFilasPorIds(tx, 'gastos', [id]);
       const findGasto = (tx as any).gasto?.findUnique
         ? (tx as any).gasto.findUnique.bind((tx as any).gasto)
         : this.prisma.gasto.findUnique.bind(this.prisma.gasto);
@@ -988,6 +990,8 @@ export class TesoreriaCajaService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      // Toma el gasto antes de leerlo: dos anulaciones simultáneas ya no ven las dos `anulado: false`.
+      await lockFilasPorIds(tx, 'gastos', [id]);
       const findGasto = (tx as any).gasto?.findUnique
         ? (tx as any).gasto.findUnique.bind((tx as any).gasto)
         : this.prisma.gasto.findUnique.bind(this.prisma.gasto);
@@ -1026,6 +1030,8 @@ export class TesoreriaCajaService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      // Toma el gasto antes de leerlo: dos restauraciones simultáneas creaban dos egresos en el libro.
+      await lockFilasPorIds(tx, 'gastos', [id]);
       const findGasto = (tx as any).gasto?.findUnique
         ? (tx as any).gasto.findUnique.bind((tx as any).gasto)
         : this.prisma.gasto.findUnique.bind(this.prisma.gasto);
@@ -1146,6 +1152,8 @@ export class TesoreriaCajaService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      // Toma el movimiento antes de leerlo: editar y eliminar a la vez trabajaban sobre datos viejos.
+      await lockFilasPorIds(tx, 'movimientos_financieros', [id]);
       const findMov = (tx as any).movimientoFinanciero?.findUnique
         ? (tx as any).movimientoFinanciero.findUnique.bind((tx as any).movimientoFinanciero)
         : this.prisma.movimientoFinanciero.findUnique.bind(this.prisma.movimientoFinanciero);
@@ -1266,6 +1274,8 @@ export class TesoreriaCajaService {
     }
 
     return runInTransaction(this.prisma, async (tx) => {
+      // Toma el movimiento antes de leerlo: editar y eliminar a la vez trabajaban sobre datos viejos.
+      await lockFilasPorIds(tx, 'movimientos_financieros', [id]);
       const findMov = tx.movimientoFinanciero?.findUnique
         ? tx.movimientoFinanciero.findUnique.bind(tx.movimientoFinanciero)
         : this.prisma.movimientoFinanciero.findUnique.bind(this.prisma.movimientoFinanciero);
@@ -1550,7 +1560,7 @@ export class TesoreriaCajaService {
           LEFT JOIN "rubros_contables" r ON r."id" = c."rubro_id"
           WHERE p."fecha_pago" >= ${desdeAnio}
             AND p."fecha_pago" <= ${hastaAnio}
-            AND (p."referencia_comprobante" IS NULL OR p."referencia_comprobante" <> 'APLICACION_SALDO_A_FAVOR')
+            AND p."es_aplicacion_saldo_a_favor" = false
             ${sqlFiltroPagoUnidad}
           GROUP BY 1, c."nombre", c."tipo", c."rubro_id", r."id", r."nombre"
         `,
@@ -1568,7 +1578,7 @@ export class TesoreriaCajaService {
             LEFT JOIN "pago_imputaciones" pi ON pi."pago_id" = p."id"
             WHERE p."fecha_pago" >= ${desdeAnio}
               AND p."fecha_pago" <= ${hastaAnio}
-              AND (p."referencia_comprobante" IS NULL OR p."referencia_comprobante" <> 'APLICACION_SALDO_A_FAVOR')
+              AND p."es_aplicacion_saldo_a_favor" = false
               ${sqlFiltroPagoUnidad}
             GROUP BY p."id", p."fecha_pago", p."monto_total"
           ) sub
@@ -1687,10 +1697,7 @@ export class TesoreriaCajaService {
           where: {
             fechaPago: { gte: desdeAnio, lte: hastaAnio },
             ...filtroPagoUnidadPrisma,
-            OR: [
-              { referenciaComprobante: null },
-              { referenciaComprobante: { not: 'APLICACION_SALDO_A_FAVOR' } },
-            ],
+            esAplicacionSaldoAFavor: false,
           },
           select: {
             id: true,

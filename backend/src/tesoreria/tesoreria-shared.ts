@@ -11,7 +11,11 @@ export type TablaBloqueable =
   | 'cuentas_financieras'
   | 'pedidos_evento'
   | 'pagos'
-  | 'eventos';
+  | 'eventos'
+  | 'campamentos'
+  | 'gastos'
+  | 'movimientos_financieros'
+  | 'conceptos_cuota';
 
 export const NOMBRES_MESES = [
   'Enero',
@@ -199,6 +203,20 @@ export async function lockFilasPorIds(
     case 'eventos':
       await tx.$queryRaw(Prisma.sql`SELECT id FROM eventos WHERE id IN (${joinedIds}) ORDER BY id ASC FOR UPDATE`);
       break;
+    case 'campamentos':
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM campamentos WHERE id IN (${joinedIds}) ORDER BY id ASC FOR UPDATE`);
+      break;
+    case 'conceptos_cuota':
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM conceptos_cuota WHERE id IN (${joinedIds}) ORDER BY id ASC FOR UPDATE`);
+      break;
+    case 'gastos':
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM gastos WHERE id IN (${joinedIds}) ORDER BY id ASC FOR UPDATE`);
+      break;
+    case 'movimientos_financieros':
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM movimientos_financieros WHERE id IN (${joinedIds}) ORDER BY id ASC FOR UPDATE`,
+      );
+      break;
   }
 }
 
@@ -378,7 +396,7 @@ export async function liberarMontoPagadoDeCargoEnTx(
       });
     }
 
-    if (imp.pago?.referenciaComprobante === 'APLICACION_SALDO_A_FAVOR') {
+    if (imp.pago?.esAplicacionSaldoAFavor) {
       const nuevoTotalCts = aCentavos(imp.pago.montoTotal) - quitarCts;
       if (nuevoTotalCts <= 0) {
         if (tx.pago?.deleteMany) {
