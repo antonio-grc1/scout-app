@@ -632,8 +632,10 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
   return (
     <div className="@container/caja space-y-5">
       {/* 1. Dynamic Account Tabs Strip */}
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar s-fade-edge pb-1 max-w-full">
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        {/* En celular se desliza con el dedo; en pantallas anchas las cuentas bajan de fila, porque
+            con el mouse no hay forma cómoda de mover una franja horizontal sin barra y las últimas quedaban ocultas. */}
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar s-fade-edge pb-1 max-w-full min-w-0 @xl/caja:flex-1 @xl/caja:flex-wrap @xl/caja:overflow-visible">
           {cargandoCuentas && cuentas.length === 0 ? (
             <div className="flex items-center gap-2">
               <div className="h-10 w-32 bg-paper-2 animate-pulse rounded-xl" />
