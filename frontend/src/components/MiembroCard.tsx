@@ -76,6 +76,26 @@ export const MiembroCard: React.FC<MiembroCardProps> = ({
   // Solo cuenta lo vencido: las cuotas futuras aún no son deuda (consistente con escritorio e Inicio).
   const deudaTotal = separarDeuda(miembro?.cargos).vencida;
 
+  const iconoFicha = esValidada ? (
+    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+  ) : esPendienteFirma ? (
+    <Clock className="w-3.5 h-3.5 shrink-0" />
+  ) : (
+    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+  );
+
+  // Rol, edad y camada en una sola línea de texto: antes eran chips sueltos que se partían en varios renglones.
+  const detalle = [
+    asig?.rol?.nombre,
+    edad !== null ? `${edad} años` : null,
+    !esEducador && camada !== null ? `Camada ${camada}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const claseIcono =
+    'min-h-10 min-w-10 rounded-xl bg-paper-2 hover:bg-surface text-ink inline-flex items-center justify-center transition cursor-pointer border border-rule shrink-0';
+
   return (
     <div
       tabIndex={0}
@@ -87,116 +107,81 @@ export const MiembroCard: React.FC<MiembroCardProps> = ({
           onAbrirDetalle('datos');
         }
       }}
-      className={`s-card s-card-hover rounded-2xl border-l-4 p-4 transition cursor-pointer ${
+      className={`s-card s-card-hover rounded-2xl border-l-4 p-3 transition cursor-pointer ${
         !miembro.activo
           ? 'border-l-rule opacity-65'
           : cfgRama.borderClases
       }`}
     >
-      {/* Cabecera de la tarjeta: Avatar + Nombre + Estado de Ficha */}
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <AvatarMiembro
-            miembro={miembro}
-            atenuada={!miembro.activo}
-            className="w-12 h-12 rounded-2xl text-base font-bold"
-            colorClases={!miembro.activo ? 'bg-paper-3 text-ink-muted' : cfgRama.avatarClases}
-          />
+      {/* Identidad compacta: nombre y estado de ficha arriba, sección y datos en una línea abajo */}
+      <div className="flex items-start gap-3">
+        <AvatarMiembro
+          miembro={miembro}
+          atenuada={!miembro.activo}
+          className="w-11 h-11 rounded-xl text-sm font-bold"
+          colorClases={!miembro.activo ? 'bg-paper-3 text-ink-muted' : cfgRama.avatarClases}
+        />
 
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <h3 className="font-bold text-ink text-base truncate">
-                {miembro.apellido}, {miembro.nombre}
-              </h3>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-2">
+            <h3 className="min-w-0 font-bold text-ink text-[15px] leading-snug line-clamp-2">
+              {miembro.apellido}, {miembro.nombre}
               {!miembro.activo && (
-                <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-paper-2 text-ink-muted border border-rule">
+                <span className="ml-1.5 align-middle px-2 py-0.5 rounded-full text-xs font-bold bg-paper-2 text-ink-muted border border-rule">
                   Baja
                 </span>
               )}
-            </div>
+            </h3>
 
-            <div className="flex items-center gap-1.5 flex-wrap mt-1">
-              <span
-                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-bold text-xs border ${cfgRama.badgeClases}`}
+            {/* Estado de ficha (1 toque a la pestaña Ficha) */}
+            {puedeVerFicha && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onAbrirDetalle('ficha');
+                }}
+                className={`shrink-0 min-h-8 inline-flex items-center gap-1 px-2 rounded-full text-xs font-bold border cursor-pointer ${cfgFicha.badgeClass}`}
               >
-                <span className={`w-1.5 h-1.5 rounded-full ${cfgRama.dotColor}`} />
-                {asig?.unidad?.nombre || cfgRama.nombre}
+                {iconoFicha}
+                <span>{cfgFicha.shortLabel}</span>
+              </button>
+            )}
+          </div>
+
+          <div className="mt-1 flex items-center gap-1.5 min-w-0">
+            <span
+              title={asig?.unidad?.nombre || cfgRama.nombre}
+              className={`inline-flex items-center gap-1.5 min-w-0 max-w-full px-2 py-0.5 rounded-full font-bold text-xs border ${cfgRama.badgeClases}`}
+            >
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${cfgRama.dotColor}`} />
+              <span className="truncate">{asig?.unidad?.nombre || cfgRama.nombre}</span>
+            </span>
+            {rolesSecundarios.length > 0 && (
+              <span
+                title={rolesSecundarios
+                  .map((sec: any) => `${sec.rol?.nombre || 'Rol'} (${sec.unidad?.nombre || 'Grupo'})`)
+                  .join(', ')}
+                className="shrink-0 text-xs font-bold text-brand bg-brand/10 px-1.5 py-0.5 rounded-full border border-brand/20"
+              >
+                +{rolesSecundarios.length}
               </span>
-
-              {asig?.rol?.nombre && (
-                <span className="text-xs font-semibold text-ink-2 bg-paper-2 px-2.5 py-0.5 rounded-full border border-rule">
-                  {asig.rol.nombre}
-                </span>
-              )}
-
-              {rolesSecundarios.map((sec: any) => (
-                <span
-                  key={sec.id}
-                  className="text-xs font-semibold text-brand bg-brand/10 px-2.5 py-0.5 rounded-full border border-brand/20"
-                >
-                  +{sec.rol?.nombre || 'Rol'} ({sec.unidad?.nombre || 'Grupo'})
-                </span>
-              ))}
-
-              {edad !== null && (
-                <span className="text-xs text-ink-muted font-medium">
-                  • {edad} años
-                </span>
-              )}
-
-              {!esEducador && camada !== null && (
-                <span className="px-2 py-0.5 rounded-md bg-paper-2 text-ink-2 text-xs font-bold border border-rule">
-                  Camada {camada}
-                </span>
-              )}
-            </div>
+            )}
           </div>
+          {detalle && <p className="mt-0.5 text-[13px] text-ink-muted truncate">{detalle}</p>}
         </div>
-
-        {/* Badge Semántico de Ficha (1-Tap a pestaña Ficha) */}
-        {puedeVerFicha ? (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onAbrirDetalle('ficha');
-            }}
-            className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-bold border cursor-pointer ${cfgFicha.badgeClass}`}
-          >
-            {esValidada ? (
-              <CheckCircle2 className="w-3.5 h-3.5" />
-            ) : esPendienteFirma ? (
-              <Clock className="w-3.5 h-3.5" />
-            ) : (
-              <AlertTriangle className="w-3.5 h-3.5" />
-            )}
-            <span>{cfgFicha.shortLabel}</span>
-          </button>
-        ) : !puedeVerFicha ? null : (
-          <div
-            className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-bold border ${cfgFicha.badgeClass}`}
-          >
-            {esValidada ? (
-              <CheckCircle2 className="w-3.5 h-3.5" />
-            ) : esPendienteFirma ? (
-              <Clock className="w-3.5 h-3.5" />
-            ) : (
-              <AlertTriangle className="w-3.5 h-3.5" />
-            )}
-            <span>{cfgFicha.shortLabel}</span>
-          </div>
-        )}
       </div>
 
-      {/* Acciones Rápidas (1-Tap) con área táctil >= 44px */}
+      {/* Acciones (1 toque, 40 px): las urgentes con texto, las habituales como íconos a la derecha */}
       <div
-        className="mt-3.5 pt-3 border-t border-rule flex items-center gap-2 flex-wrap"
+        className="mt-2.5 pt-2.5 border-t border-rule flex items-center gap-1.5 flex-wrap"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* 1-Tap: Validar Ficha Física si está pendiente de firma */}
         {esPendienteFirma && puedeValidarFisico && onValidarFichaDirecto && (
           <Button
             type="button"
+            size="sm"
+            className="min-h-10"
             disabled={validandoDirecto}
             onClick={() => onValidarFichaDirecto(entrega)}
           >
@@ -209,76 +194,74 @@ export const MiembroCard: React.FC<MiembroCardProps> = ({
           </Button>
         )}
 
-        {/* 1-Tap: Pase sugerido */}
         {tienePaseSugerido && puedeEjecutarPases && (
-          <Button
-            type="button"
-            onClick={() => onAbrirDetalle('pase')}
-          >
+          <Button type="button" size="sm" className="min-h-10" onClick={() => onAbrirDetalle('pase')}>
             <Sparkles className="w-4 h-4" />
             <span>Pasar de rama</span>
           </Button>
         )}
 
-        {/* 1-Tap: Ver Ficha del Miembro sin descargar */}
-        {puedeVerFicha && (
-          <button
-            type="button"
-            onClick={() => onAbrirDetalle('ficha')}
-            className="min-h-[44px] px-3.5 rounded-xl bg-paper-2 hover:bg-surface text-ink font-semibold text-[13px] flex items-center gap-1.5 transition cursor-pointer border border-rule"
-          >
-            <FileText className="w-4 h-4 text-brand" />
-            <span>Ver ficha</span>
-          </button>
-        )}
-
-        {/* 1-Tap: Progresión del protagonista */}
-        {!esEducador && puedeVerProgresion && (
-          <button
-            type="button"
-            onClick={() => onAbrirDetalle('progresion')}
-            className="min-h-[44px] px-3.5 rounded-xl bg-paper-2 hover:bg-surface text-ink font-semibold text-[13px] flex items-center gap-1.5 transition cursor-pointer border border-rule"
-          >
-            <Award className="w-4 h-4 text-brand" />
-            <span>Progresión</span>
-          </button>
-        )}
-
-        {/* 1-Tap: Ir directo a Cuotas con indicador de deuda */}
         {puedeVerCuotas && (
           <button
             type="button"
             onClick={() => onAbrirDetalle('cuotas')}
-            className={`min-h-[44px] px-3.5 rounded-xl font-bold text-[13px] flex items-center gap-1.5 transition cursor-pointer ${
+            title={deudaTotal > 0 ? 'Ver la deuda' : 'Cuotas al día'}
+            className={`min-h-10 px-3 rounded-xl font-bold text-[13px] inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
               deudaTotal > 0
                 ? 'bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60'
                 : 'bg-paper-2 hover:bg-surface text-ink border border-rule'
             }`}
           >
             <CreditCard
-              className={`w-4 h-4 ${
-                deudaTotal > 0
-                  ? 'text-rose-600 dark:text-rose-400'
-                  : 'text-brand'
-              }`}
+              className={`w-4 h-4 ${deudaTotal > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-brand'}`}
             />
-            <span>{deudaTotal > 0 ? `Debe ${formatearMoneda(deudaTotal)}` : 'Cuotas al día'}</span>
+            <span>{deudaTotal > 0 ? `Debe ${formatearMoneda(deudaTotal)}` : 'Al día'}</span>
           </button>
         )}
 
-        {/* 1-Tap: Selector para llamar (Miembro, Madre, Padre, Tutor) */}
-        <BotonLlamarMiembro miembro={miembro} entrega={entrega} />
+        <div className="ml-auto flex items-center gap-1.5">
+          {puedeVerFicha && (
+            <button
+              type="button"
+              onClick={() => onAbrirDetalle('ficha')}
+              aria-label="Ver ficha"
+              title="Ver ficha"
+              className={claseIcono}
+            >
+              <FileText className="w-4 h-4 text-brand" />
+            </button>
+          )}
 
-        {extraerTelefonosMiembro(miembro, entrega).length === 0 && !tienePaseSugerido && puedeEjecutarPases && (
-          <button
-            type="button"
-            onClick={() => onAbrirDetalle('pase')}
-            className="min-h-[44px] px-3 rounded-xl text-ink-muted hover:bg-paper-2 text-[13px] font-semibold flex items-center gap-1.5 transition ml-auto cursor-pointer"
-          >
-            <ArrowRightLeft className="w-4 h-4" />
-            <span>Pase</span>
-          </button>
-        )}
+          {!esEducador && puedeVerProgresion && (
+            <button
+              type="button"
+              onClick={() => onAbrirDetalle('progresion')}
+              aria-label="Ver progresión"
+              title="Ver progresión"
+              className={claseIcono}
+            >
+              <Award className="w-4 h-4 text-brand" />
+            </button>
+          )}
+
+          {extraerTelefonosMiembro(miembro, entrega).length === 0 && !tienePaseSugerido && puedeEjecutarPases && (
+            <button
+              type="button"
+              onClick={() => onAbrirDetalle('pase')}
+              aria-label="Pase y rol"
+              title="Pase y rol"
+              className={claseIcono}
+            >
+              <ArrowRightLeft className="w-4 h-4 text-ink-muted" />
+            </button>
+          )}
+
+          <BotonLlamarMiembro
+            miembro={miembro}
+            entrega={entrega}
+            className="min-h-10 min-w-10 px-2.5 rounded-xl bg-paper-2 hover:bg-brand/10 text-ink-2 hover:text-brand inline-flex items-center justify-center gap-1 transition-colors cursor-pointer border border-rule"
+          />
+        </div>
       </div>
     </div>
   );

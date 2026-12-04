@@ -360,7 +360,7 @@ const RaizApp: React.FC = () => {
             path="/miembros"
             element={
               <RutaProtegida allow={(c) => c.canViewMiembros}>
-                <AppShell title="Miembros">
+                <AppShell title="Miembros" anchoCompleto>
                   <MiembrosPage />
                 </AppShell>
               </RutaProtegida>
