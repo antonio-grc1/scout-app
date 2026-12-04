@@ -1,8 +1,7 @@
 import { api } from '../../api/client';
 import { obtenerCicloAnioActual, plantillasDelCicloMasReciente } from '../../lib/formatters';
-import { DURACION_SIN_CONEXION_MS, guardarEnCache } from '../../lib/offlineCache';
+import { DURACION_SIN_CONEXION_MS, guardarEnCache, obtenerGeneracionCache } from '../../lib/offlineCache';
 
-const SIN_CONEXION = { duracionMs: DURACION_SIN_CONEXION_MS };
 
 /** Hasta cuándo valen los datos de una descarga para usar sin conexión. */
 export function venceSyncCampamento(resumen: { sincronizadoEn: number }): number {
@@ -220,7 +219,8 @@ export async function listarBorradoresLegajoLocales(
   }
 
   return Array.from(borradoresMemoria.values())
-    .filter((b) => (owner === 0 ? true : b.ownerUserId === owner))
+    // Sin sesión no hay dueño: no se muestra ningún borrador (antes se mostraban los de todos).
+    .filter((b) => owner !== 0 && b.ownerUserId === owner)
     .sort((a, b) => b.actualizadoEn - a.actualizadoEn);
 }
 
@@ -376,6 +376,8 @@ export async function sincronizarParaCampamento(
 
   const { usuarioId, onProgreso } = opciones;
   const ciclo = obtenerCicloAnioActual();
+  // Si se cierra sesión durante la descarga, lo que llegue después no se guarda.
+  const SIN_CONEXION = { duracionMs: DURACION_SIN_CONEXION_MS, generacion: obtenerGeneracionCache() };
 
   onProgreso?.('Descargando padrón de miembros…', 15);
   const todosLosMiembros = await descargarTodosLosMiembros();

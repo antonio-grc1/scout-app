@@ -1,9 +1,53 @@
 import { create } from 'zustand';
-import { api, setOnAuthError, setOnRequirePasswordChange } from '../api/client';
-import { limpiarCacheApi } from '../lib/offlineCache';
+import { api, olvidarPeticionesEnVuelo, setOnAuthError, setOnRequirePasswordChange } from '../api/client';
+import { establecerDuenioCache, limpiarCacheApi } from '../lib/offlineCache';
+import { limpiarCacheBiblioteca } from '../services/biblioteca.service';
 import { obtenerSuscripcionPushActual, leerSuscripcionPushActual } from '../lib/webPush';
 import { desuscribirPushAviso, suscribirPushAviso } from '../services/avisos.service';
 import type { TipoUnidad } from '../types/miembro';
+
+/** Tope de espera al cerrar sesión: sin respuesta del servidor, se cierra igual en el dispositivo. */
+const LOGOUT_TIMEOUT_MS = 6000;
+let logoutEnCurso: Promise<void> | null = null;
+
+/**
+ * Cierra la sesión en el servidor mientras la cookie todavía es de quien sale. Se espera antes de
+ * limpiar la sesión local y volver al login: si corría en segundo plano y otra persona entraba
+ * enseguida en el mismo dispositivo, el /auth/logout atrasado viajaba con la cookie nueva y le
+ * cerraba la sesión a esa otra persona.
+ */
+async function cerrarSesionEnServidor(): Promise<void> {
+  const sinConexion = typeof navigator !== 'undefined' && navigator.onLine === false;
+  const tareas = (async () => {
+    // Primero se borra la suscripción push en el servidor, para que el dispositivo no siga
+    // recibiendo avisos de este usuario. La del navegador se conserva: al volver a entrar se
+    // asocia sola a quien inicie sesión (ver setSesion). Sin conexión se omite (fallaría con aviso).
+    if (!sinConexion) {
+      try {
+        const sub = await obtenerSuscripcionPushActual();
+        if (sub) await desuscribirPushAviso(sub.endpoint);
+      } catch {
+        // Best effort: una suscripción huérfana se limpia sola al fallar el próximo envío.
+      }
+    }
+    await api.post('/auth/logout').catch(() => {});
+  })();
+  let temporizador: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    tareas,
+    new Promise<void>((resolve) => {
+      temporizador = setTimeout(resolve, LOGOUT_TIMEOUT_MS);
+    }),
+  ]);
+  clearTimeout(temporizador);
+}
+
+/** Borra todo lo que la sesión dejó en el dispositivo: caché de la API, GET en vuelo y biblioteca. */
+function limpiarDatosLocalesDeSesion(): void {
+  limpiarCacheApi();
+  olvidarPeticionesEnVuelo();
+  void limpiarCacheBiblioteca();
+}
 
 // localStorage puede estar bloqueado (Safari privado, cookies deshabilitadas): nunca debe romper la app.
 const almacen = {
@@ -148,7 +192,8 @@ interface AuthState {
   setRequiereCambioClave: (val: boolean) => void;
   refrescarSesionDesdeServidor: () => Promise<void>;
   limpiarSesionLocal: () => void;
-  logout: () => void;
+  /** Cierra la sesión en el servidor y recién después limpia la local (ver comentario en la implementación). */
+  logout: () => Promise<void>;
   // Helpers de alcance y capacidades
   tieneGlobal: () => boolean;
   tieneUnidad: () => boolean;
@@ -167,6 +212,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
   const savedAsignaciones = almacen.getItem('scout_asignaciones');
   const savedCambioClave = almacen.getItem('scout_cambio_clave');
   const initialUser = safeJsonParse<UsuarioSesion | null>(savedUser, null);
+  establecerDuenioCache(initialUser?.id);
 
   return {
     autenticado: initialUser !== null,
@@ -178,8 +224,9 @@ export const useAuthStore = create<AuthState>((set, get) => {
       const prev = get();
       const prevUsuario = prev.usuario;
       if (prevUsuario && prevUsuario.id !== usuario.id) {
-        limpiarCacheApi();
+        limpiarDatosLocalesDeSesion();
       }
+      establecerDuenioCache(usuario.id);
       // Recién entra (o terminó de cambiar la clave): si el dispositivo ya tenía las alertas
       // activadas, se asocian a este usuario sin que tenga que volver a activarlas.
       const entraAhora =
@@ -252,7 +299,8 @@ export const useAuthStore = create<AuthState>((set, get) => {
     },
 
     limpiarSesionLocal: () => {
-      limpiarCacheApi();
+      limpiarDatosLocalesDeSesion();
+      establecerDuenioCache(null);
       almacen.removeItem('scout_token');
       almacen.removeItem('scout_user');
       almacen.removeItem('scout_asignaciones');
@@ -266,22 +314,21 @@ export const useAuthStore = create<AuthState>((set, get) => {
     },
 
     logout: () => {
-      const estabaAutenticado = get().autenticado;
-      get().limpiarSesionLocal();
-      if (estabaAutenticado) {
-        void (async () => {
-          // Primero se borra la suscripción en el servidor (la cookie de sesión aún es válida),
-          // para que el dispositivo no siga recibiendo avisos de este usuario. La del navegador
-          // se conserva: al volver a entrar se asocia sola a quien inicie sesión (ver setSesion).
-          try {
-            const sub = await obtenerSuscripcionPushActual();
-            if (sub) await desuscribirPushAviso(sub.endpoint);
-          } catch {
-            // Best effort: una suscripción huérfana se limpia sola al fallar el próximo envío.
-          }
-          await api.post('/auth/logout').catch(() => {});
-        })();
-      }
+      // Un solo cierre a la vez: un doble toque no dispara dos /auth/logout.
+      if (logoutEnCurso) return logoutEnCurso;
+      const cierre = (async () => {
+        try {
+          if (get().autenticado) await cerrarSesionEnServidor();
+        } finally {
+          get().limpiarSesionLocal();
+        }
+      })();
+      logoutEnCurso = cierre;
+      const liberar = () => {
+        if (logoutEnCurso === cierre) logoutEnCurso = null;
+      };
+      cierre.then(liberar, liberar);
+      return cierre;
     },
 
     tieneGlobal: () => {

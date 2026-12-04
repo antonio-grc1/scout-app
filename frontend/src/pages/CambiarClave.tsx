@@ -278,8 +278,8 @@ export const CambiarClave: React.FC = () => {
           {obligatorio && (
             <button
               type="button"
-              onClick={() => {
-                logout();
+              onClick={async () => {
+                await logout();
                 navigate('/login', { replace: true });
               }}
               className="w-full min-h-[44px] mt-1 text-sm font-semibold text-ink-muted hover:text-ink underline underline-offset-2 cursor-pointer"

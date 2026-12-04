@@ -316,21 +316,43 @@ export class CalendarioService {
     return config.alcanceCumpleanosProtagonistas;
   }
 
+  /**
+   * Modo de cumpleaños que se aplica. Sin preferencia personal rige la configuración del grupo.
+   * Para protagonistas y familias (alcance PROPIO) esa configuración es además un tope: son fechas
+   * de nacimiento de menores, y la preferencia personal solo puede achicar lo que se ve, nunca
+   * ampliarlo. Educadores y jefatura eligen libremente.
+   */
   private resolverPreferenciaCumpleanosEfectiva(
     alcance: AlcanceAcceso,
     config: ConfiguracionCalendarioDto,
     pref: PreferenciaCumpleanosRaw,
+    user: AuthUser,
   ): { modo: ModoCumpleanosUsuario; unidadIds: number[] } {
-    if (pref.modo !== null) {
-      return {
-        modo: pref.modo,
-        unidadIds: pref.modo === ModoCumpleanosUsuario.SECCIONES ? pref.unidadIds : [],
-      };
-    }
-    return {
-      modo: alcanceAModoCumpleanos(this.resolverAlcanceCumpleanos(alcance, config)),
-      unidadIds: [],
+    const porDefecto = alcanceAModoCumpleanos(this.resolverAlcanceCumpleanos(alcance, config));
+    if (pref.modo === null) return { modo: porDefecto, unidadIds: [] };
+    const pedido = {
+      modo: pref.modo,
+      unidadIds: pref.modo === ModoCumpleanosUsuario.SECCIONES ? pref.unidadIds : [],
     };
+    if (alcance.tipo !== 'PROPIO') return pedido;
+
+    switch (config.alcanceCumpleanosProtagonistas) {
+      case AlcanceCumpleanosCalendario.GLOBAL:
+        return pedido;
+      case AlcanceCumpleanosCalendario.NADIE:
+        return { modo: ModoCumpleanosUsuario.NADIE, unidadIds: [] };
+      case AlcanceCumpleanosCalendario.PROPIO:
+        return pedido.modo === ModoCumpleanosUsuario.NADIE ? pedido : { modo: ModoCumpleanosUsuario.PROPIO, unidadIds: [] };
+      case AlcanceCumpleanosCalendario.UNIDAD: {
+        if (pedido.modo === ModoCumpleanosUsuario.GLOBAL) return { modo: ModoCumpleanosUsuario.UNIDAD, unidadIds: [] };
+        if (pedido.modo === ModoCumpleanosUsuario.SECCIONES) {
+          // Solo secciones donde el propio miembro está.
+          const propias = new Set(user.asignaciones.map((a) => a.unidadId));
+          return { modo: pedido.modo, unidadIds: pedido.unidadIds.filter((id) => propias.has(id)) };
+        }
+        return pedido;
+      }
+    }
   }
 
   private async obtenerPreferenciaCumpleanosRaw(
@@ -453,7 +475,7 @@ export class CalendarioService {
         ])
       : [CONFIG_CALENDARIO_DEFAULT, { modo: null, unidadIds: [] }];
     const cumpleanosEfectivo = incluirCumpleanos
-      ? this.resolverPreferenciaCumpleanosEfectiva(alcance, configCalendario, prefCumpleanosRaw)
+      ? this.resolverPreferenciaCumpleanosEfectiva(alcance, configCalendario, prefCumpleanosRaw, user)
       : { modo: ModoCumpleanosUsuario.NADIE, unidadIds: [] };
 
     // 1. Actividades propias del calendario
@@ -670,8 +692,12 @@ export class CalendarioService {
                 ? q.unidadId !== undefined
                   ? { OR: [{ unidadId: q.unidadId }, { unidadId: null }] }
                   : {}
-                : q.unidadId !== undefined
-                  ? { unidadId: q.unidadId }
+                : // La unidad pedida ya se validó contra calendario.ver; acá también tiene que estar
+                  // en el alcance de tesorería, que puede ser más chico.
+                  q.unidadId !== undefined
+                  ? alcanceTesoreria.unidadIds.includes(q.unidadId)
+                    ? { unidadId: q.unidadId }
+                    : { id: { in: [] } }
                   : { OR: [{ unidadId: { in: alcanceTesoreria.unidadIds } }, { unidadId: null }] }),
             },
             select: {
@@ -1038,6 +1064,18 @@ export class CalendarioService {
       }
     }
 
+    if (dto.notificarAviso) {
+      // Avisar a los destinatarios es mandar un aviso (con push): exige poder enviar avisos a ellos.
+      const alcanceAvisos = resolverAlcance(user, 'avisos.editar');
+      const puedeAvisar =
+        alcanceAvisos !== null &&
+        (alcanceAvisos.tipo === 'GLOBAL' ||
+          (alcanceAvisos.tipo === 'UNIDAD' && unidadId !== null && alcanceAvisos.unidadIds.includes(unidadId)));
+      if (!puedeAvisar) {
+        throw new ForbiddenException('No tenés permiso para enviar avisos a los destinatarios de esta actividad');
+      }
+    }
+
     const todoElDia = Boolean(dto.todoElDia);
     const fechaInicio = parsearFechaActividad(dto.fechaInicio, todoElDia, false);
     const fechaFin = dto.fechaFin
@@ -1256,10 +1294,12 @@ export class CalendarioService {
     const modoPorDefecto = this.resolverAlcanceCumpleanos(alcance, config);
     const idsActivos = new Set(unidadesDisponibles.map((u) => u.id));
     const unidadIds = prefRaw.unidadIds.filter((id) => idsActivos.size === 0 || idsActivos.has(id));
-    const efectivo = this.resolverPreferenciaCumpleanosEfectiva(alcance, config, {
-      modo: prefRaw.modo,
-      unidadIds,
-    });
+    const efectivo = this.resolverPreferenciaCumpleanosEfectiva(
+      alcance,
+      config,
+      { modo: prefRaw.modo, unidadIds },
+      user,
+    );
 
     return {
       modo: prefRaw.modo,
@@ -1308,10 +1348,12 @@ export class CalendarioService {
     });
 
     const modoPorDefecto = this.resolverAlcanceCumpleanos(alcance, config);
-    const efectivo = this.resolverPreferenciaCumpleanosEfectiva(alcance, config, {
-      modo: dto.modo,
-      unidadIds: unidadIdsFinales,
-    });
+    const efectivo = this.resolverPreferenciaCumpleanosEfectiva(
+      alcance,
+      config,
+      { modo: dto.modo, unidadIds: unidadIdsFinales },
+      user,
+    );
 
     return {
       modo: dto.modo,
@@ -1335,6 +1377,7 @@ export class CalendarioService {
       alcance,
       config,
       prefCumpleanos,
+      user,
     );
     const puedeVerCumpleanos = cumpleanosEfectivo.modo !== ModoCumpleanosUsuario.NADIE;
     const puedeVerEventos = resolverAlcance(user, 'eventos.ver') !== null;
@@ -1527,6 +1570,13 @@ export class CalendarioService {
         };
       });
 
+    // El feed es público (solo el token): responde lo mismo que respondería la app. Sin
+    // asignaciones vigentes, o con la clave inicial todavía sin cambiar, la app no deja entrar;
+    // el feed tampoco entrega datos.
+    if (asignaciones.length === 0 || usuario.requiereCambioClave) {
+      throw new NotFoundException('Calendario no encontrado');
+    }
+
     const authUser: AuthUser = {
       sub: usuario.id,
       dni: usuario.dni,
@@ -1561,7 +1611,14 @@ export class CalendarioService {
       },
     );
 
-    const filtrados = items.filter((item) => origenPerteneceACategorias(item.origen, categorias));
+    // El feed lo lee un calendario externo (Google, Apple): no lleva montos de deuda.
+    const filtrados = items
+      .filter((item) => origenPerteneceACategorias(item.origen, categorias))
+      .map((item) =>
+        item.origen === 'VENCIMIENTO_CUOTA' && item.descripcion
+          ? { ...item, descripcion: 'Mirá el monto y tus recibos en la app.' }
+          : item,
+      );
     return construirFeedIcs(filtrados, 'Grupo Scout Juan XXIII');
   }
 }

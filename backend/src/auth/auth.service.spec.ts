@@ -8,6 +8,7 @@ import { MailerService } from '../mailer/mailer.service.js';
 import { AuthController } from './auth.controller.js';
 import { CambiarClaveSchema } from './auth.dto.js';
 import { AuthService } from './auth.service.js';
+import { huellaDni, valorCookieConDni } from './dispositivo-conocido.js';
 import { LoginRateLimitGuard } from './login-rate-limit.guard.js';
 
 /** SMTP de prueba propio: no depender del .env de quien corre los tests (en CI no hay). */
@@ -254,6 +255,77 @@ describe('LoginRateLimitGuard (P1-6) y MailerService (P3-1)', () => {
     );
   });
 
+  it('LoginRateLimitGuard no se evade cambiando mayúsculas o agregando barra final a la ruta', () => {
+    const guard = new LoginRateLimitGuard();
+    const rutas = ['/api/auth/login', '/api/auth/LOGIN', '/api/auth/Login/', '/api/auth/login/'];
+    for (let i = 0; i < 10; i++) {
+      expect(guard.canActivate(mkCtxRuta(rutas[i % rutas.length], `7.7.7.${i}`, '30111222'))).toBe(true);
+    }
+    expect(() => guard.canActivate(mkCtxRuta('/api/auth/LoGiN/', '8.8.8.8', '30111222'))).toThrow(HttpException);
+  });
+
+  it('LoginRateLimitGuard identifica el endpoint por handler cuando Nest lo provee', () => {
+    const guard = new LoginRateLimitGuard();
+    class AuthController {}
+    function login() {}
+    const ctx = (path: string, ip: string) =>
+      ({
+        getClass: () => AuthController,
+        getHandler: () => login,
+        switchToHttp: () => ({
+          getRequest: () => ({ path, ip: '127.0.0.1', headers: { 'x-forwarded-for': ip }, body: { dni: '30111222' } }),
+        }),
+      }) as any;
+    for (let i = 0; i < 10; i++) {
+      expect(guard.canActivate(ctx(i % 2 ? '/api/auth/LOGIN' : '/api/auth/login', `3.3.3.${i}`))).toBe(true);
+    }
+    expect(() => guard.canActivate(ctx('/api/auth/login', '4.4.4.4'))).toThrow(HttpException);
+  });
+
+  it('LoginRateLimitGuard deja entrar desde un dispositivo conocido aunque terceros agoten el límite del DNI', () => {
+    const guard = new LoginRateLimitGuard();
+    for (let i = 0; i < 10; i++) {
+      expect(guard.canActivate(mkCtxRuta('/api/auth/login', `1.1.1.${i}`, '30111222'))).toBe(true);
+    }
+    expect(() => guard.canActivate(mkCtxRuta('/api/auth/login', '2.2.2.2', '30111222'))).toThrow(HttpException);
+
+    const conCookie = (cookie: string) =>
+      ({
+        switchToHttp: () => ({
+          getRequest: () => ({
+            path: '/api/auth/login',
+            ip: '127.0.0.1',
+            headers: { 'x-forwarded-for': '200.1.1.1', cookie: `scout_dispositivo=${cookie}` },
+            body: { dni: '30111222' },
+          }),
+        }),
+      }) as any;
+    expect(guard.canActivate(conCookie(valorCookieConDni(null, '30111222')))).toBe(true);
+    // La huella de otro DNI, o una inventada, no sirven.
+    expect(() => guard.canActivate(conCookie(valorCookieConDni(null, '99888777')))).toThrow(HttpException);
+    expect(() => guard.canActivate(conCookie('a'.repeat(32)))).toThrow(HttpException);
+  });
+
+  it('LoginRateLimitGuard recorta DNI enormes y no crece por encima del tope de claves', () => {
+    const guard = new LoginRateLimitGuard();
+    expect(guard.canActivate(mkCtxRuta('/api/auth/login', '1.1.1.1', '9'.repeat(1_000_000)))).toBe(true);
+    const mapa = (guard as any).intentosPorClave as Map<string, number[]>;
+    for (const k of mapa.keys()) expect(k.length).toBeLessThan(200);
+    for (let i = 0; i < 12_000; i++) {
+      guard.canActivate(mkCtxRuta('/api/auth/login', `10.${i >> 8}.${i & 255}.1`, ''));
+    }
+    expect(mapa.size).toBeLessThanOrEqual(10_000);
+  });
+
+  it('valorCookieConDni guarda hasta 5 huellas sin repetir, la última primero', () => {
+    let valor: string | null = null;
+    for (const dni of ['1', '2', '3', '4', '5', '6', '2']) valor = valorCookieConDni(valor, dni);
+    const huellas = valor!.split('.');
+    expect(huellas).toHaveLength(5);
+    expect(huellas[0]).toBe(huellaDni('2'));
+    expect(new Set(huellas).size).toBe(5);
+  });
+
   it('LoginRateLimitGuard limita a 30 intentos por DNI cada 15 minutos', () => {
     vi.useFakeTimers();
     try {
@@ -305,7 +377,7 @@ describe('LoginRateLimitGuard (P1-6) y MailerService (P3-1)', () => {
     }
   });
 
-  it('P1-6: cambiarClave y resetearClave incrementan tokenVersion para revocar sesiones previas', async () => {
+  it('P1-6: cambiarClave y resetearClave incrementan tokenVersion y anulan enlaces de recuperación pendientes', async () => {
     const hash = await bcrypt.hash('ClaveVieja123', 4);
     const updateMock = vi.fn().mockResolvedValue({
       id: 7,
@@ -344,7 +416,11 @@ describe('LoginRateLimitGuard (P1-6) y MailerService (P3-1)', () => {
     expect(updateMock).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({
-        data: expect.objectContaining({ tokenVersion: { increment: 1 } }),
+        data: expect.objectContaining({
+          tokenVersion: { increment: 1 },
+          recuperoTokenHash: null,
+          recuperoExpiraEn: null,
+        }),
       }),
     );
     expect(jwt.signAsync).toHaveBeenCalledWith(expect.objectContaining({ tokenVersion: 2 }));
@@ -373,6 +449,8 @@ describe('LoginRateLimitGuard (P1-6) y MailerService (P3-1)', () => {
         data: expect.objectContaining({
           requiereCambioClave: true,
           tokenVersion: { increment: 1 },
+          recuperoTokenHash: null,
+          recuperoExpiraEn: null,
         }),
       }),
     );
@@ -638,6 +716,7 @@ describe('LoginRateLimitGuard (P1-6) y MailerService (P3-1)', () => {
       },
     };
     const mailer = new MailerService(prismaMock);
+    vi.stubEnv('CORS_ORIGIN', 'https://scout.test');
 
     const publica = await mailer.guardarConfiguracion({
       habilitado: true,
@@ -662,11 +741,12 @@ describe('LoginRateLimitGuard (P1-6) y MailerService (P3-1)', () => {
       fuente: 'db',
     });
     expect(await mailer.estaDisponibleParaEnvio()).toBe(true);
+    vi.unstubAllEnvs();
   });
 });
 
 describe('Etapa 3: JWT liviano, Cookie-Only y Revocación Real en Logout', () => {
-  it('ARQ-06: emitirSesion firma solo { sub, dni, tokenVersion } sin asignaciones ni permisos en el JWT', async () => {
+  it('ARQ-06: emitirSesion firma solo { sub, dni, tokenVersion, sesionDesde } sin asignaciones ni permisos en el JWT', async () => {
     const hash = await bcrypt.hash('scout2026', 6);
     const signAsync = vi.fn().mockResolvedValue('jwt-liviano');
     const prisma: any = {
@@ -707,8 +787,13 @@ describe('Etapa 3: JWT liviano, Cookie-Only y Revocación Real en Logout', () =>
       sub: 5,
       dni: '40111222',
       tokenVersion: 4,
+      sesionDesde: expect.any(Number),
     });
     expect(sesion.asignaciones).toHaveLength(1);
+
+    // Renovar desde /auth/me conserva el inicio de la sesión (no la extiende para siempre).
+    await service.perfil({ sub: 5, dni: '40111222', requiereCambioClave: false, asignaciones: [], sesionDesde: 1_700_000_000 });
+    expect(signAsync).toHaveBeenLastCalledWith(expect.objectContaining({ sesionDesde: 1_700_000_000 }));
   });
 
   it('A7 & COD-05: AuthService.logout revoca tokenVersion si cookie es válida e ignora tokens inválidos', async () => {
@@ -758,7 +843,16 @@ describe('Etapa 3: JWT liviano, Cookie-Only y Revocación Real en Logout', () =>
     const controller = new AuthController(authService);
 
     const resMock: any = { cookie: vi.fn(), clearCookie: vi.fn() };
-    const loginBody: any = await controller.login({ dni: '40111222', password: 'scout2026' }, resMock);
+    const loginBody: any = await controller.login(
+      { dni: '40111222', password: 'scout2026' },
+      { headers: {} } as any,
+      resMock,
+    );
+    expect(resMock.cookie).toHaveBeenCalledWith(
+      'scout_dispositivo',
+      huellaDni('40111222'),
+      expect.objectContaining({ httpOnly: true, path: '/api/auth' }),
+    );
 
     expect(resMock.cookie).toHaveBeenCalledWith(
       'scout_access_token',

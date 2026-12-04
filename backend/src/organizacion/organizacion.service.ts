@@ -11,10 +11,12 @@ import {
   assertUnidadEnAlcance,
   extraerClavesPermisosRol,
   extraerPermisosConAlcanceRol,
+  resolverAlcance,
   rolTienePermisoConAlcanceGlobal,
 } from '../common/scope/alcance.util.js';
 import {
   CATALOGO_PERMISOS_MAP,
+  maximoAlcance,
   normalizarYValidarPermisosConAlcance,
   PERMISOS_CRITICOS_ADMIN,
 } from '../common/scope/permisos-catalogo.js';
@@ -28,6 +30,58 @@ import type {
   EditarRolDto,
   EditarUnidadDto,
 } from './organizacion.dto.js';
+
+/**
+ * Todo lo que cuelga de una sección. Borrarla definitivamente con cualquiera de estos registros
+ * hacía daño: las FKs `SET NULL` convertían en globales avisos, recursos de biblioteca, actividades
+ * del calendario, cuentas y rubros de la sección, y las `CASCADE` borraban asistencia y campamentos.
+ */
+const CONTEO_DEPENDENCIAS_UNIDAD = {
+  asignaciones: true,
+  conceptos: true,
+  planesCuota: true,
+  rubros: true,
+  cuentasFinancieras: true,
+  solicitudesPaseOrigen: true,
+  solicitudesPaseDestino: true,
+  avisos: true,
+  campamentos: true,
+  campamentosUnidades: true,
+  reunionesAsistencia: true,
+  actividadesCalendario: true,
+  recursosBiblioteca: true,
+} as const satisfies Prisma.UnidadOrganizativaCountOutputTypeSelect;
+
+const ETIQUETAS_DEPENDENCIAS: Record<string, string> = {
+  asignaciones: 'asignaciones',
+  conceptos: 'conceptos',
+  planesCuota: 'planes',
+  rubros: 'rubros',
+  cuentasFinancieras: 'cuentas',
+  solicitudesPaseOrigen: 'pases',
+  solicitudesPaseDestino: 'pases',
+  avisos: 'avisos',
+  campamentos: 'campamentos',
+  campamentosUnidades: 'campamentos compartidos',
+  reunionesAsistencia: 'días de asistencia',
+  actividadesCalendario: 'actividades del calendario',
+  recursosBiblioteca: 'recursos de biblioteca',
+  etapasProgresion: 'etapas de progresión',
+  insigniasMiembro: 'insignias',
+};
+
+/** Suma conteos `_count` y los describe ("3 asignaciones, 1 avisos"); vacío si no hay ninguno. */
+function describirDependencias(conteos: Array<Record<string, number> | undefined>): string {
+  const total = new Map<string, number>();
+  for (const c of conteos) {
+    for (const [clave, n] of Object.entries(c ?? {})) {
+      if (!n) continue;
+      const etiqueta = ETIQUETAS_DEPENDENCIAS[clave] ?? clave;
+      total.set(etiqueta, (total.get(etiqueta) ?? 0) + n);
+    }
+  }
+  return [...total].map(([etiqueta, n]) => `${n} ${etiqueta}`).join(', ');
+}
 
 const ROL_INCLUDE = {
   permisos: { include: { permiso: true } },
@@ -101,28 +155,18 @@ export class OrganizacionService {
     const rama = await this.prisma.rama.findUnique({
       where: { id },
       include: {
-        unidades: {
-          include: {
-            _count: {
-              select: {
-                asignaciones: true,
-                conceptos: true,
-                planesCuota: true,
-              },
-            },
-          },
-        },
+        _count: { select: { etapasProgresion: true, insigniasMiembro: true } },
+        unidades: { include: { _count: { select: CONTEO_DEPENDENCIAS_UNIDAD } } },
       },
     });
     if (!rama) throw new NotFoundException('Rama no encontrada');
 
     if (definitivo) {
-      const totalAsignaciones = rama.unidades.reduce((acc, u) => acc + (u._count?.asignaciones ?? 0), 0);
-      const totalConceptos = rama.unidades.reduce((acc, u) => acc + (u._count?.conceptos ?? 0), 0);
-      const totalPlanes = rama.unidades.reduce((acc, u) => acc + (u._count?.planesCuota ?? 0), 0);
-      if (totalAsignaciones > 0 || totalConceptos > 0 || totalPlanes > 0) {
+      // Las etapas de progresión se borran en cascada con la rama (y con ellas los logros).
+      const dependencias = describirDependencias([rama._count, ...rama.unidades.map((u) => u._count)]);
+      if (dependencias) {
         throw new ConflictException(
-          `No se puede eliminar definitivamente la rama "${rama.nombre}": posee registros asociados (${totalAsignaciones} asignaciones, ${totalConceptos} conceptos, ${totalPlanes} planes). Desactivala en su lugar.`,
+          `No se puede eliminar definitivamente la rama "${rama.nombre}": posee registros asociados (${dependencias}). Desactivala en su lugar.`,
         );
       }
 
@@ -186,8 +230,13 @@ export class OrganizacionService {
     });
   }
 
-  async obtenerHistorialUnidad(alcance: AlcanceAcceso, id: number) {
+  async obtenerHistorialUnidad(alcance: AlcanceAcceso, id: number, actor?: AuthUser) {
     assertUnidadEnAlcance(alcance, id);
+    // `organizacion.ver` no alcanza para ver DNIs: hace falta el padrón sobre esta sección.
+    const padron = actor ? resolverAlcance(actor, 'padron.ver') : alcance;
+    const verDni =
+      padron !== null &&
+      (padron.tipo === 'GLOBAL' || (padron.tipo === 'UNIDAD' && padron.unidadIds.includes(id)));
 
     const unidad = await this.prisma.unidadOrganizativa.findUnique({
       where: { id },
@@ -237,14 +286,14 @@ export class OrganizacionService {
             id: a.usuario.id,
             nombre: a.usuario.nombre,
             apellido: a.usuario.apellido,
-            dni: a.usuario.dni,
+            dni: verDni ? a.usuario.dni : null,
             activo: a.usuario.activo,
           }
         : {
             id: a.usuarioId,
             nombre: 'Usuario',
             apellido: 'Inactivo',
-            dni: '-',
+            dni: null,
             activo: false,
           };
       return {
@@ -401,25 +450,15 @@ export class OrganizacionService {
     return this.runInTx(async (tx) => {
       const unidad = await tx.unidadOrganizativa.findUnique({
         where: { id },
-        include: {
-          _count: {
-            select: {
-              asignaciones: true,
-              conceptos: true,
-              planesCuota: true,
-            },
-          },
-        },
+        include: { _count: { select: CONTEO_DEPENDENCIAS_UNIDAD } },
       });
       if (!unidad) throw new NotFoundException('Sección no encontrada');
 
       if (definitivo) {
-        const totalAsignaciones = unidad._count?.asignaciones ?? 0;
-        const totalConceptos = unidad._count?.conceptos ?? 0;
-        const totalPlanes = unidad._count?.planesCuota ?? 0;
-        if (totalAsignaciones > 0 || totalConceptos > 0 || totalPlanes > 0) {
+        const dependencias = describirDependencias([unidad._count]);
+        if (dependencias) {
           throw new ConflictException(
-            `No se puede eliminar definitivamente la sección "${unidad.nombre}": posee registros asociados (${totalAsignaciones} asignaciones, ${totalConceptos} conceptos, ${totalPlanes} planes). Desactivala en su lugar.`,
+            `No se puede eliminar definitivamente la sección "${unidad.nombre}": posee registros asociados (${dependencias}). Desactivala en su lugar.`,
           );
         }
 
@@ -523,7 +562,9 @@ export class OrganizacionService {
               : TipoUnidad.SIN_RAMA_APOYO;
     }
 
-    if (tipoMiembro === 'PROTAGONISTA' && !permisosAlcance) {
+    // Vale también con alcances por permiso: el alcance por defecto ya es el mayor de ellos, así que
+    // un rol de protagonista no puede llevar ningún permiso UNIDAD o GLOBAL.
+    if (tipoMiembro === 'PROTAGONISTA') {
       if (
         alcancePorDefecto !== AlcanceRol.PROPIO ||
         !requiereRama ||
@@ -641,7 +682,10 @@ export class OrganizacionService {
       permisosAlcance: dto.permisosAlcance,
       alcancePorDefecto: dto.alcancePorDefecto,
     });
-    const alcanceEfectivoRol = dto.alcancePorDefecto ?? normPre.alcanceMaximo;
+    // El alcance por defecto del rol es siempre el mayor de sus permisos: las guardas que solo miran
+    // el rol (usuarios globales, último administrador, pases) no pueden quedar por debajo de lo que
+    // el rol otorga. Sin `permisosAlcance` todos los permisos toman `dto.alcancePorDefecto`.
+    const alcanceEfectivoRol = normPre.alcanceMaximo;
     assertActorCubrePermisosConAlcance(
       actor,
       normPre.permisosAlcance,
@@ -739,7 +783,11 @@ export class OrganizacionService {
         : {
             permisos: extraerClavesPermisosRol(actual),
             permisosAlcance: mapaActual,
-            alcanceMaximo: actual.alcancePorDefecto,
+            // Corrige roles viejos guardados con un alcance por defecto menor que el de sus permisos.
+            alcanceMaximo:
+              permisosActualesConAlcance.length > 0
+                ? maximoAlcance(Object.values(mapaActual))
+                : actual.alcancePorDefecto,
           };
 
       if (cambiaPermisos) {
@@ -750,9 +798,8 @@ export class OrganizacionService {
         );
       }
 
-      const nuevoAlcance =
-        dto.alcancePorDefecto ??
-        (dto.permisosAlcance ? norm.alcanceMaximo : actual.alcancePorDefecto);
+      // Siempre el mayor alcance de los permisos que queden (ver crearRol).
+      const nuevoAlcance = norm.alcanceMaximo;
       const nuevoTipoMiembro =
         (dto.tipoMiembro ??
           (dto.permisosAlcance
@@ -805,10 +852,7 @@ export class OrganizacionService {
         where: { id },
         data: {
           nombre: dto.nombre,
-          alcancePorDefecto:
-            dto.alcancePorDefecto !== undefined || dto.permisosAlcance !== undefined
-              ? nuevoAlcance
-              : undefined,
+          alcancePorDefecto: nuevoAlcance !== actual.alcancePorDefecto ? nuevoAlcance : undefined,
           tipoMiembro:
             dto.tipoMiembro !== undefined || dto.permisosAlcance !== undefined
               ? config.tipoMiembro

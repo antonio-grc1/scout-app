@@ -257,7 +257,13 @@ export class ProgresionService {
         select: { id: true, etapa: { select: { ramaId: true } } },
       }),
       this.prisma.progresoMiembro.findMany({
-        where: { usuarioId: { in: usuarioIds }, estado: EstadoProgresoMiembro.LOGRADO },
+        // Mismo criterio que el denominador (hitos y etapas activos): si no, los logros en hitos
+        // archivados se sumaban y el porcentaje pasaba de 100%.
+        where: {
+          usuarioId: { in: usuarioIds },
+          estado: EstadoProgresoMiembro.LOGRADO,
+          hito: { activo: true, etapa: { activa: true } },
+        },
         select: { usuarioId: true, hito: { select: { etapa: { select: { ramaId: true } } } } },
       }),
       this.prisma.cartaExploracionMiembro.findMany({
@@ -871,11 +877,15 @@ export class ProgresionService {
       this.assertMiembroEnAlcance(actor, alcanceVer, unidadesMiembro);
     }
 
-    const alcanceEdicion = resolverAlcance(actor, 'progresion.editar');
+    // Validar exige `progresion.editar` sobre alguien que el actor ve en el padrón, y nunca sobre
+    // uno mismo: un educador que también tiene progresión no se valida metas ni se da insignias.
+    const permisoEdicion = resolverAlcance(actor, 'progresion.editar');
+    const alcanceEdicion = permisoEdicion ? alcanceSobreMiembros(actor, permisoEdicion) : null;
     const puedeValidar =
-      alcanceEdicion?.tipo === 'GLOBAL' ||
-      (alcanceEdicion?.tipo === 'UNIDAD' &&
-        unidadesMiembro.some((id) => alcanceEdicion.unidadIds.includes(id)));
+      !esPropio &&
+      (alcanceEdicion?.tipo === 'GLOBAL' ||
+        (alcanceEdicion?.tipo === 'UNIDAD' &&
+          unidadesMiembro.some((id) => alcanceEdicion.unidadIds.includes(id))));
 
     return {
       esPropio,
@@ -1323,6 +1333,11 @@ export class ProgresionService {
       throw new ForbiddenException('No tenés permiso para editar el Plan Personal de este miembro');
     }
 
+    // La etapa y las fechas ceremoniales (compromiso, reflexión, partida) las registra un
+    // educador: si las manda el propio rover se ignoran y se conserva lo guardado.
+    if (!ctx.puedeValidar) {
+      dto = { ...dto, etapaActual: undefined, fechaCompromisoRover: undefined, fechaReflexionRuta: undefined, fechaPartida: undefined };
+    }
     const fechaCompromisoRover = parsearFechaOpcional(dto.fechaCompromisoRover);
     const fechaReflexionRuta = parsearFechaOpcional(dto.fechaReflexionRuta);
     const fechaPartida = parsearFechaOpcional(dto.fechaPartida);
@@ -1428,8 +1443,20 @@ export class ProgresionService {
     if (!existente || existente.usuarioId !== usuarioId) {
       throw new NotFoundException('Meta del Plan Personal no encontrada');
     }
+    if (!ctx.puedeValidar && existente.validadoPorId !== null) {
+      throw new ForbiddenException('Esta meta ya fue validada por un educador');
+    }
 
     const nuevoEstado = dto.estado ?? existente.estado;
+    // La validación acompaña una meta lograda: si deja de estar LOGRADA, se cae la firma.
+    const validadoPorId =
+      nuevoEstado !== EstadoMetaRover.LOGRADA
+        ? null
+        : dto.validado !== undefined
+          ? dto.validado
+            ? actor.sub
+            : null
+          : undefined;
     let fechaLogro = parsearFechaOpcional(dto.fechaLogro);
     if (fechaLogro === undefined) {
       if (dto.estado === EstadoMetaRover.LOGRADA && !existente.fechaLogro) {
@@ -1455,7 +1482,7 @@ export class ProgresionService {
           ? { devolucionEducador: dto.devolucionEducador?.trim() || null }
           : {}),
         ...(fechaLogro !== undefined ? { fechaLogro } : {}),
-        ...(dto.validado !== undefined ? { validadoPorId: dto.validado ? actor.sub : null } : {}),
+        ...(validadoPorId !== undefined ? { validadoPorId } : {}),
       },
       include: {
         validadoPor: { select: { id: true, nombre: true, apellido: true } },
@@ -1620,6 +1647,9 @@ export class ProgresionService {
     });
     if (!existente || existente.usuarioId !== usuarioId) {
       throw new NotFoundException('Experiencia no encontrada');
+    }
+    if (!ctx.puedeValidar && existente.validadoPorId !== null) {
+      throw new ForbiddenException('Esta experiencia ya fue validada por un educador');
     }
 
     const fechaInicio = parsearFechaOpcional(dto.fechaInicio);

@@ -1,6 +1,8 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional, Inject, forwardRef } from '@nestjs/common';
 import { AlcanceRol, EstadoSolicitudPase, TipoUnidad, type Prisma } from '@prisma/client';
 import {
+  alcanceEfectivo,
+  assertActorDominaObjetivo,
   assertPuedeOtorgar,
   assertUnidadEnAlcance,
   esRolEducadorEfectivo,
@@ -220,6 +222,24 @@ export class PasesService {
       : [];
     const origenesMap = new Map(origenesList.map((a) => [a.id, a]));
 
+    // Todas las asignaciones activas de cada persona que se mueve: sin alcance global no se toca a
+    // quien tenga, en cualquier otra asignación, alcance global o permisos que el actor no domina.
+    const asignacionesPorUsuario = new Map<number, Array<Prisma.AsignacionMiembroGetPayload<{ include: { rol: { include: { permisos: { include: { permiso: true } } } } } }>>>();
+    if (alcance.tipo !== 'GLOBAL' && tx.asignacionMiembro?.findMany) {
+      const usuarioIds = [...new Set(origenesList.map((a) => a.usuarioId))];
+      const todas = usuarioIds.length
+        ? await tx.asignacionMiembro.findMany({
+            where: { usuarioId: { in: usuarioIds }, activo: true },
+            include: { rol: { include: { permisos: { include: { permiso: true } } } } },
+          })
+        : [];
+      for (const a of Array.isArray(todas) ? todas : []) {
+        const lista = asignacionesPorUsuario.get(a.usuarioId) ?? [];
+        lista.push(a);
+        asignacionesPorUsuario.set(a.usuarioId, lista);
+      }
+    }
+
     const rolDestinoIds = [...new Set(pases.map((p) => p.rolDestinoId).filter((id): id is number => id != null))];
     const rolesMap = new Map<number, any>();
     if (rolDestinoIds.length > 0 && tx.rol?.findMany) {
@@ -264,6 +284,18 @@ export class PasesService {
       // El origen debe estar en el alcance de quien ejecuta; no se puede mover a alguien con más privilegios.
       assertUnidadEnAlcance(alcance, origen.unidadId);
       assertPuedeOtorgar(alcance, origen.rol, actor, origen.unidadId);
+      const otrasAsignaciones = asignacionesPorUsuario.get(origen.usuarioId) ?? [];
+      if (alcance.tipo !== 'GLOBAL' && otrasAsignaciones.length > 0) {
+        if (otrasAsignaciones.some((a) => alcanceEfectivo(a) === AlcanceRol.GLOBAL)) {
+          throw new ForbiddenException('Solo un usuario con alcance global puede mover a alguien con alcance global');
+        }
+        assertActorDominaObjetivo(
+          actor,
+          otrasAsignaciones,
+          alcance,
+          'No puede mover a un miembro con permisos o alcance superiores a los suyos',
+        );
+      }
       if (
         alcance.tipo !== 'GLOBAL' &&
         (tipoMiembroEfectivo(origen.rol, origen.usuario as { tipoMiembro?: string | null }) === 'EDUCADOR')

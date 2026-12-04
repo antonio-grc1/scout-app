@@ -6,7 +6,6 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
-  AlcanceRol,
   EstadoEvento,
   EstadoPedidoEvento,
   EstadoTicketEvento,
@@ -18,7 +17,7 @@ import {
 } from '@prisma/client';
 import { generateTokenQR, verifyTokenQR } from '../common/utils/qr-token.util.js';
 import { parsearFechaOperacion } from '../common/utils/fechas.util.js';
-import { filtroUsuariosPorAlcance } from '../common/scope/alcance.util.js';
+import { filtroUsuariosPorAlcance, resolverAlcance } from '../common/scope/alcance.util.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import type {
   AcreditarGananciasEventoDto,
@@ -78,23 +77,21 @@ export class TesoreriaEventosService {
   // EVENTOS ECONÓMICOS, PEDIDOS Y TICKETS QR (FASE 4)
   // ===========================================================================
 
-  private assertActorTienePermisoEvento(
-    actor: AuthUser,
-    alcance: AlcanceAcceso,
-    permisosRequeridos: string[],
-    message: string,
-  ): void {
-    if (!actor?.asignaciones || actor.asignaciones.length === 0) {
-      throw new ForbiddenException(message);
-    }
-    const tiene = actor.asignaciones.some((a) => {
-      if (alcance.tipo === 'GLOBAL' && a.alcance !== undefined && a.alcance !== AlcanceRol.GLOBAL) return false;
-      if (alcance.tipo === 'UNIDAD' && a.alcance !== undefined && a.alcance === AlcanceRol.PROPIO) return false;
-      return a.permisos.some((p) => permisosRequeridos.includes(p));
-    });
-    if (!tiene) {
-      throw new ForbiddenException(message);
-    }
+  /**
+   * Las rutas de pedidos se abren con `eventos.ver`, pero escribir (vender, modificar, borrar,
+   * validar QR) depende del alcance de `eventos.editar` / `caja.editar`. Devuelve la intersección
+   * de ambos alcances: quien tiene la escritura solo sobre lo propio opera como PROPIO y quien la
+   * tiene en otras unidades no la usa en las que solo puede ver.
+   */
+  private alcanceEscrituraEvento(actor: AuthUser, alcance: AlcanceAcceso, message: string): AlcanceAcceso {
+    if (alcance.tipo === 'PROPIO') return alcance;
+    const escritura = resolverAlcance(actor, ['eventos.editar', 'caja.editar']);
+    if (!escritura) throw new ForbiddenException(message);
+    if (escritura.tipo === 'PROPIO' || alcance.tipo === 'GLOBAL') return escritura;
+    if (escritura.tipo === 'GLOBAL') return alcance;
+    const comunes = alcance.unidadIds.filter((id) => escritura.unidadIds.includes(id));
+    if (comunes.length === 0) throw new ForbiddenException(message);
+    return { ...alcance, unidadIds: comunes };
   }
 
   private sanitizeItemsEventoParaPropio<T extends Record<string, any>>(items: T[]): Omit<T, 'costoUnitario' | 'gananciaUnitaria' | 'stockTotal'>[] {
@@ -617,6 +614,7 @@ export class TesoreriaEventosService {
   }
 
   async crearPedidoEvento(actor: AuthUser, alcance: AlcanceAcceso, dto: CrearPedidoEventoDto) {
+    alcance = this.alcanceEscrituraEvento(actor, alcance, 'No tienes permisos para registrar ventas en este alcance');
     if (alcance.tipo === 'PROPIO') {
       if (dto.vendedorUsuarioId && dto.vendedorUsuarioId !== actor.sub) {
         throw new ForbiddenException('Solo puedes cargar pedidos a tu propio nombre');
@@ -627,12 +625,6 @@ export class TesoreriaEventosService {
       dto.vendedorUsuarioId = actor.sub;
       dto.cuentaId = undefined;
     } else {
-      this.assertActorTienePermisoEvento(
-        actor,
-        alcance,
-        ['eventos.editar', 'caja.editar'],
-        'No tienes permisos para registrar ventas en este alcance',
-      );
       if (alcance.tipo === 'UNIDAD') {
         if (dto.cuentaId !== undefined && dto.cuentaId !== null) {
           throw new ForbiddenException('Solo un usuario con alcance global puede imputar cobros a cuentas financieras');
@@ -778,6 +770,7 @@ export class TesoreriaEventosService {
     id: number,
     dto: ActualizarPedidoEventoDto,
   ) {
+    alcance = this.alcanceEscrituraEvento(actor, alcance, 'No tienes permisos para modificar pedidos en este alcance');
     return runInTransaction(this.prisma, async (tx) => {
       await lockFilasPorIds(tx, 'pedidos_evento', [id]);
 
@@ -794,6 +787,12 @@ export class TesoreriaEventosService {
         },
       });
       if (!pedido) throw new NotFoundException('Pedido no encontrado');
+      if (pedido.estado === EstadoPedidoEvento.CANCELADO) {
+        throw new BadRequestException('No se puede modificar un pedido cancelado');
+      }
+      if (pedido.evento.estado === EstadoEvento.FINALIZADO || pedido.evento.estado === EstadoEvento.CANCELADO) {
+        throw new BadRequestException('No se pueden modificar pedidos de un evento finalizado o cancelado');
+      }
 
       if (alcance.tipo === 'PROPIO') {
         if (pedido.vendedorUsuarioId !== actor.sub && pedido.registradoPorUsuarioId !== actor.sub) {
@@ -810,22 +809,8 @@ export class TesoreriaEventosService {
         }
         dto.cuentaId = undefined;
       } else {
-        this.assertActorTienePermisoEvento(
-          actor,
-          alcance,
-          ['eventos.editar', 'caja.editar'],
-          'No tienes permisos para modificar pedidos en este alcance',
-        );
         if (alcance.tipo === 'UNIDAD' && pedido.estado === EstadoPedidoEvento.PAGADO) {
           throw new ForbiddenException('Solo un usuario con alcance global puede modificar un pedido ya cobrado');
-        }
-        if (pedido.estado === EstadoPedidoEvento.PAGADO) {
-          this.assertActorTienePermisoEvento(
-            actor,
-            alcance,
-            ['eventos.editar', 'caja.editar'],
-            'No tienes permisos para modificar un pedido ya cobrado',
-          );
         }
 
         if (alcance.tipo === 'UNIDAD') {
@@ -1072,6 +1057,7 @@ export class TesoreriaEventosService {
   }
 
   async eliminarPedidoEvento(actor: AuthUser, alcance: AlcanceAcceso, id: number) {
+    alcance = this.alcanceEscrituraEvento(actor, alcance, 'No tienes permisos para eliminar pedidos en este alcance');
     return runInTransaction(this.prisma, async (tx) => {
       await lockFilasPorIds(tx, 'pedidos_evento', [id]);
 
@@ -1088,6 +1074,10 @@ export class TesoreriaEventosService {
         },
       });
       if (!pedido) throw new NotFoundException('Pedido no encontrado');
+      // Un evento finalizado ya rindió cuentas: borrar sus pedidos cambia el balance cerrado.
+      if (pedido.evento.estado === EstadoEvento.FINALIZADO && alcance.tipo !== 'GLOBAL') {
+        throw new ForbiddenException('Solo un usuario con alcance global puede eliminar pedidos de un evento finalizado');
+      }
 
       if (alcance.tipo === 'PROPIO') {
         if (pedido.vendedorUsuarioId !== actor.sub && pedido.registradoPorUsuarioId !== actor.sub) {
@@ -1097,22 +1087,8 @@ export class TesoreriaEventosService {
           throw new ForbiddenException('No tienes permisos para eliminar un pedido ya cobrado');
         }
       } else {
-        this.assertActorTienePermisoEvento(
-          actor,
-          alcance,
-          ['eventos.editar', 'caja.editar'],
-          'No tienes permisos para eliminar pedidos en este alcance',
-        );
         if (alcance.tipo === 'UNIDAD' && pedido.estado === EstadoPedidoEvento.PAGADO) {
           throw new ForbiddenException('Solo un usuario con alcance global puede eliminar un pedido ya cobrado');
-        }
-        if (pedido.estado === EstadoPedidoEvento.PAGADO) {
-          this.assertActorTienePermisoEvento(
-            actor,
-            alcance,
-            ['eventos.editar', 'caja.editar'],
-            'No tienes permisos para eliminar un pedido ya cobrado',
-          );
         }
 
         if (alcance.tipo === 'UNIDAD') {
@@ -1140,8 +1116,8 @@ export class TesoreriaEventosService {
         throw new BadRequestException('No se puede eliminar un pedido cuyas ganancias ya fueron acreditadas');
       }
 
-      // 1. Restaurar stock si correspondía
-      for (const det of pedido.detalles) {
+      // 1. Restaurar stock si correspondía (un pedido cancelado ya no lo tenía reservado)
+      for (const det of pedido.estado === EstadoPedidoEvento.CANCELADO ? [] : pedido.detalles) {
         const itDb = pedido.evento.items.find((i: any) => i.id === det.itemId);
         if (itDb && itDb.stockTotal !== null) {
           await tx.itemEvento.update({
@@ -1202,12 +1178,10 @@ export class TesoreriaEventosService {
     if (alcance.tipo === 'PROPIO') {
       throw new ForbiddenException('No tiene permisos para validar entradas QR');
     }
-    this.assertActorTienePermisoEvento(
-      actor,
-      alcance,
-      ['eventos.editar', 'caja.editar'],
-      'No tienes permisos para validar entradas QR en este alcance',
-    );
+    alcance = this.alcanceEscrituraEvento(actor, alcance, 'No tienes permisos para validar entradas QR en este alcance');
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('No tiene permisos para validar entradas QR');
+    }
 
     const verification = verifyTokenQR(dto.tokenQr);
     if (!verification.valid) {
@@ -1215,6 +1189,15 @@ export class TesoreriaEventosService {
     }
 
     return this.prisma.$transaction(async (tx): Promise<ResultadoValidacionQr> => {
+      // Bloquear el pedido antes de leer los vales: leídos antes del lock, dos escaneos simultáneos
+      // veían la misma cantidad pendiente y entregaban dos veces.
+      const ref = await tx.ticketEvento.findFirst({
+        where: { tokenQr: dto.tokenQr },
+        orderBy: { id: 'asc' },
+        select: { pedidoId: true },
+      });
+      if (ref?.pedidoId) await lockFilasPorIds(tx, 'pedidos_evento', [ref.pedidoId]);
+
       const ticket = await tx.ticketEvento.findFirst({
         where: { tokenQr: dto.tokenQr },
         orderBy: { id: 'asc' },
@@ -1255,7 +1238,7 @@ export class TesoreriaEventosService {
         throw new BadRequestException('El código QR no coincide con el evento o pedido asociado');
       }
 
-      await lockFilasPorIds(tx, 'pedidos_evento', [pedidoIdReal]);
+      if (pedidoIdReal !== ref?.pedidoId) await lockFilasPorIds(tx, 'pedidos_evento', [pedidoIdReal]);
 
       if (alcance.tipo === 'UNIDAD') {
         if (!ticket.pedido.vendedorUsuarioId) {
@@ -1523,7 +1506,7 @@ export class TesoreriaEventosService {
   }
 
   async obtenerMisTickets(actor: AuthUser) {
-    return this.prisma.ticketEvento.findMany({
+    const tickets = await this.prisma.ticketEvento.findMany({
       where: {
         pedido: {
           OR: [
@@ -1543,10 +1526,11 @@ export class TesoreriaEventosService {
       },
       orderBy: { createdAt: 'desc' },
     });
+    return sinCostosInternos(tickets);
   }
 
   async obtenerMisPedidos(actor: AuthUser) {
-    return this.prisma.pedidoEvento.findMany({
+    const pedidos = await this.prisma.pedidoEvento.findMany({
       where: {
         OR: [
           { vendedorUsuarioId: actor.sub },
@@ -1577,5 +1561,25 @@ export class TesoreriaEventosService {
       },
       orderBy: { createdAt: 'desc' },
     });
+    return sinCostosInternos(pedidos);
   }
+}
+
+const CLAVES_COSTO_INTERNO = new Set(['costoUnitario', 'stockTotal']);
+
+/**
+ * "Mis tickets" y "Mis pedidos" los ve cualquier vendedor: sin el costo de compra ni el stock del
+ * grupo, que antes viajaban en los items. La ganancia sí queda: es lo que se acredita a la familia
+ * y la app se la muestra. Solo recorre arrays y objetos planos (no Decimal/Date).
+ */
+function sinCostosInternos<T>(valor: T): T {
+  if (Array.isArray(valor)) return valor.map((v) => sinCostosInternos(v)) as T;
+  if (valor && typeof valor === 'object' && Object.getPrototypeOf(valor) === Object.prototype) {
+    return Object.fromEntries(
+      Object.entries(valor)
+        .filter(([k]) => !CLAVES_COSTO_INTERNO.has(k))
+        .map(([k, v]) => [k, sinCostosInternos(v)]),
+    ) as T;
+  }
+  return valor;
 }

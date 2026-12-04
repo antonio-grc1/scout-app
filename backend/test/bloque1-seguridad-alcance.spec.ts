@@ -941,6 +941,7 @@ describe('BLOQUE 1 - Blindaje de Seguridad, Alcances y RBAC', () => {
 
       // validarTicketQr: rechaza Venta General y ticket cuyo vendedor es de otra unidad (aun si registradoPorUsuarioId === actor.sub)
       const token = generateTokenQR({ eventoId: 1, pedidoId: 13 });
+      mockPrisma.ticketEvento.findFirst.mockResolvedValueOnce({ pedidoId: 13 });
       mockPrisma.ticketEvento.findFirst.mockResolvedValueOnce({
         id: 1,
         pedidoId: 13,
@@ -962,6 +963,7 @@ describe('BLOQUE 1 - Blindaje de Seguridad, Alcances y RBAC', () => {
       );
 
       const token14 = generateTokenQR({ eventoId: 1, pedidoId: 14 });
+      mockPrisma.ticketEvento.findFirst.mockResolvedValueOnce({ pedidoId: 14 });
       mockPrisma.ticketEvento.findFirst.mockResolvedValueOnce({
         id: 2,
         pedidoId: 14,
@@ -1424,9 +1426,18 @@ describe('BLOQUE 1 - Blindaje de Seguridad, Alcances y RBAC', () => {
         }),
       ).toThrow(ForbiddenException);
 
+      // Un rol es una plantilla: padron.ver UNIDAD valdría en cualquier unidad donde se asigne,
+      // y el actor solo lo tiene en la 3. Solo puede otorgarlo con alcance PROPIO.
       expect(() =>
         assertActorCubrePermisosConAlcance(userMixto, {
           'padron.ver': AlcanceRol.UNIDAD,
+          'eventos.editar': AlcanceRol.GLOBAL,
+        }),
+      ).toThrow(ForbiddenException);
+
+      expect(() =>
+        assertActorCubrePermisosConAlcance(userMixto, {
+          'padron.ver': AlcanceRol.PROPIO,
           'eventos.editar': AlcanceRol.GLOBAL,
         }),
       ).not.toThrow();

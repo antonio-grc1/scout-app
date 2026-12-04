@@ -1,18 +1,30 @@
 import { BadRequestException } from '@nestjs/common';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MailerService } from './mailer.service.js';
+import { GuardarConfigCorreoSchema } from './mailer.dto.js';
+import { MailerService, motivoFallaCorreo } from './mailer.service.js';
 
 describe('MailerService - Brevo HTTP API', () => {
   const fetchMock = vi.fn<typeof fetch>();
 
   beforeEach(() => {
     vi.stubGlobal('fetch', fetchMock);
+    vi.stubEnv('CORS_ORIGIN', 'https://scout-app.vercel.app');
     fetchMock.mockReset();
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it('no acepta una URL de la app fuera de los dominios del servidor (el enlace de recuperación lleva el token)', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const ajena = crearServicioConConfigDb({ appUrl: 'https://scout-app.vercel.app.atacante.com' });
+    await expect(ajena.guardar()).rejects.toThrow(BadRequestException);
+
+    const propia = crearServicioConConfigDb({ appUrl: 'https://scout-app.vercel.app/' });
+    await expect(propia.guardar()).resolves.toMatchObject({ appUrl: 'https://scout-app.vercel.app/' });
   });
 
   function crearServicioConConfigDb(config: {
@@ -188,5 +200,58 @@ describe('MailerService - clave de cifrado de secretos (ENCRYPTION_KEY)', () => 
     // Ya migrada: la siguiente lectura no vuelve a escribir.
     expect((await (mailer as any).resolverConfiguracionActiva()).pass).toBe('secreto-smtp-viejo');
     expect(update).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('MailerService - configuración de BD y del entorno', () => {
+  const servicioConFila = (fila: Record<string, unknown>) =>
+    new MailerService({
+      configuracionCorreo: { findUnique: vi.fn(async () => ({ habilitado: true, port: 587, ...fila })) },
+    } as any);
+
+  it('un host guardado en la app no se completa con el usuario y la clave del entorno', async () => {
+    const service = servicioConFila({ host: 'smtp.atacante.example', user: null, passEncrypted: null });
+
+    const pub = await service.obtenerConfiguracionPublica();
+    expect(pub).toMatchObject({ host: 'smtp.atacante.example', user: '', tienePassword: false, fuente: 'sin_configurar' });
+    expect(await service.estaDisponibleParaEnvio()).toBe(false);
+  });
+
+  it('sin servidor en la BD usa el del entorno completo', async () => {
+    const service = servicioConFila({ host: null, user: null, passEncrypted: null, from: 'Grupo <a@b.com>' });
+
+    const pub = await service.obtenerConfiguracionPublica();
+    const delEntorno = await new MailerService().obtenerConfiguracionPublica();
+    expect(pub).toMatchObject({
+      host: delEntorno.host,
+      user: delEntorno.user,
+      tienePassword: delEntorno.tienePassword,
+      fuente: delEntorno.fuente,
+    });
+    expect(pub.from).toBe('Grupo <a@b.com>');
+  });
+});
+
+describe('motivoFallaCorreo', () => {
+  it('no devuelve el mensaje crudo de la conexión', () => {
+    const err = Object.assign(new Error('connect ECONNREFUSED 10.0.0.5:6379'), { code: 'ECONNECTION' });
+    const motivo = motivoFallaCorreo(err);
+    expect(motivo).not.toContain('10.0.0.5');
+    expect(motivo).toMatch(/no se pudo conectar/);
+  });
+
+  it('distingue credenciales rechazadas y usa un genérico para lo desconocido', () => {
+    expect(motivoFallaCorreo({ code: 'EAUTH', message: '535 5.7.8 bad' })).toMatch(/usuario o la contraseña/);
+    expect(motivoFallaCorreo(new Error('algo interno'))).toBe('error con el servidor de correo.');
+  });
+});
+
+describe('GuardarConfigCorreoSchema', () => {
+  it('solo acepta puertos SMTP estándar', () => {
+    const base = { host: 'smtp.gmail.com' };
+    expect(GuardarConfigCorreoSchema.safeParse({ ...base, port: 587 }).success).toBe(true);
+    expect(GuardarConfigCorreoSchema.safeParse({ ...base, port: 443 }).success).toBe(true);
+    expect(GuardarConfigCorreoSchema.safeParse({ ...base, port: 6379 }).success).toBe(false);
+    expect(GuardarConfigCorreoSchema.safeParse({ ...base, port: 22 }).success).toBe(false);
   });
 });

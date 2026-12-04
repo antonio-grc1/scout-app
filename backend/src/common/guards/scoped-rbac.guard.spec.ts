@@ -262,6 +262,39 @@ describe('JwtAuthGuard (P2 & Etapa 3 Cookie-Only)', () => {
     await expect(guard.canActivate(ctx)).rejects.toThrow(UnauthorizedException);
   });
 
+  it('rechaza una sesión de más de 30 días aunque el token se haya renovado', async () => {
+    const findUnique = vi.fn().mockResolvedValue({
+      id: 10,
+      dni: '12345678',
+      activo: true,
+      requiereCambioClave: false,
+      tokenVersion: 1,
+      asignaciones: [],
+    });
+    const ahora = Math.floor(Date.now() / 1000);
+    const armar = (sesionDesde: number) => {
+      const guard = new JwtAuthGuard(
+        new Reflector(),
+        { verifyAsync: vi.fn().mockResolvedValue({ sub: 10, dni: '12345678', tokenVersion: 1, sesionDesde }) } as any,
+        { usuario: { findUnique } } as any,
+      );
+      const req: any = { headers: { cookie: 'scout_access_token=tok' } };
+      const ctx = {
+        getHandler: () => () => undefined,
+        getClass: () => class {},
+        switchToHttp: () => ({ getRequest: () => req }),
+      } as any;
+      return { guard, ctx, req };
+    };
+
+    const vieja = armar(ahora - 31 * 24 * 60 * 60);
+    await expect(vieja.guard.canActivate(vieja.ctx)).rejects.toThrow(UnauthorizedException);
+
+    const reciente = armar(ahora - 2 * 24 * 60 * 60);
+    await expect(reciente.guard.canActivate(reciente.ctx)).resolves.toBe(true);
+    expect(reciente.req.user.sesionDesde).toBe(ahora - 2 * 24 * 60 * 60);
+  });
+
   it('A7 & ARQ-06: extraerTokenDeRequest solo acepta cookie scout_access_token (ignora Bearer) y JwtAuthGuard falla cerrado sin Prisma', async () => {
     expect(extraerTokenDeRequest({ headers: { authorization: 'Bearer tok-header' } } as never)).toBeNull();
     expect(

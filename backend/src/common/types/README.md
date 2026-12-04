@@ -5,7 +5,8 @@ Defines TypeScript types and interfaces for lightweight JWT claims (`JwtTokenCla
 
 ## Interface
 - `[auth.types.ts:AsignacionToken]` — Interface representing an active unit/role assignment with `permisos` and optional `permisosAlcance`
-- `[auth.types.ts:JwtTokenClaims]` — Minimal signed JWT claims (`sub`, `dni`, `tokenVersion?`)
+- `[auth.types.ts:JwtTokenClaims]` — Minimal signed JWT claims (`sub`, `dni`, `tokenVersion?`, `sesionDesde?` — session start in epoch seconds)
+- `[auth.types.ts:MAX_DURACION_SESION_S]` — Absolute session cap since the password was entered (30 days), even across token renewals
 - `[auth.types.ts:JwtPayload]` — Hydrated user session interface extending `JwtTokenClaims` with `requiereCambioClave` and `asignaciones`
 - `[auth.types.ts:AuthUser]` — Alias for `JwtPayload`
 - `[auth.types.ts:AlcanceAcceso]` — Discriminated union for effective RBAC scope

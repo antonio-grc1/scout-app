@@ -129,7 +129,7 @@ export const DrawerLecturasAviso: React.FC<DrawerLecturasAvisoProps> = ({ avisoI
                     <div className="text-sm font-bold text-ink truncate">
                       {d.apellido}, {d.nombre}
                     </div>
-                    <div className="text-xs text-ink-muted s-tabular">DNI {d.dni}</div>
+                    {d.dni && <div className="text-xs text-ink-muted s-tabular">DNI {d.dni}</div>}
                   </div>
                   {d.leido ? (
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold s-badge-ok shrink-0">

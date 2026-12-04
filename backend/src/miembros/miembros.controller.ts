@@ -22,6 +22,7 @@ import {
   RequirePermission,
 } from '../common/decorators/auth.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
+import { enviarArchivoInline } from '../common/storage/descarga.util.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import {
   ActualizarMiPerfilSchema,
@@ -50,8 +51,12 @@ export class MiembrosController {
 
   @RequirePermission('padron.ver')
   @Get()
-  listar(@Alcance() a: AlcanceAcceso, @Query(new ZodValidationPipe(ListarMiembrosSchema)) q: ListarMiembrosDto) {
-    return this.miembros.listar(a, q);
+  listar(
+    @CurrentUser() u: AuthUser,
+    @Alcance() a: AlcanceAcceso,
+    @Query(new ZodValidationPipe(ListarMiembrosSchema)) q: ListarMiembrosDto,
+  ) {
+    return this.miembros.listar(a, q, u);
   }
 
   /** Planilla de afiliación (Cruz del Sur): padrón + datos no clínicos del legajo ordenados por rama. */
@@ -98,11 +103,12 @@ export class MiembrosController {
   @PermitirAutogestionPropia()
   @Get(':id')
   obtener(
+    @CurrentUser() u: AuthUser,
     @Alcance() a: AlcanceAcceso,
     @Param('id', ParseIntPipe) id: number,
     @Query('cicloAnio', new ParseIntPipe({ optional: true })) cicloAnio?: number,
   ) {
-    return this.miembros.obtener(a, id, cicloAnio);
+    return this.miembros.obtener(a, id, cicloAnio, u);
   }
 
   /**
@@ -130,11 +136,7 @@ export class MiembrosController {
       res.status(304).end();
       return;
     }
-    res.setHeader('Content-Type', archivo.mimeType);
-    res.setHeader('Content-Length', String(archivo.tamanoBytes));
-    res.setHeader('Content-Disposition', 'inline');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.send(archivo.contenido);
+    enviarArchivoInline(res, { ...archivo, nombreOriginal: `foto-${archivo.id}` });
   }
 
   /** Sube o reemplaza la foto: quien edita el padrón sobre el miembro, o el propio miembro. */

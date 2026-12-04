@@ -11,7 +11,9 @@ import {
   Patch,
   Post,
   Query,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { TipoEvento } from '@prisma/client';
 import {
   Alcance,
@@ -21,6 +23,7 @@ import {
   RequirePermission,
 } from '../common/decorators/auth.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
+import { enviarArchivoInline } from '../common/storage/descarga.util.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import {
   AcreditarGananciasEventoSchema,
@@ -542,6 +545,18 @@ export class TesoreriaController {
     @Query(new ZodValidationPipe(ListarGastosQuerySchema)) query: ListarGastosQueryDto,
   ) {
     return this.tesoreria.listarGastos(a, query);
+  }
+
+  /** Foto o PDF del ticket/factura del gasto, para verlo en la app. */
+  @RequireAnyPermission(TESORERIA_CAJA, TESORERIA_GASTOS, TESORERIA_GESTIONAR)
+  @Get('gastos/:id/comprobante')
+  async verComprobanteGasto(
+    @Alcance() a: AlcanceAcceso,
+    @Param('id', ParseIntPipe) id: number,
+    @Res() res: Response,
+  ) {
+    const archivo = await this.tesoreria.obtenerComprobanteArchivoGasto(a, id);
+    enviarArchivoInline(res, archivo);
   }
 
   @RequireAnyPermission(TESORERIA_GASTOS, TESORERIA_GESTIONAR)

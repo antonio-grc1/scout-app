@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "test": "node --test --test-concurrency=1 tests/critical-fixes.test.ts tests/fase4-capabilities-offline.test.ts tests/major-fixes.test.ts tests/remaining-fixes.test.ts tests/acroform-salud-poc.test.ts tests/form-validation-ux.test.ts tests/calendario-ics.test.ts tests/biblioteca-galeria.test.ts tests/filtros-y-seleccion-url.test.ts tests/comprobantes-visor-mobile.test.ts tests/historial-cambios.test.ts tests/cuotas-orden-familia.test.ts tests/avisos-enlaces.test.ts tests/foto-perfil.test.ts",
+    "test": "node --test --test-concurrency=1 tests/critical-fixes.test.ts tests/fase4-capabilities-offline.test.ts tests/major-fixes.test.ts tests/remaining-fixes.test.ts tests/acroform-salud-poc.test.ts tests/form-validation-ux.test.ts tests/calendario-ics.test.ts tests/biblioteca-galeria.test.ts tests/filtros-y-seleccion-url.test.ts tests/comprobantes-visor-mobile.test.ts tests/historial-cambios.test.ts tests/cuotas-orden-familia.test.ts tests/avisos-enlaces.test.ts tests/foto-perfil.test.ts tests/bloque6-frontend.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {

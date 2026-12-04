@@ -41,6 +41,9 @@ function normalizarCargosSugeridos(json: Prisma.JsonValue): number[] {
     .filter((n) => Number.isInteger(n) && n > 0);
 }
 
+/** Comprobantes sin revisar que puede tener a la vez quien los envía. */
+export const MAX_COMPROBANTES_PENDIENTES_POR_USUARIO = 10;
+
 @Injectable()
 export class TesoreriaComprobantesService {
   private readonly logger = new Logger(TesoreriaComprobantesService.name);
@@ -146,6 +149,17 @@ export class TesoreriaComprobantesService {
           );
         }
       }
+    }
+
+    // Cada comprobante guarda un archivo de hasta 2 MB en la base: sin tope, cualquier miembro podía
+    // llenarla subiendo comprobantes en loop. Tesorería los revisa y libera el cupo.
+    const pendientes = await this.prisma.comprobanteTransferencia.count({
+      where: { enviadoPorUsuarioId: actor.sub, estado: EstadoComprobanteTransferencia.PENDIENTE },
+    });
+    if (pendientes >= MAX_COMPROBANTES_PENDIENTES_POR_USUARIO) {
+      throw new ConflictException(
+        `Ya tenés ${pendientes} comprobantes esperando revisión. Cuando tesorería los revise vas a poder informar más.`,
+      );
     }
 
     const archivo = await this.storage.guardarBase64({
@@ -444,6 +458,13 @@ export class TesoreriaComprobantesService {
       throw new ConflictException('Este comprobante ya fue procesado anteriormente');
     }
 
+    // Quien informó la transferencia (o es su titular) no puede acreditarla: la revisa otra persona.
+    if (comp.enviadoPorUsuarioId === actor.sub || comp.usuarioId === actor.sub) {
+      throw new ForbiddenException(
+        'No podés aprobar un comprobante que enviaste vos o que es de tu cuenta: tiene que aprobarlo otra persona de tesorería.',
+      );
+    }
+
     const montoAprobado = dto.montoAprobado ?? Number(comp.montoInformado);
     const montoAprobadoCts = aCentavos(montoAprobado);
 
@@ -483,55 +504,58 @@ export class TesoreriaComprobantesService {
       );
     }
 
-    // Bloqueo optimista atómico: evita doble aprobación concurrente
-    const claimed = await this.prisma.comprobanteTransferencia.updateMany({
-      where: { id, estado: EstadoComprobanteTransferencia.PENDIENTE },
-      data: {
-        estado: EstadoComprobanteTransferencia.APROBADO,
-        revisadoPorId: actor.sub,
-        revisadoAt: new Date(),
-      },
-    });
-    if (claimed.count === 0) {
+    const referencia =
+      dto.referenciaComprobante?.trim() ||
+      comp.referencia?.trim() ||
+      `COMP-${comp.id}`;
+    const observaciones =
+      dto.observaciones?.trim() ||
+      comp.observaciones?.trim() ||
+      `Transferencia informada (#${comp.id})`;
+
+    // El cobro y el paso a APROBADO se guardan en la misma transacción: si cualquiera de los dos
+    // falla no queda ninguno (antes podía quedar APROBADO sin pago, o un pago sin comprobante).
+    // El updateMany condicionado a PENDIENTE toma la fila: de dos aprobaciones simultáneas, la
+    // segunda espera a la primera, ya no encuentra el comprobante pendiente y se deshace entera.
+    const pagoCreado: { id: number; repetido?: boolean; [key: string]: unknown } =
+      await this.cuotas.registrarPago(
+        actor,
+        alcance,
+        {
+          usuarioId: comp.usuarioId,
+          cuentaId: dto.cuentaId,
+          montoTotal: montoAprobado,
+          metodoPago: MetodoPago.TRANSFERENCIA,
+          referenciaComprobante: referencia,
+          observaciones,
+          imputaciones,
+          claveIdempotencia: `comprobante-aprob-${String(comp.id).padStart(6, '0')}`,
+        },
+        {
+          alRegistrarEnTx: async (tx, pago) => {
+            const claimed = await tx.comprobanteTransferencia.updateMany({
+              where: { id, estado: EstadoComprobanteTransferencia.PENDIENTE },
+              data: {
+                estado: EstadoComprobanteTransferencia.APROBADO,
+                revisadoPorId: actor.sub,
+                revisadoAt: new Date(),
+                pagoId: pago.id,
+              },
+            });
+            if (claimed.count === 0) {
+              throw new ConflictException('Este comprobante ya fue procesado anteriormente');
+            }
+          },
+        },
+      );
+    // Con la clave de idempotencia ya usada, registrarPago devuelve el pago existente sin correr
+    // el paso extra: significa que otra aprobación de este comprobante ya se guardó.
+    if (pagoCreado.repetido) {
       throw new ConflictException('Este comprobante ya fue procesado anteriormente');
     }
 
-    let pagoCreado: { id: number; [key: string]: unknown };
-    try {
-      const referencia =
-        dto.referenciaComprobante?.trim() ||
-        comp.referencia?.trim() ||
-        `COMP-${comp.id}`;
-      const observaciones =
-        dto.observaciones?.trim() ||
-        comp.observaciones?.trim() ||
-        `Transferencia informada (#${comp.id})`;
-
-      pagoCreado = await this.cuotas.registrarPago(actor, alcance, {
-        usuarioId: comp.usuarioId,
-        cuentaId: dto.cuentaId,
-        montoTotal: montoAprobado,
-        metodoPago: MetodoPago.TRANSFERENCIA,
-        referenciaComprobante: referencia,
-        observaciones,
-        imputaciones,
-        claveIdempotencia: `comprobante-aprob-${String(comp.id).padStart(6, '0')}`,
-      });
-    } catch (err) {
-      await this.prisma.comprobanteTransferencia.update({
-        where: { id },
-        data: {
-          estado: EstadoComprobanteTransferencia.PENDIENTE,
-          revisadoPorId: null,
-          revisadoAt: null,
-        },
-      });
-      throw err;
-    }
-
-    const actualizado = await this.prisma.comprobanteTransferencia.update({
+    const actualizado = await this.prisma.comprobanteTransferencia.findUniqueOrThrow({
       where: { id },
-      data: { pagoId: pagoCreado.id },
       include: {
         archivo: {
           select: { id: true, nombreOriginal: true, mimeType: true, tamanoBytes: true },

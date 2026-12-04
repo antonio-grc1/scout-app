@@ -86,6 +86,11 @@ export const ModalActividadCalendario: React.FC<ModalActividadCalendarioProps> =
   const [horaFin, setHoraFin] = useState('18:00');
   const [lugar, setLugar] = useState('');
   const [unidadId, setUnidadId] = useState<string>('');
+  // Avisar a los destinatarios es mandar un aviso: el backend exige `avisos.editar` sobre la sección.
+  const unidadEfectiva = unidadId ? Number(unidadId) : unidadesPermitidas.length === 1 ? unidadesPermitidas[0].id : null;
+  const puedeAvisar =
+    tienePermisoGlobal('avisos.editar') ||
+    (unidadEfectiva !== null && obtenerUnidadesConPermiso('avisos.editar').includes(unidadEfectiva));
   const [destinatarioTipo, setDestinatarioTipo] = useState<DestinatarioCalendarioTipo>('TODOS');
   const [notificarAviso, setNotificarAviso] = useState(false);
   const [guardando, setGuardando] = useState(false);
@@ -173,7 +178,7 @@ export const ModalActividadCalendario: React.FC<ModalActividadCalendarioProps> =
         await editarActividadCalendario(actividadAEditar.entidadId, payload);
         mostrarToast('Actividad actualizada.');
       } else {
-        await crearActividadCalendario({ ...payload, notificarAviso });
+        await crearActividadCalendario({ ...payload, notificarAviso: notificarAviso && puedeAvisar });
         mostrarToast('Actividad agregada al calendario.');
       }
       invalidarCalendarioQueries(queryClient);
@@ -335,7 +340,7 @@ export const ModalActividadCalendario: React.FC<ModalActividadCalendarioProps> =
           maxLength={2000}
         />
 
-        {!esEdicion && (
+        {!esEdicion && puedeAvisar && (
           <label className="flex items-start gap-2.5 text-sm select-none cursor-pointer pt-1">
             <input
               type="checkbox"

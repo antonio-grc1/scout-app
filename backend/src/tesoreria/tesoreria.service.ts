@@ -272,6 +272,10 @@ export class TesoreriaService {
     return this.caja.listarGastos(alcance, query);
   }
 
+  obtenerComprobanteArchivoGasto(alcance: AlcanceAcceso, id: number) {
+    return this.caja.obtenerComprobanteArchivoGasto(alcance, id);
+  }
+
   registrarGasto(actor: AuthUser, alcance: AlcanceAcceso, dto: RegistrarGastoDto) {
     return this.caja.registrarGasto(actor, alcance, dto);
   }

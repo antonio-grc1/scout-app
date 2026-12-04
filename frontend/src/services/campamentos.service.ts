@@ -77,6 +77,8 @@ export interface CampamentoGestionItem {
   rubroNombre: string | null;
   creadoPor: CampamentoResumenPersona;
   createdAt: string;
+  /** False si el campamento incluye unidades fuera del alcance de quien consulta. */
+  puedeEditar?: boolean;
   resumen: {
     totalInvitados: number;
     confirmados: number;

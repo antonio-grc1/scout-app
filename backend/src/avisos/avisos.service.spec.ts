@@ -513,4 +513,54 @@ describe('AvisosService', () => {
     expect(sendMail).toHaveBeenCalledTimes(2);
     expect(sendMail.mock.calls[0][0].subject).toContain('[URGENTE]');
   });
+
+  it('el creador pierde el aviso de una sección que ya no cubre y las lecturas ocultan DNIs sin padron.ver', async () => {
+    const prisma = crearMockPrisma();
+    const service = new AvisosService(prisma as any);
+    const alcanceUnidad: AlcanceAcceso = { tipo: 'UNIDAD', unidadIds: [3], usuarioIdPropio: 20 };
+
+    // Creó el aviso cuando estaba en la sección 8; hoy cubre solo la 3.
+    prisma.aviso.findUnique.mockResolvedValueOnce({ id: 50, creadoPorUsuarioId: 20, unidadId: 8 });
+    await expect(service.eliminar(alcanceUnidad, 20, 50)).rejects.toThrow(ForbiddenException);
+    expect(prisma.aviso.delete).not.toHaveBeenCalled();
+
+    // Aviso de su sección: sin padron.ver no ve DNIs.
+    prisma.aviso.findUnique.mockResolvedValueOnce({
+      id: 51,
+      titulo: 'Reunión',
+      mensaje: 'Sábado',
+      prioridad: 'NORMAL',
+      destinatarioTipo: 'USUARIOS',
+      unidadId: 3,
+      creadoPorUsuarioId: 1,
+      unidad: { id: 3, nombre: 'Rama Scout' },
+      creadoPor: { id: 1, nombre: 'Admin', apellido: 'Jefatura' },
+      fechaExpiracion: null,
+      createdAt: new Date(),
+      destinatarios: [{ usuarioId: 7, leidoAt: null, usuario: { id: 7, nombre: 'Ana', apellido: 'Paz', dni: '45111222' } }],
+    });
+    const lecturas = await service.obtenerLecturas(alcanceUnidad, 20, 51, actorUnidad);
+    expect(lecturas.destinatarios[0].dni).toBeNull();
+  });
+
+  it('un aviso de una sección no puede llevar personas de otra sección', async () => {
+    const prisma = crearMockPrisma();
+    const service = new AvisosService(prisma as any);
+    const alcanceUnidad: AlcanceAcceso = { tipo: 'UNIDAD', unidadIds: [3, 4], usuarioIdPropio: 20 };
+    prisma.unidadOrganizativa.findUnique.mockResolvedValueOnce({ id: 3, activa: true });
+    prisma.usuario.findMany.mockResolvedValueOnce([{ id: 7 }, { id: 8 }]);
+    prisma.usuario.count.mockResolvedValueOnce(1);
+
+    await expect(
+      service.crear(alcanceUnidad, actorUnidad, {
+        titulo: 'Reunión',
+        mensaje: 'Sábado',
+        prioridad: 'NORMAL',
+        destinatarioTipo: 'USUARIOS',
+        unidadId: 3,
+        usuariosIds: [7, 8],
+      } as any),
+    ).rejects.toThrow(BadRequestException);
+    expect(prisma.aviso.create).not.toHaveBeenCalled();
+  });
 });

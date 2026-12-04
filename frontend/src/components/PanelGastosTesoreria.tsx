@@ -8,6 +8,8 @@ import { ModalRegistrarGasto } from './ModalRegistrarGasto';
 import { ModalRegistrarIngreso } from './ModalRegistrarIngreso';
 import { ModalConfirmacion } from './ModalConfirmacion';
 import { ModalGestionRubros } from './ModalGestionRubros';
+import { BotonComprobanteGasto } from './tesoreria/BotonComprobanteGasto';
+import type { ArchivoMeta } from '../services/comprobantes.service';
 import {
   PlusCircle,
   Pencil,
@@ -31,6 +33,7 @@ export interface GastoItem {
   cuentaId: number;
   comprobanteNro: string | null;
   comprobanteUrl: string | null;
+  comprobanteArchivo?: ArchivoMeta | null;
   anulado: boolean;
   registradoPorId: number;
   rubro?: {
@@ -476,7 +479,16 @@ export const PanelGastosTesoreria: React.FC<PanelGastosTesoreriaProps> = ({ onTo
                     </td>
 
                     <td className="py-3.5 px-4 whitespace-nowrap text-ink-muted font-mono text-xs">
-                      {gasto.comprobanteNro || '-'}
+                      <div className="flex items-center gap-1.5">
+                        <span>{gasto.comprobanteNro || (gasto.comprobanteArchivo ? '' : '-')}</span>
+                        {gasto.comprobanteArchivo && (
+                          <BotonComprobanteGasto
+                            gastoId={gasto.id}
+                            archivo={gasto.comprobanteArchivo}
+                            className="p-1.5"
+                          />
+                        )}
+                      </div>
                     </td>
 
                     <td className="py-3.5 px-4 whitespace-nowrap text-right font-black text-rose-600 dark:text-rose-400">
@@ -616,6 +628,15 @@ export const PanelGastosTesoreria: React.FC<PanelGastosTesoreriaProps> = ({ onTo
                       <span>{gasto.cuenta?.nombre || 'Cuenta'}</span>
                     </span>
                   </div>
+
+                  {gasto.comprobanteArchivo && (
+                    <BotonComprobanteGasto
+                      gastoId={gasto.id}
+                      archivo={gasto.comprobanteArchivo}
+                      conTexto
+                      className="min-h-[38px] px-2.5 shrink-0"
+                    />
+                  )}
 
                   {!gasto.anulado && puedeGestionarTesoreria && (
                     <div className="flex items-center gap-1 shrink-0">

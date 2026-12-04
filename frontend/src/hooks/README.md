@@ -2,7 +2,7 @@
 
 ## Overview
 
-Provides shared React hooks for modal overlay management (`useModalOverlay.ts`, re-exported via `index.ts`), menu keyboard navigation (`useMenuKeyboard.ts`), confirmation dialogs (`useConfirmar.tsx`), Web Push subscription management (`useAlertasPush.ts`), React Query domain helpers and cache invalidation (`useAvisos.ts`, `useCampamentos.ts`, `usePendientesGestion.ts`), camera QR scanning (`useHtml5QrScanner.ts`), and URL-synced debounced text filtering (`useTextoFiltroUrl.ts`).
+Provides shared React hooks for modal overlay management (`useModalOverlay.ts`, re-exported via `index.ts`), menu keyboard navigation (`useMenuKeyboard.ts`), confirmation dialogs (`useConfirmar.tsx`), Web Push subscription management (`useAlertasPush.ts`), React Query domain helpers and cache invalidation (`useAvisos.ts`, `useCampamentos.ts`, `usePendientesGestion.ts`), camera QR scanning (`useHtml5QrScanner.ts`), revocable Blob URL state (`useBlobUrl.ts`), and URL-synced debounced text filtering (`useTextoFiltroUrl.ts`).
 
 ## Interface
 
@@ -14,6 +14,7 @@ Provides shared React hooks for modal overlay management (`useModalOverlay.ts`, 
 - `[useCampamentos.ts:useMisCampamentos]` — React Query hook returning the user's camps (`['campamentos-mios', usuarioId]`).
 - `[useCampamentos.ts:useCampamentosPendientesCount]` — Hook returning count of pending published non-expired camp registrations.
 - `[useCampamentos.ts:invalidarCampamentosQueries]` — `(queryClient: QueryClient) => void` invalidates camp, calendar, inicio, and avisos query keys.
+- `[useBlobUrl.ts:useBlobUrl]` — `() => [string | null, (url: string | null) => void]`; revokes the previous `blob:` URL when replaced or cleared and on unmount (used by the PDF previews in legajos, mi espacio and expediente).
 - `[useConfirmar.tsx:OpcionesConfirmar]` — `interface { titulo: string; mensaje: React.ReactNode; impacto?: React.ReactNode; textoConfirmar?: string; peligroso?: boolean; tipoImpacto?: 'warn' | 'info' | 'danger' }`.
 - `[useConfirmar.tsx:useConfirmar]` — Hook returning `{ pedir: (op: OpcionesConfirmar, accion: () => void | Promise<void>) => void, dialogo: JSX.Element }`.
 - `[useHtml5QrScanner.ts:UseHtml5QrScannerOptions]` — `interface { containerId: string; activo: boolean; qrboxRatio?: number; onDecode: (decodedText: string) => void | Promise<void>; mensajeErrorCamara?: string; onErrorCamara?: () => void; reinicioKey?: number }`.

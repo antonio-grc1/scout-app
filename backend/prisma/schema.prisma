@@ -389,6 +389,8 @@ model Pago {
   observaciones          String?          @db.Text
   /// Clave que manda el navegador por cada intento de cobro: si reintenta (p. ej. tras un timeout), no se duplica.
   claveIdempotencia      String?          @unique @map("clave_idempotencia") @db.VarChar(64)
+  /// Pago interno que aplica saldo a favor (no entra plata). Se fija al crearlo y no se edita.
+  esAplicacionSaldoAFavor Boolean         @default(false) @map("es_aplicacion_saldo_a_favor")
 
   registradoPor          Usuario          @relation("PagosRegistrados", fields: [registradoPorUsuarioId], references: [id])
   usuario                Usuario?               @relation("PagosTitular", fields: [usuarioId], references: [id])
@@ -537,6 +539,8 @@ model Gasto {
   cuentaId           Int                    @map("cuenta_id")
   comprobanteNro     String?                @map("comprobante_nro") @db.VarChar(100)
   comprobanteUrl     String?                @map("comprobante_url") @db.VarChar(500)
+  /// Foto o PDF del ticket/factura, guardado en `archivos_adjuntos`.
+  comprobanteArchivoId Int?                 @unique @map("comprobante_archivo_id")
   anulado            Boolean                @default(false)
   registradoPorId    Int                    @map("registrado_por_id")
   createdAt          DateTime               @default(now()) @map("created_at")
@@ -545,6 +549,7 @@ model Gasto {
   rubro              RubroContable          @relation(fields: [rubroId], references: [id], onDelete: Restrict)
   cuenta             CuentaFinanciera       @relation(fields: [cuentaId], references: [id], onDelete: Restrict)
   registradoPor      Usuario                @relation("GastosRegistrados", fields: [registradoPorId], references: [id])
+  comprobanteArchivo ArchivoAdjunto?        @relation("ComprobanteGasto", fields: [comprobanteArchivoId], references: [id], onDelete: SetNull)
   movimientos        MovimientoFinanciero[]
 
   @@index([fecha])
@@ -1081,6 +1086,7 @@ model ArchivoAdjunto {
   comprobantes       ComprobanteTransferencia[]
   recursosBiblioteca RecursoBiblioteca[]
   fotoDeUsuario      Usuario?                   @relation("FotoPerfil")
+  comprobanteDeGasto Gasto?                     @relation("ComprobanteGasto")
 
   @@index([subidoPorId])
   @@map("archivos_adjuntos")

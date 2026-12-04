@@ -1,6 +1,23 @@
 import { EstadoCargo, MetodoPago, TipoCuenta, TipoRubro } from '@prisma/client';
 import { z } from 'zod';
 import { anioActual, validarFechaCalendarioIso } from '../common/utils/fechas.util.js';
+import { MIMES_ADJUNTOS_PERMITIDOS } from '../common/storage/storage.service.js';
+
+/**
+ * Texto que llevan los pagos internos de aplicación de saldo a favor (lo muestran los recibos).
+ * Está reservado: un pago real no puede llevarlo, para que nadie lo confunda con uno de esos.
+ * Qué pago es aplicación de saldo lo dice `Pago.esAplicacionSaldoAFavor`, nunca este texto.
+ */
+export const REFERENCIA_APLICACION_SALDO = 'APLICACION_SALDO_A_FAVOR';
+
+export const referenciaComprobanteSchema = z
+  .string()
+  .trim()
+  .max(100)
+  .refine(
+    (v) => v.toUpperCase() !== REFERENCIA_APLICACION_SALDO,
+    'Esa referencia está reservada para las aplicaciones de saldo a favor',
+  );
 
 const tieneMaximoDosDecimales = (val: number) => Math.abs(val * 100 - Math.round(val * 100)) < 1e-6;
 
@@ -168,7 +185,7 @@ export const RegistrarPagoSchema = z
     usarSaldoAFavor: z.boolean().default(false).optional(),
     montoSaldoAFavor: montoNoNegativo.optional(),
     metodoPago: z.enum(MetodoPago),
-    referenciaComprobante: z.string().trim().max(100).optional(),
+    referenciaComprobante: referenciaComprobanteSchema.optional(),
     observaciones: z.string().trim().max(500).optional(),
     imputaciones: z.array(ImputacionItemSchema).default([]),
     /** Una por intento de cobro (la genera el navegador): reintentar con la misma no duplica el pago. */
@@ -191,7 +208,7 @@ export type EnviarReciboCorreoDto = z.infer<typeof EnviarReciboCorreoSchema>;
 
 export const EditarPagoSchema = z.object({
   metodoPago: z.enum(MetodoPago).optional(),
-  referenciaComprobante: z.string().trim().max(100).nullable().optional(),
+  referenciaComprobante: referenciaComprobanteSchema.nullable().optional(),
   observaciones: z.string().trim().max(500).nullable().optional(),
   fechaPago: z.iso.date().optional(),
 });
@@ -297,6 +314,14 @@ export const ListarRubrosQuerySchema = z.object({
 export type ListarRubrosQueryDto = z.infer<typeof ListarRubrosQuerySchema>;
 
 // ---------------- Gastos / Egresos Operativos (Fase 2) ----------------
+/** Foto o PDF del ticket/factura del gasto (base64). El servidor valida formato, tamaño y contenido. */
+export const ComprobanteArchivoGastoSchema = z.object({
+  nombreOriginal: z.string().trim().min(1, 'Indicá el nombre del archivo').max(255),
+  mimeType: z.enum(MIMES_ADJUNTOS_PERMITIDOS),
+  contenidoBase64: z.string().min(10, 'Adjuntá un comprobante válido').max(3_200_000),
+});
+export type ComprobanteArchivoGastoDto = z.infer<typeof ComprobanteArchivoGastoSchema>;
+
 export const RegistrarGastoSchema = z.object({
   fecha: fechaOperacionValida.optional(),
   monto: montoDecimal,
@@ -305,6 +330,7 @@ export const RegistrarGastoSchema = z.object({
   cuentaId: z.number().int().positive('Debe seleccionar la cuenta de pago (Caja o Banco)'),
   comprobanteNro: z.string().trim().max(100).optional(),
   comprobanteUrl: z.string().trim().max(500).optional(),
+  comprobanteArchivo: ComprobanteArchivoGastoSchema.optional(),
 });
 export type RegistrarGastoDto = z.infer<typeof RegistrarGastoSchema>;
 
@@ -316,6 +342,8 @@ export const ActualizarGastoSchema = z.object({
   cuentaId: z.number().int().positive('Debe seleccionar la cuenta de pago (Caja o Banco)').optional(),
   comprobanteNro: z.string().trim().max(100).nullable().optional(),
   comprobanteUrl: z.string().trim().max(500).nullable().optional(),
+  /** Un archivo nuevo reemplaza al anterior; `null` lo quita; sin el campo queda como está. */
+  comprobanteArchivo: ComprobanteArchivoGastoSchema.nullable().optional(),
 });
 export type ActualizarGastoDto = z.infer<typeof ActualizarGastoSchema>;
 
@@ -419,7 +447,7 @@ export type ActualizarEventoDto = z.infer<typeof ActualizarEventoSchema>;
 
 export const ItemPedidoSchema = z.object({
   itemId: z.number().int().positive(),
-  cantidad: z.number().int().min(1, 'La cantidad debe ser al menos 1'),
+  cantidad: z.number().int().min(1, 'La cantidad debe ser al menos 1').max(100, 'Máximo 100 unidades por producto'),
 });
 
 export const CrearPedidoEventoSchema = z

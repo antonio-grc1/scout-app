@@ -18,7 +18,7 @@ Provides the unified navigation shell (`layout/`), push notification prompts (`a
 - `[BotonLlamarMiembro.tsx:BotonLlamarMiembro]` — Call button and emergency/family phone sheet via portal.
 - `[CampanaAvisos.tsx:CampanaAvisos]` — Navbar notification bell with unread badge and slide-over `Drawer` inbox embedding `BannerActivarPush`.
 - `[DialogoDescartarCambios.tsx:DialogoDescartarCambios]` — Global `ConfirmImpactDialog` host connected to `useCambiosSinGuardarStore` for unsaved-changes navigation guards.
-- `[DynamicFormRenderer.tsx:DynamicFormRenderer]` — Multi-step dynamic form renderer (`CampoSchema`, `EsquemaCampos`, `MembreteDocumento`, `SeccionSchema`) with conditional fields, family sync, draft saving, PDF preview hook, and validation on finalization.
+- `[DynamicFormRenderer.tsx:DynamicFormRenderer]` — Multi-step dynamic form renderer (`CampoSchema`, `EsquemaCampos`, `MembreteDocumento`, `SeccionSchema`) with conditional fields, family sync, draft saving, PDF preview hook, and validation on finalization; a failed `onSubmit` (already reported by the parent) is caught so it never becomes an unhandled rejection, and the form keeps its unsaved changes.
 - `[ErrorBoundary.tsx:ErrorBoundary]` — React class error boundary logging render errors to the console with retry/reload fallback UI.
 - `[MiembroCard.tsx:MiembroCard]` — Touch-friendly member summary card (`MiembroCardProps`) with branch badge, debt indicator, emergency call trigger, and 1-tap physical validation.
 - `[ModalAltaMiembro.tsx:ModalAltaMiembro]` — New member creation form/sheet with sibling family lookup and temporary password delivery.
@@ -63,6 +63,7 @@ Provides the unified navigation shell (`layout/`), push notification prompts (`a
 - `[PanelGestorRoles.tsx:solicitarEliminarRol]` — Blocks deleting system roles (`r.esSistema`), the last active global admin role for `roles.editar` or `organizacion.editar`, and roles with active assignments (`Number(r.asignacionesActivas || 0) > 0`, showing an informational modal), prompting confirmation before deleting/archiving roles with `asignacionesActivas === 0`.
 - `[PanelCuadroResultados.tsx:handleExportarExcel]` / `[PanelTesoreriaCajaBanco.tsx:prepararColumnasLibroDiario]` — Delegate Excel/CSV exports through `exportadorPlanillas.ts` (`exportarAExcel`, `exportarACSV`).
 - `[PanelConfiguracionCorreo.tsx:errorCarga]` — Hides the SMTP configuration form if loading fails so saving an empty form cannot overwrite existing credentials.
+- `[PanelConfiguracionCorreo.tsx:handleGuardar]` — Accepts only the ports the backend allows (25, 443, 465, 587, 2525) before saving.
 
 ## Side Effects
 - Direct modal and panel components execute REST calls via `api` (`../api/client`), manage React Query caches, register backdrop/Escape/`popstate`/focus-trap/scroll-lock behavior via `useModalOverlay` (with `createPortal(..., document.body)` in `BotonInstalarPwa.tsx`, `BotonLlamarMiembro.tsx`, `PanelGestorRoles.tsx`, and `Drawer`), and trigger PDF/spreadsheet downloads.

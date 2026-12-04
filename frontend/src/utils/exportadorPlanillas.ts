@@ -19,7 +19,12 @@ export interface OpcionesExportacion<T> {
   resumenInferior?: FilaResumen[];
 }
 
-const FORMULA_PREFIX_REGEX = /^[\t\r=+\-@]/;
+/**
+ * Celdas que Excel/LibreOffice/Sheets pueden interpretar como fórmula: las que empiezan con
+ * tabulación o salto de línea, o con `= + - @ |` (también en ancho completo) aunque tengan
+ * espacios o saltos antes. Antes un "\n=HYPERLINK(...)" o " =1+1" pasaba sin neutralizar.
+ */
+const FORMULA_PREFIX_REGEX = /^(?:[\t\r\n]|\s*[=+\-@|＝＋－＠])/;
 
 /**
  * Neutraliza fórmulas DDE/CSV/Excel en valores de texto anteponiendo un apóstrofo (').

@@ -33,7 +33,7 @@ import {
 } from '../../lib/formatters';
 import {
   abrirPdfEnPestana,
-  descargarPdfBlob,
+  esPdfBaseUrlPermitida,
   extraerCamposAcroFormPdf,
   generarFichaPdf,
   validarCamposAcroFormContraEsquema,
@@ -752,8 +752,8 @@ export const VisualPdfEditorDrawer: React.FC<VisualPdfEditorDrawerProps> = ({
             for (let i = 0; i < binary.length; i++) {
               baseSinAplanar[i] = binary.charCodeAt(i);
             }
-          } else if (mapeo.pdfBaseUrl?.startsWith('/')) {
-            const respBase = await fetch(mapeo.pdfBaseUrl).catch(() => null);
+          } else if (esPdfBaseUrlPermitida(mapeo.pdfBaseUrl)) {
+            const respBase = await fetch(mapeo.pdfBaseUrl, { credentials: 'same-origin' }).catch(() => null);
             if (respBase && respBase.ok) {
               baseSinAplanar = new Uint8Array(await respBase.arrayBuffer());
             }
@@ -805,7 +805,6 @@ export const VisualPdfEditorDrawer: React.FC<VisualPdfEditorDrawerProps> = ({
     construirEsquemaFinal,
     construirMapeoEfectivo,
     construirRespuestasEjemplo,
-    onToast,
   ]);
 
   useEffect(() => {
@@ -1135,11 +1134,7 @@ export const VisualPdfEditorDrawer: React.FC<VisualPdfEditorDrawerProps> = ({
 
   const handleAbrirPreviewPestana = () => {
     if (!previewBytes) return;
-    try {
-      abrirPdfEnPestana(previewBytes);
-    } catch {
-      descargarPdfBlob(previewBytes, `VistaPrevia_${tituloDoc.trim() || 'Documento'}.pdf`);
-    }
+    abrirPdfEnPestana(previewBytes, `VistaPrevia_${tituloDoc.trim() || 'Documento'}.pdf`);
   };
 
   const handleGuardarCambios = async () => {

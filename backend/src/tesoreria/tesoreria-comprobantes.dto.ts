@@ -1,7 +1,7 @@
 import { EstadoComprobanteTransferencia } from '@prisma/client';
 import { z } from 'zod';
 import { MIMES_ADJUNTOS_PERMITIDOS } from '../common/storage/storage.service.js';
-import { ImputacionItemSchema } from './tesoreria.dto.js';
+import { ImputacionItemSchema, referenciaComprobanteSchema } from './tesoreria.dto.js';
 
 const montoPositivo = z.coerce
   .number()
@@ -17,7 +17,7 @@ export const InformarComprobanteSchema = z
     usuarioId: z.number().int().positive().optional(),
     montoInformado: montoPositivo,
     fechaTransferencia: fechaIso,
-    referencia: z.string().trim().max(100).nullish(),
+    referencia: referenciaComprobanteSchema.nullish(),
     observaciones: z.string().trim().max(500).nullish(),
     cargosIds: z.array(z.number().int().positive()).max(50).default([]),
     archivo: z.object({
@@ -46,7 +46,7 @@ export const AprobarComprobanteSchema = z
   .object({
     cuentaId: z.number().int().positive('Elegí la cuenta bancaria donde ingresó la transferencia').optional(),
     montoAprobado: montoPositivo.optional(),
-    referenciaComprobante: z.string().trim().max(100).optional(),
+    referenciaComprobante: referenciaComprobanteSchema.optional(),
     observaciones: z.string().trim().max(500).optional(),
     imputaciones: z.array(ImputacionItemSchema).optional(),
   })

@@ -503,7 +503,13 @@ export const DynamicFormRenderer: React.FC<Props> = ({
   const handleGuardarBorrador = async () => {
     setErrorValidacion(null);
     const datosLimpios = obtenerValoresLimpios();
-    await onSubmit(datosLimpios, false);
+    // Quien usa el formulario ya avisó el error; se atrapa acá para no dejar una promesa rechazada
+    // sin manejar (el botón no espera el resultado). El formulario sigue con cambios sin guardar.
+    try {
+      await onSubmit(datosLimpios, false);
+    } catch {
+      return;
+    }
     reset(datosLimpios, { keepValues: true });
   };
 
@@ -569,7 +575,11 @@ export const DynamicFormRenderer: React.FC<Props> = ({
     setPasosConError([]);
     setErrorValidacion(null);
     const datosLimpios = limpiarDependenciasDesactivadas(esquema, datos);
-    await onSubmit(datosLimpios, true);
+    try {
+      await onSubmit(datosLimpios, true);
+    } catch {
+      return; // Ver handleGuardarBorrador.
+    }
     reset(datosLimpios, { keepValues: true });
   };
 

@@ -89,10 +89,11 @@ export class OrganizacionController {
   @RequirePermission(VER)
   @Get('unidades/:id/historial')
   obtenerHistorialUnidad(
+    @CurrentUser() actor: AuthUser,
     @Alcance() a: AlcanceAcceso,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.org.obtenerHistorialUnidad(a, id);
+    return this.org.obtenerHistorialUnidad(a, id, actor);
   }
 
   @RequirePermission(GESTIONAR)

@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useBlobUrl } from '../../hooks/useBlobUrl';
 import { useQueryClient } from '@tanstack/react-query';
 import { validarNuevaContrasena } from '../../lib/formValidation';
 import { BotonVerContrasena } from '../../components/ui/BotonVerContrasena';
@@ -231,7 +232,7 @@ export const MiEspacioPage: React.FC = () => {
   // Estado propio de la descarga: antes reutilizaba guardandoLegajo y bloqueaba el envío del formulario.
   const [descargandoPdf, setDescargandoPdf] = useState(false);
   const [generandoVistaPrevia, setGenerandoVistaPrevia] = useState(false);
-  const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useBlobUrl();
   const [formDirty, setFormDirty] = useState(false);
   const setCambiosPendientes = useCambiosSinGuardarStore((s) => s.setPendiente);
   // Publica los cambios sin guardar del legajo para que la navegación del AppShell confirme antes de salir.

@@ -36,7 +36,7 @@
             if (cfg.logoScale && Number(cfg.logoScale) !== 1) {
               root.style.setProperty('--brand-logo-scale', String(cfg.logoScale));
             }
-            if (typeof cfg.logoUrl === 'string' && !cfg.logoUrl.includes('..') && (/^\/[a-zA-Z0-9_.\-/% ]+$/.test(cfg.logoUrl.trim()) || /^https:\/\/[a-zA-Z0-9_.\-/:?=&%#]+$/.test(cfg.logoUrl.trim()))) {
+            if (typeof cfg.logoUrl === 'string' && !cfg.logoUrl.includes('..') && (/^\/(?!\/)[a-zA-Z0-9_.\-/% ]+$/.test(cfg.logoUrl.trim()) || /^https:\/\/[a-zA-Z0-9_.\-/:?=&%#]+$/.test(cfg.logoUrl.trim()))) {
               root.style.setProperty('--brand-logo-url', cfg.logoUrl.trim());
             }
           }

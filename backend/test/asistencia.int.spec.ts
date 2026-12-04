@@ -162,6 +162,38 @@ describe('Asistencia en planilla de sábados (PostgreSQL real)', () => {
     expect(borrado).toEqual({ guardados: 0, borrados: 1 });
   });
 
+  it('quitar todas las marcas sin mandar título conserva un día que tiene título', async () => {
+    const alcance = { tipo: 'UNIDAD' as const, unidadIds: [unidadId] };
+    await service.guardarGrilla(actor, alcance, unidadId, {
+      cambios: [{ fecha: '2026-10-03', titulo: 'Salida al río', registros: [{ usuarioId: ana, presente: true }] }],
+    });
+    const res = await service.guardarGrilla(actor, alcance, unidadId, {
+      cambios: [{ fecha: '2026-10-03', registros: [] }],
+    });
+    expect(res).toEqual({ guardados: 1, borrados: 0 });
+    const grilla = await service.grilla(actor, alcance, unidadId, '2026-10-01', '2026-10-05');
+    expect(grilla.reuniones).toEqual([
+      expect.objectContaining({ fecha: '2026-10-03', titulo: 'Salida al río', registros: {} }),
+    ]);
+  });
+
+  it('dos guardados simultáneos del mismo día no chocan ni mezclan listas', async () => {
+    const alcance = { tipo: 'UNIDAD' as const, unidadIds: [unidadId] };
+    const resultados = await Promise.allSettled([
+      service.guardarGrilla(actor, alcance, unidadId, {
+        cambios: [{ fecha: '2026-10-10', registros: [{ usuarioId: ana, presente: true }] }],
+      }),
+      service.guardarGrilla(actor, alcance, unidadId, {
+        cambios: [{ fecha: '2026-10-10', registros: [{ usuarioId: beto, presente: false }] }],
+      }),
+    ]);
+    expect(resultados.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+    const grilla = await service.grilla(actor, alcance, unidadId, '2026-10-08', '2026-10-12');
+    const registros = grilla.reuniones[0].registros;
+    // Gana el último en guardar, entero: nunca una mezcla de las dos listas.
+    expect([{ [ana]: true }, { [beto]: false }]).toContainEqual(registros);
+  });
+
   it('rechaza fechas futuras, personas de otra sección y secciones fuera del alcance', async () => {
     const manana = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
     expect(manana > fechaIsoArgentinaHoy()).toBe(true);

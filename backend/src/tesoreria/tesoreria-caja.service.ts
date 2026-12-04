@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import {
@@ -23,6 +24,7 @@ import type {
   ActualizarGastoDto,
   ActualizarIngresoDto,
   ActualizarRubroContableDto,
+  ComprobanteArchivoGastoDto,
   ConsultaCuadroResultadosQueryDto,
   ConsultaLibroDiarioQueryDto,
   CrearCuentaFinancieraDto,
@@ -35,6 +37,7 @@ import type {
   RegistrarIngresoDto,
 } from './tesoreria.dto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { StorageService } from '../common/storage/storage.service.js';
 import {
   NOMBRES_MESES,
   aCentavos,
@@ -47,9 +50,23 @@ import {
   runInTransaction,
 } from './tesoreria-shared.js';
 
+const SELECT_META_ARCHIVO = {
+  id: true,
+  nombreOriginal: true,
+  mimeType: true,
+  tamanoBytes: true,
+} as const;
+
 @Injectable()
 export class TesoreriaCajaService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly storage: StorageService;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() storage?: StorageService,
+  ) {
+    this.storage = storage ?? new StorageService(prisma);
+  }
 
   private assertCuentaEnAlcance(
     alcance: AlcanceAcceso,
@@ -268,7 +285,7 @@ export class TesoreriaCajaService {
         where: { id },
         include: {
           _count: {
-            select: { movimientos: true },
+            select: { movimientos: true, gastos: true, eventos: true, pedidosEvento: true },
           },
         },
       });
@@ -284,7 +301,11 @@ export class TesoreriaCajaService {
         );
       }
 
-      if (cuenta._count.movimientos > 0) {
+      // Un gasto anulado no deja movimientos pero sigue apuntando a la cuenta (FK Restrict): borrarla
+      // fallaba con P2003. Eventos y pedidos quedarían sin cuenta (SET NULL). En todos esos casos se
+      // desactiva y se conserva el historial.
+      const { movimientos, gastos, eventos, pedidosEvento } = cuenta._count;
+      if (movimientos > 0 || (gastos ?? 0) > 0 || (eventos ?? 0) > 0 || (pedidosEvento ?? 0) > 0) {
         const desactivada = await tx.cuentaFinanciera.update({
           where: { id },
           data: { activa: false },
@@ -375,7 +396,15 @@ export class TesoreriaCajaService {
       include: {
         creadoPor: { select: { id: true, nombre: true, apellido: true } },
         rubro: { select: { id: true, nombre: true, tipo: true } },
-        gasto: { select: { id: true, descripcion: true, anulado: true, comprobanteNro: true } },
+        gasto: {
+          select: {
+            id: true,
+            descripcion: true,
+            anulado: true,
+            comprobanteNro: true,
+            comprobanteArchivo: { select: SELECT_META_ARCHIVO },
+          },
+        },
         pago: {
           select: {
             id: true,
@@ -449,6 +478,7 @@ export class TesoreriaCajaService {
         miembroNombre,
         pagoId: m.pagoId,
         gastoId: m.gastoId,
+        gasto: m.gasto ?? null,
         creadoPorUsuarioId: m.creadoPorUsuarioId,
         creadoPor: m.creadoPor,
         saldoAcumulado,
@@ -772,6 +802,7 @@ export class TesoreriaCajaService {
         rubro: { select: { id: true, nombre: true, tipo: true } },
         cuenta: { select: { id: true, nombre: true, tipo: true, unidadId: true } },
         registradoPor: { select: { id: true, nombre: true, apellido: true } },
+        comprobanteArchivo: { select: SELECT_META_ARCHIVO },
       },
     });
   }
@@ -788,6 +819,27 @@ export class TesoreriaCajaService {
     const monto = deCentavos(montoCts);
     const montoDecimal = centavosADecimal(montoCts);
 
+    // El archivo se guarda antes (valida formato y tamaño) y se borra si el gasto no se registra.
+    const archivo = dto.comprobanteArchivo
+      ? await this.guardarComprobanteArchivo(dto.comprobanteArchivo, actor.sub)
+      : null;
+
+    try {
+      return await this.registrarGastoEnTx(actor, alcance, dto, monto, montoDecimal, archivo?.id ?? null);
+    } catch (err) {
+      if (archivo) await this.storage.eliminar(archivo.id);
+      throw err;
+    }
+  }
+
+  private registrarGastoEnTx(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    dto: RegistrarGastoDto,
+    monto: number,
+    montoDecimal: Prisma.Decimal,
+    comprobanteArchivoId: number | null,
+  ) {
     return this.prisma.$transaction(async (tx) => {
       await lockFilasPorIds(tx, 'cuentas_financieras', [dto.cuentaId]);
 
@@ -827,6 +879,7 @@ export class TesoreriaCajaService {
           cuentaId: cuenta.id,
           comprobanteNro: dto.comprobanteNro ?? null,
           comprobanteUrl: dto.comprobanteUrl ?? null,
+          comprobanteArchivoId,
           anulado: false,
           registradoPorId: actor.sub,
         },
@@ -834,6 +887,7 @@ export class TesoreriaCajaService {
           rubro: { select: { id: true, nombre: true } },
           cuenta: { select: { id: true, nombre: true, tipo: true } },
           registradoPor: { select: { id: true, nombre: true, apellido: true } },
+          comprobanteArchivo: { select: SELECT_META_ARCHIVO },
         },
       });
 
@@ -866,119 +920,169 @@ export class TesoreriaCajaService {
       throw new ForbiddenException('No tiene permisos para modificar gastos');
     }
 
-    return this.prisma.$transaction(async (tx) => {
-      const findGasto = (tx as any).gasto?.findUnique
-        ? (tx as any).gasto.findUnique.bind((tx as any).gasto)
-        : this.prisma.gasto.findUnique.bind(this.prisma.gasto);
+    const archivoNuevo = dto.comprobanteArchivo
+      ? await this.guardarComprobanteArchivo(dto.comprobanteArchivo, actor.sub)
+      : null;
+    // `null` quita el comprobante; sin el campo queda el que estaba.
+    const cambiaArchivo = dto.comprobanteArchivo !== undefined;
 
-      const gasto = await findGasto({
-        where: { id },
-        include: { rubro: true, cuenta: true },
-      });
-      if (!gasto) throw new NotFoundException('Gasto no encontrado');
-      if (gasto.anulado) throw new BadRequestException('No se puede modificar un gasto anulado');
+    let archivoAnteriorId: number | null = null;
+    let resultado;
+    try {
+      resultado = await this.prisma.$transaction(async (tx) => {
+        // Toma el gasto antes de leerlo: dos ediciones (o editar y anular) a la vez se ejecutan en fila.
+        await lockFilasPorIds(tx, 'gastos', [id]);
+        const findGasto = (tx as any).gasto?.findUnique
+          ? (tx as any).gasto.findUnique.bind((tx as any).gasto)
+          : this.prisma.gasto.findUnique.bind(this.prisma.gasto);
 
-      if (gasto.rubro?.unidadId != null) {
-        assertUnidadEnAlcance(alcance, gasto.rubro.unidadId);
-      }
-      this.assertCuentaEnAlcance(alcance, gasto.cuenta);
+        const gasto = await findGasto({
+          where: { id },
+          include: { rubro: true, cuenta: true },
+        });
+        if (!gasto) throw new NotFoundException('Gasto no encontrado');
+        if (gasto.anulado) throw new BadRequestException('No se puede modificar un gasto anulado');
+        archivoAnteriorId = gasto.comprobanteArchivoId ?? null;
 
-      let nuevoRubro = gasto.rubro;
-      if (dto.rubroId && dto.rubroId !== gasto.rubroId) {
-        const findRubro = (tx as any).rubroContable?.findUnique
-          ? (tx as any).rubroContable.findUnique.bind((tx as any).rubroContable)
-          : this.prisma.rubroContable.findUnique.bind(this.prisma.rubroContable);
-        const rubroEncontrado = await findRubro({ where: { id: dto.rubroId } });
-        if (!rubroEncontrado || !rubroEncontrado.activo || rubroEncontrado.tipo !== TipoRubro.EGRESO) {
-          throw new BadRequestException('El rubro contable de egreso no es válido o está inactivo');
+        if (gasto.rubro?.unidadId != null) {
+          assertUnidadEnAlcance(alcance, gasto.rubro.unidadId);
         }
-        if (rubroEncontrado.unidadId != null) {
-          assertUnidadEnAlcance(alcance, rubroEncontrado.unidadId);
-        }
-        nuevoRubro = rubroEncontrado;
-      }
+        this.assertCuentaEnAlcance(alcance, gasto.cuenta);
 
-      let nuevaCuenta = gasto.cuenta;
-      if (dto.cuentaId && dto.cuentaId !== gasto.cuentaId) {
-        const findCuenta = (tx as any).cuentaFinanciera?.findUnique
-          ? (tx as any).cuentaFinanciera.findUnique.bind((tx as any).cuentaFinanciera)
-          : this.prisma.cuentaFinanciera.findUnique.bind(this.prisma.cuentaFinanciera);
-        const cuentaEncontrada = await findCuenta({ where: { id: dto.cuentaId } });
-        if (!cuentaEncontrada || !cuentaEncontrada.activa) {
+        let nuevoRubro = gasto.rubro;
+        if (dto.rubroId && dto.rubroId !== gasto.rubroId) {
+          const findRubro = (tx as any).rubroContable?.findUnique
+            ? (tx as any).rubroContable.findUnique.bind((tx as any).rubroContable)
+            : this.prisma.rubroContable.findUnique.bind(this.prisma.rubroContable);
+          const rubroEncontrado = await findRubro({ where: { id: dto.rubroId } });
+          if (!rubroEncontrado || !rubroEncontrado.activo || rubroEncontrado.tipo !== TipoRubro.EGRESO) {
+            throw new BadRequestException('El rubro contable de egreso no es válido o está inactivo');
+          }
+          if (rubroEncontrado.unidadId != null) {
+            assertUnidadEnAlcance(alcance, rubroEncontrado.unidadId);
+          }
+          nuevoRubro = rubroEncontrado;
+        }
+
+        let nuevaCuenta = gasto.cuenta;
+        if (dto.cuentaId && dto.cuentaId !== gasto.cuentaId) {
+          const findCuenta = (tx as any).cuentaFinanciera?.findUnique
+            ? (tx as any).cuentaFinanciera.findUnique.bind((tx as any).cuentaFinanciera)
+            : this.prisma.cuentaFinanciera.findUnique.bind(this.prisma.cuentaFinanciera);
+          const cuentaEncontrada = await findCuenta({ where: { id: dto.cuentaId } });
+          if (!cuentaEncontrada || !cuentaEncontrada.activa) {
+            throw new BadRequestException('La cuenta financiera seleccionada no está activa');
+          }
+          this.assertCuentaEnAlcance(alcance, cuentaEncontrada);
+          nuevaCuenta = cuentaEncontrada;
+        }
+
+        const nuevaFecha = dto.fecha ? parsearFechaOperacion(dto.fecha) : gasto.fecha;
+        const gastoActualCts = aCentavos(gasto.monto);
+        const nuevoMontoCts = dto.monto !== undefined ? aCentavos(dto.monto) : gastoActualCts;
+        const nuevoMonto = centavosADecimal(nuevoMontoCts);
+        const nuevaDescripcion = dto.descripcion !== undefined ? dto.descripcion : gasto.descripcion;
+        const nuevoComprobanteNro = dto.comprobanteNro !== undefined ? dto.comprobanteNro : gasto.comprobanteNro;
+        const nuevoComprobanteUrl = dto.comprobanteUrl !== undefined ? dto.comprobanteUrl : gasto.comprobanteUrl;
+
+        if (!nuevaCuenta.activa) {
           throw new BadRequestException('La cuenta financiera seleccionada no está activa');
         }
-        this.assertCuentaEnAlcance(alcance, cuentaEncontrada);
-        nuevaCuenta = cuentaEncontrada;
-      }
 
-      const nuevaFecha = dto.fecha ? parsearFechaOperacion(dto.fecha) : gasto.fecha;
-      const gastoActualCts = aCentavos(gasto.monto);
-      const nuevoMontoCts = dto.monto !== undefined ? aCentavos(dto.monto) : gastoActualCts;
-      const nuevoMonto = centavosADecimal(nuevoMontoCts);
-      const nuevaDescripcion = dto.descripcion !== undefined ? dto.descripcion : gasto.descripcion;
-      const nuevoComprobanteNro = dto.comprobanteNro !== undefined ? dto.comprobanteNro : gasto.comprobanteNro;
-      const nuevoComprobanteUrl = dto.comprobanteUrl !== undefined ? dto.comprobanteUrl : gasto.comprobanteUrl;
+        await lockFilasPorIds(tx, 'cuentas_financieras', [gasto.cuentaId, nuevaCuenta.id]);
 
-      if (!nuevaCuenta.activa) {
-        throw new BadRequestException('La cuenta financiera seleccionada no está activa');
-      }
-
-      await lockFilasPorIds(tx, 'cuentas_financieras', [gasto.cuentaId, nuevaCuenta.id]);
-
-      if (nuevaCuenta.id === gasto.cuentaId) {
-        const deltaCts = nuevoMontoCts - gastoActualCts;
-        if (deltaCts > 0) {
-          const delta = deCentavos(deltaCts);
+        if (nuevaCuenta.id === gasto.cuentaId) {
+          const deltaCts = nuevoMontoCts - gastoActualCts;
+          if (deltaCts > 0) {
+            const delta = deCentavos(deltaCts);
+            await assertSaldoCuentaDisponibleEnTx(
+              tx,
+              nuevaCuenta.id,
+              delta,
+              (saldoDisponible) =>
+                `Saldo insuficiente en ${nuevaCuenta.nombre}. Saldo actual: $${saldoDisponible}, incremento solicitado: $${delta}`,
+            );
+          }
+        } else {
+          const nuevoMontoPesos = deCentavos(nuevoMontoCts);
           await assertSaldoCuentaDisponibleEnTx(
             tx,
             nuevaCuenta.id,
-            delta,
+            nuevoMontoPesos,
             (saldoDisponible) =>
-              `Saldo insuficiente en ${nuevaCuenta.nombre}. Saldo actual: $${saldoDisponible}, incremento solicitado: $${delta}`,
+              `Saldo insuficiente en ${nuevaCuenta.nombre}. Saldo actual: $${saldoDisponible}, gasto solicitado: $${nuevoMontoPesos}`,
           );
         }
-      } else {
-        const nuevoMontoPesos = deCentavos(nuevoMontoCts);
-        await assertSaldoCuentaDisponibleEnTx(
-          tx,
-          nuevaCuenta.id,
-          nuevoMontoPesos,
-          (saldoDisponible) =>
-            `Saldo insuficiente en ${nuevaCuenta.nombre}. Saldo actual: $${saldoDisponible}, gasto solicitado: $${nuevoMontoPesos}`,
-        );
-      }
 
-      const gastoActualizado = await tx.gasto.update({
-        where: { id },
-        data: {
-          fecha: nuevaFecha,
-          monto: nuevoMonto,
-          descripcion: nuevaDescripcion,
-          rubroId: nuevoRubro.id,
-          cuentaId: nuevaCuenta.id,
-          comprobanteNro: nuevoComprobanteNro,
-          comprobanteUrl: nuevoComprobanteUrl,
-        },
-        include: {
-          rubro: { select: { id: true, nombre: true } },
-          cuenta: { select: { id: true, nombre: true, tipo: true } },
-          registradoPor: { select: { id: true, nombre: true, apellido: true } },
-        },
+        const gastoActualizado = await tx.gasto.update({
+          where: { id },
+          data: {
+            fecha: nuevaFecha,
+            monto: nuevoMonto,
+            descripcion: nuevaDescripcion,
+            rubroId: nuevoRubro.id,
+            cuentaId: nuevaCuenta.id,
+            comprobanteNro: nuevoComprobanteNro,
+            comprobanteUrl: nuevoComprobanteUrl,
+            ...(cambiaArchivo ? { comprobanteArchivoId: archivoNuevo?.id ?? null } : {}),
+          },
+          include: {
+            rubro: { select: { id: true, nombre: true } },
+            cuenta: { select: { id: true, nombre: true, tipo: true } },
+            registradoPor: { select: { id: true, nombre: true, apellido: true } },
+            comprobanteArchivo: { select: SELECT_META_ARCHIVO },
+          },
+        });
+
+        const refTexto = nuevoComprobanteNro ? ` (Comp. #${nuevoComprobanteNro})` : '';
+        await tx.movimientoFinanciero.updateMany({
+          where: { gastoId: gasto.id },
+          data: {
+            cuentaId: nuevaCuenta.id,
+            fecha: nuevaFecha,
+            montoEgreso: nuevoMonto,
+            conceptoTexto: `Gasto: ${nuevaDescripcion} - ${nuevoRubro.nombre}${refTexto}`,
+            rubroId: nuevoRubro.id,
+          },
+        });
+
+        return gastoActualizado;
       });
+    } catch (err) {
+      if (archivoNuevo) await this.storage.eliminar(archivoNuevo.id);
+      throw err;
+    }
 
-      const refTexto = nuevoComprobanteNro ? ` (Comp. #${nuevoComprobanteNro})` : '';
-      await tx.movimientoFinanciero.updateMany({
-        where: { gastoId: gasto.id },
-        data: {
-          cuentaId: nuevaCuenta.id,
-          fecha: nuevaFecha,
-          montoEgreso: nuevoMonto,
-          conceptoTexto: `Gasto: ${nuevaDescripcion} - ${nuevoRubro.nombre}${refTexto}`,
-          rubroId: nuevoRubro.id,
-        },
-      });
+    // El archivo reemplazado o quitado ya no lo usa nadie: se borra recién con el gasto guardado.
+    if (cambiaArchivo && archivoAnteriorId != null && archivoAnteriorId !== archivoNuevo?.id) {
+      await this.storage.eliminar(archivoAnteriorId);
+    }
+    return resultado;
+  }
 
-      return gastoActualizado;
+  /** Archivo del comprobante de un gasto, para verlo en la app. */
+  async obtenerComprobanteArchivoGasto(alcance: AlcanceAcceso, id: number) {
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('No tiene permisos para ver gastos');
+    }
+    const gasto = await this.prisma.gasto.findUnique({
+      where: { id },
+      select: { comprobanteArchivoId: true, cuenta: { select: { id: true, unidadId: true } } },
+    });
+    if (!gasto) throw new NotFoundException('Gasto no encontrado');
+    this.assertCuentaEnAlcance(alcance, gasto.cuenta);
+    if (gasto.comprobanteArchivoId == null) {
+      throw new NotFoundException('Este gasto no tiene comprobante adjunto');
+    }
+    return this.storage.obtener(gasto.comprobanteArchivoId);
+  }
+
+  private guardarComprobanteArchivo(archivo: ComprobanteArchivoGastoDto, subidoPorId: number) {
+    return this.storage.guardarBase64({
+      nombreOriginal: archivo.nombreOriginal,
+      mimeType: archivo.mimeType,
+      contenidoBase64: archivo.contenidoBase64,
+      subidoPorId,
     });
   }
 
@@ -988,6 +1092,8 @@ export class TesoreriaCajaService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      // Toma el gasto antes de leerlo: dos anulaciones simultáneas ya no ven las dos `anulado: false`.
+      await lockFilasPorIds(tx, 'gastos', [id]);
       const findGasto = (tx as any).gasto?.findUnique
         ? (tx as any).gasto.findUnique.bind((tx as any).gasto)
         : this.prisma.gasto.findUnique.bind(this.prisma.gasto);
@@ -1026,6 +1132,8 @@ export class TesoreriaCajaService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      // Toma el gasto antes de leerlo: dos restauraciones simultáneas creaban dos egresos en el libro.
+      await lockFilasPorIds(tx, 'gastos', [id]);
       const findGasto = (tx as any).gasto?.findUnique
         ? (tx as any).gasto.findUnique.bind((tx as any).gasto)
         : this.prisma.gasto.findUnique.bind(this.prisma.gasto);
@@ -1146,6 +1254,8 @@ export class TesoreriaCajaService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      // Toma el movimiento antes de leerlo: editar y eliminar a la vez trabajaban sobre datos viejos.
+      await lockFilasPorIds(tx, 'movimientos_financieros', [id]);
       const findMov = (tx as any).movimientoFinanciero?.findUnique
         ? (tx as any).movimientoFinanciero.findUnique.bind((tx as any).movimientoFinanciero)
         : this.prisma.movimientoFinanciero.findUnique.bind(this.prisma.movimientoFinanciero);
@@ -1266,6 +1376,8 @@ export class TesoreriaCajaService {
     }
 
     return runInTransaction(this.prisma, async (tx) => {
+      // Toma el movimiento antes de leerlo: editar y eliminar a la vez trabajaban sobre datos viejos.
+      await lockFilasPorIds(tx, 'movimientos_financieros', [id]);
       const findMov = tx.movimientoFinanciero?.findUnique
         ? tx.movimientoFinanciero.findUnique.bind(tx.movimientoFinanciero)
         : this.prisma.movimientoFinanciero.findUnique.bind(this.prisma.movimientoFinanciero);
@@ -1550,7 +1662,7 @@ export class TesoreriaCajaService {
           LEFT JOIN "rubros_contables" r ON r."id" = c."rubro_id"
           WHERE p."fecha_pago" >= ${desdeAnio}
             AND p."fecha_pago" <= ${hastaAnio}
-            AND (p."referencia_comprobante" IS NULL OR p."referencia_comprobante" <> 'APLICACION_SALDO_A_FAVOR')
+            AND p."es_aplicacion_saldo_a_favor" = false
             ${sqlFiltroPagoUnidad}
           GROUP BY 1, c."nombre", c."tipo", c."rubro_id", r."id", r."nombre"
         `,
@@ -1568,7 +1680,7 @@ export class TesoreriaCajaService {
             LEFT JOIN "pago_imputaciones" pi ON pi."pago_id" = p."id"
             WHERE p."fecha_pago" >= ${desdeAnio}
               AND p."fecha_pago" <= ${hastaAnio}
-              AND (p."referencia_comprobante" IS NULL OR p."referencia_comprobante" <> 'APLICACION_SALDO_A_FAVOR')
+              AND p."es_aplicacion_saldo_a_favor" = false
               ${sqlFiltroPagoUnidad}
             GROUP BY p."id", p."fecha_pago", p."monto_total"
           ) sub
@@ -1687,10 +1799,7 @@ export class TesoreriaCajaService {
           where: {
             fechaPago: { gte: desdeAnio, lte: hastaAnio },
             ...filtroPagoUnidadPrisma,
-            OR: [
-              { referenciaComprobante: null },
-              { referenciaComprobante: { not: 'APLICACION_SALDO_A_FAVOR' } },
-            ],
+            esAplicacionSaldoAFavor: false,
           },
           select: {
             id: true,

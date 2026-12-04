@@ -31,6 +31,8 @@ import {
   filtrarClaves,
   sanitizarJsonPlano,
 } from '../common/utils/plantillas.util.js';
+import { cambiaDatosSalud, quitarDatosSalud } from '../common/utils/datos-salud.util.js';
+import { generarClaveTemporal } from '../common/utils/password.util.js';
 import { StorageService } from '../common/storage/storage.service.js';
 import { MailerService } from '../mailer/mailer.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -98,17 +100,12 @@ function normalizarSinTildes(valor: unknown): string {
 }
 
 /** Proyección segura: NUNCA incluye passwordHash. */
-/** Claves de `datosFijosJson` con datos de salud (alergias y dieta) que exigen `legajos.editar`. */
-const CLAVES_SALUD_DATOS_FIJOS = new Set([
-  'alergias',
-  'alergias_tipos',
-  'sufre_alergia',
-  'sufre_alergia_detalle',
-  'regimen_dietario',
-  'regimen_dietario_tipos',
-  'regimen_dietario_detalle',
-  'dieta_especial_detalle',
-]);
+
+type MiembroConDatosFijos = {
+  id: number;
+  datosFijosJson: Prisma.JsonValue;
+  asignaciones?: Array<{ activo?: boolean; unidadId?: number | null }>;
+};
 
 export const MIEMBRO_SELECT = {
   id: true,
@@ -205,6 +202,18 @@ export const MIEMBRO_SELECT = {
     },
   },
 } satisfies Prisma.UsuarioSelect;
+
+/** Lo que necesita `assertActorDominaObjetivo` de cada asignación activa del miembro objetivo. */
+const SELECT_ASIGNACION_DOMINIO = {
+  unidadId: true,
+  rol: {
+    select: {
+      alcancePorDefecto: true,
+      tipoMiembro: true,
+      permisos: { select: { alcance: true, permiso: { select: { clave: true } } } },
+    },
+  },
+} satisfies Prisma.AsignacionMiembroSelect;
 
 const NOTA_MIEMBRO_SELECT = {
   id: true,
@@ -370,7 +379,7 @@ export class MiembrosService {
     };
   }
 
-  async listar(alcance: AlcanceAcceso, q: ListarMiembrosDto) {
+  async listar(alcance: AlcanceAcceso, q: ListarMiembrosDto, actor?: AuthUser) {
     const cicloHistorico = q.cicloAnio !== undefined && q.cicloAnio < anioActual() ? q.cicloAnio : undefined;
     const filtroAsigHistorico =
       cicloHistorico !== undefined ? filtroAsignacionVigenteEnCiclo(cicloHistorico) : undefined;
@@ -421,7 +430,9 @@ export class MiembrosService {
     >(
       lista: T[],
     ): T[] =>
-      cicloHistorico !== undefined ? lista.map((m) => this.proyectarMiembroEnCiclo(m, cicloHistorico)) : lista;
+      (cicloHistorico !== undefined ? lista.map((m) => this.proyectarMiembroEnCiclo(m, cicloHistorico)) : lista).map(
+        (m) => this.ocultarSaludSinLegajos(actor, m as T & MiembroConDatosFijos, cicloHistorico !== undefined),
+      );
 
     if (q.q) {
       let total: number;
@@ -703,14 +714,39 @@ export class MiembrosService {
     };
   }
 
-  async obtener(alcance: AlcanceAcceso, id: number, cicloAnio?: number) {
+  async obtener(alcance: AlcanceAcceso, id: number, cicloAnio?: number, actor?: AuthUser) {
     const cicloHistorico = cicloAnio !== undefined && cicloAnio < anioActual() ? cicloAnio : undefined;
     const miembro = await this.prisma.usuario.findFirst({
       where: { AND: [{ id }, filtroUsuariosPorAlcance(alcance, cicloHistorico)] },
       select: MIEMBRO_SELECT,
     });
     if (!miembro) throw new NotFoundException('Miembro no encontrado en su alcance');
-    return miembro;
+    return this.ocultarSaludSinLegajos(actor, miembro, cicloHistorico !== undefined);
+  }
+
+  /**
+   * El padrón (`padron.ver`) no alcanza para ver la ficha médica que el legajo copia al perfil:
+   * los datos de salud solo quedan para el propio miembro y para quien tiene `legajos.ver` sobre
+   * alguna de sus asignaciones activas. En consultas de ciclos pasados, solo con `legajos.ver` global.
+   */
+  private ocultarSaludSinLegajos<T extends MiembroConDatosFijos>(
+    actor: AuthUser | undefined,
+    miembro: T,
+    historico: boolean,
+  ): T {
+    if (actor && miembro.id === actor.sub) return miembro;
+    const alcanceLegajos = actor ? resolverAlcance(actor, 'legajos.ver') : null;
+    if (alcanceLegajos?.tipo === 'GLOBAL') return miembro;
+    if (
+      !historico &&
+      alcanceLegajos?.tipo === 'UNIDAD' &&
+      (miembro.asignaciones ?? []).some(
+        (a) => a.activo !== false && a.unidadId != null && alcanceLegajos.unidadIds.includes(a.unidadId),
+      )
+    ) {
+      return miembro;
+    }
+    return { ...miembro, datosFijosJson: quitarDatosSalud(miembro.datosFijosJson) };
   }
 
   async obtenerMiPerfil(userId: number) {
@@ -942,9 +978,26 @@ export class MiembrosService {
       actor,
     );
     assertUnidadEnAlcance(alcance, unidadIdResuelta);
+    if (cambiaDatosSalud(dto.datosFijosJson, {})) {
+      const alcanceSalud = resolverAlcance(actor, 'legajos.editar');
+      const cubreSalud =
+        alcanceSalud?.tipo === 'GLOBAL' ||
+        (alcanceSalud?.tipo === 'UNIDAD' && unidadIdResuelta != null && alcanceSalud.unidadIds.includes(unidadIdResuelta));
+      if (!cubreSalud) {
+        throw new ForbiddenException(
+          'Los datos de salud (alergias, dieta, medicación y demás) se cargan con el permiso de legajos.',
+        );
+      }
+    }
+    // Ser EDUCADOR abre recursos, formularios y cuotas de educadores: solo alguien con alcance
+    // global lo asigna a mano. Desde una unidad el tipo sale del rol elegido.
+    if (alcance.tipo !== 'GLOBAL' && dto.tipoMiembro === 'EDUCADOR' && tipoMiembroRol !== 'EDUCADOR') {
+      throw new ForbiddenException('Solo un usuario con alcance global puede marcar a alguien como educador');
+    }
     const tipoMiembroFinal = dto.tipoMiembro ?? tipoMiembroRol;
-    // Temporal: usamos el DNI como clave inicial; se fuerza el cambio en el primer login.
-    const claveTemporal = dto.dni;
+    // Clave inicial aleatoria (nunca el DNI: cualquiera que lo conozca podría entrar antes que
+    // la persona y fijar su propia contraseña). Se fuerza el cambio en el primer ingreso.
+    const claveTemporal = generarClaveTemporal();
     const passwordHash = await bcrypt.hash(claveTemporal, BCRYPT_ROUNDS);
 
     const id = await this.prisma.$transaction(async (tx) => {
@@ -1023,6 +1076,8 @@ export class MiembrosService {
         ...creado,
         emailEnviado,
         emailDestino: creado.emailContacto,
+        // Si el correo no salió, la clave se muestra en pantalla: si no, nadie podría entregarla.
+        ...(emailEnviado ? {} : { claveTemporal }),
       };
     }
 
@@ -1150,15 +1205,10 @@ export class MiembrosService {
       if (sinPermiso.length) {
         throw new ForbiddenException(`No tiene permiso para modificar: ${sinPermiso.join(', ')}`);
       }
-      // Alergias y dieta son datos de salud (ficha médica): además de padron.editar,
+      // Los datos de salud (ficha médica) son del legajo: además de padron.editar,
       // cambiarlos en otro miembro exige legajos.editar con alcance sobre él.
       if (dto.datosFijosJson && typeof dto.datosFijosJson === 'object') {
-        const actualJson = (objetivo.datosFijosJson ?? {}) as Record<string, unknown>;
-        const tocaSalud = Object.entries(dto.datosFijosJson as Record<string, unknown>).some(
-          ([k, v]) =>
-            CLAVES_SALUD_DATOS_FIJOS.has(k) && JSON.stringify(v ?? null) !== JSON.stringify(actualJson[k] ?? null),
-        );
-        if (tocaSalud) {
+        if (cambiaDatosSalud(dto.datosFijosJson, objetivo.datosFijosJson)) {
           const alcanceSalud = resolverAlcance(actor, 'legajos.editar');
           const cubreSalud =
             alcanceSalud?.tipo === 'GLOBAL' ||
@@ -1166,7 +1216,7 @@ export class MiembrosService {
               unidadesObjetivo.some((uId) => alcanceSalud.unidadIds.includes(uId)));
           if (!cubreSalud) {
             throw new ForbiddenException(
-              'Las alergias y la dieta son datos de salud: modificarlas requiere el permiso de legajos.',
+              'Los datos de salud (alergias, dieta, medicación y demás) se modifican con el permiso de legajos.',
             );
           }
         }
@@ -1178,6 +1228,7 @@ export class MiembrosService {
         assertActorDominaObjetivo(
           actor,
           objetivo.asignaciones,
+          alcance,
           'No puede modificar a un usuario con permisos o alcance superiores a los suyos',
         );
       }
@@ -1187,6 +1238,9 @@ export class MiembrosService {
     const cambioTipoMiembro =
       dto.tipoMiembro !== undefined &&
       dto.tipoMiembro !== (objetivo as { tipoMiembro?: string | null }).tipoMiembro;
+    if (cambioTipoMiembro && dto.tipoMiembro === 'EDUCADOR' && alcance.tipo !== 'GLOBAL') {
+      throw new ForbiddenException('Solo un usuario con alcance global puede marcar a alguien como educador');
+    }
     const capacidadesCriticasObjetivo =
       dto.activo === false && objetivo.activo
         ? this.extraerCapacidadesCriticasGlobales(objetivo.asignaciones)
@@ -1304,6 +1358,7 @@ export class MiembrosService {
       assertActorDominaObjetivo(
         actor,
         objetivo.asignaciones ?? [],
+        alcance,
         'No puede eliminar definitivamente a un usuario con permisos superiores a los suyos',
       );
       if (objetivo.activo) {
@@ -1461,6 +1516,7 @@ export class MiembrosService {
     assertActorDominaObjetivo(
       actor,
       usuario.asignaciones,
+      alcance,
       'No puede gestionar asignaciones de un usuario con permisos o alcance superiores a los suyos',
     );
 
@@ -1530,6 +1586,23 @@ export class MiembrosService {
       if (!asig) throw new NotFoundException('Asignación activa no encontrada');
       assertUnidadEnAlcance(alcance, asig.unidadId);
       assertPuedeOtorgar(alcance, asig.rol, actor, asig.unidadId);
+      // Se mira a la persona entera, no solo la asignación que se cierra: sin esto, desde una
+      // unidad se podía cerrar la asignación secundaria de alguien de jefatura.
+      if (alcance.tipo !== 'GLOBAL' && tx.asignacionMiembro?.findMany) {
+        const todas = await tx.asignacionMiembro.findMany({
+          where: { usuarioId, activo: true },
+          select: SELECT_ASIGNACION_DOMINIO,
+        });
+        if ((todas ?? []).some((a: { rol: { alcancePorDefecto: AlcanceRol } }) => alcanceEfectivo(a) === AlcanceRol.GLOBAL)) {
+          throw new ForbiddenException('No puede cerrar asignaciones de un usuario con alcance global');
+        }
+        assertActorDominaObjetivo(
+          actor,
+          todas ?? [],
+          alcance,
+          'No puede gestionar asignaciones de un usuario con permisos o alcance superiores a los suyos',
+        );
+      }
       if (alcance.tipo !== 'GLOBAL' && esRolEducadorEfectivo(asig.rol)) {
         throw new ForbiddenException('Solo un usuario con alcance global puede cerrar asignaciones de educadores');
       }
@@ -1659,6 +1732,10 @@ export class MiembrosService {
     if (alcance.tipo === 'PROPIO') {
       throw new ForbiddenException('No tiene permiso para ver las notas del padrón');
     }
+    // Las notas son de la jefatura sobre el miembro: sin alcance global nadie lee las suyas.
+    if (alcance.tipo === 'UNIDAD' && id === alcance.usuarioIdPropio) {
+      throw new ForbiddenException('No puede ver las notas internas sobre usted');
+    }
     const cicloHistorico = cicloAnio !== undefined && cicloAnio < anioActual() ? cicloAnio : undefined;
     const miembro = await this.prisma.usuario.findFirst({
       where: { AND: [{ id }, filtroUsuariosPorAlcance(alcance, cicloHistorico)] },
@@ -1667,7 +1744,14 @@ export class MiembrosService {
     if (!miembro) throw new NotFoundException('Miembro no encontrado en su alcance');
 
     return this.prisma.notaMiembro.findMany({
-      where: { usuarioId: id },
+      // En un ciclo pasado solo se ven las notas escritas hasta el fin de ese año: el acceso
+      // histórico no abre lo que otras unidades escribieron después.
+      where: {
+        usuarioId: id,
+        ...(cicloHistorico !== undefined
+          ? { createdAt: { lt: new Date(Date.UTC(cicloHistorico + 1, 0, 1, 3)) } }
+          : {}),
+      },
       select: NOTA_MIEMBRO_SELECT,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
@@ -1681,22 +1765,27 @@ export class MiembrosService {
     if (alcance.tipo === 'PROPIO') {
       throw new ForbiddenException('No tiene permiso para gestionar notas del padrón');
     }
+    if (alcance.tipo !== 'GLOBAL' && id === actor.sub) {
+      throw new ForbiddenException('No puede gestionar las notas internas sobre usted');
+    }
     const objetivo = await this.prisma.usuario.findFirst({
       where: { AND: [{ id }, filtroUsuariosPorAlcance(alcance)] },
-      select: {
-        id: true,
-        asignaciones: {
-          where: { activo: true },
-          select: { rol: { select: { alcancePorDefecto: true } } },
-        },
-      },
+      select: { id: true, asignaciones: { where: { activo: true }, select: SELECT_ASIGNACION_DOMINIO } },
     });
     if (!objetivo) throw new NotFoundException('Miembro no encontrado en su alcance');
 
-    const esPropio = id === actor.sub;
-    const objetivoTieneGlobal = objetivo.asignaciones.some((a) => alcanceEfectivo(a) === AlcanceRol.GLOBAL);
-    if (!esPropio && alcance.tipo !== 'GLOBAL' && objetivoTieneGlobal) {
-      throw new ForbiddenException('No puede gestionar notas de un usuario con alcance global');
+    if (alcance.tipo !== 'GLOBAL') {
+      const objetivoTieneGlobal = objetivo.asignaciones.some((a) => alcanceEfectivo(a) === AlcanceRol.GLOBAL);
+      if (objetivoTieneGlobal) {
+        throw new ForbiddenException('No puede gestionar notas de un usuario con alcance global');
+      }
+      // Todas las asignaciones activas: un educador no escribe notas sobre alguien con más permisos.
+      assertActorDominaObjetivo(
+        actor,
+        objetivo.asignaciones,
+        alcance,
+        'No puede gestionar notas de un usuario con permisos superiores a los suyos',
+      );
     }
   }
 
@@ -1718,9 +1807,12 @@ export class MiembrosService {
 
     const nota = await this.prisma.notaMiembro.findFirst({
       where: { id: notaId, usuarioId: id },
-      select: { id: true },
+      select: { id: true, autorId: true },
     });
     if (!nota) throw new NotFoundException('Nota no encontrada');
+    if (alcance.tipo !== 'GLOBAL' && nota.autorId !== actor.sub) {
+      throw new ForbiddenException('Solo quien escribió la nota (o alguien con alcance global) puede borrarla');
+    }
 
     await this.prisma.notaMiembro.delete({ where: { id: notaId } });
     return { id: notaId, usuarioId: id, eliminada: true };
@@ -1734,21 +1826,22 @@ export class MiembrosService {
   private async verificarObjetivoParaFoto(actor: AuthUser, alcance: AlcanceAcceso, id: number): Promise<void> {
     const objetivo = await this.prisma.usuario.findFirst({
       where: { AND: [{ id }, filtroUsuariosPorAlcance(alcance)] },
-      select: {
-        id: true,
-        asignaciones: {
-          where: { activo: true },
-          select: { rol: { select: { alcancePorDefecto: true } } },
-        },
-      },
+      select: { id: true, asignaciones: { where: { activo: true }, select: SELECT_ASIGNACION_DOMINIO } },
     });
     if (!objetivo) throw new NotFoundException('Miembro no encontrado en su alcance');
 
     const esPropio = id === actor.sub;
+    if (esPropio || alcance.tipo === 'GLOBAL') return;
     const objetivoTieneGlobal = objetivo.asignaciones.some((a) => alcanceEfectivo(a) === AlcanceRol.GLOBAL);
-    if (!esPropio && alcance.tipo !== 'GLOBAL' && objetivoTieneGlobal) {
+    if (objetivoTieneGlobal) {
       throw new ForbiddenException('No puede cambiar la foto de un usuario con alcance global');
     }
+    assertActorDominaObjetivo(
+      actor,
+      objetivo.asignaciones,
+      alcance,
+      'No puede cambiar la foto de un usuario con permisos superiores a los suyos',
+    );
   }
 
   private storageRequerido(): StorageService {

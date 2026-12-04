@@ -1,12 +1,16 @@
+import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { json, urlencoded, type NextFunction, type Request, type Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module.js';
 import { PrismaExceptionFilter } from './common/filters/prisma-exception.filter.js';
+import { parsersConLimite } from './common/http/limites-body.js';
+import { crearVerificadorOrigen, esPedidoCruzadoRechazado } from './common/http/origenes.js';
 import { mantenerDespierto } from './common/monitoreo/mantener-despierto.js';
 import { env } from './config/env.js';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  const logger = new Logger('Origen');
   app.getHttpAdapter().getInstance().disable('x-powered-by');
   // La API devuelve datos personales: que ningún navegador ni proxy los guarde en caché HTTP
   // (la app tiene su propio caché offline) y que no se interpreten como otro tipo de contenido.
@@ -17,33 +21,27 @@ async function bootstrap() {
     res.setHeader('Referrer-Policy', 'no-referrer');
     next();
   });
-  app.use(json({ limit: '10mb' }));
-  app.use(urlencoded({ extended: true, limit: '10mb' }));
+  app.use(...parsersConLimite());
   app.setGlobalPrefix('api');
   app.useGlobalFilters(new PrismaExceptionFilter());
-  const normalizarOrigen = (o: string) => o.trim().replace(/\/+$/, '');
-  const origenesEnv =
-    env.CORS_ORIGIN && env.CORS_ORIGIN !== '*'
-      ? env.CORS_ORIGIN.split(',').map(normalizarOrigen).filter(Boolean)
-      : [];
-  const origenAppUrl = (() => {
-    try {
-      return new URL(env.APP_URL).origin;
-    } catch {
-      return null;
-    }
-  })();
-  const corsOrigins =
-    origenesEnv.length > 0
-      ? origenesEnv
-      : process.env.NODE_ENV === 'production'
-        ? origenAppUrl && !origenAppUrl.includes('localhost')
-          ? [origenAppUrl]
-          : false
-        : true;
+  const origenPermitido = crearVerificadorOrigen({
+    corsOrigin: env.CORS_ORIGIN,
+    appUrl: env.APP_URL,
+    produccion: process.env.NODE_ENV === 'production',
+  });
   app.enableCors({
-    origin: corsOrigins,
+    // Sin CORS_ORIGIN ya no se acepta cualquier origen: solo APP_URL (y en desarrollo, la red local).
+    origin: (origen: string | undefined, cb: (err: Error | null, permitir?: boolean) => void) =>
+      cb(null, !origen || origenPermitido(origen)),
     credentials: true,
+  });
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (esPedidoCruzadoRechazado(req, origenPermitido)) {
+      logger.warn(`Pedido ${req.method} ${req.path} rechazado: origen no permitido ${req.headers.origin}`);
+      res.status(403).json({ statusCode: 403, message: 'Origen no permitido' });
+      return;
+    }
+    next();
   });
   app.enableShutdownHooks();
   await app.listen(env.PORT);

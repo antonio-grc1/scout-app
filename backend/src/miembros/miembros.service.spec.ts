@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { AlcanceRol, EstadoEntrega, TipoUnidad } from '@prisma/client';
+import * as bcrypt from 'bcrypt';
 import { describe, expect, it, vi } from 'vitest';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import {
@@ -157,6 +158,54 @@ describe('MiembrosService - Permisos Granulares por Campo', () => {
       datosFijosJson: { domicilio: 'Calle 123', alergias_tipos: ['MANI'] },
     });
     expect(prisma.usuario.update).toHaveBeenCalled();
+  });
+
+  it('rechaza cambiar medicación u otro dato clínico de otro miembro sin legajos.editar', async () => {
+    const prisma = crearMockPrisma();
+    prisma.usuario.findFirst.mockResolvedValueOnce(usuarioObjetivo);
+    const service = new MiembrosService(prisma);
+    await expect(
+      service.editar(actorUnidad(['padron.ver', 'padron.editar']), alcanceUnidad1, 10, {
+        datosFijosJson: { esta_anticoagulado: 'SI', anticoagulado_droga: 'Warfarina' },
+      }),
+    ).rejects.toThrow(ForbiddenException);
+    expect(prisma.usuario.update).not.toHaveBeenCalled();
+  });
+
+  describe('datos de salud en el padrón', () => {
+    const conSalud = {
+      ...usuarioObjetivo,
+      datosFijosJson: { domicilio: 'Calle 123', esta_anticoagulado: 'SI', medicacion_habitual: 'X', tiene_cud: true },
+    };
+
+    it('quien solo tiene padron.ver no recibe la ficha médica', async () => {
+      const prisma = crearMockPrisma();
+      prisma.usuario.findFirst.mockResolvedValueOnce(conSalud);
+      const service = new MiembrosService(prisma);
+
+      const res = await service.obtener(alcanceUnidad1, 10, undefined, actorUnidad(['padron.ver']));
+      expect(res.datosFijosJson).toEqual({ domicilio: 'Calle 123' });
+    });
+
+    it('con legajos.ver sobre la unidad del miembro, o sobre uno mismo, se ve completa', async () => {
+      const prisma = crearMockPrisma();
+      prisma.usuario.findFirst.mockResolvedValueOnce(conSalud).mockResolvedValueOnce({ ...conSalud, id: 88 });
+      const service = new MiembrosService(prisma);
+
+      const conLegajos = await service.obtener(alcanceUnidad1, 10, undefined, actorUnidad(['padron.ver', 'legajos.ver']));
+      expect(conLegajos.datosFijosJson).toEqual(conSalud.datosFijosJson);
+      const propio = await service.obtener(alcanceUnidad1, 88, undefined, actorUnidad(['padron.ver']));
+      expect(propio.datosFijosJson).toEqual(conSalud.datosFijosJson);
+    });
+
+    it('en un ciclo pasado la ficha médica solo se ve con legajos.ver global', async () => {
+      const prisma = crearMockPrisma();
+      prisma.usuario.findFirst.mockResolvedValueOnce(conSalud);
+      const service = new MiembrosService(prisma);
+
+      const res = await service.obtener(alcanceUnidad1, 10, 2020, actorUnidad(['padron.ver', 'legajos.ver']));
+      expect(res.datosFijosJson).toEqual({ domicilio: 'Calle 123' });
+    });
   });
 
   it('no exige legajos.editar si los datos fijos no tocan salud', async () => {
@@ -701,7 +750,48 @@ describe('MiembrosService - Trayectoria y MIEMBRO_SELECT', () => {
     );
   });
 
-  it('P1-6 & P1-20: ListarMiembrosSchema limita porPagina <= 200 y parsea ids; crear usa dni como claveTemporal inicial', async () => {
+  it('el alta no carga datos de salud sin legajos.editar sobre la unidad', async () => {
+    const txUsuarioCreate = vi.fn();
+    const mockPrisma: any = {
+      rol: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 2,
+          requiereRama: true,
+          alcancePorDefecto: AlcanceRol.PROPIO,
+          tipoMiembro: 'PROTAGONISTA',
+        }),
+      },
+      unidadOrganizativa: { findUnique: vi.fn().mockResolvedValue({ id: 1, activa: true, tipo: TipoUnidad.SECCION_RAMA }) },
+      $transaction: vi.fn((cb: any) => cb({ usuario: { create: txUsuarioCreate } })),
+      usuario: { findUniqueOrThrow: vi.fn() },
+    };
+    const service = new MiembrosService(mockPrisma);
+    const actor: AuthUser = {
+      sub: 1,
+      dni: '10000001',
+      requiereCambioClave: false,
+      asignaciones: [
+        { unidadId: 1, unidadNombre: 'Jefatura', rol: 'Admin', alcance: AlcanceRol.GLOBAL, permisos: ['padron.editar'] },
+      ],
+    };
+
+    await expect(
+      service.crear(actor, { tipo: 'GLOBAL' }, {
+        dni: '44555666',
+        copiarDatosHermano: false,
+        soloEnviarPorCorreo: false,
+        nombre: 'Lucia',
+        apellido: 'Scout',
+        fechaNacimiento: '2014-05-10',
+        unidadId: 1,
+        rolId: 2,
+        datosFijosJson: { medicacion_habitual: 'Insulina' },
+      }),
+    ).rejects.toThrow(/datos de salud/);
+    expect(txUsuarioCreate).not.toHaveBeenCalled();
+  });
+
+  it('P1-6 & P1-20: ListarMiembrosSchema limita porPagina <= 200 y parsea ids; crear genera una claveTemporal aleatoria distinta del DNI', async () => {
     const { ListarMiembrosSchema } = await import('./miembros.dto.js');
     expect(ListarMiembrosSchema.safeParse({ porPagina: 2000 }).success).toBe(false);
     const parsed = ListarMiembrosSchema.parse({ ids: '3, 7, 3, invalid', porPagina: 200 });
@@ -762,13 +852,19 @@ describe('MiembrosService - Trayectoria y MIEMBRO_SELECT', () => {
       unidadId: 1,
       rolId: 2,
     });
-    expect((res as Record<string, unknown>).claveTemporal).toBe('44555666');
+    const claveTemporal = (res as Record<string, unknown>).claveTemporal;
+    expect(typeof claveTemporal).toBe('string');
+    expect(claveTemporal).not.toBe('44555666');
+    expect((claveTemporal as string).length).toBeGreaterThanOrEqual(8);
     expect(mailerMock.enviarBienvenidaAlta).toHaveBeenCalledWith(
       expect.objectContaining({
         dni: '44555666',
-        claveTemporal: '44555666',
+        claveTemporal,
       }),
     );
+    const { passwordHash } = txUsuarioCreate.mock.calls[0][0].data;
+    expect(await bcrypt.compare('44555666', passwordHash)).toBe(false);
+    expect(await bcrypt.compare(claveTemporal as string, passwordHash)).toBe(true);
   });
 
   it('MiembrosService.crear con soloEnviarPorCorreo=true omite claveTemporal y exige email y SMTP activo', async () => {
@@ -1215,6 +1311,72 @@ describe('MiembrosService - Reglas de Educadores en Asignaciones', () => {
   });
 });
 
+describe('MiembrosService - tipoMiembro y asignaciones secundarias', () => {
+  const actorUnidad: AuthUser = {
+    sub: 88,
+    dni: '88888888',
+    requiereCambioClave: false,
+    asignaciones: [
+      {
+        unidadId: 1,
+        unidadNombre: 'Manada',
+        rol: 'Dirigente',
+        alcance: 'UNIDAD',
+        permisos: ['padron.ver', 'padron.editar', 'miembros.editar'],
+      },
+    ],
+  };
+  const alcanceUnidad: AlcanceAcceso = { tipo: 'UNIDAD', unidadIds: [1], usuarioIdPropio: 88 };
+
+  it('desde una unidad no se marca a un miembro como educador', async () => {
+    const prisma: any = {
+      usuario: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: 10,
+          activo: true,
+          tipoMiembro: 'PROTAGONISTA',
+          datosFijosJson: {},
+          asignaciones: [{ unidadId: 1, activo: true, rol: { alcancePorDefecto: AlcanceRol.PROPIO, permisos: [] } }],
+        }),
+        update: vi.fn(),
+      },
+      $transaction: vi.fn(async (cb: any) => cb(prisma)),
+    };
+    const service = new MiembrosService(prisma);
+
+    await expect(service.editar(actorUnidad, alcanceUnidad, 10, { tipoMiembro: 'EDUCADOR' })).rejects.toThrow(
+      /marcar a alguien como educador/,
+    );
+    expect(prisma.usuario.update).not.toHaveBeenCalled();
+  });
+
+  it('desde una unidad no se cierra la asignación de alguien que tiene otra global', async () => {
+    const prisma: any = {
+      asignacionMiembro: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: 20,
+          usuarioId: 50,
+          unidadId: 1,
+          activo: true,
+          rol: { id: 3, alcancePorDefecto: AlcanceRol.PROPIO, permisos: [] },
+        }),
+        findMany: vi.fn().mockResolvedValue([
+          { unidadId: 1, rol: { alcancePorDefecto: AlcanceRol.PROPIO, permisos: [] } },
+          { unidadId: 9, rol: { alcancePorDefecto: AlcanceRol.GLOBAL, permisos: [] } },
+        ]),
+        updateMany: vi.fn(),
+      },
+      $transaction: vi.fn(async (cb: any) => cb(prisma)),
+    };
+    const service = new MiembrosService(prisma);
+
+    await expect(service.cerrarAsignacion(actorUnidad, alcanceUnidad, 50, 20)).rejects.toThrow(
+      /usuario con alcance global/,
+    );
+    expect(prisma.asignacionMiembro.updateMany).not.toHaveBeenCalled();
+  });
+});
+
 describe('MiembrosService - Reconstrucción histórica por cicloAnio', () => {
   it('listar con cicloAnio anterior proyecta asignaciones y estado activo del año consultado', async () => {
     const miembroConPase = {
@@ -1487,6 +1649,73 @@ describe('MiembrosService - Notas internas del perfil', () => {
     const res = await service.eliminarNota(actorGlobal, { tipo: 'GLOBAL' }, 10, 5);
     expect(res).toEqual({ id: 5, usuarioId: 10, eliminada: true });
     expect(prisma.notaMiembro.delete).toHaveBeenCalledWith({ where: { id: 5 } });
+  });
+
+  it('sin alcance global nadie lee, escribe ni borra las notas sobre sí mismo', async () => {
+    const prisma = crearPrismaNotas();
+    const service = new MiembrosService(prisma as any);
+    const alcance: AlcanceAcceso = { tipo: 'UNIDAD', unidadIds: [1], usuarioIdPropio: 88 };
+
+    await expect(service.listarNotas(alcance, 88)).rejects.toThrow(ForbiddenException);
+    await expect(service.crearNota(actorUnidad, alcance, 88, { contenido: 'x' })).rejects.toThrow(ForbiddenException);
+    await expect(service.eliminarNota(actorUnidad, alcance, 88, 5)).rejects.toThrow(ForbiddenException);
+    expect(prisma.notaMiembro.findMany).not.toHaveBeenCalled();
+    expect(prisma.notaMiembro.delete).not.toHaveBeenCalled();
+  });
+
+  it('listarNotas de un ciclo pasado solo trae las notas escritas hasta el fin de ese año', async () => {
+    const prisma = crearPrismaNotas();
+    prisma.usuario.findFirst.mockResolvedValueOnce({ id: 10 });
+    prisma.notaMiembro.findMany.mockResolvedValueOnce([]);
+    const service = new MiembrosService(prisma as any);
+
+    await service.listarNotas({ tipo: 'UNIDAD', unidadIds: [1], usuarioIdPropio: 88 }, 10, 2023);
+    expect(prisma.notaMiembro.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { usuarioId: 10, createdAt: { lt: new Date('2024-01-01T03:00:00.000Z') } },
+      }),
+    );
+  });
+
+  it('eliminarNota: sin alcance global solo se borran las notas propias', async () => {
+    const prisma = crearPrismaNotas();
+    prisma.usuario.findFirst.mockResolvedValue({
+      id: 10,
+      asignaciones: [{ unidadId: 1, rol: { alcancePorDefecto: AlcanceRol.PROPIO } }],
+    });
+    prisma.notaMiembro.findFirst.mockResolvedValueOnce({ id: 5, autorId: 1 });
+    const service = new MiembrosService(prisma as any);
+    const alcance: AlcanceAcceso = { tipo: 'UNIDAD', unidadIds: [1], usuarioIdPropio: 88 };
+
+    await expect(service.eliminarNota(actorUnidad, alcance, 10, 5)).rejects.toThrow(ForbiddenException);
+    expect(prisma.notaMiembro.delete).not.toHaveBeenCalled();
+
+    prisma.notaMiembro.findFirst.mockResolvedValueOnce({ id: 6, autorId: 88 });
+    prisma.notaMiembro.delete.mockResolvedValueOnce({ id: 6 });
+    await expect(service.eliminarNota(actorUnidad, alcance, 10, 6)).resolves.toMatchObject({ eliminada: true });
+  });
+
+  it('crearNota rechaza notas sobre alguien con más permisos en la misma unidad', async () => {
+    const prisma = crearPrismaNotas();
+    prisma.usuario.findFirst.mockResolvedValueOnce({
+      id: 30,
+      asignaciones: [
+        {
+          unidadId: 1,
+          rol: {
+            alcancePorDefecto: AlcanceRol.UNIDAD,
+            tipoMiembro: 'EDUCADOR',
+            permisos: [{ alcance: AlcanceRol.UNIDAD, permiso: { clave: 'roles.editar' } }],
+          },
+        },
+      ],
+    });
+    const service = new MiembrosService(prisma as any);
+
+    await expect(
+      service.crearNota(actorUnidad, { tipo: 'UNIDAD', unidadIds: [1], usuarioIdPropio: 88 }, 30, { contenido: 'x' }),
+    ).rejects.toThrow(ForbiddenException);
+    expect(prisma.notaMiembro.create).not.toHaveBeenCalled();
   });
 
   it('CrearNotaMiembroSchema valida contenido no vacío y recorta espacios', () => {
@@ -1769,3 +1998,59 @@ describe('MiembrosService - Exportar afiliación Cruz del Sur', () => {
 });
 
 
+
+describe('MiembrosService.crear - clave inicial', () => {
+  it('con soloEnviarPorCorreo, si el correo falla devuelve la clave para entregarla en mano', async () => {
+    const mailerMock = {
+      estaDisponibleParaEnvio: vi.fn().mockResolvedValue(true),
+      enviarBienvenidaAlta: vi.fn().mockResolvedValue(false),
+    };
+    const mockPrisma: any = {
+      rol: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 2,
+          requiereRama: true,
+          alcancePorDefecto: AlcanceRol.PROPIO,
+          tipoMiembro: 'PROTAGONISTA',
+        }),
+      },
+      unidadOrganizativa: { findUnique: vi.fn().mockResolvedValue({ id: 1, activa: true, tipo: TipoUnidad.SECCION_RAMA }) },
+      $transaction: vi.fn((cb: any) => cb({ usuario: { create: vi.fn().mockResolvedValue({ id: 93 }) } })),
+      usuario: {
+        findUniqueOrThrow: vi.fn().mockResolvedValue({
+          id: 93,
+          dni: '44555999',
+          nombre: 'Ana',
+          apellido: 'Scout',
+          emailContacto: 'ana@scout.test',
+          asignaciones: [{ unidad: { nombre: 'Manada' }, rol: { nombre: 'Protagonista' } }],
+        }),
+      },
+    };
+    const service = new MiembrosService(mockPrisma, undefined, mailerMock as any);
+    const actor: AuthUser = {
+      sub: 1,
+      dni: '10000001',
+      requiereCambioClave: false,
+      asignaciones: [
+        { unidadId: 1, unidadNombre: 'Jefatura', rol: 'Admin', alcance: AlcanceRol.GLOBAL, permisos: ['padron.editar'] },
+      ],
+    };
+
+    const res = (await service.crear(actor, { tipo: 'GLOBAL' }, {
+      dni: '44555999',
+      copiarDatosHermano: false,
+      nombre: 'Ana',
+      apellido: 'Scout',
+      fechaNacimiento: '2014-05-10',
+      emailContacto: 'ana@scout.test',
+      unidadId: 1,
+      rolId: 2,
+      soloEnviarPorCorreo: true,
+    })) as Record<string, unknown>;
+
+    expect(res.emailEnviado).toBe(false);
+    expect(typeof res.claveTemporal).toBe('string');
+    expect(res.claveTemporal).not.toBe('44555999');
+  });
+});

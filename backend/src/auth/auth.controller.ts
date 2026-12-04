@@ -8,6 +8,7 @@ import {
   RequirePermission,
 } from '../common/decorators/auth.decorators.js';
 import { AUTH_COOKIE_NAME, extraerTokenDeRequest } from '../common/guards/jwt-auth.guard.js';
+import { cookiesSeguras } from '../common/http/origenes.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import {
@@ -23,13 +24,19 @@ import {
   type RestablecerClaveDto,
 } from './auth.dto.js';
 import { AuthService, type SesionResponse } from './auth.service.js';
+import {
+  COOKIE_DISPOSITIVO,
+  COOKIE_DISPOSITIVO_OPCIONES,
+  leerCookie,
+  valorCookieConDni,
+} from './dispositivo-conocido.js';
 import { LoginRateLimitGuard } from './login-rate-limit.guard.js';
 import { Auditar } from '../auditoria/auditoria.interceptor.js';
 
 const AUTH_COOKIE_OPTIONS: CookieOptions = {
   httpOnly: true,
   sameSite: 'lax',
-  secure: process.env.NODE_ENV === 'production',
+  secure: cookiesSeguras(),
   path: '/',
   maxAge: 7 * 24 * 60 * 60 * 1000,
 };
@@ -51,6 +58,16 @@ function clearAuthCookie(res: Response | undefined): void {
   }
 }
 
+/** Recuerda este navegador para el DNI que acaba de entrar (ver dispositivo-conocido.ts). */
+function recordarDispositivo(req: Request | undefined, res: Response | undefined, dni: string): void {
+  if (!dni || typeof res?.cookie !== 'function') return;
+  res.cookie(
+    COOKIE_DISPOSITIVO,
+    valorCookieConDni(leerCookie(req, COOKIE_DISPOSITIVO), dni),
+    COOKIE_DISPOSITIVO_OPCIONES,
+  );
+}
+
 function responderConCookie(res: Response | undefined, sesion: SesionResponse) {
   setAuthCookie(res, sesion.accessToken);
   return {
@@ -70,9 +87,11 @@ export class AuthController {
   @HttpCode(200)
   async login(
     @Body(new ZodValidationPipe(LoginSchema)) dto: LoginDto,
+    @Req() req?: Request,
     @Res({ passthrough: true }) res?: Response,
   ) {
     const sesion = await this.auth.login(dto);
+    recordarDispositivo(req, res, sesion.usuario.dni);
     return responderConCookie(res, sesion);
   }
 
@@ -147,9 +166,11 @@ export class AuthController {
   @HttpCode(200)
   async restablecerClave(
     @Body(new ZodValidationPipe(RestablecerClaveSchema)) dto: RestablecerClaveDto,
+    @Req() req?: Request,
     @Res({ passthrough: true }) res?: Response,
   ) {
     const sesion = await this.auth.restablecerClave(dto);
+    recordarDispositivo(req, res, sesion.usuario.dni);
     return responderConCookie(res, sesion);
   }
 

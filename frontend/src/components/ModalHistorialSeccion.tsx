@@ -204,7 +204,7 @@ export const ModalHistorialSeccion: React.FC<ModalHistorialSeccionProps> = ({
 
       const persona = obtenerPersona(a);
       const nombreCompleto = `${persona.nombre} ${persona.apellido}`;
-      const textoTarget = `${nombreCompleto} ${persona.dni} ${a.rol?.nombre || ''} ${a.cicloAnio}`;
+      const textoTarget = `${nombreCompleto} ${persona.dni ?? ''} ${a.rol?.nombre || ''} ${a.cicloAnio}`;
       return normalizarTextoBusqueda(textoTarget).includes(q);
     });
   }, [data?.asignaciones, busqueda, filtroCiclo]);

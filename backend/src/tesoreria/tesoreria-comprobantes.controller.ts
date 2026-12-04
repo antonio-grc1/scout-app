@@ -18,6 +18,7 @@ import {
   RequirePermission,
 } from '../common/decorators/auth.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
+import { enviarArchivoInline } from '../common/storage/descarga.util.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import {
   AprobarComprobanteSchema,
@@ -75,10 +76,7 @@ export class TesoreriaComprobantesController {
     @Res() res: Response,
   ) {
     const archivo = await this.comprobantes.obtenerArchivo(u, a, id);
-    res.setHeader('Content-Type', archivo.mimeType);
-    res.setHeader('Content-Length', String(archivo.tamanoBytes));
-    res.setHeader('Content-Disposition', `inline; filename="${archivo.nombreOriginal}"`);
-    res.send(archivo.contenido);
+    enviarArchivoInline(res, archivo);
   }
 
   /** Aprobar comprobante y acreditar el pago real en Tesorería. */

@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useBlobUrl } from '../../hooks/useBlobUrl';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -272,7 +273,7 @@ export const LegajosPage: React.FC = () => {
     [setSearchParams],
   );
   const [validandoHash, setValidandoHash] = useState<string | null>(null);
-  const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useBlobUrl();
   const [pdfPreviewTitle, setPdfPreviewTitle] = useState('Vista Previa PDF');
   const [pdfPreviewBytes, setPdfPreviewBytes] = useState<Uint8Array | null>(null);
 

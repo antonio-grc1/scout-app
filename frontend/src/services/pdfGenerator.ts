@@ -1433,14 +1433,9 @@ export async function estampadoDinamicoPdf(
 
   if (mapeo?.pdfBaseDataUrl && typeof mapeo.pdfBaseDataUrl === 'string') {
     baseBytes = dataUriToBytes(mapeo.pdfBaseDataUrl);
-  } else if (
-    mapeo?.pdfBaseUrl &&
-    mapeo.pdfBaseUrl !== '__MOLDE_OFICIAL__' &&
-    mapeo.pdfBaseUrl !== '__UPLOADED_PDF__' &&
-    typeof fetch === 'function'
-  ) {
+  } else if (esPdfBaseUrlPermitida(mapeo?.pdfBaseUrl) && typeof fetch === 'function') {
     try {
-      const resp = await fetch(mapeo.pdfBaseUrl);
+      const resp = await fetch(mapeo.pdfBaseUrl, { credentials: 'same-origin' });
       if (resp.ok) {
         baseBytes = new Uint8Array(await resp.arrayBuffer());
       }
@@ -2779,6 +2774,18 @@ async function aplicarMarcaBorrador(bytes: Uint8Array): Promise<Uint8Array> {
 }
 
 /**
+ * El PDF base de una plantilla solo puede salir de los moldes que publica la propia app
+ * (`/pdf-templates/*.pdf`). El mapeo lo edita cualquiera con permiso sobre plantillas: con una URL
+ * libre, generar un legajo hacía que el navegador de cada educador pidiera un archivo a un host
+ * ajeno (o a `//host`, que hereda el esquema).
+ */
+export function esPdfBaseUrlPermitida(url: unknown): url is string {
+  if (typeof url !== 'string' || !url.startsWith('/pdf-templates/')) return false;
+  if (url.includes('..') || url.includes('\\') || url.includes('//')) return false;
+  return /\.pdf$/i.test(url);
+}
+
+/**
  * Crea una URL temporal en memoria (Blob URL) para visualizar el PDF en pantalla sin descargarlo.
  */
 export function crearUrlPdfBlob(bytes: Uint8Array): string {
@@ -2789,9 +2796,20 @@ export function crearUrlPdfBlob(bytes: Uint8Array): string {
 /**
  * Abre el PDF directamente en una nueva pestaña del navegador para lectura sin descarga forzada.
  */
-export function abrirPdfEnPestana(bytes: Uint8Array): void {
+export function abrirPdfEnPestana(bytes: Uint8Array, nombreArchivo = 'Documento.pdf'): void {
   const url = crearUrlPdfBlob(bytes);
-  window.open(url, '_blank', 'noopener,noreferrer');
+  // Sin "noopener" en las opciones: con él window.open siempre devuelve null y no se puede saber si
+  // el navegador bloqueó la ventana. El opener se corta a mano.
+  const ventana = window.open(url, '_blank');
+  if (ventana) {
+    ventana.opener = null;
+    // La pestaña ya cargó el PDF: liberar la URL después no la afecta.
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    return;
+  }
+  // Ventana emergente bloqueada: se descarga.
+  URL.revokeObjectURL(url);
+  descargarPdfBlob(bytes, nombreArchivo);
 }
 
 /**

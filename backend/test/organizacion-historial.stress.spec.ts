@@ -355,6 +355,50 @@ describe('Empirical Stress Harness: Organizacion Historial Unidad', () => {
     expect(res.resumen.totalMiembros).toBe(1);
   });
 
+  it('E10: oculta los DNI a quien ve la sección pero no tiene padron.ver sobre ella', async () => {
+    const prisma = {
+      unidadOrganizativa: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 12,
+          nombre: 'Tropa',
+          rama: null,
+          asignaciones: [
+            {
+              id: 1,
+              usuarioId: 5,
+              rolId: 2,
+              cicloAnio: 2026,
+              fechaInicio: new Date('2026-03-01'),
+              fechaFin: null,
+              activo: true,
+              usuario: { id: 5, nombre: 'Ana', apellido: 'Paz', dni: '45111222', tipoMiembro: 'PROTAGONISTA', activo: true },
+              rol: { id: 2, nombre: 'Protagonista', tipoMiembro: 'PROTAGONISTA' },
+            },
+          ],
+        }),
+      },
+    } as any;
+    const service = new OrganizacionService(prisma);
+    const soloOrganizacion = {
+      sub: 9,
+      dni: '9',
+      requiereCambioClave: false,
+      asignaciones: [
+        { unidadId: 12, unidadNombre: 'Tropa', rol: 'Ayudante', tipoMiembro: 'EDUCADOR', alcance: 'UNIDAD', permisos: ['organizacion.ver'] },
+      ],
+    } as any;
+    const conPadron = {
+      ...soloOrganizacion,
+      asignaciones: [{ ...soloOrganizacion.asignaciones[0], permisos: ['organizacion.ver', 'padron.ver'] }],
+    };
+    const alcance = { tipo: 'UNIDAD' as const, unidadIds: [12], usuarioIdPropio: 9 };
+
+    const sin = await service.obtenerHistorialUnidad(alcance, 12, soloOrganizacion);
+    expect(JSON.stringify(sin)).not.toContain('45111222');
+    const con = await service.obtenerHistorialUnidad(alcance, 12, conPadron);
+    expect(JSON.stringify(con)).toContain('45111222');
+  });
+
   it('E9: Controller endpoint integration: delegates to service with parsed id and scope', async () => {
     const historialSpy = vi.fn().mockResolvedValue({ id: 1, nombre: 'Test' });
     const mockService = {
@@ -364,9 +408,10 @@ describe('Empirical Stress Harness: Organizacion Historial Unidad', () => {
     const controller = new OrganizacionController(mockService);
     const alcance = { tipo: 'GLOBAL' } as const;
 
-    const result = await controller.obtenerHistorialUnidad(alcance, 12);
+    const actor = { sub: 1, dni: '1', requiereCambioClave: false, asignaciones: [] };
+    const result = await controller.obtenerHistorialUnidad(actor, alcance, 12);
 
-    expect(historialSpy).toHaveBeenCalledWith(alcance, 12);
+    expect(historialSpy).toHaveBeenCalledWith(alcance, 12, actor);
     expect(result).toEqual({ id: 1, nombre: 'Test' });
   });
 });

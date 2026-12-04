@@ -5,6 +5,7 @@ import {
   obtenerDeCache,
   limpiarCacheApi,
   esperarCacheLista,
+  obtenerGeneracionCache,
 } from '../lib/offlineCache';
 import { useOfflineStore } from '../store/offlineStore';
 import { useToastStore } from '../store/toastStore';
@@ -23,6 +24,16 @@ export const api = axios.create({
 
 // Deduplicación de peticiones GET concurrentes idénticas en vuelo
 const inFlightGetRequests = new Map<string, Promise<unknown>>();
+
+/**
+ * Olvida los GET en vuelo al cerrar sesión o cambiar de usuario: si no, quien entra enseguida
+ * recibía la respuesta pedida con la sesión anterior.
+ */
+export function olvidarPeticionesEnVuelo(): void {
+  inFlightGetRequests.clear();
+}
+
+type ConfigConGeneracion = { __generacionCache?: number };
 const rawApiGet = api.get.bind(api);
 
 api.get = ((url: string, config?: AxiosRequestConfig) => {
@@ -57,6 +68,7 @@ function estaOfflineCliente(): boolean {
 
 api.interceptors.request.use((config) => {
   // La autenticación viaja exclusivamente en cookie HttpOnly (withCredentials: true)
+  (config as ConfigConGeneracion).__generacionCache = obtenerGeneracionCache();
 
   const method = config.method?.toLowerCase() || 'get';
   const offline = estaOfflineCliente();
@@ -115,7 +127,9 @@ api.interceptors.response.use(
       config.responseType !== 'blob' &&
       config.responseType !== 'arraybuffer'
     ) {
-      guardarEnCache(config.url, config.params, data);
+      guardarEnCache(config.url, config.params, data, {
+        generacion: (config as ConfigConGeneracion).__generacionCache,
+      });
     }
     return response;
   },
@@ -151,23 +165,33 @@ api.interceptors.response.use(
     if (error.response?.status === 401) {
       if (!isHandlingAuthError) {
         isHandlingAuthError = true;
-        limpiarCacheApi();
-        localStorage.removeItem('scout_token');
-        localStorage.removeItem('scout_user');
-        localStorage.removeItem('scout_asignaciones');
-        localStorage.removeItem('scout_cambio_clave');
-        if (onAuthErrorCallback) {
-          try {
-            onAuthErrorCallback();
-          } catch {
-            // ignore
+        // try/finally: si algo de la limpieza falla (p. ej. localStorage bloqueado en Safari
+        // privado), igual se avisa la pérdida de sesión y la bandera vuelve a bajar. Antes, un
+        // error acá dejaba la bandera en true para siempre y los 401 siguientes se ignoraban.
+        try {
+          limpiarCacheApi();
+          olvidarPeticionesEnVuelo();
+          for (const clave of ['scout_token', 'scout_user', 'scout_asignaciones', 'scout_cambio_clave']) {
+            try {
+              localStorage.removeItem(clave);
+            } catch {
+              // localStorage no disponible: no hay nada que borrar
+            }
           }
-        } else if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
-          window.location.href = '/login';
+          if (onAuthErrorCallback) {
+            try {
+              onAuthErrorCallback();
+            } catch {
+              // ignore
+            }
+          } else if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+            window.location.href = '/login';
+          }
+        } finally {
+          setTimeout(() => {
+            isHandlingAuthError = false;
+          }, 1500);
         }
-        setTimeout(() => {
-          isHandlingAuthError = false;
-        }, 1500);
       }
     } else if (
       error.response?.status === 403 &&

@@ -6,6 +6,7 @@ Provides the family-facing bank transfer submission drawer (`ModalInformarTransf
 ## Interface
 - `[ModalInformarTransferencia.tsx:CargoPendienteParaComprobante]` — Exported interface `{ id: number; conceptoNombre: string; saldoPendiente: number }` representing a pending charge selectable when reporting a transfer.
 - `[ModalInformarTransferencia.tsx:ModalInformarTransferencia]` — Exported `React.FC<ModalInformarTransferenciaProps>` (`abierto`, `cargosPendientes`, `onCerrar`, `onEnviado?`) drawer form for selecting charges, entering transfer amount/date/reference/notes, and attaching/compressing an image or PDF proof (`prepararArchivoAdjunto`).
+- `[BotonComprobanteGasto.tsx:BotonComprobanteGasto]` — Paperclip button (`gastoId`, `archivo`, `conTexto?`) that opens the image/PDF attached to a cash expense via `abrirComprobanteGasto`; used by `PanelGastosTesoreria` and the `PanelTesoreriaCajaBanco` ledger.
 - `[PanelComprobantesTesoreria.tsx:PanelComprobantesTesoreria]` — Exported `React.FC<PanelComprobantesTesoreriaProps>` (`unidadIdFiltro?`, `puedeCobrar`, `onPagoAprobado?`) panel with status filters (`PENDIENTE`, `APROBADO`, `RECHAZADO`, `TODOS`), proof preview drawer (lazy `PdfViewerModal` for PDFs or zoomable image viewer), greedy charge imputation (`distribucionImputaciones`), approve/reject controls, and PDF receipt download.
 
 ## Invariants

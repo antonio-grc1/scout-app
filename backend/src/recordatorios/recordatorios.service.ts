@@ -257,20 +257,20 @@ export class RecordatoriosService {
       const pendientes = [...grupo.usuarios].filter((id) => !avisados.has(id));
       if (pendientes.length === 0) continue;
 
-      await this.avisos.crearDelSistema({
-        titulo: `Recordatorio: «${grupo.nombre}» vence el ${fechaCorta(grupo.vence)}`.slice(0, 150),
-        mensaje:
-          `Te recordamos que la cuota «${grupo.nombre}» vence el ${fechaCorta(grupo.vence)}.\n` +
-          'Podés ver el monto y tus recibos en Mi espacio > Mis cuotas. Si ya la pagaste, ignorá este mensaje.',
-        prioridad: 'NORMAL',
-        destinatarioTipo: 'USUARIOS',
-        usuariosIds: pendientes,
-        ...canales,
-      });
-      await this.prisma.recordatorioEnviado.createMany({
-        data: pendientes.map((usuarioId) => ({ tipo: TIPO_CUOTA, clave, usuarioId })),
-        skipDuplicates: true,
-      });
+      await this.registrarYEnviar(
+        pendientes.map((usuarioId) => ({ tipo: TIPO_CUOTA, clave, usuarioId })),
+        () =>
+          this.avisos.crearDelSistema({
+            titulo: `Recordatorio: «${grupo.nombre}» vence el ${fechaCorta(grupo.vence)}`.slice(0, 150),
+            mensaje:
+              `Te recordamos que la cuota «${grupo.nombre}» vence el ${fechaCorta(grupo.vence)}.\n` +
+              'Podés ver el monto y tus recibos en Mi espacio > Mis cuotas. Si ya la pagaste, ignorá este mensaje.',
+            prioridad: 'NORMAL',
+            destinatarioTipo: 'USUARIOS',
+            usuariosIds: pendientes,
+            ...canales,
+          }),
+      );
       avisos += 1;
       destinatarios += pendientes.length;
     }
@@ -310,25 +310,17 @@ export class RecordatoriosService {
     const pendientes = sinLegajo.map((u) => u.id).filter((id) => !recientesSet.has(id));
     if (pendientes.length === 0) return { destinatarios: 0 };
 
-    await this.avisos.crearDelSistema({
-      titulo: `Recordatorio: completá el legajo ${ciclo}`,
-      mensaje:
-        `Todavía no completaste el legajo y la ficha del ciclo ${ciclo}.\n` +
-        'Podés hacerlo desde Mi espacio > Mi legajo. Si ya lo entregaste en papel, avisale a tu educador.',
-      prioridad: 'NORMAL',
-      destinatarioTipo: 'USUARIOS',
-      usuariosIds: pendientes,
-      ...canales,
-    });
-    const enviadoAt = new Date();
-    await this.prisma.$transaction(
-      pendientes.map((usuarioId) =>
-        this.prisma.recordatorioEnviado.upsert({
-          where: { tipo_clave_usuarioId: { tipo: TIPO_LEGAJO, clave, usuarioId } },
-          create: { tipo: TIPO_LEGAJO, clave, usuarioId, enviadoAt },
-          update: { enviadoAt },
-        }),
-      ),
+    await this.renovarYEnviar(TIPO_LEGAJO, clave, pendientes, () =>
+      this.avisos.crearDelSistema({
+        titulo: `Recordatorio: completá el legajo ${ciclo}`,
+        mensaje:
+          `Todavía no completaste el legajo y la ficha del ciclo ${ciclo}.\n` +
+          'Podés hacerlo desde Mi espacio > Mi legajo. Si ya lo entregaste en papel, avisale a tu educador.',
+        prioridad: 'NORMAL',
+        destinatarioTipo: 'USUARIOS',
+        usuariosIds: pendientes,
+        ...canales,
+      }),
     );
     return { destinatarios: pendientes.length };
   }
@@ -393,24 +385,24 @@ export class RecordatoriosService {
         lista.length === 1
           ? `Cuota vencida: «${lista[0].nombre}»`
           : `Tenés ${lista.length} cuotas vencidas`;
-      await this.avisos.crearDelSistema({
-        titulo: titulo.slice(0, 150),
-        mensaje: (
-          'Según nuestros registros, todavía no se pagó:\n' +
-          lista.map((c) => `• «${c.nombre}» (venció el ${fechaCorta(c.vence)})`).join('\n') +
-          '\nPodés ver el monto y pagar desde Mi espacio > Mis cuotas. Si ya la pagaste, ignorá este mensaje.'
-        ).slice(0, 4000),
-        prioridad: 'IMPORTANTE',
-        destinatarioTipo: 'USUARIOS',
-        usuariosIds: usuarios,
-        ...canales,
-      });
-      await this.prisma.recordatorioEnviado.createMany({
-        data: usuarios.flatMap((usuarioId) =>
+      await this.registrarYEnviar(
+        usuarios.flatMap((usuarioId) =>
           [...conceptos.keys()].map((id) => ({ tipo: TIPO_CUOTA_VENCIDA, clave: `concepto:${id}`, usuarioId })),
         ),
-        skipDuplicates: true,
-      });
+        () =>
+          this.avisos.crearDelSistema({
+            titulo: titulo.slice(0, 150),
+            mensaje: (
+              'Según nuestros registros, todavía no se pagó:\n' +
+              lista.map((c) => `• «${c.nombre}» (venció el ${fechaCorta(c.vence)})`).join('\n') +
+              '\nPodés ver el monto y pagar desde Mi espacio > Mis cuotas. Si ya la pagaste, ignorá este mensaje.'
+            ).slice(0, 4000),
+            prioridad: 'IMPORTANTE',
+            destinatarioTipo: 'USUARIOS',
+            usuariosIds: usuarios,
+            ...canales,
+          }),
+      );
       avisos += 1;
       destinatarios += usuarios.length;
     }
@@ -458,21 +450,21 @@ export class RecordatoriosService {
       if (pendientes.length === 0) continue;
 
       const limite = fechaIsoArgentinaHoy(camp.fechaLimiteConfirmacion).split('-').reverse().join('/');
-      await this.avisos.crearDelSistema({
-        titulo: `Confirmá tu asistencia: ${camp.titulo}`.slice(0, 150),
-        mensaje:
-          `Todavía no confirmaste si vas al campamento «${camp.titulo}» (${camp.lugar}, desde el ${fechaCorta(camp.fechaInicio)}).\n` +
-          `Tenés tiempo hasta el ${limite}. Confirmalo desde la sección Campamentos de la app.`,
-        prioridad: 'IMPORTANTE',
-        destinatarioTipo: 'USUARIOS',
-        usuariosIds: pendientes,
-        campamentoId: camp.id,
-        ...canales,
-      });
-      await this.prisma.recordatorioEnviado.createMany({
-        data: pendientes.map((usuarioId) => ({ tipo: TIPO_CAMPAMENTO, clave, usuarioId })),
-        skipDuplicates: true,
-      });
+      await this.registrarYEnviar(
+        pendientes.map((usuarioId) => ({ tipo: TIPO_CAMPAMENTO, clave, usuarioId })),
+        () =>
+          this.avisos.crearDelSistema({
+            titulo: `Confirmá tu asistencia: ${camp.titulo}`.slice(0, 150),
+            mensaje:
+              `Todavía no confirmaste si vas al campamento «${camp.titulo}» (${camp.lugar}, desde el ${fechaCorta(camp.fechaInicio)}).\n` +
+              `Tenés tiempo hasta el ${limite}. Confirmalo desde la sección Campamentos de la app.`,
+            prioridad: 'IMPORTANTE',
+            destinatarioTipo: 'USUARIOS',
+            usuariosIds: pendientes,
+            campamentoId: camp.id,
+            ...canales,
+          }),
+      );
       avisos += 1;
       destinatarios += pendientes.length;
     }
@@ -512,29 +504,21 @@ export class RecordatoriosService {
     }
 
     let destinatarios = 0;
-    const enviadoAt = new Date();
     for (const [cantidad, usuarios] of porCantidad) {
-      await this.avisos.crearDelSistema({
-        titulo:
-          cantidad === 1
-            ? 'Hay 1 comprobante de transferencia para revisar'
-            : `Hay ${cantidad} comprobantes de transferencia para revisar`,
-        mensaje:
-          'Hay familias que informaron transferencias y esperan que se aprueben para ver acreditado su pago.\n' +
-          'Revisalos en Tesorería > Comprobantes.',
-        prioridad: 'NORMAL',
-        destinatarioTipo: 'USUARIOS',
-        usuariosIds: usuarios,
-        ...canales,
-      });
-      await this.prisma.$transaction(
-        usuarios.map((usuarioId) =>
-          this.prisma.recordatorioEnviado.upsert({
-            where: { tipo_clave_usuarioId: { tipo: TIPO_COMPROBANTES, clave, usuarioId } },
-            create: { tipo: TIPO_COMPROBANTES, clave, usuarioId, enviadoAt },
-            update: { enviadoAt },
-          }),
-        ),
+      await this.renovarYEnviar(TIPO_COMPROBANTES, clave, usuarios, () =>
+        this.avisos.crearDelSistema({
+          titulo:
+            cantidad === 1
+              ? 'Hay 1 comprobante de transferencia para revisar'
+              : `Hay ${cantidad} comprobantes de transferencia para revisar`,
+          mensaje:
+            'Hay familias que informaron transferencias y esperan que se aprueben para ver acreditado su pago.\n' +
+            'Revisalos en Tesorería > Comprobantes.',
+          prioridad: 'NORMAL',
+          destinatarioTipo: 'USUARIOS',
+          usuariosIds: usuarios,
+          ...canales,
+        }),
       );
       destinatarios += usuarios.length;
     }
@@ -591,18 +575,18 @@ export class RecordatoriosService {
         '',
         'Mirala en el Calendario de la app.',
       ];
-      await this.avisos.crearDelSistema({
-        titulo: `Mañana: ${act.titulo}`.slice(0, 150),
-        mensaje: lineas.join('\n'),
-        prioridad: 'NORMAL',
-        destinatarioTipo: 'USUARIOS',
-        usuariosIds: pendientes,
-        ...canales,
-      });
-      await this.prisma.recordatorioEnviado.createMany({
-        data: pendientes.map((usuarioId) => ({ tipo: TIPO_ACTIVIDAD, clave, usuarioId })),
-        skipDuplicates: true,
-      });
+      await this.registrarYEnviar(
+        pendientes.map((usuarioId) => ({ tipo: TIPO_ACTIVIDAD, clave, usuarioId })),
+        () =>
+          this.avisos.crearDelSistema({
+            titulo: `Mañana: ${act.titulo}`.slice(0, 150),
+            mensaje: lineas.join('\n'),
+            prioridad: 'NORMAL',
+            destinatarioTipo: 'USUARIOS',
+            usuariosIds: pendientes,
+            ...canales,
+          }),
+      );
       avisos += 1;
       destinatarios += pendientes.length;
     }
@@ -649,18 +633,16 @@ export class RecordatoriosService {
       ).map((r) => r.usuarioId),
     );
     for (const c of cumpleaneros.filter((x) => !saludados.has(x.id))) {
-      await this.avisos.crearDelSistema({
-        titulo: `¡Feliz cumpleaños, ${c.nombre}!`.slice(0, 150),
-        mensaje: 'Todo el grupo te desea un muy feliz cumpleaños. ¡Que tengas un gran día!',
-        prioridad: 'NORMAL',
-        destinatarioTipo: 'USUARIOS',
-        usuariosIds: [c.id],
-        ...canales,
-      });
-      await this.prisma.recordatorioEnviado.createMany({
-        data: [{ tipo: TIPO_SALUDO_CUMPLEANOS, clave: claveAnio, usuarioId: c.id }],
-        skipDuplicates: true,
-      });
+      await this.registrarYEnviar([{ tipo: TIPO_SALUDO_CUMPLEANOS, clave: claveAnio, usuarioId: c.id }], () =>
+        this.avisos.crearDelSistema({
+          titulo: `¡Feliz cumpleaños, ${c.nombre}!`.slice(0, 150),
+          mensaje: 'Todo el grupo te desea un muy feliz cumpleaños. ¡Que tengas un gran día!',
+          prioridad: 'NORMAL',
+          destinatarioTipo: 'USUARIOS',
+          usuariosIds: [c.id],
+          ...canales,
+        }),
+      );
     }
 
     // Resumen a educadores con alcance de unidad sobre la unidad del cumpleañero.
@@ -710,27 +692,19 @@ export class RecordatoriosService {
     }
 
     let notificados = 0;
-    const enviadoAt = new Date();
     for (const grupo of porLista.values()) {
-      await this.avisos.crearDelSistema({
-        titulo: (grupo.nombres.length === 1
-          ? `Hoy cumple años ${grupo.nombres[0]}`
-          : `Hoy cumplen años ${grupo.nombres.length} miembros`
-        ).slice(0, 150),
-        mensaje: [...grupo.lineas, '', '¡No te olvides de saludar!'].join('\n').slice(0, 4000),
-        prioridad: 'NORMAL',
-        destinatarioTipo: 'USUARIOS',
-        usuariosIds: grupo.usuarios,
-        ...canales,
-      });
-      await this.prisma.$transaction(
-        grupo.usuarios.map((usuarioId) =>
-          this.prisma.recordatorioEnviado.upsert({
-            where: { tipo_clave_usuarioId: { tipo: TIPO_RESUMEN_CUMPLEANOS, clave: 'resumen', usuarioId } },
-            create: { tipo: TIPO_RESUMEN_CUMPLEANOS, clave: 'resumen', usuarioId, enviadoAt },
-            update: { enviadoAt },
-          }),
-        ),
+      await this.renovarYEnviar(TIPO_RESUMEN_CUMPLEANOS, 'resumen', grupo.usuarios, () =>
+        this.avisos.crearDelSistema({
+          titulo: (grupo.nombres.length === 1
+            ? `Hoy cumple años ${grupo.nombres[0]}`
+            : `Hoy cumplen años ${grupo.nombres.length} miembros`
+          ).slice(0, 150),
+          mensaje: [...grupo.lineas, '', '¡No te olvides de saludar!'].join('\n').slice(0, 4000),
+          prioridad: 'NORMAL',
+          destinatarioTipo: 'USUARIOS',
+          usuariosIds: grupo.usuarios,
+          ...canales,
+        }),
       );
       notificados += grupo.usuarios.length;
     }
@@ -824,27 +798,27 @@ export class RecordatoriosService {
     let notificados = 0;
     for (const { claves, usuarios } of grupos.values()) {
       const lista = claves.map((c) => rachas.get(c)!);
-      await this.avisos.crearDelSistema({
-        titulo: (lista.length === 1
-          ? `${lista[0].nombre} faltó ${lista[0].faltas} reuniones seguidas`
-          : `${lista.length} miembros faltaron varias reuniones seguidas`
-        ).slice(0, 150),
-        mensaje: [
-          ...lista.map((r) => r.linea),
-          '',
-          'Podés ver el detalle en Asistencia. Quizás valga la pena comunicarse con la familia.',
-        ]
-          .join('\n')
-          .slice(0, 4000),
-        prioridad: 'NORMAL',
-        destinatarioTipo: 'USUARIOS',
-        usuariosIds: usuarios,
-        ...canales,
-      });
-      await this.prisma.recordatorioEnviado.createMany({
-        data: usuarios.flatMap((usuarioId) => claves.map((clave) => ({ tipo: TIPO_FALTAS_SEGUIDAS, clave, usuarioId }))),
-        skipDuplicates: true,
-      });
+      await this.registrarYEnviar(
+        usuarios.flatMap((usuarioId) => claves.map((clave) => ({ tipo: TIPO_FALTAS_SEGUIDAS, clave, usuarioId }))),
+        () =>
+          this.avisos.crearDelSistema({
+            titulo: (lista.length === 1
+              ? `${lista[0].nombre} faltó ${lista[0].faltas} reuniones seguidas`
+              : `${lista.length} miembros faltaron varias reuniones seguidas`
+            ).slice(0, 150),
+            mensaje: [
+              ...lista.map((r) => r.linea),
+              '',
+              'Podés ver el detalle en Asistencia. Quizás valga la pena comunicarse con la familia.',
+            ]
+              .join('\n')
+              .slice(0, 4000),
+            prioridad: 'NORMAL',
+            destinatarioTipo: 'USUARIOS',
+            usuariosIds: usuarios,
+            ...canales,
+          }),
+      );
       claves.forEach((c) => miembros.add(c));
       notificados += usuarios.length;
     }
@@ -879,29 +853,90 @@ export class RecordatoriosService {
     const pendientes = admins.filter((id) => !recientes.has(id));
     if (pendientes.length === 0) return 0;
 
-    await this.avisos.crearDelSistema({
-      titulo: errores.length > 0 ? 'Los recordatorios automáticos tuvieron errores' : 'Revisá los canales de los recordatorios',
-      mensaje: [...errores, ...advertencias]
-        .map((t) => `• ${t}`)
-        .concat(['', 'Revisalo en Organización > Recordatorios.'])
-        .join('\n')
-        .slice(0, 4000),
-      prioridad: 'IMPORTANTE',
-      destinatarioTipo: 'USUARIOS',
-      usuariosIds: pendientes,
-      enviarPush: true,
-      enviarEmail: false,
+    await this.renovarYEnviar(TIPO_FALLA, clave, pendientes, () =>
+      this.avisos.crearDelSistema({
+        titulo: errores.length > 0 ? 'Los recordatorios automáticos tuvieron errores' : 'Revisá los canales de los recordatorios',
+        mensaje: [...errores, ...advertencias]
+          .map((t) => `• ${t}`)
+          .concat(['', 'Revisalo en Organización > Recordatorios.'])
+          .join('\n')
+          .slice(0, 4000),
+        prioridad: 'IMPORTANTE',
+        destinatarioTipo: 'USUARIOS',
+        usuariosIds: pendientes,
+        enviarPush: true,
+        enviarEmail: false,
+      }),
+    );
+    return pendientes.length;
+  }
+
+  /**
+   * Registra los envíos "una sola vez" y recién después manda el aviso. Antes se mandaba primero:
+   * si el registro fallaba, la próxima ejecución repetía el aviso. Si ahora falla el aviso, se
+   * deshace solo lo que esta llamada registró, para que se reintente en la próxima ejecución.
+   */
+  private async registrarYEnviar(
+    filas: { tipo: string; clave: string; usuarioId: number }[],
+    enviar: () => Promise<unknown>,
+  ): Promise<void> {
+    const creadas = await this.prisma.recordatorioEnviado.createManyAndReturn({
+      data: filas,
+      skipDuplicates: true,
+      select: { id: true },
+    });
+    try {
+      await enviar();
+    } catch (e) {
+      await this.prisma.recordatorioEnviado
+        .deleteMany({ where: { id: { in: creadas.map((c) => c.id) } } })
+        .catch((err: unknown) => this.logger.warn(`No se pudo deshacer el registro de recordatorios: ${(err as Error).message}`));
+      throw e;
+    }
+  }
+
+  /**
+   * Igual que `registrarYEnviar` para los recordatorios periódicos (se renueva `enviadoAt`): si el
+   * aviso falla, vuelve cada registro a su fecha anterior o lo borra si no existía.
+   */
+  private async renovarYEnviar(
+    tipo: string,
+    clave: string,
+    usuarioIds: number[],
+    enviar: () => Promise<unknown>,
+  ): Promise<void> {
+    const previas = await this.prisma.recordatorioEnviado.findMany({
+      where: { tipo, clave, usuarioId: { in: usuarioIds } },
+      select: { usuarioId: true, enviadoAt: true },
     });
     const enviadoAt = new Date();
     await this.prisma.$transaction(
-      pendientes.map((usuarioId) =>
+      usuarioIds.map((usuarioId) =>
         this.prisma.recordatorioEnviado.upsert({
-          where: { tipo_clave_usuarioId: { tipo: TIPO_FALLA, clave, usuarioId } },
-          create: { tipo: TIPO_FALLA, clave, usuarioId, enviadoAt },
+          where: { tipo_clave_usuarioId: { tipo, clave, usuarioId } },
+          create: { tipo, clave, usuarioId, enviadoAt },
           update: { enviadoAt },
         }),
       ),
     );
-    return pendientes.length;
+    try {
+      await enviar();
+    } catch (e) {
+      const anterior = new Map(previas.map((p) => [p.usuarioId, p.enviadoAt]));
+      await this.prisma
+        .$transaction(
+          usuarioIds.map((usuarioId) => {
+            const fecha = anterior.get(usuarioId);
+            return fecha
+              ? this.prisma.recordatorioEnviado.update({
+                  where: { tipo_clave_usuarioId: { tipo, clave, usuarioId } },
+                  data: { enviadoAt: fecha },
+                })
+              : this.prisma.recordatorioEnviado.deleteMany({ where: { tipo, clave, usuarioId } });
+          }),
+        )
+        .catch((err: unknown) => this.logger.warn(`No se pudo deshacer el registro de recordatorios: ${(err as Error).message}`));
+      throw e;
+    }
   }
 }

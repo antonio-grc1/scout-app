@@ -11,6 +11,7 @@ Provides DNI-based user authentication, HttpOnly cookie JWT session issuance and
 - `[auth.dto.ts:ResetearClaveSchema]` / `[auth.dto.ts:ResetearClaveDto]` — Optional `{ soloPorCorreo?: boolean }` (defaults `false`)
 - `[auth.module.ts:AuthModule]` — Registers global `JwtModule` (`secret: env.JWT_SECRET`, `expiresIn: env.JWT_EXPIRES_IN`), `AuthController`, `AuthService` (exported), and `LoginRateLimitGuard`
 - `[login-rate-limit.guard.ts:LoginRateLimitGuard]` — `@Injectable()` `CanActivate` sliding-window in-memory rate limiter
+- `[dispositivo-conocido.ts]` — `COOKIE_DISPOSITIVO` (`scout_dispositivo`), `huellaDni`, `esDispositivoConocido`, `valorCookieConDni`, `leerCookie`: signed "known device" cookie holding up to 5 HMAC fingerprints of DNIs that logged in successfully from that browser
 - `[auth.controller.ts:AuthController]` — `@Controller('auth')`
 - `[auth.controller.ts:AuthController.login]` — `POST /auth/login` (`@Public`, `@UseGuards(LoginRateLimitGuard)`, `@HttpCode(200)`)
 - `[auth.controller.ts:AuthController.logout]` — `POST /auth/logout` (`@Public`, `@HttpCode(200)`)
@@ -30,8 +31,13 @@ Provides DNI-based user authentication, HttpOnly cookie JWT session issuance and
 - `[auth.service.ts:AuthService.recuperarClave]` — Anti-enumeration: always returns the same generic message whether `dni` exists, has an email, or `MailerService` is unavailable; stores SHA-256 hash (`recuperoTokenHash`) of a 32-byte random token expiring in 30 minutes (`RECUPERO_VIGENCIA_MS`).
 - `[auth.service.ts:AuthService.restablecerClave]` — Consumes `recuperoTokenHash` atomically via `updateMany` with `recuperoExpiraEn >= now`, rejects passwords equal to `usuario.dni`, clears `requiereCambioClave`, and increments `tokenVersion`.
 - `[auth.service.ts:AuthService.resetearClave]` — Forbids resetting own account (`usuarioId === actor.sub`), filters target by `filtroUsuariosPorAlcance(alcance)`, forbids non-`GLOBAL` actors from resetting `GLOBAL` targets or targets with `UNIDAD` assignments outside `alcance.unidadIds`, enforces `assertActorDominaObjetivo`, and generates a random temporary password via `generarClaveTemporal()`. If `soloPorCorreo` is true, email delivery must succeed before updating `passwordHash` and `tokenVersion`.
-- `[login-rate-limit.guard.ts:LoginRateLimitGuard]` — Enforces sliding-window limits per route (`30`/min per IP, `10`/min per IP+DNI, `10`/min per DNI, `30`/15min per DNI; evicts expired entries when tracked keys reach `10_000`), throwing HTTP `429` (`TOO_MANY_REQUESTS`).
-- `[auth.controller.ts:AUTH_COOKIE_OPTIONS]` — Sets JWT in HttpOnly cookie `AUTH_COOKIE_NAME` (`scout_access_token`, `sameSite: 'lax'`, `secure: NODE_ENV === 'production'`, `maxAge: 7d`) and omits `accessToken` from the JSON response body.
+- `[login-rate-limit.guard.ts:LoginRateLimitGuard]` — Enforces sliding-window limits per endpoint (keyed by controller+handler name, falling back to the lowercased path without trailing slash, so URL case/trailing-slash variants share a bucket): `30`/min per IP, `10`/min per IP+DNI, `10`/min per DNI, `30`/15min per DNI. The per-DNI limits are skipped when the request carries a valid known-device cookie for that DNI, so a third party cannot lock someone out. DNI is truncated to 20 chars and IP to 64; the map never exceeds `10_000` keys (expired entries first, then oldest). Throws HTTP `429` (`TOO_MANY_REQUESTS`).
+- `[auth.controller.ts:AuthController.login]` / `restablecerClave` — On success, set the `scout_dispositivo` cookie (`HttpOnly`, `path: /api/auth`, 180 days).
+- `[auth.service.ts:AuthService.cambiarClave]` / `resetearClave` — Also clear `recuperoTokenHash`/`recuperoExpiraEn`, so an older recovery link cannot overwrite the new password.
+- `[auth.service.ts:AuthService.recuperarClave]` — Does not await the email send (the response time must not reveal whether the DNI has an email).
+- `[auth.controller.ts:AUTH_COOKIE_OPTIONS]` — Sets JWT in HttpOnly cookie `AUTH_COOKIE_NAME` (`scout_access_token`, `sameSite: 'lax'`, `secure: cookiesSeguras()` — production or https `APP_URL`, `maxAge: 7d`) and omits `accessToken` from the JSON response body.
+- `[auth.service.ts:AuthService.emitirSesion]` — Signs `{ sub, dni, tokenVersion, sesionDesde }`; `sesionDesde` is set at login/password change and `perfil` (`/auth/me` renewal) keeps the original value, so the guard can cap a session at `MAX_DURACION_SESION_S` (30 days).
+- `[dispositivo-conocido.ts:COOKIE_DISPOSITIVO_OPCIONES]` — `secure: cookiesSeguras()`.
 
 ## Side Effects
 - `[auth.service.ts:DUMMY_HASH]` — Executes synchronous `bcrypt.hashSync` at module load time.

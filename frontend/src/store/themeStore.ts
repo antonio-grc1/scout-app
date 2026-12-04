@@ -197,7 +197,8 @@ export function esLogoUrlSegura(url: unknown): url is string {
   const trimmed = url.trim();
   if (!trimmed || trimmed.includes('..')) return false;
   return (
-    /^\/[a-zA-Z0-9_.\-/% ]+$/.test(trimmed) ||
+    // Ruta propia, pero no `//host` (sería una URL de otro sitio con el esquema actual).
+    /^\/(?!\/)[a-zA-Z0-9_.\-/% ]+$/.test(trimmed) ||
     /^https:\/\/[a-zA-Z0-9_.\-/:?=&%#]+$/.test(trimmed)
   );
 }

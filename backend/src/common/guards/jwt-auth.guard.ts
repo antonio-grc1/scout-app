@@ -10,7 +10,7 @@ import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { IS_PUBLIC_KEY, PERMITIR_CLAVE_PENDIENTE_KEY } from '../decorators/auth.decorators.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
-import type { AuthUser, AuthenticatedRequest, JwtTokenClaims } from '../types/auth.types.js';
+import { MAX_DURACION_SESION_S, type AuthUser, type AuthenticatedRequest, type JwtTokenClaims } from '../types/auth.types.js';
 
 export const AUTH_COOKIE_NAME = 'scout_access_token';
 
@@ -115,12 +115,19 @@ export class JwtAuthGuard implements CanActivate {
     ) {
       throw new UnauthorizedException('Sesión revocada; vuelva a iniciar sesión');
     }
+    if (
+      typeof claims.sesionDesde === 'number' &&
+      Date.now() / 1000 - claims.sesionDesde > MAX_DURACION_SESION_S
+    ) {
+      throw new UnauthorizedException('La sesión venció; volvé a iniciar sesión');
+    }
 
     const usuarioHidratado: AuthUser = {
       sub: usuarioDb.id,
       dni: usuarioDb.dni,
       requiereCambioClave: usuarioDb.requiereCambioClave,
       tokenVersion: usuarioDb.tokenVersion,
+      ...(typeof claims.sesionDesde === 'number' ? { sesionDesde: claims.sesionDesde } : {}),
       asignaciones: usuarioDb.asignaciones
         .filter((a) => a.unidad?.activa !== false && a.rol?.activo !== false)
         .map((a) => ({

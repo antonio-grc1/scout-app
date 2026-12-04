@@ -6,6 +6,13 @@ const jsonRecord = z
   .record(z.string().max(120), z.unknown())
   .refine((obj) => Object.keys(obj).length <= 500, 'Demasiadas claves en objeto JSON');
 
+/** Tope de las respuestas de un legajo serializadas: son texto, no llevan archivos. */
+export const MAX_BYTES_RESPUESTAS_LEGAJO = 256 * 1024;
+const respuestasRecord = jsonRecord.refine(
+  (obj) => Buffer.byteLength(JSON.stringify(obj), 'utf8') <= MAX_BYTES_RESPUESTAS_LEGAJO,
+  'Las respuestas del legajo son demasiado extensas',
+);
+
 // ---------------- Plantillas ----------------
 export const CrearPlantillaSchema = z.object({
   codigo: z.string().trim().min(2).max(50),
@@ -26,7 +33,7 @@ export const GuardarEntregaSchema = z.object({
   usuarioId: z.number().int().positive(),
   plantillaId: z.number().int().positive(),
   cicloAnio: z.number().int().min(2000).max(2100),
-  respuestas: jsonRecord,
+  respuestas: respuestasRecord,
   /** Si es true, finaliza el borrador y genera el hash para impresión física */
   finalizarParaFirma: z.boolean().default(false),
   /** Si es true, actualiza también los datosFijosJson del usuario con las respuestas de campos coincidentes */
