@@ -92,10 +92,8 @@ export const MiembroDetallePage: React.FC = () => {
         <span className="text-[13px] font-bold text-ink-muted">Expediente</span>
       </div>
 
-      {/* En Progresión (espacio de trabajo a ancho completo) la tarjeta resigna relleno. */}
-      <div
-        className={`s-card rounded-2xl ${tabInicial === 'progresion' ? 'p-2.5 sm:p-4' : 'p-5 sm:p-6'}`}
-      >
+      {/* Mismo relleno en todas las pestañas: el expediente no cambia de tamaño al navegar. */}
+      <div className="s-card rounded-2xl p-2.5 sm:p-4">
         <ExpedienteMiembro
           usuarioId={usuarioId}
           tabInicial={tabInicial}
