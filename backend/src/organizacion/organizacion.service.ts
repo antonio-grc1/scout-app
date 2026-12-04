@@ -15,6 +15,7 @@ import {
 } from '../common/scope/alcance.util.js';
 import {
   CATALOGO_PERMISOS_MAP,
+  maximoAlcance,
   normalizarYValidarPermisosConAlcance,
   PERMISOS_CRITICOS_ADMIN,
 } from '../common/scope/permisos-catalogo.js';
@@ -523,7 +524,9 @@ export class OrganizacionService {
               : TipoUnidad.SIN_RAMA_APOYO;
     }
 
-    if (tipoMiembro === 'PROTAGONISTA' && !permisosAlcance) {
+    // Vale también con alcances por permiso: el alcance por defecto ya es el mayor de ellos, así que
+    // un rol de protagonista no puede llevar ningún permiso UNIDAD o GLOBAL.
+    if (tipoMiembro === 'PROTAGONISTA') {
       if (
         alcancePorDefecto !== AlcanceRol.PROPIO ||
         !requiereRama ||
@@ -641,7 +644,10 @@ export class OrganizacionService {
       permisosAlcance: dto.permisosAlcance,
       alcancePorDefecto: dto.alcancePorDefecto,
     });
-    const alcanceEfectivoRol = dto.alcancePorDefecto ?? normPre.alcanceMaximo;
+    // El alcance por defecto del rol es siempre el mayor de sus permisos: las guardas que solo miran
+    // el rol (usuarios globales, último administrador, pases) no pueden quedar por debajo de lo que
+    // el rol otorga. Sin `permisosAlcance` todos los permisos toman `dto.alcancePorDefecto`.
+    const alcanceEfectivoRol = normPre.alcanceMaximo;
     assertActorCubrePermisosConAlcance(
       actor,
       normPre.permisosAlcance,
@@ -739,7 +745,11 @@ export class OrganizacionService {
         : {
             permisos: extraerClavesPermisosRol(actual),
             permisosAlcance: mapaActual,
-            alcanceMaximo: actual.alcancePorDefecto,
+            // Corrige roles viejos guardados con un alcance por defecto menor que el de sus permisos.
+            alcanceMaximo:
+              permisosActualesConAlcance.length > 0
+                ? maximoAlcance(Object.values(mapaActual))
+                : actual.alcancePorDefecto,
           };
 
       if (cambiaPermisos) {
@@ -750,9 +760,8 @@ export class OrganizacionService {
         );
       }
 
-      const nuevoAlcance =
-        dto.alcancePorDefecto ??
-        (dto.permisosAlcance ? norm.alcanceMaximo : actual.alcancePorDefecto);
+      // Siempre el mayor alcance de los permisos que queden (ver crearRol).
+      const nuevoAlcance = norm.alcanceMaximo;
       const nuevoTipoMiembro =
         (dto.tipoMiembro ??
           (dto.permisosAlcance
@@ -805,10 +814,7 @@ export class OrganizacionService {
         where: { id },
         data: {
           nombre: dto.nombre,
-          alcancePorDefecto:
-            dto.alcancePorDefecto !== undefined || dto.permisosAlcance !== undefined
-              ? nuevoAlcance
-              : undefined,
+          alcancePorDefecto: nuevoAlcance !== actual.alcancePorDefecto ? nuevoAlcance : undefined,
           tipoMiembro:
             dto.tipoMiembro !== undefined || dto.permisosAlcance !== undefined
               ? config.tipoMiembro

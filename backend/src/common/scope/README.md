@@ -29,7 +29,8 @@ Defines the canonical system permission catalog (`CATALOGO_PERMISOS`), permissio
 - `[alcance.util.ts:alcanceSobreMiembros]` Intersects a module scope with `padron.ver` scope so a user never accesses member-attached data outside their roster scope, falling back to `{ tipo: 'PROPIO', usuarioId: actor.sub }` when disjoint.
 - `[alcance.util.ts:filtroUsuariosPorAlcance]` `UNIDAD` scope filters by active assignments (or `filtroAsignacionVigenteEnCiclo(cicloHistorico)` when `cicloHistorico` is provided) in `alcance.unidadIds`, plus `id: alcance.usuarioIdPropio` if defined.
 - `[alcance.util.ts:assertUnidadEnAlcance]` Throws `ForbiddenException('La unidad está fuera de su alcance')` unless `alcance.tipo === 'GLOBAL'` or `unidadId` is non-null/defined and present in `alcance.unidadIds`.
-- `[alcance.util.ts:assertActorDominaAsignacion]` & `[alcance.util.ts:assertPuedeOtorgar]` Prevent privilege escalation by requiring the actor to hold equal or greater scope across the target's unit and every permission in the target role.
+- `[alcance.util.ts:assertActorDominaAsignacion]` & `[alcance.util.ts:assertPuedeOtorgar]` Prevent privilege escalation by requiring the actor to hold equal or greater scope across the target's unit and every permission in the target role. Unit coverage comes only from `alcanceGestion` (the scope of the permission the caller operates with, e.g. `padron.editar`); other permissions of the actor, even `GLOBAL` read-only ones, never widen it.
+- `[alcance.util.ts:assertActorCubrePermisosConAlcance]` A role is a template whose `UNIDAD` permissions apply in whatever unit it is assigned, so granting a permission with `UNIDAD` or `GLOBAL` scope requires the actor to hold that permission `GLOBAL`; holding it in some units only allows granting it as `PROPIO`.
 
 ## Side Effects
 - None

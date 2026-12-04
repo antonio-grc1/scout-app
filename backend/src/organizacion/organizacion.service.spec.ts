@@ -947,4 +947,77 @@ describe('OrganizacionService - Etapa 2: Catálogo, Invariantes, Archivado y Ant
       'eventos.editar': AlcanceRol.GLOBAL,
     });
   });
+
+  describe('Bloque 4: el alcance por defecto del rol es el mayor de sus permisos', () => {
+    const rolDesdeData = (data: any) => ({
+      id: 50,
+      nombre: data.nombre,
+      alcancePorDefecto: data.alcancePorDefecto,
+      tipoMiembro: data.tipoMiembro,
+      requiereRama: data.requiereRama,
+      tipoUnidad: data.tipoUnidad,
+      esSistema: false,
+      activo: true,
+      _count: { asignaciones: 0 },
+      permisos: [],
+    });
+
+    it('crearRol guarda UNIDAD aunque pida PROPIO si algún permiso es UNIDAD', async () => {
+      const prisma = crearMockPrisma();
+      prisma.permiso.findMany.mockResolvedValueOnce([
+        { id: 1, clave: 'padron.ver' },
+        { id: 2, clave: 'eventos.ver' },
+      ]);
+      prisma.rol.create.mockImplementationOnce(async ({ data }: any) => rolDesdeData(data));
+      const service = new OrganizacionService(prisma);
+
+      await service.crearRol(actorFullGlobal, { tipo: 'GLOBAL' }, {
+        nombre: 'Rol encubierto',
+        alcancePorDefecto: AlcanceRol.PROPIO,
+        permisos: ['padron.ver', 'eventos.ver'],
+        permisosAlcance: { 'padron.ver': AlcanceRol.UNIDAD, 'eventos.ver': AlcanceRol.PROPIO },
+      });
+
+      const data = prisma.rol.create.mock.calls[0][0].data;
+      expect(data.alcancePorDefecto).toBe(AlcanceRol.UNIDAD);
+      expect(data.tipoMiembro).toBe('EDUCADOR');
+    });
+
+    it('crearRol rechaza un rol PROTAGONISTA con un permiso UNIDAD aunque venga permisosAlcance', async () => {
+      const prisma = crearMockPrisma();
+      const service = new OrganizacionService(prisma);
+
+      await expect(
+        service.crearRol(actorFullGlobal, { tipo: 'GLOBAL' }, {
+          nombre: 'Prota con padrón de unidad',
+          tipoMiembro: 'PROTAGONISTA',
+          permisos: ['padron.ver'],
+          permisosAlcance: { 'padron.ver': AlcanceRol.UNIDAD },
+        }),
+      ).rejects.toThrow(/PROTAGONISTA/);
+      expect(prisma.rol.create).not.toHaveBeenCalled();
+    });
+
+    it('editarRol corrige un rol viejo con alcance por defecto menor que sus permisos', async () => {
+      const prisma = crearMockPrisma();
+      prisma.rol.findUnique.mockResolvedValueOnce({
+        id: 7,
+        nombre: 'Rol viejo',
+        alcancePorDefecto: AlcanceRol.PROPIO,
+        tipoMiembro: 'EDUCADOR',
+        requiereRama: true,
+        tipoUnidad: TipoUnidad.SECCION_RAMA,
+        esSistema: false,
+        activo: true,
+        _count: { asignaciones: 1 },
+        permisos: [{ alcance: AlcanceRol.UNIDAD, permiso: { clave: 'padron.ver' } }],
+      });
+      prisma.rol.update.mockImplementationOnce(async ({ data }: any) => rolDesdeData({ ...data, nombre: 'Rol nuevo' }));
+      const service = new OrganizacionService(prisma);
+
+      await service.editarRol(actorFullGlobal, { tipo: 'GLOBAL' }, 7, { nombre: 'Rol nuevo' });
+
+      expect(prisma.rol.update.mock.calls[0][0].data.alcancePorDefecto).toBe(AlcanceRol.UNIDAD);
+    });
+  });
 });

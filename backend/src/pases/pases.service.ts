@@ -292,6 +292,7 @@ export class PasesService {
         assertActorDominaObjetivo(
           actor,
           otrasAsignaciones,
+          alcance,
           'No puede mover a un miembro con permisos o alcance superiores a los suyos',
         );
       }

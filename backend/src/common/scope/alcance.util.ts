@@ -302,7 +302,13 @@ export function assertActorCubrePermisosGlobales(
   }
 }
 
-/** Verifica que el actor domine cada par (permiso, alcance) otorgado o editado en un rol. */
+/**
+ * Verifica que el actor domine cada par (permiso, alcance) otorgado o editado en un rol.
+ *
+ * Un rol es una plantilla: el permiso con alcance UNIDAD vale en la unidad donde se asigne, sea
+ * cual sea. Por eso otorgar un permiso con alcance UNIDAD o GLOBAL exige tenerlo GLOBAL; tenerlo
+ * solo en algunas unidades permite otorgarlo únicamente con alcance PROPIO.
+ */
 export function assertActorCubrePermisosConAlcance(
   actor: AuthUser,
   permisosAlcance: Record<string, AlcanceRol>,
@@ -316,19 +322,23 @@ export function assertActorCubrePermisosConAlcance(
     if (!alcActor) {
       throw new ForbiddenException(mensaje);
     }
-    if (alcanceRequerido === AlcanceRol.GLOBAL && alcActor.tipo !== 'GLOBAL') {
-      throw new ForbiddenException(mensaje);
-    }
-    if (alcanceRequerido === AlcanceRol.UNIDAD && alcActor.tipo === 'PROPIO') {
+    if (alcanceRequerido !== AlcanceRol.PROPIO && alcActor.tipo !== 'GLOBAL') {
       throw new ForbiddenException(mensaje);
     }
   }
 }
 
-/** Verifica que el actor domine en alcance y permisos a una asignación objetivo. */
+/**
+ * Verifica que el actor domine en alcance y permisos a una asignación objetivo.
+ *
+ * `alcanceGestion` es el alcance del permiso con el que el actor opera (el de la ruta): decide
+ * en qué unidades puede actuar. No cuenta cualquier otro permiso suyo: tener `calendario.ver`
+ * GLOBAL no lo habilita a gestionar personas de otras unidades.
+ */
 export function assertActorDominaAsignacion(
   actor: AuthUser,
   asig: AsignacionObjetivoLike,
+  alcanceGestion: AlcanceAcceso,
   mensaje = 'No posee permisos suficientes sobre el miembro o rol objetivo',
 ): void {
   if (!actor?.asignaciones?.length) {
@@ -345,20 +355,8 @@ export function assertActorDominaAsignacion(
     alcanceMaximo === AlcanceRol.PROPIO &&
     tipoMiembroEfectivo(asig.rol) === 'PROTAGONISTA';
 
-  const tieneGlobal = actor.asignaciones.some(
-    (a) =>
-      a.alcance === AlcanceRol.GLOBAL ||
-      Object.values(a.permisosAlcance ?? {}).includes(AlcanceRol.GLOBAL),
-  );
-  const unidadIdsActor = new Set(
-    actor.asignaciones
-      .filter(
-        (a) =>
-          a.alcance === AlcanceRol.UNIDAD ||
-          Object.values(a.permisosAlcance ?? {}).includes(AlcanceRol.UNIDAD),
-      )
-      .map((a) => a.unidadId),
-  );
+  const tieneGlobal = alcanceGestion.tipo === 'GLOBAL';
+  const unidadIdsActor = new Set(alcanceGestion.tipo === 'UNIDAD' ? alcanceGestion.unidadIds : []);
 
   if (esProtagonista) {
     if (tieneGlobal) return;
@@ -403,13 +401,14 @@ export function assertActorDominaAsignacion(
 export function assertActorDominaObjetivo(
   actor: AuthUser,
   asignacionesObjetivo: readonly AsignacionObjetivoLike[],
+  alcanceGestion: AlcanceAcceso,
   mensaje = 'No posee asignaciones activas suficientes',
 ): void {
   if (!actor?.asignaciones?.length) {
     throw new ForbiddenException(mensaje);
   }
   for (const asig of asignacionesObjetivo) {
-    assertActorDominaAsignacion(actor, asig, mensaje);
+    assertActorDominaAsignacion(actor, asig, alcanceGestion, mensaje);
   }
 }
 
@@ -431,6 +430,7 @@ export function assertPuedeOtorgar(
     assertActorDominaAsignacion(
       actor,
       { rol, unidadId: unidadDestinoId },
+      alcance,
       'No puede otorgar un rol con permisos superiores a los suyos',
     );
   }

@@ -4,9 +4,9 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { AlcanceRol, Prisma } from '@prisma/client';
 import { describe, expect, it, vi } from 'vitest';
-import type { AlcanceAcceso } from '../common/types/auth.types.js';
+import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import {
   CrearConceptoSchema,
   CrearItemEventoSchema,
@@ -2209,6 +2209,64 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
           items: [{ itemId: 1, cantidad: 1 }],
         }),
       ).rejects.toThrow(BadRequestException);
+    });
+
+    it('crearPedidoEvento: escribe con el alcance de eventos.editar, no con el de eventos.ver', async () => {
+      // Ve eventos de todo el grupo, pero solo vende en su unidad: no puede imputar cobros a cuentas.
+      const actorMixto: AuthUser = {
+        sub: 30,
+        dni: '30000030',
+        requiereCambioClave: false,
+        asignaciones: [
+          {
+            unidadId: 3,
+            unidadNombre: 'Tropa',
+            rol: 'Educador',
+            alcance: AlcanceRol.GLOBAL,
+            permisos: ['eventos.ver', 'eventos.editar'],
+            permisosAlcance: { 'eventos.ver': AlcanceRol.GLOBAL, 'eventos.editar': AlcanceRol.UNIDAD },
+          },
+        ],
+      };
+      const service = new TesoreriaService({} as any);
+
+      await expect(
+        service.crearPedidoEvento(actorMixto, { tipo: 'GLOBAL' }, {
+          eventoId: 1,
+          compradorNombre: 'Marta Pérez',
+          vendedorUsuarioId: 2,
+          cuentaId: 5,
+          items: [{ itemId: 10, cantidad: 1 }],
+        }),
+      ).rejects.toThrow('Solo un usuario con alcance global puede imputar cobros a cuentas financieras');
+    });
+
+    it('crearPedidoEvento: sin eventos.editar ni caja.editar no vende con alcance de unidad', async () => {
+      const actorLector: AuthUser = {
+        sub: 31,
+        dni: '30000031',
+        requiereCambioClave: false,
+        asignaciones: [
+          {
+            unidadId: 3,
+            unidadNombre: 'Tropa',
+            rol: 'Educador',
+            alcance: AlcanceRol.UNIDAD,
+            permisos: ['eventos.ver'],
+            permisosAlcance: { 'eventos.ver': AlcanceRol.UNIDAD },
+          },
+        ],
+      };
+      const service = new TesoreriaService({} as any);
+
+      await expect(
+        service.crearPedidoEvento(actorLector, { tipo: 'UNIDAD', unidadIds: [3], usuarioIdPropio: 31 }, {
+          eventoId: 1,
+          compradorNombre: 'Marta Pérez',
+          vendedorUsuarioId: 2,
+          items: [{ itemId: 10, cantidad: 1 }],
+        }),
+      ).rejects.toThrow('No tienes permisos para registrar ventas en este alcance');
     });
 
     it('crearPedidoEvento: beneficiario con alcance PROPIO puede cargar sus propias ventas', async () => {

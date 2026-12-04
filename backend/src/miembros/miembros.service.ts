@@ -1228,6 +1228,7 @@ export class MiembrosService {
         assertActorDominaObjetivo(
           actor,
           objetivo.asignaciones,
+          alcance,
           'No puede modificar a un usuario con permisos o alcance superiores a los suyos',
         );
       }
@@ -1357,6 +1358,7 @@ export class MiembrosService {
       assertActorDominaObjetivo(
         actor,
         objetivo.asignaciones ?? [],
+        alcance,
         'No puede eliminar definitivamente a un usuario con permisos superiores a los suyos',
       );
       if (objetivo.activo) {
@@ -1514,6 +1516,7 @@ export class MiembrosService {
     assertActorDominaObjetivo(
       actor,
       usuario.asignaciones,
+      alcance,
       'No puede gestionar asignaciones de un usuario con permisos o alcance superiores a los suyos',
     );
 
@@ -1596,6 +1599,7 @@ export class MiembrosService {
         assertActorDominaObjetivo(
           actor,
           todas ?? [],
+          alcance,
           'No puede gestionar asignaciones de un usuario con permisos o alcance superiores a los suyos',
         );
       }
@@ -1779,6 +1783,7 @@ export class MiembrosService {
       assertActorDominaObjetivo(
         actor,
         objetivo.asignaciones,
+        alcance,
         'No puede gestionar notas de un usuario con permisos superiores a los suyos',
       );
     }
@@ -1834,6 +1839,7 @@ export class MiembrosService {
     assertActorDominaObjetivo(
       actor,
       objetivo.asignaciones,
+      alcance,
       'No puede cambiar la foto de un usuario con permisos superiores a los suyos',
     );
   }

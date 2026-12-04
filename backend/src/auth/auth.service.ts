@@ -264,6 +264,7 @@ export class AuthService {
     assertActorDominaObjetivo(
       actor,
       objetivo.asignaciones,
+      alcance,
       'No puede restablecer la contraseña de un usuario con permisos o alcance superiores a los suyos',
     );
 
