@@ -101,7 +101,7 @@ export const PanelGastosTesoreria: React.FC<PanelGastosTesoreriaProps> = ({ onTo
 
       const [resGastos, resCuentas, resRubros] = await Promise.all([
         api.get(`/tesoreria/gastos?${params.toString()}`),
-        api.get('/tesoreria/cuentas'),
+        api.get('/tesoreria/cuentas?ambito=caja'),
         api.get('/tesoreria/rubros?tipo=EGRESO'),
       ]);
 

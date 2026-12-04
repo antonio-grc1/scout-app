@@ -241,7 +241,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
     async (idASeleccionar?: number) => {
       try {
         const res = await api.get(
-          verArchivadas ? '/tesoreria/cuentas?incluirInactivas=true' : '/tesoreria/cuentas',
+          verArchivadas ? '/tesoreria/cuentas?incluirInactivas=true&ambito=caja' : '/tesoreria/cuentas?ambito=caja',
         );
         const listaCuentas: CuentaFinancieraItem[] = res.data || [];
         setCuentas(listaCuentas);
