@@ -52,6 +52,18 @@
   }
 }
 
+/* Espacios de trabajo táctiles (Progresión): ningún control queda por debajo de 40px de alto y los
+   botones de solo ícono (con aria-label) tampoco de ancho. En la capa components: una clase
+   utilitaria explícita (p. ej. min-h-0) sigue mandando donde haga falta. */
+@layer components {
+  .s-zona-tactil :where(button, select, a.s-btn-sec, input:not([type='checkbox'], [type='radio'], [type='range'])) {
+    min-height: 2.5rem;
+  }
+  .s-zona-tactil :where(button[aria-label]) {
+    min-width: 2.5rem;
+  }
+}
+
 /* ============================================================================
    Scout Juan XXIII Surfaces, Controls, Badges & Smooth GPU Animations
    ============================================================================ */

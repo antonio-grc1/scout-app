@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CheckCircle2,
@@ -10,7 +10,6 @@ import {
   ShieldCheck,
   Trash2,
   UserCheck,
-  X,
 } from 'lucide-react';
 import { CAMPOS_ACCION_CAMINANTES } from '../../data/fichasCaminantes';
 import { CAMPOS_ACCION_ROVERS, ETAPAS_PROYECTO_CATALOGO } from '../../data/competenciasRovers';
@@ -26,7 +25,7 @@ import {
 import { useOfflineStore } from '../../store/offlineStore';
 import { useToastStore } from '../../store/toastStore';
 import { traducirErrorAmigable } from '../../lib/formatters';
-import { Button } from '../ui';
+import { Button, Drawer } from '../ui';
 
 export interface VistaExperienciasRamaProps {
   usuarioId: number;
@@ -99,6 +98,7 @@ export const VistaExperienciasRama: React.FC<VistaExperienciasRamaProps> = ({
   const [fechaFin, setFechaFin] = useState('');
   const [notas, setNotas] = useState('');
   const [guardando, setGuardando] = useState(false);
+  const formAltaId = useId();
   const [procesandoId, setProcesandoId] = useState<number | null>(null);
 
   const camposCubiertos = useMemo(() => {
@@ -231,7 +231,7 @@ export const VistaExperienciasRama: React.FC<VistaExperienciasRamaProps> = ({
           {traducirErrorAmigable(error, 'No se pudieron cargar las experiencias.')}
         </p>
         <Button type="button" variant="secondary" size="sm" onClick={() => void refetch()}>
-          <RefreshCw className="w-3.5 h-3.5" />
+          <RefreshCw className="w-4 h-4" />
           Reintentar
         </Button>
       </div>
@@ -254,14 +254,14 @@ export const VistaExperienciasRama: React.FC<VistaExperienciasRamaProps> = ({
                   : 'Proyectos Rovers, Descubiertas y Tutorías'}
               </h3>
               <span
-                className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold s-tabular ${
+                className={`px-2.5 py-0.5 rounded-full text-[13px] font-extrabold s-tabular ${
                   metaCamposAlcanzada ? 's-badge-ok' : 's-badge-info'
                 }`}
               >
                 {camposCubiertos.size}/5 campos · meta ≥ 4
               </span>
             </div>
-            <p className="text-xs sm:text-[13px] text-ink-muted">
+            <p className="text-[13px] sm:text-sm text-ink-muted">
               {ramaCodigo === 'CAMINANTES'
                 ? 'Para el pase a Rovers se espera haber transitado Proyectos Caminantes en al menos 4 de los 5 campos prioritarios.'
                 : 'Para el Momento de Partida e Insignia de Ciudadanía se espera haber participado en Proyectos Rovers en al menos 4 de los 5 campos prioritarios.'}
@@ -271,12 +271,11 @@ export const VistaExperienciasRama: React.FC<VistaExperienciasRamaProps> = ({
           {puedeEditar && (
             <Button
               type="button"
-              size="sm"
-              onClick={() => setMostrandoForm((v) => !v)}
-              className="self-start shrink-0"
+              onClick={() => setMostrandoForm(true)}
+              className="self-start shrink-0 w-full sm:w-auto"
             >
-              {mostrandoForm ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-              {mostrandoForm ? 'Cerrar' : 'Registrar'}
+              <Plus className="w-4.5 h-4.5" />
+              Registrar
             </Button>
           )}
         </div>
@@ -300,13 +299,13 @@ export const VistaExperienciasRama: React.FC<VistaExperienciasRamaProps> = ({
                   {cubierto ? (
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   ) : (
-                    <span className="text-[10px] font-bold text-ink-muted">Pend.</span>
+                    <span className="text-xs font-bold text-ink-muted">Pend.</span>
                   )}
                 </div>
-                <div className="text-xs font-extrabold text-ink mt-1.5 leading-tight">
+                <div className="text-[13px] font-extrabold text-ink mt-1.5 leading-tight">
                   {campo.nombre}
                 </div>
-                <p className="text-[10.5px] text-ink-muted leading-snug mt-0.5 line-clamp-2">
+                <p className="text-xs text-ink-muted leading-snug mt-0.5 line-clamp-2">
                   {campo.descripcion}
                 </p>
               </div>
@@ -317,41 +316,57 @@ export const VistaExperienciasRama: React.FC<VistaExperienciasRamaProps> = ({
         {/* Métricas rápidas */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <div className="s-panel rounded-xl px-3 py-2">
-            <div className="text-[11px] font-bold text-ink-muted">Proyectos</div>
+            <div className="text-xs font-bold text-ink-muted">Proyectos</div>
             <div className="text-lg font-extrabold text-ink s-tabular">{resumen.proyectos}</div>
           </div>
           <div className="s-panel rounded-xl px-3 py-2">
-            <div className="text-[11px] font-bold text-ink-muted">Como líder</div>
+            <div className="text-xs font-bold text-ink-muted">Como líder</div>
             <div className="text-lg font-extrabold text-ink s-tabular">{resumen.liderazgos}</div>
           </div>
           <div className="s-panel rounded-xl px-3 py-2">
-            <div className="text-[11px] font-bold text-ink-muted">
+            <div className="text-xs font-bold text-ink-muted">
               {ramaCodigo === 'CAMINANTES' ? 'Rallys y Raids' : 'Descubiertas'}
             </div>
             <div className="text-lg font-extrabold text-ink s-tabular">{resumen.raidsORallys}</div>
           </div>
           <div className="s-panel rounded-xl px-3 py-2">
-            <div className="text-[11px] font-bold text-ink-muted">Tutorías</div>
+            <div className="text-xs font-bold text-ink-muted">Tutorías</div>
             <div className="text-lg font-extrabold text-ink s-tabular">{resumen.tutorias}</div>
           </div>
         </div>
 
         {/* Formulario de alta */}
-        {mostrandoForm && puedeEditar && (
-          <form
-            onSubmit={(e) => void handleCrear(e)}
-            className="s-panel rounded-2xl p-4 space-y-3 border border-brand/30"
-          >
-            <h4 className="text-xs font-extrabold uppercase tracking-wider text-ink">
-              Nueva experiencia
-            </h4>
+        <Drawer
+          abierto={mostrandoForm && puedeEditar}
+          onCerrar={() => setMostrandoForm(false)}
+          bloqueado={guardando}
+          mode="sheet"
+          maxWidthClass="sm:max-w-2xl"
+          titulo="Nueva experiencia"
+          footer={
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={guardando}
+                onClick={() => setMostrandoForm(false)}
+              >
+                Cancelar
+              </Button>
+              <Button type="submit" form={formAltaId} loading={guardando} disabled={!titulo.trim()}>
+                Guardar experiencia
+              </Button>
+            </div>
+          }
+        >
+          <form id={formAltaId} onSubmit={(e) => void handleCrear(e)} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <label className="space-y-1 text-xs font-bold text-ink-2">
+              <label className="space-y-1 text-[13px] font-bold text-ink-2">
                 <span>Tipo</span>
                 <select
                   value={tipo}
                   onChange={(e) => setTipo(e.target.value)}
-                  className="s-input w-full px-2.5 py-2 rounded-xl text-xs"
+                  className="s-input w-full px-3 py-2.5 rounded-xl text-sm"
                 >
                   {tipos.map((t) => (
                     <option key={t.id} value={t.id}>
@@ -362,12 +377,12 @@ export const VistaExperienciasRama: React.FC<VistaExperienciasRamaProps> = ({
               </label>
 
               {tipo === 'PROYECTO' && (
-                <label className="space-y-1 text-xs font-bold text-ink-2">
+                <label className="space-y-1 text-[13px] font-bold text-ink-2">
                   <span>Campo de acción prioritario</span>
                   <select
                     value={campoAccion}
                     onChange={(e) => setCampoAccion(e.target.value)}
-                    className="s-input w-full px-2.5 py-2 rounded-xl text-xs"
+                    className="s-input w-full px-3 py-2.5 rounded-xl text-sm"
                   >
                     {campos.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -378,12 +393,12 @@ export const VistaExperienciasRama: React.FC<VistaExperienciasRamaProps> = ({
                 </label>
               )}
 
-              <label className="space-y-1 text-xs font-bold text-ink-2">
+              <label className="space-y-1 text-[13px] font-bold text-ink-2">
                 <span>Rol</span>
                 <select
                   value={rol}
                   onChange={(e) => setRol(e.target.value as 'PARTICIPANTE' | 'LIDER')}
-                  className="s-input w-full px-2.5 py-2 rounded-xl text-xs"
+                  className="s-input w-full px-3 py-2.5 rounded-xl text-sm"
                 >
                   <option value="PARTICIPANTE">Participante</option>
                   <option value="LIDER">Líder / Coordinador</option>
@@ -392,7 +407,7 @@ export const VistaExperienciasRama: React.FC<VistaExperienciasRamaProps> = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <label className="space-y-1 text-xs font-bold text-ink-2 sm:col-span-2">
+              <label className="space-y-1 text-[13px] font-bold text-ink-2 sm:col-span-2">
                 <span>Título o nombre de la experiencia</span>
                 <input
                   type="text"
@@ -401,17 +416,17 @@ export const VistaExperienciasRama: React.FC<VistaExperienciasRamaProps> = ({
                   value={titulo}
                   onChange={(e) => setTitulo(e.target.value)}
                   placeholder="Ej.: Campaña de donación escolar en el barrio"
-                  className="s-input w-full px-3 py-2 rounded-xl text-xs"
+                  className="s-input w-full px-3 py-2.5 rounded-xl text-sm"
                 />
               </label>
 
               {tipo === 'PROYECTO' && (
-                <label className="space-y-1 text-xs font-bold text-ink-2">
+                <label className="space-y-1 text-[13px] font-bold text-ink-2">
                   <span>Fase del proyecto</span>
                   <select
                     value={etapaProyecto}
                     onChange={(e) => setEtapaProyecto(e.target.value)}
-                    className="s-input w-full px-2.5 py-2 rounded-xl text-xs"
+                    className="s-input w-full px-3 py-2.5 rounded-xl text-sm"
                   >
                     {ETAPAS_PROYECTO_CATALOGO.map((et) => (
                       <option key={et.id} value={et.id}>
@@ -424,27 +439,27 @@ export const VistaExperienciasRama: React.FC<VistaExperienciasRamaProps> = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <label className="space-y-1 text-xs font-bold text-ink-2">
+              <label className="space-y-1 text-[13px] font-bold text-ink-2">
                 <span>Fecha inicio (opcional)</span>
                 <input
                   type="date"
                   value={fechaInicio}
                   onChange={(e) => setFechaInicio(e.target.value)}
-                  className="s-input w-full px-2.5 py-1.5 rounded-xl text-xs"
+                  className="s-input w-full px-3 py-2.5 rounded-xl text-sm"
                 />
               </label>
-              <label className="space-y-1 text-xs font-bold text-ink-2">
+              <label className="space-y-1 text-[13px] font-bold text-ink-2">
                 <span>Fecha cierre (opcional)</span>
                 <input
                   type="date"
                   value={fechaFin}
                   onChange={(e) => setFechaFin(e.target.value)}
-                  className="s-input w-full px-2.5 py-1.5 rounded-xl text-xs"
+                  className="s-input w-full px-3 py-2.5 rounded-xl text-sm"
                 />
               </label>
             </div>
 
-            <label className="block space-y-1 text-xs font-bold text-ink-2">
+            <label className="block space-y-1 text-[13px] font-bold text-ink-2">
               <span>Resumen / aprendizajes (opcional)</span>
               <textarea
                 rows={2}
@@ -452,25 +467,12 @@ export const VistaExperienciasRama: React.FC<VistaExperienciasRamaProps> = ({
                 value={notas}
                 onChange={(e) => setNotas(e.target.value)}
                 placeholder="Breve descripción de lo realizado y lo aprendido…"
-                className="s-input w-full px-3 py-2 rounded-xl text-xs resize-y"
+                className="s-input w-full px-3 py-2.5 rounded-xl text-sm resize-y"
               />
             </label>
 
-            <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => setMostrandoForm(false)}
-              >
-                Cancelar
-              </Button>
-              <Button type="submit" size="sm" loading={guardando} disabled={!titulo.trim()}>
-                Guardar experiencia
-              </Button>
-            </div>
           </form>
-        )}
+        </Drawer>
       </section>
 
       {/* Listado */}
@@ -478,7 +480,7 @@ export const VistaExperienciasRama: React.FC<VistaExperienciasRamaProps> = ({
         <div className="s-panel rounded-2xl p-7 text-center space-y-1.5">
           <Compass className="w-7 h-7 text-ink-muted mx-auto opacity-60" />
           <p className="text-sm font-bold text-ink">Sin proyectos ni experiencias registradas</p>
-          <p className="text-xs text-ink-muted">
+          <p className="text-[13px] text-ink-muted">
             Sumá proyectos en los 5 campos prioritarios, {ramaCodigo === 'CAMINANTES' ? 'rallys, raids' : 'descubiertas'} y tutorías para acompañar la progresión.
           </p>
         </div>
@@ -495,26 +497,26 @@ export const VistaExperienciasRama: React.FC<VistaExperienciasRamaProps> = ({
               >
                 <div className="min-w-0 space-y-1.5 flex-1">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-paper-3 text-ink">
+                    <span className="px-2 py-0.5 rounded-full text-xs font-extrabold bg-paper-3 text-ink">
                       {etiquetaTipo(exp.tipo)}
                     </span>
                     {campoInfo && (
                       <span
-                        className="px-2 py-0.5 rounded-full text-[11px] font-extrabold text-white"
+                        className="px-2 py-0.5 rounded-full text-xs font-extrabold text-white"
                         style={{ backgroundColor: campoInfo.color }}
                       >
                         {campoInfo.nombre}
                       </span>
                     )}
                     {exp.rol === 'LIDER' && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold s-badge-brand">
-                        <UserCheck className="w-3 h-3" />
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold s-badge-brand">
+                        <UserCheck className="w-3.5 h-3.5" />
                         Líder
                       </span>
                     )}
                     {exp.validadoPor && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold s-badge-ok">
-                        <ShieldCheck className="w-3 h-3" />
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold s-badge-ok">
+                        <ShieldCheck className="w-3.5 h-3.5" />
                         Validado por {exp.validadoPor.nombre} {exp.validadoPor.apellido}
                       </span>
                     )}
@@ -525,7 +527,7 @@ export const VistaExperienciasRama: React.FC<VistaExperienciasRamaProps> = ({
                   </h4>
 
                   {(exp.fechaInicio || exp.fechaFin) && (
-                    <div className="text-[11px] font-semibold text-ink-muted">
+                    <div className="text-xs font-semibold text-ink-muted">
                       {exp.fechaInicio ? `Inicio: ${fmtFechaCorta(exp.fechaInicio)}` : ''}
                       {exp.fechaInicio && exp.fechaFin ? ' · ' : ''}
                       {exp.fechaFin ? `Cierre: ${fmtFechaCorta(exp.fechaFin)}` : ''}
@@ -533,7 +535,7 @@ export const VistaExperienciasRama: React.FC<VistaExperienciasRamaProps> = ({
                   )}
 
                   {exp.notas && (
-                    <p className="text-xs text-ink-2 leading-relaxed bg-paper-2 rounded-xl px-3 py-2 border border-rule">
+                    <p className="text-[13px] text-ink-2 leading-relaxed bg-paper-2 rounded-xl px-3 py-2 border border-rule">
                       {exp.notas}
                     </p>
                   )}
@@ -548,7 +550,7 @@ export const VistaExperienciasRama: React.FC<VistaExperienciasRamaProps> = ({
                             type="button"
                             disabled={!puedeEditar || cargando}
                             onClick={() => void handleCambiarEtapaProyecto(exp, et.id)}
-                            className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border transition-colors ${
+                            className={`px-2 py-0.5 rounded-lg text-xs font-bold border transition-colors ${
                               activa
                                 ? 'bg-brand text-brand-contrast border-brand'
                                 : 'bg-paper-2 text-ink-muted border-rule hover:text-ink'
@@ -568,13 +570,13 @@ export const VistaExperienciasRama: React.FC<VistaExperienciasRamaProps> = ({
                       type="button"
                       disabled={cargando}
                       onClick={() => void handleToggleValidacion(exp)}
-                      className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border inline-flex items-center gap-1 cursor-pointer ${
+                      className={`px-2.5 py-1.5 rounded-xl text-[13px] font-bold border inline-flex items-center gap-1 cursor-pointer ${
                         exp.validadoPor
                           ? 'bg-emerald-600 text-white border-emerald-600'
                           : 'bg-surface text-ink-2 border-rule hover:bg-paper-2'
                       }`}
                     >
-                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <ShieldCheck className="w-4 h-4" />
                       <span>{exp.validadoPor ? 'Validado' : 'Validar'}</span>
                     </button>
                   )}
@@ -586,7 +588,7 @@ export const VistaExperienciasRama: React.FC<VistaExperienciasRamaProps> = ({
                       aria-label="Eliminar experiencia"
                       className="s-btn-sec p-2 rounded-xl text-ink-muted hover:text-rose-600 cursor-pointer"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   )}
                 </div>

@@ -286,7 +286,7 @@ export const PanelCatalogoProgresion: React.FC = () => {
           {traducirErrorAmigable(error, 'No se pudo cargar el catálogo de progresión.')}
         </p>
         <Button type="button" variant="secondary" size="sm" onClick={() => void refetch()}>
-          <RefreshCw className="w-3.5 h-3.5" />
+          <RefreshCw className="w-4 h-4" />
           Reintentar
         </Button>
       </div>
@@ -311,7 +311,7 @@ export const PanelCatalogoProgresion: React.FC = () => {
               <Award className="w-5 h-5 text-brand shrink-0" />
               <span>Catálogo de etapas e hitos por rama</span>
             </h2>
-            <p className="text-xs sm:text-[13px] text-ink-muted">
+            <p className="text-[13px] sm:text-sm text-ink-muted">
               Personalizá las etapas e hitos del plan educativo. Los avances se registran en el
               expediente de cada protagonista y se ven en Mi Espacio.
             </p>
@@ -319,7 +319,7 @@ export const PanelCatalogoProgresion: React.FC = () => {
 
           <div className="flex items-center gap-2 shrink-0">
             <Button type="button" variant="secondary" size="sm" onClick={() => void refetch()}>
-              <RefreshCw className="w-3.5 h-3.5" />
+              <RefreshCw className="w-4 h-4" />
               Actualizar
             </Button>
             {puedeEditarRama && (
@@ -346,7 +346,7 @@ export const PanelCatalogoProgresion: React.FC = () => {
                   setNuevoHitoEtapaId(null);
                   setEditandoHitoId(null);
                 }}
-                className={`px-3.5 py-2 rounded-xl text-xs sm:text-[13px] font-bold border transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                className={`px-3.5 py-2 rounded-xl text-[13px] sm:text-sm font-bold border transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
                   activa
                     ? 'bg-brand text-brand-contrast border-brand'
                     : 'bg-paper-2 text-ink-2 border-rule hover:bg-paper-3'
@@ -354,15 +354,15 @@ export const PanelCatalogoProgresion: React.FC = () => {
               >
                 <span>{rama.nombre}</span>
                 <span className="opacity-75 s-tabular">({rama.etapasProgresion.length})</span>
-                {!rama.puedeEditar && <Lock className="w-3 h-3 opacity-70" />}
+                {!rama.puedeEditar && <Lock className="w-3.5 h-3.5 opacity-70" />}
               </button>
             );
           })}
         </div>
 
         {ramaActiva && !puedeEditarRama && (
-          <div className="s-panel rounded-xl px-3.5 py-2.5 text-xs text-ink-muted flex items-center gap-2">
-            <Lock className="w-3.5 h-3.5 shrink-0" />
+          <div className="s-panel rounded-xl px-3.5 py-2.5 text-[13px] text-ink-muted flex items-center gap-2">
+            <Lock className="w-4 h-4 shrink-0" />
             <span>
               Vista de solo lectura para <strong>{ramaActiva.nombre}</strong>: solo podés editar el
               catálogo de tu propia rama.
@@ -493,7 +493,7 @@ export const PanelCatalogoProgresion: React.FC = () => {
                         loading={guardandoEtapa}
                         onClick={() => void handleGuardarEdicionEtapa(etapa.id)}
                       >
-                        <Check className="w-3.5 h-3.5" />
+                        <Check className="w-4 h-4" />
                         Guardar cambios
                       </Button>
                     </div>
@@ -502,16 +502,16 @@ export const PanelCatalogoProgresion: React.FC = () => {
                   <div className="flex items-start justify-between gap-3 pb-2.5 border-b border-rule">
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-paper-3 text-xs font-extrabold text-ink-2 shrink-0">
+                        <span className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-paper-3 text-[13px] font-extrabold text-ink-2 shrink-0">
                           {etapa.orden}
                         </span>
                         <h3 className="text-[15px] font-extrabold text-ink">{etapa.nombre}</h3>
-                        <span className="text-xs font-semibold text-ink-muted s-tabular">
+                        <span className="text-[13px] font-semibold text-ink-muted s-tabular">
                           {etapa.hitos.length} {etapa.hitos.length === 1 ? 'hito' : 'hitos'}
                         </span>
                       </div>
                       {etapa.descripcion && (
-                        <p className="text-xs text-ink-muted">{etapa.descripcion}</p>
+                        <p className="text-[13px] text-ink-muted">{etapa.descripcion}</p>
                       )}
                     </div>
 
@@ -523,24 +523,24 @@ export const PanelCatalogoProgresion: React.FC = () => {
                           size="sm"
                           onClick={() => abrirFormNuevoHito(etapa)}
                         >
-                          <Plus className="w-3.5 h-3.5" />
+                          <Plus className="w-4 h-4" />
                           Hito
                         </Button>
                         <button
                           type="button"
                           onClick={() => iniciarEdicionEtapa(etapa)}
                           aria-label={`Editar etapa ${etapa.nombre}`}
-                          className="s-btn-sec min-w-[34px] min-h-[34px] rounded-xl inline-flex items-center justify-center cursor-pointer"
+                          className="s-btn-sec min-w-10 min-h-10 rounded-xl inline-flex items-center justify-center cursor-pointer"
                         >
-                          <Edit2 className="w-3.5 h-3.5" />
+                          <Edit2 className="w-4 h-4" />
                         </button>
                         <button
                           type="button"
                           onClick={() => handleEliminarEtapa(etapa)}
                           aria-label={`Eliminar etapa ${etapa.nombre}`}
-                          className="s-btn-sec min-w-[34px] min-h-[34px] rounded-xl inline-flex items-center justify-center text-rose-600 dark:text-rose-400 cursor-pointer"
+                          className="s-btn-sec min-w-10 min-h-10 rounded-xl inline-flex items-center justify-center text-rose-600 dark:text-rose-400 cursor-pointer"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
                     )}
@@ -549,7 +549,7 @@ export const PanelCatalogoProgresion: React.FC = () => {
 
                 {/* Hitos de la etapa */}
                 {etapa.hitos.length === 0 ? (
-                  <p className="text-xs text-ink-muted italic">
+                  <p className="text-[13px] text-ink-muted italic">
                     Esta etapa aún no tiene hitos cargados.
                   </p>
                 ) : (
@@ -623,18 +623,18 @@ export const PanelCatalogoProgresion: React.FC = () => {
                         >
                           <div className="min-w-0 space-y-0.5">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className="text-xs font-bold text-ink-muted s-tabular">
+                              <span className="text-[13px] font-bold text-ink-muted s-tabular">
                                 #{hito.orden}
                               </span>
                               <span className="text-sm font-bold text-ink">{hito.titulo}</span>
                               {hito.areaCrecimiento && (
-                                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold s-badge-info">
+                                <span className="px-2 py-0.5 rounded-full text-xs font-bold s-badge-info">
                                   {hito.areaCrecimiento}
                                 </span>
                               )}
                             </div>
                             {hito.descripcion && (
-                              <p className="text-xs text-ink-muted">{hito.descripcion}</p>
+                              <p className="text-[13px] text-ink-muted">{hito.descripcion}</p>
                             )}
                           </div>
 
@@ -646,7 +646,7 @@ export const PanelCatalogoProgresion: React.FC = () => {
                                 aria-label={`Editar hito ${hito.titulo}`}
                                 className="p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-paper-3 cursor-pointer"
                               >
-                                <Edit2 className="w-3.5 h-3.5" />
+                                <Edit2 className="w-4 h-4" />
                               </button>
                               <button
                                 type="button"
@@ -654,7 +654,7 @@ export const PanelCatalogoProgresion: React.FC = () => {
                                 aria-label={`Eliminar hito ${hito.titulo}`}
                                 className="p-1.5 rounded-lg text-ink-muted hover:text-rose-600 hover:bg-paper-3 cursor-pointer"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                <Trash2 className="w-4 h-4" />
                               </button>
                             </div>
                           )}
@@ -671,7 +671,7 @@ export const PanelCatalogoProgresion: React.FC = () => {
                     className="s-panel rounded-xl p-3.5 space-y-3 border border-brand/30"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-extrabold text-ink">
+                      <span className="text-[13px] font-extrabold text-ink">
                         Nuevo hito en {etapa.nombre}
                       </span>
                       <button
@@ -680,7 +680,7 @@ export const PanelCatalogoProgresion: React.FC = () => {
                         aria-label="Cerrar formulario de hito"
                         className="p-1 text-ink-muted hover:text-ink cursor-pointer"
                       >
-                        <X className="w-3.5 h-3.5" />
+                        <X className="w-4 h-4" />
                       </button>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-6 gap-2.5">

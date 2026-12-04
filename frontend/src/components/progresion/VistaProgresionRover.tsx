@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BookOpen,
@@ -14,7 +14,6 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
-  X,
 } from 'lucide-react';
 import {
   IDEA_FUERZA_ROVERS,
@@ -37,7 +36,7 @@ import {
 import { useOfflineStore } from '../../store/offlineStore';
 import { useToastStore } from '../../store/toastStore';
 import { traducirErrorAmigable } from '../../lib/formatters';
-import { Button } from '../ui';
+import { Button, Drawer } from '../ui';
 
 export interface VistaProgresionRoverProps {
   usuarioId: number;
@@ -92,6 +91,7 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
   const [metaPlazo, setMetaPlazo] = useState('');
   const [metaRecursos, setMetaRecursos] = useState('');
   const [creandoMeta, setCreandoMeta] = useState(false);
+  const formNuevaMetaId = useId();
 
   // Edición de autoevaluación / devolución por meta
   const [metaEditandoId, setMetaEditandoId] = useState<number | null>(null);
@@ -152,6 +152,12 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
     } finally {
       setGuardandoPlan(false);
     }
+  };
+
+  const abrirNuevaMeta = () => {
+    setMetaCompetenciaCodigo(null);
+    setMostrandoCatalogo(false);
+    setMostrandoNuevaMeta(true);
   };
 
   const handleElegirCompetenciaCatalogo = (rutaId: RutaRoverId, codigo: string, texto: string) => {
@@ -284,7 +290,7 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
           {traducirErrorAmigable(error, 'No se pudo cargar el Plan Personal Rover.')}
         </p>
         <Button type="button" variant="secondary" size="sm" onClick={() => void refetch()}>
-          <RefreshCw className="w-3.5 h-3.5" />
+          <RefreshCw className="w-4 h-4" />
           Reintentar
         </Button>
       </div>
@@ -305,7 +311,7 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
               Recorrido Rover · 3 Momentos y 3 Etapas
             </h3>
           </div>
-          <p className="text-xs italic text-ink-muted">“{IDEA_FUERZA_ROVERS}”</p>
+          <p className="text-[13px] italic text-ink-muted">“{IDEA_FUERZA_ROVERS}”</p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
@@ -328,7 +334,7 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span
-                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-black uppercase ${
+                        className={`px-1.5 py-0.5 rounded-md text-xs font-black uppercase ${
                           paso.tipo === 'ETAPA'
                             ? 'bg-red-600 text-white'
                             : 'bg-paper-3 text-ink-2 border border-rule'
@@ -337,44 +343,44 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
                         {paso.orden}. {paso.tipo === 'ETAPA' ? 'Etapa' : 'Momento'}
                       </span>
                       {esActual && (
-                        <span className="px-1.5 py-0.5 rounded-md text-[10px] font-extrabold bg-brand text-brand-contrast">
+                        <span className="px-1.5 py-0.5 rounded-md text-xs font-extrabold bg-brand text-brand-contrast">
                           Actual
                         </span>
                       )}
                       {completado && (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                       )}
                     </div>
-                    <h4 className="text-xs sm:text-[13px] font-extrabold text-ink mt-1 leading-snug">
+                    <h4 className="text-[13px] sm:text-sm font-extrabold text-ink mt-1 leading-snug">
                       {paso.nombre}
                     </h4>
-                    <div className="text-[11px] text-ink-muted">{paso.duracion}</div>
+                    <div className="text-xs text-ink-muted">{paso.duracion}</div>
                   </div>
 
                   {puedeEditar && !esActual && (
                     <button
                       type="button"
                       onClick={() => setEtapaActual(paso.id)}
-                      className="text-[11px] font-bold text-brand hover:underline shrink-0 cursor-pointer"
+                      className="text-xs font-bold text-brand hover:underline shrink-0 cursor-pointer"
                     >
                       Marcar actual
                     </button>
                   )}
                 </div>
 
-                <p className="text-[11px] text-ink-2 leading-snug">{paso.simbolo}</p>
+                <p className="text-xs text-ink-2 leading-snug">{paso.simbolo}</p>
 
                 <button
                   type="button"
                   onClick={() => setPasoExpandido(abierto ? null : paso.id)}
-                  className="text-[11px] font-bold text-ink-muted hover:text-ink inline-flex items-center gap-1 cursor-pointer"
+                  className="text-xs font-bold text-ink-muted hover:text-ink inline-flex items-center gap-1 cursor-pointer"
                 >
                   <span>Indicadores ({paso.indicadores.length})</span>
-                  {abierto ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                  {abierto ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                 </button>
 
                 {abierto && (
-                  <ul className="space-y-1 pt-1 border-t border-rule text-[11px] text-ink-2 list-disc pl-4">
+                  <ul className="space-y-1 pt-1 border-t border-rule text-xs text-ink-2 list-disc pl-4">
                     {paso.indicadores.map((ind, i) => (
                       <li key={i} className="leading-snug">
                         {ind}
@@ -390,40 +396,40 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
         {/* 2. Visión a futuro y fechas de momentos clave */}
         <div className="pt-3 border-t border-rule space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <label className="space-y-1 text-xs font-bold text-ink-2">
+            <label className="space-y-1 text-[13px] font-bold text-ink-2">
               <span>Fecha de Compromiso Rover</span>
               <input
                 type="date"
                 disabled={!puedeEditar}
                 value={fechaCompromiso}
                 onChange={(e) => setFechaCompromiso(e.target.value)}
-                className="s-input w-full px-2.5 py-1.5 rounded-xl text-xs"
+                className="s-input w-full px-3 py-2.5 rounded-xl text-sm"
               />
             </label>
-            <label className="space-y-1 text-xs font-bold text-ink-2">
+            <label className="space-y-1 text-[13px] font-bold text-ink-2">
               <span>Reflexión de la Ruta</span>
               <input
                 type="date"
                 disabled={!puedeEditar}
                 value={fechaReflexion}
                 onChange={(e) => setFechaReflexion(e.target.value)}
-                className="s-input w-full px-2.5 py-1.5 rounded-xl text-xs"
+                className="s-input w-full px-3 py-2.5 rounded-xl text-sm"
               />
             </label>
-            <label className="space-y-1 text-xs font-bold text-ink-2">
+            <label className="space-y-1 text-[13px] font-bold text-ink-2">
               <span>Partida / Insignia de Ciudadanía</span>
               <input
                 type="date"
                 disabled={!puedeEditar}
                 value={fechaPartida}
                 onChange={(e) => setFechaPartida(e.target.value)}
-                className="s-input w-full px-2.5 py-1.5 rounded-xl text-xs"
+                className="s-input w-full px-3 py-2.5 rounded-xl text-sm"
               />
             </label>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <label className="space-y-1 text-xs font-bold text-ink-2">
+            <label className="space-y-1 text-[13px] font-bold text-ink-2">
               <span>Mi Visión a futuro (3 a 4 años)</span>
               <textarea
                 rows={4}
@@ -432,10 +438,10 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
                 value={visionFuturo}
                 onChange={(e) => setVisionFuturo(e.target.value)}
                 placeholder="¿Cómo me imagino en 3 o 4 años? ¿Qué quiero construir en mis estudios, trabajo, vínculos y servicio?"
-                className="s-input w-full px-3 py-2 rounded-xl text-xs sm:text-[13px] resize-y"
+                className="s-input w-full px-3 py-2.5 rounded-xl text-sm resize-y"
               />
             </label>
-            <label className="space-y-1 text-xs font-bold text-ink-2">
+            <label className="space-y-1 text-[13px] font-bold text-ink-2">
               <span>Notas de la Reflexión de la Ruta / balances</span>
               <textarea
                 rows={4}
@@ -444,14 +450,14 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
                 value={notasReflexion}
                 onChange={(e) => setNotasReflexion(e.target.value)}
                 placeholder="Balance del trayecto recorrido, aprendizajes y ajustes para el próximo tramo…"
-                className="s-input w-full px-3 py-2 rounded-xl text-xs sm:text-[13px] resize-y"
+                className="s-input w-full px-3 py-2.5 rounded-xl text-sm resize-y"
               />
             </label>
           </div>
 
           {puedeEditar && (
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <span className="text-[11px] font-semibold text-ink-muted">
+              <span className="text-xs font-semibold text-ink-muted">
                 {planConCambios ? 'Tenés cambios sin guardar en el Plan Personal.' : 'Plan Personal al día.'}
               </span>
               <Button
@@ -461,7 +467,7 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
                 loading={guardandoPlan}
                 onClick={() => void handleGuardarPlan()}
               >
-                <Save className="w-3.5 h-3.5" />
+                <Save className="w-4 h-4" />
                 Guardar Plan Personal
               </Button>
             </div>
@@ -478,52 +484,44 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
               <h3 className="text-base sm:text-lg font-extrabold text-ink">
                 Metas del Plan Personal · 6 Rutas
               </h3>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold s-badge-ok s-tabular">
+              <span className="px-2.5 py-0.5 rounded-full text-[13px] font-extrabold s-badge-ok s-tabular">
                 {metasLogradas}/{metas.length} logradas
               </span>
             </div>
-            <p className="text-xs text-ink-muted">
+            <p className="text-[13px] text-ink-muted">
               Elegí competencias terminales de las 6 Rutas, adaptalas o proponé metas propias. Ante
               discrepancias en el balance, siempre prima la autoevaluación del joven (Guía Rovers p. 241).
             </p>
           </div>
 
           {puedeEditar && (
-            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
               <Button
                 type="button"
                 variant="secondary"
-                size="sm"
                 onClick={() => {
-                  setMostrandoCatalogo((v) => !v);
                   setMostrandoNuevaMeta(false);
+                  setMostrandoCatalogo(true);
                 }}
               >
-                <Sparkles className="w-3.5 h-3.5" />
-                Explorar 36 competencias
+                <Sparkles className="w-4.5 h-4.5" />
+                <span className="sm:hidden">Competencias</span>
+                <span className="hidden sm:inline">Explorar 36 competencias</span>
               </Button>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => {
-                  setMetaCompetenciaCodigo(null);
-                  setMostrandoNuevaMeta((v) => !v);
-                  setMostrandoCatalogo(false);
-                }}
-              >
-                <Plus className="w-3.5 h-3.5" />
+              <Button type="button" onClick={abrirNuevaMeta}>
+                <Plus className="w-4.5 h-4.5" />
                 Nueva meta
               </Button>
             </div>
           )}
         </div>
 
-        {/* Filtro por las 6 Rutas */}
-        <div className="flex items-center gap-1.5 flex-wrap">
+        {/* Filtro por las 6 Rutas: en pantallas chicas se desliza en una fila */}
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar -mx-3.5 px-3.5 sm:mx-0 sm:px-0 sm:flex-wrap">
           <button
             type="button"
             onClick={() => setFiltroRuta('todas')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+            className={`min-h-10 px-3.5 rounded-xl text-sm font-bold border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               filtroRuta === 'todas'
                 ? 'bg-ink text-surface border-ink'
                 : 'bg-paper-2 text-ink-2 border-rule hover:bg-paper-3'
@@ -539,7 +537,7 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
                 key={ruta.id}
                 type="button"
                 onClick={() => setFiltroRuta(activa ? 'todas' : ruta.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                className={`min-h-10 px-3.5 rounded-xl text-sm font-bold border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   activa ? ruta.chipActiva : 'bg-paper-2 text-ink-2 border-rule hover:bg-paper-3'
                 }`}
               >
@@ -549,111 +547,130 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
           })}
         </div>
 
-        {/* Explorador de las 36 Competencias Educativas Terminales */}
-        {mostrandoCatalogo && puedeEditar && (
-          <div className="s-panel rounded-2xl p-4 space-y-4 border border-brand/30">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h4 className="text-sm font-extrabold text-ink">
-                  36 Competencias Educativas Terminales (6 Rutas)
-                </h4>
-                <p className="text-xs text-ink-muted">
-                  Tocá cualquiera para sumarla o adaptarla como meta en tu Plan Personal.
-                </p>
+        {/* Explorador de las 36 Competencias Educativas Terminales: panel propio, siempre a la vista */}
+        <Drawer
+          abierto={mostrandoCatalogo && puedeEditar}
+          onCerrar={() => setMostrandoCatalogo(false)}
+          mode="sheet"
+          maxWidthClass="sm:max-w-3xl"
+          titulo="36 Competencias Educativas Terminales"
+          subtitulo="Tocá una para sumarla o adaptarla como meta del Plan Personal."
+          bodyClassName="p-3 sm:p-5 space-y-3"
+        >
+          {RUTAS_ROVER.map((ruta) => (
+            <section key={ruta.id} className="rounded-2xl bg-paper-2/60 border border-rule p-3 sm:p-4 space-y-2.5">
+              <div className="flex items-center gap-2">
+                <span
+                  className="w-3 h-3 rounded-full shrink-0"
+                  style={{ backgroundColor: ruta.primario }}
+                />
+                <h3 className="text-sm font-extrabold uppercase tracking-wider text-ink">
+                  {ruta.nombre}
+                </h3>
+                <span className="text-[13px] text-ink-muted">({ruta.competencias.length})</span>
               </div>
-              <button
-                type="button"
-                onClick={() => setMostrandoCatalogo(false)}
-                className="s-btn-sec p-1.5 rounded-xl cursor-pointer"
-                aria-label="Cerrar explorador"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3 max-h-[55vh] overflow-y-auto pr-1">
-              {RUTAS_ROVER.map((ruta) => (
-                <div key={ruta.id} className="rounded-xl bg-surface border border-rule p-3 space-y-2">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: ruta.primario }}
-                    />
-                    <span className="text-xs font-extrabold uppercase tracking-wider text-ink">
-                      {ruta.nombre}
-                    </span>
-                    <span className="text-[11px] text-ink-muted">({ruta.competencias.length})</span>
-                  </div>
-                  <p className="text-[11px] text-ink-muted leading-snug">{ruta.descripcion}</p>
-                  <ul className="space-y-1">
-                    {ruta.competencias.map((comp) => {
-                      const yaEsta = codigosEnPlan.has(comp.codigo);
-                      return (
-                        <li
-                          key={comp.codigo}
-                          className="flex items-start justify-between gap-2 rounded-lg px-2.5 py-1.5 bg-paper-2/70 border border-rule"
+              <p className="text-[13px] text-ink-muted leading-snug">{ruta.descripcion}</p>
+              <ul className="space-y-2">
+                {ruta.competencias.map((comp) => {
+                  const yaEsta = codigosEnPlan.has(comp.codigo);
+                  return (
+                    <li key={comp.codigo}>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleElegirCompetenciaCatalogo(ruta.id, comp.codigo, comp.texto)
+                        }
+                        className="w-full min-h-12 flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 bg-surface border border-rule hover:border-brand text-left transition-colors cursor-pointer"
+                      >
+                        <span className="text-sm text-ink leading-snug">{comp.texto}</span>
+                        <span
+                          className={`px-3 py-1.5 rounded-lg text-[13px] font-bold shrink-0 ${
+                            yaEsta
+                              ? 'bg-paper-3 text-ink-2 border border-rule'
+                              : 'bg-brand text-brand-contrast'
+                          }`}
                         >
-                          <span className="text-xs text-ink leading-snug">{comp.texto}</span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleElegirCompetenciaCatalogo(ruta.id, comp.codigo, comp.texto)
-                            }
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 cursor-pointer ${
-                              yaEsta
-                                ? 'bg-paper-3 text-ink-2 border border-rule'
-                                : 'bg-brand text-brand-contrast'
-                            }`}
-                          >
-                            {yaEsta ? 'Sumar otra' : 'Elegir'}
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+                          {yaEsta ? 'Sumar otra' : 'Elegir'}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </Drawer>
 
-        {/* Formulario de nueva meta */}
-        {mostrandoNuevaMeta && puedeEditar && (
-          <form
-            onSubmit={(e) => void handleCrearMeta(e)}
-            className="s-panel rounded-2xl p-4 space-y-3 border border-brand/30"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <h4 className="text-xs font-extrabold uppercase tracking-wider text-ink">
-                {metaCompetenciaCodigo
-                  ? `Nueva meta desde competencia (${metaCompetenciaCodigo})`
-                  : 'Nueva meta personal'}
-              </h4>
-              <button
+        {/* Formulario de nueva meta: panel propio (en celular sube desde abajo, siempre visible) */}
+        <Drawer
+          abierto={mostrandoNuevaMeta && puedeEditar}
+          onCerrar={() => setMostrandoNuevaMeta(false)}
+          bloqueado={creandoMeta}
+          mode="sheet"
+          maxWidthClass="sm:max-w-2xl"
+          titulo="Nueva meta del Plan Personal"
+          subtitulo={
+            metaCompetenciaCodigo
+              ? `Desde la competencia ${metaCompetenciaCodigo}: adaptá la redacción a tu realidad.`
+              : 'Una meta propia en alguna de las 6 Rutas.'
+          }
+          footer={
+            <div className="flex justify-end gap-2">
+              <Button
                 type="button"
+                variant="secondary"
+                disabled={creandoMeta}
                 onClick={() => setMostrandoNuevaMeta(false)}
-                className="text-ink-muted hover:text-ink cursor-pointer"
               >
-                <X className="w-4 h-4" />
-              </button>
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                form={formNuevaMetaId}
+                loading={creandoMeta}
+                disabled={!metaTitulo.trim()}
+              >
+                <Plus className="w-4.5 h-4.5" />
+                Sumar al Plan Personal
+              </Button>
             </div>
+          }
+        >
+          <form
+            id={formNuevaMetaId}
+            onSubmit={(e) => void handleCrearMeta(e)}
+            className="space-y-4"
+          >
+            <label className="block space-y-1.5 text-sm font-bold text-ink-2">
+              <span>Meta personal</span>
+              <textarea
+                required
+                rows={3}
+                maxLength={400}
+                value={metaTitulo}
+                onChange={(e) => setMetaTitulo(e.target.value)}
+                placeholder="Ej.: Organizar mi presupuesto mensual y ahorrar para mi viaje de proyecto"
+                className="s-input w-full px-3.5 py-3 rounded-xl text-base resize-y"
+              />
+            </label>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <label className="space-y-1 text-xs font-bold text-ink-2">
-                <span>Ruta</span>
-                <select
-                  value={metaRuta}
-                  onChange={(e) => setMetaRuta(e.target.value as RutaRoverId)}
-                  className="s-input w-full px-2.5 py-2 rounded-xl text-xs"
-                >
-                  {RUTAS_ROVER.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.nombre}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="space-y-1 text-xs font-bold text-ink-2">
+            <label className="block space-y-1.5 text-sm font-bold text-ink-2">
+              <span>Ruta</span>
+              <select
+                value={metaRuta}
+                onChange={(e) => setMetaRuta(e.target.value as RutaRoverId)}
+                className="s-input w-full min-h-12 px-3.5 py-2.5 rounded-xl text-base"
+              >
+                {RUTAS_ROVER.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.nombre}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <label className="block space-y-1.5 text-sm font-bold text-ink-2">
                 <span>Plazo estimado (opcional)</span>
                 <input
                   type="text"
@@ -661,10 +678,10 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
                   value={metaPlazo}
                   onChange={(e) => setMetaPlazo(e.target.value)}
                   placeholder="Ej.: 1er semestre / diciembre"
-                  className="s-input w-full px-2.5 py-2 rounded-xl text-xs"
+                  className="s-input w-full min-h-12 px-3.5 py-2.5 rounded-xl text-base"
                 />
               </label>
-              <label className="space-y-1 text-xs font-bold text-ink-2">
+              <label className="block space-y-1.5 text-sm font-bold text-ink-2">
                 <span>Recursos / apoyos (opcional)</span>
                 <input
                   type="text"
@@ -672,57 +689,30 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
                   value={metaRecursos}
                   onChange={(e) => setMetaRecursos(e.target.value)}
                   placeholder="Ej.: Comunidad Rover, taller, tutor"
-                  className="s-input w-full px-2.5 py-2 rounded-xl text-xs"
+                  className="s-input w-full min-h-12 px-3.5 py-2.5 rounded-xl text-base"
                 />
               </label>
             </div>
 
-            <label className="block space-y-1 text-xs font-bold text-ink-2">
-              <span>Meta personal (podés adaptar la redacción a tu realidad)</span>
-              <input
-                type="text"
-                required
-                maxLength={400}
-                value={metaTitulo}
-                onChange={(e) => setMetaTitulo(e.target.value)}
-                placeholder="Ej.: Organizar mi presupuesto mensual y ahorrar para mi viaje de proyecto"
-                className="s-input w-full px-3 py-2 rounded-xl text-xs"
-              />
-            </label>
-
-            <label className="block space-y-1 text-xs font-bold text-ink-2">
+            <label className="block space-y-1.5 text-sm font-bold text-ink-2">
               <span>Acciones concretas que voy a realizar (opcional)</span>
               <textarea
-                rows={2}
+                rows={3}
                 maxLength={2000}
                 value={metaAcciones}
                 onChange={(e) => setMetaAcciones(e.target.value)}
                 placeholder="Pasos concretos para alcanzar esta meta…"
-                className="s-input w-full px-3 py-2 rounded-xl text-xs resize-y"
+                className="s-input w-full px-3.5 py-3 rounded-xl text-base resize-y"
               />
             </label>
-
-            <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => setMostrandoNuevaMeta(false)}
-              >
-                Cancelar
-              </Button>
-              <Button type="submit" size="sm" loading={creandoMeta} disabled={!metaTitulo.trim()}>
-                Sumar al Plan Personal
-              </Button>
-            </div>
           </form>
-        )}
+        </Drawer>
 
         {/* Listado de metas */}
         {metasFiltradas.length === 0 ? (
           <div className="s-panel rounded-2xl p-6 text-center space-y-1.5">
             <p className="text-sm font-bold text-ink">Todavía no hay metas en esta vista</p>
-            <p className="text-xs text-ink-muted">
+            <p className="text-[13px] text-ink-muted">
               Usá “Explorar 36 competencias” para tomar ideas de las 6 Rutas o creá una meta propia.
             </p>
           </div>
@@ -740,20 +730,20 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
                       <div className="flex items-center gap-1.5 flex-wrap">
                         {rutaInfo && (
                           <span
-                            className="px-2 py-0.5 rounded-full text-[11px] font-extrabold text-white"
+                            className="px-2 py-0.5 rounded-full text-xs font-extrabold text-white"
                             style={{ backgroundColor: rutaInfo.primario }}
                           >
                             {rutaInfo.area}
                           </span>
                         )}
                         {meta.plazo && (
-                          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-surface border border-rule text-ink-2">
+                          <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-surface border border-rule text-ink-2">
                             Plazo: {meta.plazo}
                           </span>
                         )}
                         {meta.validadoPor && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold s-badge-ok">
-                            <ShieldCheck className="w-3 h-3" />
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold s-badge-ok">
+                            <ShieldCheck className="w-3.5 h-3.5" />
                             Acompañado por {meta.validadoPor.nombre} {meta.validadoPor.apellido}
                           </span>
                         )}
@@ -762,24 +752,24 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
                       <h4 className="text-sm font-extrabold text-ink leading-snug">{meta.titulo}</h4>
 
                       {meta.acciones && (
-                        <p className="text-xs text-ink-2 leading-relaxed">
+                        <p className="text-[13px] text-ink-2 leading-relaxed">
                           <span className="font-bold text-ink">Acciones:</span> {meta.acciones}
                         </p>
                       )}
                       {meta.recursos && (
-                        <p className="text-xs text-ink-muted">
+                        <p className="text-[13px] text-ink-muted">
                           <span className="font-bold text-ink-2">Recursos:</span> {meta.recursos}
                         </p>
                       )}
 
                       {meta.autoevaluacion && !editandoEval && (
-                        <div className="text-xs text-ink-2 bg-surface rounded-xl px-3 py-2 border border-rule">
+                        <div className="text-[13px] text-ink-2 bg-surface rounded-xl px-3 py-2 border border-rule">
                           <span className="font-extrabold text-ink">Autoevaluación: </span>
                           {meta.autoevaluacion}
                         </div>
                       )}
                       {meta.devolucionEducador && !editandoEval && (
-                        <div className="text-xs text-ink-2 bg-emerald-500/8 rounded-xl px-3 py-2 border border-emerald-500/25">
+                        <div className="text-[13px] text-ink-2 bg-emerald-500/8 rounded-xl px-3 py-2 border border-emerald-500/25">
                           <span className="font-extrabold text-emerald-800 dark:text-emerald-300">
                             Devolución educador:{' '}
                           </span>
@@ -790,14 +780,14 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
 
                     <div className="flex items-center gap-1.5 flex-wrap shrink-0">
                       {puedeEditar ? (
-                        <div className="inline-flex rounded-xl border border-rule bg-surface p-0.5 gap-0.5">
+                        <div className="inline-flex rounded-xl border border-rule bg-surface p-1 gap-1">
                           {ESTADOS_META.map((opt) => (
                             <button
                               key={opt.id}
                               type="button"
                               disabled={cargando}
                               onClick={() => void handleCambiarEstadoMeta(meta, opt.id)}
-                              className={`px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                              className={`px-3 py-2 rounded-lg text-sm font-bold cursor-pointer transition-colors ${
                                 meta.estado === opt.id
                                   ? opt.badge
                                   : 'text-ink-muted hover:text-ink hover:bg-paper-2'
@@ -809,7 +799,7 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
                         </div>
                       ) : (
                         <span
-                          className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                          className={`px-2.5 py-0.5 rounded-full text-[13px] font-bold ${
                             ESTADOS_META.find((e) => e.id === meta.estado)?.badge ?? ''
                           }`}
                         >
@@ -823,9 +813,9 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
                           onClick={() =>
                             editandoEval ? setMetaEditandoId(null) : abrirEvaluacion(meta)
                           }
-                          className="s-btn-sec px-2 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                          className="s-btn-sec px-3 py-2 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                         >
-                          <MessageSquare className="w-3.5 h-3.5" />
+                          <MessageSquare className="w-4 h-4" />
                           <span className="hidden sm:inline">Evaluar</span>
                         </button>
                       )}
@@ -836,13 +826,14 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
                           disabled={cargando}
                           onClick={() => void handleToggleValidacionMeta(meta)}
                           title={meta.validadoPor ? 'Quitar reconocimiento' : 'Reconocer avance'}
-                          className={`px-2 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
+                          aria-label={meta.validadoPor ? 'Quitar reconocimiento' : 'Reconocer avance'}
+                          className={`px-3 py-2 rounded-xl text-sm font-bold border inline-flex items-center justify-center cursor-pointer ${
                             meta.validadoPor
                               ? 'bg-emerald-600 text-white border-emerald-600'
                               : 'bg-surface text-ink-2 border-rule hover:bg-paper-2'
                           }`}
                         >
-                          <ShieldCheck className="w-3.5 h-3.5" />
+                          <ShieldCheck className="w-4 h-4" />
                         </button>
                       )}
 
@@ -852,9 +843,9 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
                           disabled={cargando}
                           onClick={() => void handleEliminarMeta(meta)}
                           aria-label="Eliminar meta"
-                          className="s-btn-sec p-1.5 rounded-xl text-ink-muted hover:text-rose-600 cursor-pointer"
+                          className="s-btn-sec p-2 rounded-xl text-ink-muted hover:text-rose-600 inline-flex items-center justify-center cursor-pointer"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       )}
                     </div>
@@ -862,7 +853,7 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
 
                   {editandoEval && puedeEditar && (
                     <div className="pt-2.5 border-t border-rule space-y-2.5">
-                      <label className="block space-y-1 text-xs font-bold text-ink-2">
+                      <label className="block space-y-1 text-[13px] font-bold text-ink-2">
                         <span>Autoevaluación del/de la Rover</span>
                         <textarea
                           rows={2}
@@ -870,11 +861,11 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
                           value={autoDraft}
                           onChange={(e) => setAutoDraft(e.target.value)}
                           placeholder="¿Qué aprendí? ¿Qué obstáculos superé? ¿Cómo me sentí?"
-                          className="s-input w-full px-3 py-1.5 rounded-xl text-xs resize-y"
+                          className="s-input w-full px-3 py-2.5 rounded-xl text-sm resize-y"
                         />
                       </label>
                       {puedeValidar && (
-                        <label className="block space-y-1 text-xs font-bold text-ink-2">
+                        <label className="block space-y-1 text-[13px] font-bold text-ink-2">
                           <span>Devolución del equipo de educadores</span>
                           <textarea
                             rows={2}
@@ -882,7 +873,7 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
                             value={devDraft}
                             onChange={(e) => setDevDraft(e.target.value)}
                             placeholder="Acompañamiento, sugerencias u observaciones del diálogo…"
-                            className="s-input w-full px-3 py-1.5 rounded-xl text-xs resize-y"
+                            className="s-input w-full px-3 py-2.5 rounded-xl text-sm resize-y"
                           />
                         </label>
                       )}
@@ -901,7 +892,7 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
                           loading={cargando}
                           onClick={() => void handleGuardarEvaluacion(meta)}
                         >
-                          <Save className="w-3.5 h-3.5" />
+                          <Save className="w-4 h-4" />
                           Guardar evaluación
                         </Button>
                       </div>
