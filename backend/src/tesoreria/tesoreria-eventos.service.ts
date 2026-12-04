@@ -787,6 +787,12 @@ export class TesoreriaEventosService {
         },
       });
       if (!pedido) throw new NotFoundException('Pedido no encontrado');
+      if (pedido.estado === EstadoPedidoEvento.CANCELADO) {
+        throw new BadRequestException('No se puede modificar un pedido cancelado');
+      }
+      if (pedido.evento.estado === EstadoEvento.FINALIZADO || pedido.evento.estado === EstadoEvento.CANCELADO) {
+        throw new BadRequestException('No se pueden modificar pedidos de un evento finalizado o cancelado');
+      }
 
       if (alcance.tipo === 'PROPIO') {
         if (pedido.vendedorUsuarioId !== actor.sub && pedido.registradoPorUsuarioId !== actor.sub) {
@@ -1068,6 +1074,10 @@ export class TesoreriaEventosService {
         },
       });
       if (!pedido) throw new NotFoundException('Pedido no encontrado');
+      // Un evento finalizado ya rindió cuentas: borrar sus pedidos cambia el balance cerrado.
+      if (pedido.evento.estado === EstadoEvento.FINALIZADO && alcance.tipo !== 'GLOBAL') {
+        throw new ForbiddenException('Solo un usuario con alcance global puede eliminar pedidos de un evento finalizado');
+      }
 
       if (alcance.tipo === 'PROPIO') {
         if (pedido.vendedorUsuarioId !== actor.sub && pedido.registradoPorUsuarioId !== actor.sub) {
@@ -1106,8 +1116,8 @@ export class TesoreriaEventosService {
         throw new BadRequestException('No se puede eliminar un pedido cuyas ganancias ya fueron acreditadas');
       }
 
-      // 1. Restaurar stock si correspondía
-      for (const det of pedido.detalles) {
+      // 1. Restaurar stock si correspondía (un pedido cancelado ya no lo tenía reservado)
+      for (const det of pedido.estado === EstadoPedidoEvento.CANCELADO ? [] : pedido.detalles) {
         const itDb = pedido.evento.items.find((i: any) => i.id === det.itemId);
         if (itDb && itDb.stockTotal !== null) {
           await tx.itemEvento.update({
@@ -1179,6 +1189,15 @@ export class TesoreriaEventosService {
     }
 
     return this.prisma.$transaction(async (tx): Promise<ResultadoValidacionQr> => {
+      // Bloquear el pedido antes de leer los vales: leídos antes del lock, dos escaneos simultáneos
+      // veían la misma cantidad pendiente y entregaban dos veces.
+      const ref = await tx.ticketEvento.findFirst({
+        where: { tokenQr: dto.tokenQr },
+        orderBy: { id: 'asc' },
+        select: { pedidoId: true },
+      });
+      if (ref?.pedidoId) await lockFilasPorIds(tx, 'pedidos_evento', [ref.pedidoId]);
+
       const ticket = await tx.ticketEvento.findFirst({
         where: { tokenQr: dto.tokenQr },
         orderBy: { id: 'asc' },
@@ -1219,7 +1238,7 @@ export class TesoreriaEventosService {
         throw new BadRequestException('El código QR no coincide con el evento o pedido asociado');
       }
 
-      await lockFilasPorIds(tx, 'pedidos_evento', [pedidoIdReal]);
+      if (pedidoIdReal !== ref?.pedidoId) await lockFilasPorIds(tx, 'pedidos_evento', [pedidoIdReal]);
 
       if (alcance.tipo === 'UNIDAD') {
         if (!ticket.pedido.vendedorUsuarioId) {
@@ -1487,7 +1506,7 @@ export class TesoreriaEventosService {
   }
 
   async obtenerMisTickets(actor: AuthUser) {
-    return this.prisma.ticketEvento.findMany({
+    const tickets = await this.prisma.ticketEvento.findMany({
       where: {
         pedido: {
           OR: [
@@ -1507,10 +1526,11 @@ export class TesoreriaEventosService {
       },
       orderBy: { createdAt: 'desc' },
     });
+    return sinCostosInternos(tickets);
   }
 
   async obtenerMisPedidos(actor: AuthUser) {
-    return this.prisma.pedidoEvento.findMany({
+    const pedidos = await this.prisma.pedidoEvento.findMany({
       where: {
         OR: [
           { vendedorUsuarioId: actor.sub },
@@ -1541,5 +1561,25 @@ export class TesoreriaEventosService {
       },
       orderBy: { createdAt: 'desc' },
     });
+    return sinCostosInternos(pedidos);
   }
+}
+
+const CLAVES_COSTO_INTERNO = new Set(['costoUnitario', 'stockTotal']);
+
+/**
+ * "Mis tickets" y "Mis pedidos" los ve cualquier vendedor: sin el costo de compra ni el stock del
+ * grupo, que antes viajaban en los items. La ganancia sí queda: es lo que se acredita a la familia
+ * y la app se la muestra. Solo recorre arrays y objetos planos (no Decimal/Date).
+ */
+function sinCostosInternos<T>(valor: T): T {
+  if (Array.isArray(valor)) return valor.map((v) => sinCostosInternos(v)) as T;
+  if (valor && typeof valor === 'object' && Object.getPrototypeOf(valor) === Object.prototype) {
+    return Object.fromEntries(
+      Object.entries(valor)
+        .filter(([k]) => !CLAVES_COSTO_INTERNO.has(k))
+        .map(([k, v]) => [k, sinCostosInternos(v)]),
+    ) as T;
+  }
+  return valor;
 }

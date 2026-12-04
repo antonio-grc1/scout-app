@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import type { CookieOptions } from 'express';
+import { cookiesSeguras } from '../common/http/origenes.js';
 
 /**
  * "Dispositivo conocido": cookie firmada que se guarda al iniciar sesión con éxito. Lleva una huella
@@ -16,7 +17,7 @@ const LARGO_HUELLA = 32;
 export const COOKIE_DISPOSITIVO_OPCIONES: CookieOptions = {
   httpOnly: true,
   sameSite: 'lax',
-  secure: process.env.NODE_ENV === 'production',
+  secure: cookiesSeguras(),
   path: '/api/auth',
   maxAge: 180 * 24 * 60 * 60 * 1000,
 };

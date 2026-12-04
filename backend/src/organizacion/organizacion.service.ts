@@ -11,6 +11,7 @@ import {
   assertUnidadEnAlcance,
   extraerClavesPermisosRol,
   extraerPermisosConAlcanceRol,
+  resolverAlcance,
   rolTienePermisoConAlcanceGlobal,
 } from '../common/scope/alcance.util.js';
 import {
@@ -229,8 +230,13 @@ export class OrganizacionService {
     });
   }
 
-  async obtenerHistorialUnidad(alcance: AlcanceAcceso, id: number) {
+  async obtenerHistorialUnidad(alcance: AlcanceAcceso, id: number, actor?: AuthUser) {
     assertUnidadEnAlcance(alcance, id);
+    // `organizacion.ver` no alcanza para ver DNIs: hace falta el padrón sobre esta sección.
+    const padron = actor ? resolverAlcance(actor, 'padron.ver') : alcance;
+    const verDni =
+      padron !== null &&
+      (padron.tipo === 'GLOBAL' || (padron.tipo === 'UNIDAD' && padron.unidadIds.includes(id)));
 
     const unidad = await this.prisma.unidadOrganizativa.findUnique({
       where: { id },
@@ -280,14 +286,14 @@ export class OrganizacionService {
             id: a.usuario.id,
             nombre: a.usuario.nombre,
             apellido: a.usuario.apellido,
-            dni: a.usuario.dni,
+            dni: verDni ? a.usuario.dni : null,
             activo: a.usuario.activo,
           }
         : {
             id: a.usuarioId,
             nombre: 'Usuario',
             apellido: 'Inactivo',
-            dni: '-',
+            dni: null,
             activo: false,
           };
       return {

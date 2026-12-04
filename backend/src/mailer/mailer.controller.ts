@@ -1,4 +1,5 @@
 import { Body, Controller, ForbiddenException, Get, HttpCode, Post, Put } from '@nestjs/common';
+import { Auditar } from '../auditoria/auditoria.interceptor.js';
 import { Alcance, RequirePermission } from '../common/decorators/auth.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import type { AlcanceAcceso } from '../common/types/auth.types.js';
@@ -28,6 +29,7 @@ export class MailerController {
   }
 
   @RequirePermission('organizacion.editar')
+  @Auditar({ entidad: 'ConfiguracionCorreo', accion: 'EDITAR' })
   @Put()
   guardar(
     @Alcance() alcance: AlcanceAcceso,

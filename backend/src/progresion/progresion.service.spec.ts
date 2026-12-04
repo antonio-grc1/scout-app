@@ -900,4 +900,38 @@ describe('ProgresionService', () => {
       }),
     );
   });
+
+  it('nadie se valida a sí mismo y el rover no fija su etapa ni las fechas ceremoniales', async () => {
+    const prisma = crearPrisma();
+    const service = new ProgresionService(prisma as any);
+    const alcanceEdu = { tipo: 'UNIDAD' as const, unidadIds: [2], usuarioIdPropio: 20 };
+
+    // El educador sobre su propio perfil: puede editar, pero no darse una insignia.
+    prisma.usuario.findUnique.mockResolvedValue({ id: 20, asignaciones: [{ unidadId: 2 }] });
+    await expect(
+      service.crearInsigniaMiembro(educadorScout, alcanceEdu, 20, { tipo: 'PROMESA', nombre: 'Promesa' }),
+    ).rejects.toThrow(ForbiddenException);
+    expect(prisma.insigniaMiembro.create).not.toHaveBeenCalled();
+
+    prisma.usuario.findUnique.mockResolvedValue({ id: 50, asignaciones: [{ unidadId: 2 }] });
+    prisma.planPersonalRover.upsert.mockResolvedValueOnce({
+      visionFuturo: 'Ser docente',
+      etapaActual: 'AMBIENTACION',
+      fechaCompromisoRover: null,
+      fechaReflexionRuta: null,
+      fechaPartida: null,
+      notasReflexion: null,
+      updatedAt: new Date('2026-12-02T12:00:00.000Z'),
+    });
+    await service.actualizarPlanRover(protagonista, { tipo: 'PROPIO', usuarioId: 50 }, 50, {
+      visionFuturo: 'Ser docente',
+      etapaActual: 'PARTIDA',
+      fechaPartida: '2026-12-01',
+    } as any);
+    const args = prisma.planPersonalRover.upsert.mock.calls[0][0];
+    expect(args.update).not.toHaveProperty('etapaActual');
+    expect(args.update).not.toHaveProperty('fechaPartida');
+    expect(args.create.etapaActual).toBe('AMBIENTACION');
+    expect(args.create.fechaPartida).toBeNull();
+  });
 });

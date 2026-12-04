@@ -716,6 +716,7 @@ describe('LoginRateLimitGuard (P1-6) y MailerService (P3-1)', () => {
       },
     };
     const mailer = new MailerService(prismaMock);
+    vi.stubEnv('CORS_ORIGIN', 'https://scout.test');
 
     const publica = await mailer.guardarConfiguracion({
       habilitado: true,
@@ -740,11 +741,12 @@ describe('LoginRateLimitGuard (P1-6) y MailerService (P3-1)', () => {
       fuente: 'db',
     });
     expect(await mailer.estaDisponibleParaEnvio()).toBe(true);
+    vi.unstubAllEnvs();
   });
 });
 
 describe('Etapa 3: JWT liviano, Cookie-Only y Revocación Real en Logout', () => {
-  it('ARQ-06: emitirSesion firma solo { sub, dni, tokenVersion } sin asignaciones ni permisos en el JWT', async () => {
+  it('ARQ-06: emitirSesion firma solo { sub, dni, tokenVersion, sesionDesde } sin asignaciones ni permisos en el JWT', async () => {
     const hash = await bcrypt.hash('scout2026', 6);
     const signAsync = vi.fn().mockResolvedValue('jwt-liviano');
     const prisma: any = {
@@ -785,8 +787,13 @@ describe('Etapa 3: JWT liviano, Cookie-Only y Revocación Real en Logout', () =>
       sub: 5,
       dni: '40111222',
       tokenVersion: 4,
+      sesionDesde: expect.any(Number),
     });
     expect(sesion.asignaciones).toHaveLength(1);
+
+    // Renovar desde /auth/me conserva el inicio de la sesión (no la extiende para siempre).
+    await service.perfil({ sub: 5, dni: '40111222', requiereCambioClave: false, asignaciones: [], sesionDesde: 1_700_000_000 });
+    expect(signAsync).toHaveBeenLastCalledWith(expect.objectContaining({ sesionDesde: 1_700_000_000 }));
   });
 
   it('A7 & COD-05: AuthService.logout revoca tokenVersion si cookie es válida e ignora tokens inválidos', async () => {

@@ -1064,6 +1064,18 @@ export class CalendarioService {
       }
     }
 
+    if (dto.notificarAviso) {
+      // Avisar a los destinatarios es mandar un aviso (con push): exige poder enviar avisos a ellos.
+      const alcanceAvisos = resolverAlcance(user, 'avisos.editar');
+      const puedeAvisar =
+        alcanceAvisos !== null &&
+        (alcanceAvisos.tipo === 'GLOBAL' ||
+          (alcanceAvisos.tipo === 'UNIDAD' && unidadId !== null && alcanceAvisos.unidadIds.includes(unidadId)));
+      if (!puedeAvisar) {
+        throw new ForbiddenException('No tenés permiso para enviar avisos a los destinatarios de esta actividad');
+      }
+    }
+
     const todoElDia = Boolean(dto.todoElDia);
     const fechaInicio = parsearFechaActividad(dto.fechaInicio, todoElDia, false);
     const fechaFin = dto.fechaFin
@@ -1599,7 +1611,14 @@ export class CalendarioService {
       },
     );
 
-    const filtrados = items.filter((item) => origenPerteneceACategorias(item.origen, categorias));
+    // El feed lo lee un calendario externo (Google, Apple): no lleva montos de deuda.
+    const filtrados = items
+      .filter((item) => origenPerteneceACategorias(item.origen, categorias))
+      .map((item) =>
+        item.origen === 'VENCIMIENTO_CUOTA' && item.descripcion
+          ? { ...item, descripcion: 'Mirá el monto y tus recibos en la app.' }
+          : item,
+      );
     return construirFeedIcs(filtrados, 'Grupo Scout Juan XXIII');
   }
 }

@@ -62,7 +62,8 @@ export interface AvisoLecturaDestinatario {
   usuarioId: number;
   nombre: string;
   apellido: string;
-  dni: string;
+  /** null si quien consulta no tiene `padron.ver` sobre esa persona. */
+  dni: string | null;
   leidoAt: string | null;
   leido: boolean;
 }

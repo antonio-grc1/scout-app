@@ -822,7 +822,19 @@ describe('CalendarioService', () => {
     await service.crearActividad(educadorLobatos, alcance, dto);
     expect(avisos.crearDelSistema).not.toHaveBeenCalled();
 
-    await service.crearActividad(educadorLobatos, alcance, { ...dto, notificarAviso: true });
+    // Sin avisos.editar no puede avisar a los destinatarios.
+    await expect(
+      service.crearActividad(educadorLobatos, alcance, { ...dto, notificarAviso: true }),
+    ).rejects.toThrow(ForbiddenException);
+    expect(avisos.crearDelSistema).not.toHaveBeenCalled();
+
+    const conAvisos: AuthUser = {
+      ...educadorLobatos,
+      asignaciones: [
+        { ...educadorLobatos.asignaciones[0], permisos: [...educadorLobatos.asignaciones[0].permisos, 'avisos.editar'] },
+      ],
+    };
+    await service.crearActividad(conAvisos, alcance, { ...dto, notificarAviso: true });
     expect(avisos.crearDelSistema).toHaveBeenCalledWith(
       expect.objectContaining({
         titulo: 'Nueva actividad: Salida al Parque',

@@ -9,11 +9,22 @@ describe('MailerService - Brevo HTTP API', () => {
 
   beforeEach(() => {
     vi.stubGlobal('fetch', fetchMock);
+    vi.stubEnv('CORS_ORIGIN', 'https://scout-app.vercel.app');
     fetchMock.mockReset();
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it('no acepta una URL de la app fuera de los dominios del servidor (el enlace de recuperación lleva el token)', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const ajena = crearServicioConConfigDb({ appUrl: 'https://scout-app.vercel.app.atacante.com' });
+    await expect(ajena.guardar()).rejects.toThrow(BadRequestException);
+
+    const propia = crearServicioConConfigDb({ appUrl: 'https://scout-app.vercel.app/' });
+    await expect(propia.guardar()).resolves.toMatchObject({ appUrl: 'https://scout-app.vercel.app/' });
   });
 
   function crearServicioConConfigDb(config: {

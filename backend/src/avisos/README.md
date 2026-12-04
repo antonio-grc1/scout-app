@@ -38,6 +38,9 @@ Manages internal announcements (`Aviso` and `AvisoDestinatario`), read-receipt t
 - `[avisos.service.ts:AvisosService.crear]` — Rejects `fechaExpiracion` earlier than now (`finDelDiaArgentina(dto.fechaExpiracion) < ahora`), inactive/non-existent `unidadId`, and empty active recipient sets (`BadRequestException`). Marks the sender as read (`leidoAt: ahora`) automatically only when `destinatarioTipo !== 'USUARIOS'`.
 - `[avisos.service.ts:AvisosService.suscribirPush]` — Throws `BadRequestException` if `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` are not both configured.
 - `[web-push.service.ts:WebPushService.enviarAUsuarios]` — Compacts notification body to 180 chars, sets `requireInteraction: payload.prioridad === 'URGENTE'`, sends in batches of `LOTE = 20`, and purges expired subscriptions returning HTTP `404` or `410`.
+- `[avisos.service.ts:AvisosService.assertAccesoAvisoEnviado]` / `listarEnviados` — With `UNIDAD` scope, an announcement tied to a unit (`unidadId != null`) is visible only if that unit is in scope, even if the actor created it; group-wide announcements (`unidadId: null`) only to their creator.
+- `[avisos.service.ts:AvisosService.obtenerLecturas]` — Recipient `dni` is returned only for people the actor can see in `padron.ver` (`idsConDniVisible`); otherwise `dni: null`.
+- `[avisos.service.ts:AvisosService.crearConRemitente]` — With `UNIDAD` scope, `destinatarioTipo: 'USUARIOS'` plus `unidadId` requires every recipient to hold an active assignment in that unit (`BadRequestException('Un aviso de una sección solo puede ir a personas de esa sección')`).
 
 ## Side Effects
 

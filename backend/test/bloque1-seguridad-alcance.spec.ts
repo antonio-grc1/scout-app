@@ -941,6 +941,7 @@ describe('BLOQUE 1 - Blindaje de Seguridad, Alcances y RBAC', () => {
 
       // validarTicketQr: rechaza Venta General y ticket cuyo vendedor es de otra unidad (aun si registradoPorUsuarioId === actor.sub)
       const token = generateTokenQR({ eventoId: 1, pedidoId: 13 });
+      mockPrisma.ticketEvento.findFirst.mockResolvedValueOnce({ pedidoId: 13 });
       mockPrisma.ticketEvento.findFirst.mockResolvedValueOnce({
         id: 1,
         pedidoId: 13,
@@ -962,6 +963,7 @@ describe('BLOQUE 1 - Blindaje de Seguridad, Alcances y RBAC', () => {
       );
 
       const token14 = generateTokenQR({ eventoId: 1, pedidoId: 14 });
+      mockPrisma.ticketEvento.findFirst.mockResolvedValueOnce({ pedidoId: 14 });
       mockPrisma.ticketEvento.findFirst.mockResolvedValueOnce({
         id: 2,
         pedidoId: 14,

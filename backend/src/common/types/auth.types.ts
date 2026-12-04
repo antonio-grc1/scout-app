@@ -21,7 +21,15 @@ export interface JwtTokenClaims {
   sub: number;
   dni: string;
   tokenVersion?: number;
+  /**
+   * Inicio de la sesión (segundos epoch), del login o del último cambio de clave. Renovar el
+   * token en `/auth/me` lo conserva, así una sesión no se extiende para siempre.
+   */
+  sesionDesde?: number;
 }
+
+/** Duración máxima de una sesión desde que se ingresó la clave, aunque se renueve el token. */
+export const MAX_DURACION_SESION_S = 30 * 24 * 60 * 60;
 
 /** Payload de usuario autenticado hidratado en cada request. */
 export interface JwtPayload extends JwtTokenClaims {

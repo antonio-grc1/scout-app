@@ -35,7 +35,9 @@ Provides DNI-based user authentication, HttpOnly cookie JWT session issuance and
 - `[auth.controller.ts:AuthController.login]` / `restablecerClave` — On success, set the `scout_dispositivo` cookie (`HttpOnly`, `path: /api/auth`, 180 days).
 - `[auth.service.ts:AuthService.cambiarClave]` / `resetearClave` — Also clear `recuperoTokenHash`/`recuperoExpiraEn`, so an older recovery link cannot overwrite the new password.
 - `[auth.service.ts:AuthService.recuperarClave]` — Does not await the email send (the response time must not reveal whether the DNI has an email).
-- `[auth.controller.ts:AUTH_COOKIE_OPTIONS]` — Sets JWT in HttpOnly cookie `AUTH_COOKIE_NAME` (`scout_access_token`, `sameSite: 'lax'`, `secure: NODE_ENV === 'production'`, `maxAge: 7d`) and omits `accessToken` from the JSON response body.
+- `[auth.controller.ts:AUTH_COOKIE_OPTIONS]` — Sets JWT in HttpOnly cookie `AUTH_COOKIE_NAME` (`scout_access_token`, `sameSite: 'lax'`, `secure: cookiesSeguras()` — production or https `APP_URL`, `maxAge: 7d`) and omits `accessToken` from the JSON response body.
+- `[auth.service.ts:AuthService.emitirSesion]` — Signs `{ sub, dni, tokenVersion, sesionDesde }`; `sesionDesde` is set at login/password change and `perfil` (`/auth/me` renewal) keeps the original value, so the guard can cap a session at `MAX_DURACION_SESION_S` (30 days).
+- `[dispositivo-conocido.ts:COOKIE_DISPOSITIVO_OPCIONES]` — `secure: cookiesSeguras()`.
 
 ## Side Effects
 - `[auth.service.ts:DUMMY_HASH]` — Executes synchronous `bcrypt.hashSync` at module load time.

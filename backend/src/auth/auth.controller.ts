@@ -8,6 +8,7 @@ import {
   RequirePermission,
 } from '../common/decorators/auth.decorators.js';
 import { AUTH_COOKIE_NAME, extraerTokenDeRequest } from '../common/guards/jwt-auth.guard.js';
+import { cookiesSeguras } from '../common/http/origenes.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import {
@@ -35,7 +36,7 @@ import { Auditar } from '../auditoria/auditoria.interceptor.js';
 const AUTH_COOKIE_OPTIONS: CookieOptions = {
   httpOnly: true,
   sameSite: 'lax',
-  secure: process.env.NODE_ENV === 'production',
+  secure: cookiesSeguras(),
   path: '/',
   maxAge: 7 * 24 * 60 * 60 * 1000,
 };

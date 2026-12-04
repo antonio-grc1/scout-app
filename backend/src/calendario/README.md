@@ -35,6 +35,8 @@ Aggregates a unified group/section calendar (`ActividadCalendario`, `Campamento`
 - `[calendario.service.ts:CalendarioService.actualizarPreferenciaCumpleanos]` — Mode `ModoCumpleanosUsuario.SECCIONES` requires a non-empty list of active `unidadIds`.
 - `[calendario.service.ts:CalendarioService.resolverPreferenciaCumpleanosEfectiva]` — Without a personal preference, the group rule applies. For `PROPIO` callers (protagonists and families) `alcanceCumpleanosProtagonistas` is a ceiling: `NADIE` hides everything, `PROPIO` allows only `NADIE`/`PROPIO`, `UNIDAD` downgrades `GLOBAL` to `UNIDAD` and keeps only the caller's own units in `SECCIONES`; `GLOBAL` allows any preference. `UNIDAD`/`GLOBAL` callers choose freely.
 - `[calendario.service.ts:CalendarioService.generarFeedIcsPorToken]` — Validates token format against `FEED_TOKEN_REGEX` (`/^[A-Za-z0-9_-]{20,80}$/`, stripping optional `.ics` suffix), requires an active `Usuario` with at least one active assignment (active unit and role) and `requiereCambioClave: false` (`NotFoundException` otherwise), rebuilds `AuthUser` and `calendario.ver` scope dynamically, queries `[-30, +365]` days around today, and filters items by the user's saved `calendarioFeedOrigenes` (`CATEGORIAS_FEED_DEFAULT` = `['ACTIVIDAD', 'CAMPAMENTO', 'EVENTO']`).
+- `[calendario.service.ts:CalendarioService.crearActividad]` — `notificarAviso: true` requires `avisos.editar` scope `GLOBAL` or `UNIDAD` covering the activity's unit (`ForbiddenException` otherwise).
+- `[calendario.service.ts:CalendarioService.generarFeedIcsPorToken]` — `VENCIMIENTO_CUOTA` items never carry amounts in the feed: their description is replaced with `'Mirá el monto y tus recibos en la app.'`.
 
 ## Side Effects
 

@@ -195,7 +195,9 @@ describe('Legajos - Plantillas dinámicas y selectores estructurados', () => {
             findFirst: vi.fn().mockResolvedValue(null),
             create: entregaCreate,
           },
+          $queryRaw: vi.fn(),
           usuario: {
+            findUnique: (...args: unknown[]) => mockPrisma.usuario.findFirst(...args),
             update: usuarioUpdate,
           },
         }),

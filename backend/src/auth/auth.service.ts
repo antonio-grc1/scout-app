@@ -378,15 +378,17 @@ export class AuthService {
       include: INCLUDE_ASIGNACIONES,
     });
     if (!usuario || !usuario.activo) throw new UnauthorizedException();
-    return this.emitirSesion(usuario);
+    // Renovar no reinicia la sesión: se conserva cuándo se ingresó la clave.
+    return this.emitirSesion(usuario, user.sesionDesde);
   }
 
-  private async emitirSesion(usuario: UsuarioConAsignaciones): Promise<SesionResponse> {
+  private async emitirSesion(usuario: UsuarioConAsignaciones, sesionDesde?: number): Promise<SesionResponse> {
     const asignaciones = this.mapearAsignaciones(usuario);
     const claims: JwtTokenClaims = {
       sub: usuario.id,
       dni: usuario.dni,
       tokenVersion: usuario.tokenVersion ?? 1,
+      sesionDesde: sesionDesde ?? Math.floor(Date.now() / 1000),
     };
     return {
       accessToken: await this.jwt.signAsync(claims),

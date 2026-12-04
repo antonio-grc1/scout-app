@@ -10,6 +10,7 @@ import type { Prisma } from '@prisma/client';
 import {
   assertUnidadEnAlcance,
   filtroUsuariosPorAlcance,
+  resolverAlcance,
 } from '../common/scope/alcance.util.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import { finDelDiaArgentina } from '../common/utils/fechas.util.js';
@@ -58,8 +59,12 @@ export class AvisosService {
   ): void {
     if (alcance.tipo === 'GLOBAL') return;
     if (alcance.tipo === 'UNIDAD') {
-      const enUnidad = aviso.unidadId != null && alcance.unidadIds.includes(aviso.unidadId);
-      if (aviso.creadoPorUsuarioId === actorId || enUnidad) return;
+      // Un aviso de una sección solo lo gestiona quien hoy cubre esa sección: el creador ya no
+      // conserva el acceso si cambió de unidad. Las listas personales (sin sección) siguen
+      // siendo de quien las creó.
+      if (aviso.unidadId != null ? alcance.unidadIds.includes(aviso.unidadId) : aviso.creadoPorUsuarioId === actorId) {
+        return;
+      }
     }
     throw new ForbiddenException('Este aviso está fuera de su alcance');
   }
@@ -214,7 +219,7 @@ export class AvisosService {
           : {
               OR: [
                 { unidadId: { in: (alcance as Extract<AlcanceAcceso, { tipo: 'UNIDAD' }>).unidadIds } },
-                { creadoPorUsuarioId: actorId },
+                { creadoPorUsuarioId: actorId, unidadId: null },
               ],
             };
 
@@ -267,7 +272,7 @@ export class AvisosService {
     return { items, total };
   }
 
-  async obtenerLecturas(alcance: AlcanceAcceso, actorId: number, avisoId: number) {
+  async obtenerLecturas(alcance: AlcanceAcceso, actorId: number, avisoId: number, actor?: AuthUser) {
     this.assertGestionPermitida(alcance, 'No posee permiso para consultar lecturas de avisos');
 
     const aviso = await this.prisma.aviso.findUnique({
@@ -292,6 +297,10 @@ export class AvisosService {
 
     const total = aviso.destinatarios.length;
     const leidos = aviso.destinatarios.filter((d) => d.leidoAt !== null).length;
+    const dniVisible = await this.idsConDniVisible(
+      actor ? resolverAlcance(actor, 'padron.ver') : alcance,
+      aviso.destinatarios.map((d) => d.usuarioId),
+    );
 
     return {
       aviso: {
@@ -315,11 +324,22 @@ export class AvisosService {
         usuarioId: d.usuarioId,
         nombre: d.usuario.nombre,
         apellido: d.usuario.apellido,
-        dni: d.usuario.dni,
+        dni: dniVisible.has(d.usuarioId) ? d.usuario.dni : null,
         leidoAt: d.leidoAt,
         leido: d.leidoAt !== null,
       })),
     };
+  }
+
+  /** Destinatarios cuyo DNI puede ver el actor: los que caen dentro de su `padron.ver`. */
+  private async idsConDniVisible(padron: AlcanceAcceso | null, ids: number[]): Promise<Set<number>> {
+    if (!padron || ids.length === 0) return new Set();
+    if (padron.tipo === 'GLOBAL') return new Set(ids);
+    const visibles = await this.prisma.usuario.findMany({
+      where: { AND: [{ id: { in: ids } }, filtroUsuariosPorAlcance(padron)] },
+      select: { id: true },
+    });
+    return new Set(visibles.map((u) => u.id));
   }
 
   async crear(alcance: AlcanceAcceso, actor: AuthUser, dto: CrearAvisoInput) {
@@ -396,6 +416,19 @@ export class AvisosService {
           }
         }
         idsDestinatarios = enAlcance.map((u) => u.id);
+        // Un aviso "de la sección" lo ve cualquiera que la cubra: no puede llevar personas de
+        // otra sección (sus datos aparecerían en las lecturas).
+        if (unidadId !== null) {
+          const deLaSeccion = await this.prisma.usuario.count({
+            where: {
+              id: { in: idsDestinatarios },
+              asignaciones: { some: { activo: true, unidadId } },
+            },
+          });
+          if (deLaSeccion !== idsDestinatarios.length) {
+            throw new BadRequestException('Un aviso de una sección solo puede ir a personas de esa sección');
+          }
+        }
       } else {
         const encontrados = await this.prisma.usuario.findMany({
           where: { id: { in: idsUnicos }, activo: true },

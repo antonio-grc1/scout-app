@@ -415,7 +415,11 @@ export class LegajosService {
           plantilla.esquemaCamposJson,
           CAMPOS_DATOS_FIJOS_PERMITIDOS,
         );
-        const datosActuales = (usuario.datosFijosJson ?? {}) as Record<string, unknown>;
+        // Releer bajo lock: con la copia leída antes de la transacción, dos guardados simultáneos
+        // (o una edición del perfil en el medio) se pisaban los datos fijos.
+        await tx.$queryRaw`SELECT id FROM usuarios WHERE id = ${usuario.id} FOR UPDATE`;
+        const fresco = await tx.usuario.findUnique({ where: { id: usuario.id }, select: { datosFijosJson: true } });
+        const datosActuales = (fresco?.datosFijosJson ?? {}) as Record<string, unknown>;
         const filtrados: Record<string, unknown> = {};
         for (const [k, v] of Object.entries(respuestasSanitizadas)) {
           if (clavesPermitidas.has(k)) {
@@ -638,7 +642,13 @@ export class LegajosService {
     // Transición atómica condicional: evita validar una ficha editada o validada concurrentemente.
     if (this.prisma.entregaFormulario.updateMany && this.prisma.entregaFormulario.findUniqueOrThrow) {
       const updated = await this.prisma.entregaFormulario.updateMany({
-        where: { id: entrega.id, estado: EstadoEntrega.PENDIENTE_FIRMA_FISICA },
+        // También la versión: si el miembro re-editó y re-finalizó entre la lectura y este update,
+        // el código escaneado ya no corresponde a la ficha y no se valida una versión sin firma.
+        where: {
+          id: entrega.id,
+          estado: EstadoEntrega.PENDIENTE_FIRMA_FISICA,
+          hashVerificacion: entrega.hashVerificacion,
+        },
         data: dataValidacion,
       });
       if (updated.count !== 1) {

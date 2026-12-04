@@ -2667,6 +2667,62 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
       ).rejects.toThrow(BadRequestException);
     });
 
+    it('actualizarPedidoEvento: rechaza pedidos cancelados y eventos finalizados', async () => {
+      const findUnique = vi.fn();
+      const mockPrisma = { pedidoEvento: { findUnique } } as any;
+      const service = new TesoreriaService(mockPrisma);
+
+      findUnique.mockResolvedValueOnce({
+        id: 200,
+        estado: 'CANCELADO',
+        tickets: [],
+        detalles: [],
+        evento: { estado: 'PUBLICADO', items: [] },
+      });
+      await expect(
+        service.actualizarPedidoEvento(actor, alcanceGlobal, 200, { observaciones: 'x' }),
+      ).rejects.toThrow('cancelado');
+
+      findUnique.mockResolvedValueOnce({
+        id: 200,
+        estado: 'PENDIENTE',
+        tickets: [],
+        detalles: [],
+        evento: { estado: 'FINALIZADO', items: [] },
+      });
+      await expect(
+        service.actualizarPedidoEvento(actor, alcanceGlobal, 200, { observaciones: 'x' }),
+      ).rejects.toThrow('finalizado');
+    });
+
+    it('obtenerMisPedidos y obtenerMisTickets no devuelven el costo ni el stock del grupo', async () => {
+      const mockPrisma = {
+        pedidoEvento: {
+          findMany: vi.fn().mockResolvedValue([
+            {
+              id: 1,
+              total: 1000,
+              totalGanancia: 400,
+              evento: { id: 1, items: [{ id: 5, nombre: 'Pizza', precioUnitario: 1000, costoUnitario: 600, gananciaUnitaria: 400, stockTotal: 50 }] },
+              detalles: [{ itemId: 5, cantidad: 1, gananciaUnitaria: 400, item: { id: 5, costoUnitario: 600 } }],
+              tickets: [],
+            },
+          ]),
+        },
+        ticketEvento: {
+          findMany: vi.fn().mockResolvedValue([{ id: 1, item: { id: 5, nombre: 'Pizza', costoUnitario: 600, gananciaUnitaria: 400 } }]),
+        },
+      } as any;
+      const service = new TesoreriaService(mockPrisma);
+      const pedidos = await service.obtenerMisPedidos(actor);
+      const tickets = await service.obtenerMisTickets(actor);
+      const texto = JSON.stringify([pedidos, tickets]);
+      expect(texto).not.toMatch(/costoUnitario|stockTotal/);
+      // La ganancia es de la familia y la app se la muestra.
+      expect(texto).toContain('totalGanancia');
+      expect(texto).toContain('Pizza');
+    });
+
     it('actualizarPedidoEvento: permite cobrar un pedido pendiente cuyos tickets ya fueron utilizados', async () => {
       const tx = {
         movimientoFinanciero: {

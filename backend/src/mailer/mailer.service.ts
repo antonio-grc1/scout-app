@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/common';
 import * as crypto from 'node:crypto';
 import * as nodemailer from 'nodemailer';
+import { crearVerificadorOrigen, normalizarOrigen } from '../common/http/origenes.js';
 import { env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { GuardarConfigCorreoDto } from './mailer.dto.js';
@@ -85,6 +86,16 @@ function sanitizarAsuntoTextoPlano(text?: string | null): string {
   return String(text ?? '')
     .replace(/[\r\n]+/g, ' ')
     .trim();
+}
+
+function appUrlPermitida(url: string): boolean {
+  const origen = normalizarOrigen(url);
+  if (!origen) return false;
+  return crearVerificadorOrigen({
+    corsOrigin: process.env.CORS_ORIGIN ?? env.CORS_ORIGIN,
+    appUrl: process.env.APP_URL ?? env.APP_URL,
+    produccion: process.env.NODE_ENV === 'production',
+  })(origen);
 }
 
 function validarHttpUrl(rawUrl?: string | null): string {
@@ -461,6 +472,14 @@ export class MailerService {
     }
 
     const actual = await this.prisma.configuracionCorreo.findUnique({ where: { id: 1 } });
+    // Los correos de recuperación llevan el enlace con el token a APP_URL: cambiarla a un dominio
+    // ajeno permitiría robar cuentas. Solo se acepta uno de los orígenes configurados en el servidor.
+    const appUrlNueva = dto.appUrl?.trim() || null;
+    if (appUrlNueva && appUrlNueva !== (actual?.appUrl?.trim() || null) && !appUrlPermitida(appUrlNueva)) {
+      throw new BadRequestException(
+        'La URL de la app debe ser uno de los dominios configurados en el servidor (APP_URL o CORS_ORIGIN)',
+      );
+    }
     const passEncrypted =
       dto.pass === null
         ? null

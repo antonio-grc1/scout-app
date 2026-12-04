@@ -4,7 +4,7 @@ export interface PersonaHistorialUnidad {
   id: number;
   nombre: string;
   apellido: string;
-  dni: string;
+  dni: string | null;
   activo: boolean;
 }
 

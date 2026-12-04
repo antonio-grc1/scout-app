@@ -56,6 +56,11 @@ Manages the financial, accounting, fee collection, family discount, bank-transfe
 - `[tesoreria-eventos.service.ts:TesoreriaEventosService.acreditarGananciasEvento]` — Requires `GLOBAL` scope; atomically claims eligible `PAGADO` orders (`gananciaAcreditada: false`, `vendedorUsuarioId !== null`, `totalGanancia >= 0`, and all tickets `UTILIZADO` if `soloRetirados`) via `updateMany`.
 - `[tesoreria-comprobantes.service.ts:MAX_COMPROBANTES_PENDIENTES_POR_USUARIO]` — `informar` throws `ConflictException` before storing the file when the sender already has 10 `PENDIENTE` receipts (`enviadoPorUsuarioId`).
 - `[tesoreria-comprobantes.service.ts:TesoreriaComprobantesService.informar]` / `aprobar` / `rechazar` — `informar` restricts `usuarioId` and `cargosIds` (`PENDIENTE`/`PARCIAL`) to the actor or their `GrupoFamiliar`; `aprobar` and `rechazar` forbid `PROPIO` scope and enforce unit scope; `aprobar` forbids approving a receipt the actor sent or that belongs to the actor's own account (`ForbiddenException`), and claims `PENDIENTE` → `APROBADO` with `pagoId` via `updateMany` inside the `registrarPago` transaction (`alRegistrarEnTx`), so payment and approval are saved together or not at all; a concurrent approval or an idempotent replay (`repetido`) yields `ConflictException`. `rechazar` claims `PENDIENTE` atomically via `updateMany`.
+- `[tesoreria-eventos.service.ts:TesoreriaEventosService.actualizarPedidoEvento]` — Rejects `CANCELADO` orders and events in `FINALIZADO`/`CANCELADO` (`BadRequestException`).
+- `[tesoreria-eventos.service.ts:TesoreriaEventosService.eliminarPedidoEvento]` — Deleting an order of a `FINALIZADO` event requires `GLOBAL` scope; stock is restored only if the order was not `CANCELADO`.
+- `[tesoreria-eventos.service.ts:TesoreriaEventosService.validarTicketQr]` — Looks up the ticket's `pedidoId` first and locks that order row before the full read, so two scans of the same QR are serialized.
+- `[tesoreria-eventos.service.ts:TesoreriaEventosService.obtenerMisTickets]` / `obtenerMisPedidos` — Strip `costoUnitario` and `stockTotal` (`sinCostosInternos`); the family's own `ganancia` fields are kept.
+- `[tesoreria.dto.ts:ItemPedidoSchema]` — `cantidad` is at most 100 per product.
 
 ## Side Effects
 

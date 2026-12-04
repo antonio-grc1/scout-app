@@ -112,7 +112,7 @@ export class AvisosController {
     @Alcance() a: AlcanceAcceso,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.avisos.obtenerLecturas(a, u.sub, id);
+    return this.avisos.obtenerLecturas(a, u.sub, id, u);
   }
 
   @RequirePermission('avisos.editar')

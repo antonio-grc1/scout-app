@@ -128,8 +128,10 @@ describe('BLOQUE 3 - Backend Legajos, Formularios de Salud y Auditoría Médica'
             fechaNacimiento: new Date('2015-01-01'), // 11 años
             datosFijosJson: { protagonista_domicilio: 'Calle Vieja 123' },
           }),
+          findUnique: vi.fn().mockResolvedValue({ datosFijosJson: { protagonista_domicilio: 'Calle Vieja 123' } }),
           update: vi.fn().mockResolvedValue({}),
         },
+        $queryRaw: vi.fn(),
         plantillaFormulario: {
           findUnique: vi.fn().mockResolvedValue({
             id: 1,
@@ -335,6 +337,12 @@ describe('BLOQUE 3 - Backend Legajos, Formularios de Salud y Auditoría Médica'
 
       await expect(service.validarFisico(actorEducador, alcanceGlobal, 'abc123exact')).rejects.toThrow(
         ConflictException,
+      );
+      // La transición exige la misma versión que se escaneó (no valida una re-edición sin firma).
+      expect(mockPrisma.entregaFormulario.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 50, estado: EstadoEntrega.PENDIENTE_FIRMA_FISICA, hashVerificacion: 'abc123exact' },
+        }),
       );
 
       findFirst.mockResolvedValueOnce(null);

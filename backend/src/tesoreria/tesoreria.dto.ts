@@ -447,7 +447,7 @@ export type ActualizarEventoDto = z.infer<typeof ActualizarEventoSchema>;
 
 export const ItemPedidoSchema = z.object({
   itemId: z.number().int().positive(),
-  cantidad: z.number().int().min(1, 'La cantidad debe ser al menos 1'),
+  cantidad: z.number().int().min(1, 'La cantidad debe ser al menos 1').max(100, 'Máximo 100 unidades por producto'),
 });
 
 export const CrearPedidoEventoSchema = z

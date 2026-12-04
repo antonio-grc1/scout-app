@@ -877,11 +877,15 @@ export class ProgresionService {
       this.assertMiembroEnAlcance(actor, alcanceVer, unidadesMiembro);
     }
 
-    const alcanceEdicion = resolverAlcance(actor, 'progresion.editar');
+    // Validar exige `progresion.editar` sobre alguien que el actor ve en el padrón, y nunca sobre
+    // uno mismo: un educador que también tiene progresión no se valida metas ni se da insignias.
+    const permisoEdicion = resolverAlcance(actor, 'progresion.editar');
+    const alcanceEdicion = permisoEdicion ? alcanceSobreMiembros(actor, permisoEdicion) : null;
     const puedeValidar =
-      alcanceEdicion?.tipo === 'GLOBAL' ||
-      (alcanceEdicion?.tipo === 'UNIDAD' &&
-        unidadesMiembro.some((id) => alcanceEdicion.unidadIds.includes(id)));
+      !esPropio &&
+      (alcanceEdicion?.tipo === 'GLOBAL' ||
+        (alcanceEdicion?.tipo === 'UNIDAD' &&
+          unidadesMiembro.some((id) => alcanceEdicion.unidadIds.includes(id))));
 
     return {
       esPropio,
@@ -1329,6 +1333,11 @@ export class ProgresionService {
       throw new ForbiddenException('No tenés permiso para editar el Plan Personal de este miembro');
     }
 
+    // La etapa y las fechas ceremoniales (compromiso, reflexión, partida) las registra un
+    // educador: si las manda el propio rover se ignoran y se conserva lo guardado.
+    if (!ctx.puedeValidar) {
+      dto = { ...dto, etapaActual: undefined, fechaCompromisoRover: undefined, fechaReflexionRuta: undefined, fechaPartida: undefined };
+    }
     const fechaCompromisoRover = parsearFechaOpcional(dto.fechaCompromisoRover);
     const fechaReflexionRuta = parsearFechaOpcional(dto.fechaReflexionRuta);
     const fechaPartida = parsearFechaOpcional(dto.fechaPartida);
