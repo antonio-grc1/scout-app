@@ -22,6 +22,7 @@ import { BotonComprobanteGasto } from './tesoreria/BotonComprobanteGasto';
 import type { ArchivoMeta } from '../services/comprobantes.service';
 import { ModalConfirmacion } from './ModalConfirmacion';
 import {
+  Archive,
   Landmark,
   Wallet,
   ArrowLeftRight,
@@ -443,6 +444,8 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
 
   // Buscador y parámetros de paginación progresiva por bloques
   const [busqueda, setBusqueda] = useState('');
+  // Angosto: las fechas desde/hasta se despliegan con el chip "Fechas" (en ancho siempre visibles).
+  const [mostrarFechas, setMostrarFechas] = useState(false);
   const TAMANIO_BLOQUE = 20;
   const [expandido, setExpandido] = useState(false);
   const [cantidadVisible, setCantidadVisible] = useState(TAMANIO_BLOQUE);
@@ -630,12 +633,12 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
   }, [expandido, hayMasMovimientos, cargarMasBloque]);
 
   return (
-    <div className="@container/caja space-y-5">
+    <div className="@container/caja space-y-3 @xl/caja:space-y-5">
       {/* 1. Dynamic Account Tabs Strip */}
-      <div className="flex items-start justify-between gap-3 flex-wrap">
+      <div className="flex items-center @xl/caja:items-start justify-between gap-2 @xl/caja:gap-3 @xl/caja:flex-wrap">
         {/* En celular se desliza con el dedo; en pantallas anchas las cuentas bajan de fila, porque
             con el mouse no hay forma cómoda de mover una franja horizontal sin barra y las últimas quedaban ocultas. */}
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar s-fade-edge pb-1 max-w-full min-w-0 @xl/caja:flex-1 @xl/caja:flex-wrap @xl/caja:overflow-visible">
+        <div className="flex-1 flex items-center gap-2 overflow-x-auto no-scrollbar s-fade-edge pb-1 max-w-full min-w-0 @xl/caja:flex-1 @xl/caja:flex-wrap @xl/caja:overflow-visible">
           {cargandoCuentas && cuentas.length === 0 ? (
             <div className="flex items-center gap-2">
               <div className="h-10 w-32 bg-paper-2 animate-pulse rounded-xl" />
@@ -684,15 +687,22 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 @xl/caja:gap-2 shrink-0 pb-1 @xl/caja:pb-0">
+          {/* Angosto: solo íconos, para que las cuentas y estas acciones entren en una fila */}
           <Button
             type="button"
             variant="secondary"
             size="sm"
             aria-pressed={verArchivadas}
+            aria-label={verArchivadas ? 'Ocultar cuentas archivadas' : 'Ver cuentas archivadas'}
+            title={verArchivadas ? 'Ocultar cuentas archivadas' : 'Ver cuentas archivadas'}
             onClick={() => setVerArchivadas((v) => !v)}
+            className="min-w-11 min-h-11 @xl/caja:min-w-0 @xl/caja:min-h-10"
           >
-            {verArchivadas ? 'Ocultar archivadas' : 'Ver archivadas'}
+            <Archive className="w-4 h-4 shrink-0" />
+            <span className="hidden @xl/caja:inline">
+              {verArchivadas ? 'Ocultar archivadas' : 'Ver archivadas'}
+            </span>
           </Button>
           {puedeGestionarTesoreria && (
             <Button
@@ -703,9 +713,12 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
                 setCuentaAEditar(null);
                 setModalCrearAbierto(true);
               }}
-              leftIcon={<PlusCircle className="w-4 h-4" />}
+              aria-label="Nueva cuenta"
+              title="Nueva cuenta"
+              className="min-w-11 min-h-11 @xl/caja:min-w-0 @xl/caja:min-h-10"
             >
-              Nueva cuenta
+              <PlusCircle className="w-4 h-4 shrink-0" />
+              <span className="hidden @xl/caja:inline">Nueva cuenta</span>
             </Button>
           )}
         </div>
@@ -713,21 +726,22 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
 
       {/* 2. Top Summary Hero Strip */}
       {cuentaActiva ? (
-        <div className="p-5 rounded-2xl border border-rule bg-paper-2 shadow-2xs transition-colors space-y-4">
-          <div className="flex flex-col @2xl/caja:flex-row @2xl/caja:items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-xl bg-brand/15 text-brand flex items-center justify-center shrink-0">
+        <div className="p-3 @xl/caja:p-5 rounded-2xl border border-rule bg-paper-2 shadow-2xs transition-colors space-y-3 @xl/caja:space-y-4">
+          {/* Cuenta y saldo en una fila también en celular (antes el saldo iba en su propia caja debajo) */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="hidden @md/caja:flex w-11 h-11 rounded-xl bg-brand/15 text-brand items-center justify-center shrink-0">
                 {cuentaActiva.tipo === 'BANCO' ? (
                   <Landmark className="w-5 h-5" />
                 ) : (
                   <Wallet className="w-5 h-5" />
                 )}
               </div>
-              <div>
-                <h3 className="font-extrabold text-ink text-xl leading-tight">
+              <div className="min-w-0">
+                <h3 className="font-extrabold text-ink text-lg @xl/caja:text-xl leading-tight truncate">
                   {cuentaActiva.nombre}
                 </h3>
-                <div className="flex items-center gap-2 mt-1">
+                <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                   <span className="text-xs px-2.5 py-0.5 rounded-md font-semibold bg-paper-3 text-ink-2">
                     {cuentaActiva.tipo === 'CAJA_EFECTIVO'
                       ? 'Caja chica / efectivo'
@@ -747,9 +761,9 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
               </div>
             </div>
 
-            <div className="p-3.5 @xl/caja:p-0 rounded-xl bg-surface @xl/caja:bg-transparent border @xl/caja:border-0 border-rule flex flex-col @2xl/caja:items-end">
+            <div className="flex flex-col items-end text-right shrink-0">
               <span className="block text-xs font-bold uppercase tracking-wider text-ink-muted">
-                Saldo disponible en tiempo real
+                Saldo<span className="hidden @2xl/caja:inline"> disponible en tiempo real</span>
               </span>
               {estaCargando && cuentaActiva.saldoActual === undefined ? (
                 <div
@@ -757,7 +771,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
                   aria-label="Cargando saldo disponible"
                 />
               ) : (
-                <span className="text-2xl @xl/caja:text-3xl font-black text-ink tracking-tight mt-0.5">
+                <span className="text-xl @xl/caja:text-3xl font-black text-ink tracking-tight mt-0.5 s-tabular">
                   {formatearMoneda(saldoHero)}
                 </span>
               )}
@@ -786,7 +800,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
           )}
 
           {puedeGestionarTesoreria && !cuentaArchivada && (
-            <div className="pt-3 border-t border-rule grid grid-cols-2 @xl/caja:flex @xl/caja:flex-wrap @xl/caja:items-center @xl/caja:justify-end gap-2">
+            <div className="pt-3 border-t border-rule grid grid-cols-4 @xl/caja:flex @xl/caja:flex-wrap @xl/caja:items-center @xl/caja:justify-end gap-1.5 @xl/caja:gap-2">
               <Button
                 type="button"
                 variant="primary"
@@ -796,10 +810,10 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
                   setModalIngresoAbierto(true);
                 }}
                 leftIcon={<PlusCircle className="w-4 h-4 shrink-0" />}
-                className="bg-emerald-700 hover:bg-emerald-800 text-white justify-center text-[13px] @xl/caja:text-sm"
+                className="bg-emerald-700 hover:bg-emerald-800 text-white justify-center flex-col @xl/caja:flex-row gap-0.5 @xl/caja:gap-2 px-1 @xl/caja:px-4 min-h-14 @xl/caja:min-h-10 text-xs @xl/caja:text-sm"
                 title="Registrar ingreso de dinero a esta cuenta"
               >
-                + Ingreso
+                Ingreso
               </Button>
               <Button
                 type="button"
@@ -810,10 +824,10 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
                   setModalGastoAbierto(true);
                 }}
                 leftIcon={<Receipt className="w-4 h-4 shrink-0" />}
-                className="text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/40 justify-center text-[13px] @xl/caja:text-sm"
+                className="text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/40 justify-center flex-col @xl/caja:flex-row gap-0.5 @xl/caja:gap-2 px-1 @xl/caja:px-4 min-h-14 @xl/caja:min-h-10 text-xs @xl/caja:text-sm"
                 title="Registrar gasto o egreso desde esta cuenta"
               >
-                - Gasto
+                Gasto
               </Button>
               <Button
                 type="button"
@@ -821,7 +835,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
                 size="md"
                 onClick={() => setModalTraspasoAbierto(true)}
                 leftIcon={<ArrowLeftRight className="w-4 h-4 shrink-0" />}
-                className="justify-center text-[13px] @xl/caja:text-sm"
+                className="justify-center flex-col @xl/caja:flex-row gap-0.5 @xl/caja:gap-2 px-1 @xl/caja:px-4 min-h-14 @xl/caja:min-h-10 text-xs @xl/caja:text-sm"
               >
                 Traspaso
               </Button>
@@ -834,7 +848,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
                   setModalCrearAbierto(true);
                 }}
                 leftIcon={<Pencil className="w-4 h-4 shrink-0" />}
-                className="justify-center text-[13px] @xl/caja:text-sm"
+                className="justify-center flex-col @xl/caja:flex-row gap-0.5 @xl/caja:gap-2 px-1 @xl/caja:px-4 min-h-14 @xl/caja:min-h-10 text-xs @xl/caja:text-sm"
               >
                 Editar
               </Button>
@@ -858,7 +872,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
       ) : null}
 
       {/* 3. Date Filter / Arqueo Bar & Search */}
-      <div className="p-4 @xl/caja:p-5 rounded-2xl border border-rule bg-surface shadow-2xs space-y-3.5">
+      <div className="p-3 @xl/caja:p-5 rounded-2xl border border-rule bg-surface shadow-2xs space-y-3 @xl/caja:space-y-3.5">
         {/* Buscador en vivo del Libro Diario */}
         <div className="relative w-full">
           <Search className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -941,10 +955,27 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
             >
               Todo el histórico
             </button>
+
+            {/* Angosto: las fechas exactas quedan plegadas detrás de este chip */}
+            <button
+              type="button"
+              aria-expanded={mostrarFechas}
+              onClick={() => setMostrarFechas((v) => !v)}
+              className={`@xl/caja:hidden min-h-[38px] px-3.5 py-1.5 rounded-xl text-[13px] font-bold transition cursor-pointer shrink-0 border inline-flex items-center gap-1.5 ${
+                mostrarFechas
+                  ? 'bg-brand/15 text-brand border-brand/40'
+                  : 'bg-paper-2 text-ink-2 hover:text-ink border-rule'
+              }`}
+            >
+              <Calendar className="w-4 h-4" />
+              Fechas
+            </button>
           </div>
 
           {/* Date Range Inputs */}
-          <div className="grid grid-cols-2 @xl/caja:flex @xl/caja:items-center gap-2 w-full @3xl/caja:w-auto">
+          <div
+            className={`${mostrarFechas ? 'grid' : 'hidden'} grid-cols-2 @xl/caja:flex @xl/caja:items-center gap-2 w-full @3xl/caja:w-auto`}
+          >
             <div className="flex flex-col @xl/caja:flex-row @xl/caja:items-center gap-1 @xl/caja:gap-1.5 text-[13px] text-ink-2">
               <label htmlFor="fecha-desde-input" className="font-semibold text-ink-muted">
                 Desde:
@@ -1389,11 +1420,11 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
                               });
                               setModalIngresoAbierto(true);
                             }}
-                            className="flex items-center justify-center p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-paper-2 transition cursor-pointer s-touch-icon"
+                            className="flex items-center justify-center min-w-10 min-h-10 rounded-lg text-ink-muted hover:text-ink hover:bg-paper-2 transition cursor-pointer"
                             title="Modificar ingreso"
                             aria-label="Modificar ingreso"
                           >
-                            <Pencil className="w-3.5 h-3.5" />
+                            <Pencil className="w-4 h-4" />
                           </button>
                           <button
                             type="button"
@@ -1426,11 +1457,11 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
                               });
                               setModalGastoAbierto(true);
                             }}
-                            className="flex items-center justify-center p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-paper-2 transition cursor-pointer s-touch-icon"
+                            className="flex items-center justify-center min-w-10 min-h-10 rounded-lg text-ink-muted hover:text-ink hover:bg-paper-2 transition cursor-pointer"
                             title="Modificar gasto"
                             aria-label="Modificar gasto"
                           >
-                            <Pencil className="w-3.5 h-3.5" />
+                            <Pencil className="w-4 h-4" />
                           </button>
                         </div>
                       )}

@@ -1592,7 +1592,30 @@ export const MiembrosPage: React.FC = () => {
     onClick: () => void;
   }[];
 
-  const agruparAccionesEnMovil = accionesSecundarias.length > 1;
+  const abrirImportar = () => {
+    if (!isOnline) {
+      mostrarToast('Sin conexión. Conectate para importar miembros.', 'advertencia');
+      return;
+    }
+    setModalImportarAbierto(true);
+  };
+
+  // Celular: las acciones secundarias e Importar van al menú "Más" para que la cabecera entre en una fila.
+  const accionesMenuMovil = [
+    ...accionesSecundarias,
+    ...(caps.canCreateMiembros && !esHistorico
+      ? [
+          {
+            key: 'importar',
+            texto: 'Importar miembros',
+            titulo: 'Importar miembros desde hoja de cálculo Excel o CSV',
+            icono: <Upload className="w-4 h-4 text-brand shrink-0" />,
+            onClick: abrirImportar,
+          },
+        ]
+      : []),
+  ];
+  const agruparAccionesEnMovil = accionesMenuMovil.length > 0;
 
   // El título refleja el alcance real: un Jefe de Rama o una unidad elegida no es "todo el grupo".
   const tituloPadron =
@@ -1601,10 +1624,10 @@ export const MiembrosPage: React.FC = () => {
       : `Padrón · ${obtenerNombreUnidadActiva(activeUnitId, caps, unidades, 'Tus unidades')}`;
 
   return (
-    <div className="s-anim-view max-w-7xl mx-auto space-y-5">
+    <div className="s-zona-tactil s-anim-view space-y-3 sm:space-y-4">
       {dialogoConfirmacion}
       {/* Cabecera Compacta */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5">
+      <div className="flex flex-col @5xl/main:flex-row @5xl/main:items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <h1 className="text-2xl sm:text-[1.75rem] font-extrabold text-ink tracking-tight min-w-0">
             {tituloPadron}
@@ -1615,7 +1638,7 @@ export const MiembrosPage: React.FC = () => {
         </div>
 
         {/* Acciones principales */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-nowrap sm:flex-wrap items-center gap-2">
           {accionesSecundarias.map((accion) => (
             <button
               key={accion.key}
@@ -1632,7 +1655,7 @@ export const MiembrosPage: React.FC = () => {
           ))}
 
           {agruparAccionesEnMovil && (
-            <div className="relative flex-1 sm:hidden">
+            <div className="relative sm:hidden">
               <button
                 type="button"
                 onClick={() => {
@@ -1643,15 +1666,11 @@ export const MiembrosPage: React.FC = () => {
                 }}
                 aria-expanded={menuAccionesAbierto}
                 aria-haspopup="menu"
-                className="s-btn-sec w-full min-h-[44px] px-4 rounded-xl text-sm flex items-center justify-center gap-2"
+                aria-label="Más acciones"
+                title="Más acciones"
+                className="s-btn-sec min-w-11 min-h-11 px-2.5 rounded-xl flex items-center justify-center"
               >
-                <Ellipsis className="w-4 h-4 shrink-0" />
-                <span>Más acciones</span>
-                <ChevronDown
-                  className={`w-4 h-4 text-ink-muted transition-transform ${
-                    menuAccionesAbierto ? 'rotate-180' : ''
-                  }`}
-                />
+                <Ellipsis className="w-5 h-5 shrink-0" />
               </button>
 
               {menuAccionesAbierto && (
@@ -1663,7 +1682,7 @@ export const MiembrosPage: React.FC = () => {
                     onKeyDown={onKeyDownMenuAcciones}
                     className="absolute left-0 top-full mt-1.5 z-30 w-64 max-w-[calc(100vw-2rem)] bg-surface border border-rule rounded-2xl shadow-md p-1.5 motion-safe:animate-in motion-safe:fade-in motion-reduce:animate-none"
                   >
-                    {accionesSecundarias.map((accion) => (
+                    {accionesMenuMovil.map((accion) => (
                       <button
                         key={accion.key}
                         type="button"
@@ -1717,14 +1736,8 @@ export const MiembrosPage: React.FC = () => {
           {caps.canCreateMiembros && !esHistorico && (
             <button
               type="button"
-              onClick={() => {
-                if (!isOnline) {
-                  mostrarToast('Sin conexión. Conectate para importar miembros.', 'advertencia');
-                  return;
-                }
-                setModalImportarAbierto(true);
-              }}
-              className="s-btn-sec flex-1 sm:flex-initial min-h-[44px] px-3.5 rounded-xl text-[13px] sm:text-sm inline-flex items-center justify-center gap-2 whitespace-nowrap"
+              onClick={abrirImportar}
+              className="s-btn-sec hidden sm:inline-flex min-h-[44px] px-3.5 rounded-xl text-sm items-center justify-center gap-2 whitespace-nowrap"
               title="Importar miembros desde hoja de cálculo Excel o CSV"
             >
               <Upload className="w-4 h-4 text-brand shrink-0" />
@@ -1745,7 +1758,9 @@ export const MiembrosPage: React.FC = () => {
               className="s-btn-brand flex-1 sm:flex-initial min-h-[44px] px-4 rounded-xl text-[13px] sm:text-sm inline-flex items-center justify-center gap-2 whitespace-nowrap"
             >
               <UserPlus className="w-4 h-4 shrink-0" />
-              <span>Nuevo miembro</span>
+              <span>
+                Nuevo<span className="hidden min-[400px]:inline sm:inline"> miembro</span>
+              </span>
             </button>
           )}
         </div>
@@ -2694,8 +2709,8 @@ export const MiembrosPage: React.FC = () => {
             </div>
           )}
 
-          {/* Contenido angosto (< @min-[68rem]/main, mide el área de contenido y no la pantalla): tarjetas */}
-          <div className="grid grid-cols-1 @2xl/main:grid-cols-2 gap-3.5 @min-[68rem]/main:hidden">
+          {/* Contenido angosto (< @min-[64rem]/main, mide el área de contenido y no la pantalla): tarjetas */}
+          <div className="grid grid-cols-1 @2xl/main:grid-cols-2 gap-2.5 sm:gap-3 @min-[64rem]/main:hidden">
             {miembrosFiltrados.map((m) => (
               <MiembroCard
                 key={m.id}
@@ -2710,9 +2725,9 @@ export const MiembrosPage: React.FC = () => {
             ))}
           </div>
 
-          {/* Contenido ancho (@min-[68rem]/main+): Tabla limpia que abre DrawerMiembro. Columnas fijas para que
+          {/* Contenido ancho (@min-[64rem]/main+): Tabla limpia que abre DrawerMiembro. Columnas fijas para que
               todas las filas midan lo mismo: los textos largos se cortan con "…" y se leen al pasar el mouse. */}
-          <div className="@container/padron hidden @min-[68rem]/main:block s-card rounded-2xl overflow-x-clip">
+          <div className="@container/padron hidden @min-[64rem]/main:block s-card rounded-2xl overflow-x-clip">
             <table className="w-full table-fixed text-left text-sm text-ink-2">
               <colgroup>
                 <col />

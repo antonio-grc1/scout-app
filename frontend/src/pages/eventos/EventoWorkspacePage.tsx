@@ -4,6 +4,7 @@ import { useMenuKeyboard } from '../../hooks/useMenuKeyboard';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowLeft,
   Award,
   Calendar,
@@ -935,27 +936,31 @@ export const EventoWorkspacePage: React.FC = () => {
           : 's-badge-err';
 
   return (
-    <div className="space-y-5 s-anim-view">
+    <div className="s-zona-tactil space-y-3 sm:space-y-4 s-anim-view">
       {/* Cabecera Contextual Nivel 2 */}
-      <div className="s-card rounded-2xl p-5 sm:p-6 space-y-4">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
+      <div className="s-card rounded-2xl p-3 sm:p-5 space-y-3 sm:space-y-4">
+        <div className="flex items-center justify-between gap-2">
           <Link
             to={retorno.to}
-            className="s-btn-sec min-h-[40px] px-3.5 py-2 rounded-xl text-[13px] font-bold inline-flex items-center gap-1.5"
+            aria-label={`Volver a ${retorno.label.toLowerCase()}`}
+            className="s-btn-sec min-h-[40px] min-w-[40px] px-2.5 sm:px-3.5 py-2 rounded-xl text-[13px] font-bold inline-flex items-center justify-center gap-1.5 shrink-0"
           >
             <ArrowLeft className="w-4 h-4 shrink-0" />
-            <span>Volver a {retorno.label.toLowerCase()}</span>
+            <span className="hidden sm:inline">Volver a {retorno.label.toLowerCase()}</span>
           </Link>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center justify-end gap-2 min-w-0">
             <Button
               type="button"
               variant="secondary"
               size="sm"
+              aria-label="Refrescar"
+              title="Refrescar"
+              className="px-2.5 @3xl/main:px-3.5"
               onClick={() => void cargarTodo()}
-              leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${cargando ? 'animate-spin' : ''}`} />}
+              leftIcon={<RefreshCw className={`w-4 h-4 ${cargando ? 'animate-spin' : ''}`} />}
             >
-              Refrescar
+              <span className="hidden @3xl/main:inline">Refrescar</span>
             </Button>
             {caps.canSellEventos && !esHistorico && (
               <Button
@@ -965,7 +970,8 @@ export const EventoWorkspacePage: React.FC = () => {
                 onClick={() => abrirQr('evento')}
                 leftIcon={<Camera className="w-4 h-4 text-brand" />}
               >
-                Escáner QR
+                <span className="@3xl/main:hidden">QR</span>
+                <span className="hidden @3xl/main:inline">Escáner QR</span>
               </Button>
             )}
             {caps.canConfigureEventos && !esHistorico && (
@@ -974,10 +980,13 @@ export const EventoWorkspacePage: React.FC = () => {
                   type="button"
                   variant="secondary"
                   size="sm"
+                  aria-label="Configurar evento"
+                  title="Configurar evento"
+                  className="px-2.5 @3xl/main:px-3.5"
                   onClick={() => setModalEditarEventoAbierto(true)}
-                  leftIcon={<Settings className="w-3.5 h-3.5" />}
+                  leftIcon={<Settings className="w-4 h-4" />}
                 >
-                  Configurar evento
+                  <span className="hidden @3xl/main:inline">Configurar evento</span>
                 </Button>
                 <div className="relative">
                   <Button
@@ -1027,8 +1036,8 @@ export const EventoWorkspacePage: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex flex-col @2xl/main:flex-row @2xl/main:items-end justify-between gap-3 pt-2 border-t border-rule">
-          <div className="space-y-2 min-w-0">
+        <div className="flex flex-col @2xl/main:flex-row @2xl/main:items-end justify-between gap-3 pt-2.5 sm:pt-3 border-t border-rule">
+          <div className="space-y-1.5 sm:space-y-2 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <span className={`${estadoClass} px-2.5 py-0.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5`}>
                 {evento.estado === 'PUBLICADO' && <CheckCircle2 className="w-3.5 h-3.5" />}
@@ -1050,7 +1059,7 @@ export const EventoWorkspacePage: React.FC = () => {
               </span>
             </div>
 
-            <h1 className="text-2xl sm:text-[1.75rem] font-black text-ink tracking-tight">
+            <h1 className="text-xl sm:text-[1.75rem] leading-tight font-black text-ink tracking-tight">
               {evento.titulo}
             </h1>
 
@@ -1072,7 +1081,7 @@ export const EventoWorkspacePage: React.FC = () => {
 
       {/* Banners de estado especial */}
       {evento.estado === 'FINALIZADO' && (
-        <div className="s-badge-info rounded-2xl p-4 text-[13px] flex items-center gap-2.5">
+        <div className="s-badge-info rounded-2xl p-3 sm:p-4 text-[13px] flex items-center gap-2.5">
           <Clock className="w-4 h-4 shrink-0" />
           <span>
             <strong>Evento finalizado:</strong> no admite nuevos pedidos, pero podés cobrar saldos pendientes, validar vales QR en puerta y acreditar ganancias.
@@ -1080,7 +1089,7 @@ export const EventoWorkspacePage: React.FC = () => {
         </div>
       )}
       {evento.estado === 'BORRADOR' && (
-        <div className="s-badge-warn rounded-2xl p-4 text-[13px] flex items-center gap-2.5">
+        <div className="s-badge-warn rounded-2xl p-3 sm:p-4 text-[13px] flex items-center gap-2.5">
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <span>
             <strong>Borrador oculto:</strong> este evento todavía no es visible para las familias. Publicalo desde "Configurar Evento".
@@ -1090,7 +1099,7 @@ export const EventoWorkspacePage: React.FC = () => {
 
       {/* 4 KPIs */}
       {caps.canSellEventos && evento.metricas && (
-        <div className="grid grid-cols-2 @3xl/main:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 @3xl/main:grid-cols-4 gap-2 sm:gap-3">
           <KpiCard
             label="Total recaudado"
             value={formatearMoneda(evento.metricas.totalVenta)}
@@ -1142,16 +1151,16 @@ export const EventoWorkspacePage: React.FC = () => {
 
       {/* SUB-TAB 1: POS VENTA RÁPIDA */}
       {tab === 'pos' && (
-        <form onSubmit={handleRegistrarPos} className="grid grid-cols-1 @4xl/main:grid-cols-12 gap-4 s-anim-tab">
+        <form onSubmit={handleRegistrarPos} className="grid grid-cols-1 @4xl/main:grid-cols-12 gap-3 sm:gap-4 items-start s-anim-tab">
           {esHistorico ? (
-            <div className="@4xl/main:col-span-12 s-badge-info rounded-2xl p-4 text-[13px] font-semibold flex items-center gap-2">
+            <div className="@4xl/main:col-span-12 s-badge-info rounded-2xl p-3 sm:p-4 text-[13px] font-semibold flex items-center gap-2">
               <Clock className="w-4 h-4 shrink-0" />
               <span>
                 Estás consultando un ciclo histórico en modo solo lectura. No se pueden registrar ni modificar pedidos.
               </span>
             </div>
           ) : evento.estado !== 'PUBLICADO' && (
-            <div className="@4xl/main:col-span-12 s-badge-warn rounded-2xl p-4 text-[13px] font-semibold flex items-center gap-2">
+            <div className="@4xl/main:col-span-12 s-badge-warn rounded-2xl p-3 sm:p-4 text-[13px] font-semibold flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>
                 El evento está en estado <strong>{evento.estado}</strong>. Para cargar nuevos pedidos debe estar publicado.
@@ -1160,10 +1169,12 @@ export const EventoWorkspacePage: React.FC = () => {
           )}
 
           {/* Catálogo de Productos con Stock en vivo */}
-          <div className="@4xl/main:col-span-7 s-card rounded-2xl p-5 space-y-4">
+          <div className="@container/catalogo @4xl/main:col-span-7 @[100rem]/main:col-span-8 s-card rounded-2xl p-3 sm:p-5 space-y-3 sm:space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-black text-ink">1. Productos y stock en vivo</h2>
-              <span className="text-[13px] font-bold text-ink-muted s-tabular">
+              <h2 className="text-base font-black text-ink">
+                1. Productos<span className="hidden sm:inline"> y stock en vivo</span>
+              </h2>
+              <span className="text-[13px] font-bold text-ink-muted s-tabular whitespace-nowrap">
                 {posTotals.unidades} unid. seleccionadas
               </span>
             </div>
@@ -1173,7 +1184,7 @@ export const EventoWorkspacePage: React.FC = () => {
                 No hay productos configurados en este evento.
               </div>
             ) : (
-              <div className="space-y-2.5">
+              <div className="grid grid-cols-1 @2xl/catalogo:grid-cols-2 @6xl/catalogo:grid-cols-3 gap-2 sm:gap-2.5">
                 {itemsCatalogo.map((it) => {
                   const cant = posCantidades[it.id] || 0;
                   const sinStock =
@@ -1188,7 +1199,7 @@ export const EventoWorkspacePage: React.FC = () => {
                   return (
                     <div
                       key={it.id}
-                      className={`p-4 rounded-2xl border transition flex items-center justify-between gap-3 ${
+                      className={`p-3 sm:p-4 rounded-2xl border transition flex items-center justify-between gap-3 ${
                         cant > 0
                           ? 'bg-brand-soft/30 border-brand'
                           : 'bg-paper-2 border-rule'
@@ -1230,9 +1241,9 @@ export const EventoWorkspacePage: React.FC = () => {
                           onClick={() => handlePosCantidad(it, -1)}
                           disabled={posBloqueado || cant <= 0}
                           aria-label={`Quitar ${it.nombre}`}
-                          className="s-btn-sec w-11 h-11 rounded-xl flex items-center justify-center disabled:opacity-35 cursor-pointer"
+                          className="s-btn-sec w-12 h-12 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center disabled:opacity-35 cursor-pointer"
                         >
-                          <Minus className="w-4 h-4" />
+                          <Minus className="w-5 h-5 sm:w-4 sm:h-4" />
                         </button>
                         <span className="w-8 text-center text-[15px] font-black text-ink s-tabular">
                           {cant}
@@ -1246,9 +1257,9 @@ export const EventoWorkspacePage: React.FC = () => {
                             (stockMax !== null && cant >= stockMax)
                           }
                           aria-label={`Agregar ${it.nombre}`}
-                          className="s-btn-brand w-11 h-11 rounded-xl flex items-center justify-center disabled:opacity-35 cursor-pointer"
+                          className="s-btn-brand w-12 h-12 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center disabled:opacity-35 cursor-pointer"
                         >
-                          <Plus className="w-4 h-4" />
+                          <Plus className="w-5 h-5 sm:w-4 sm:h-4" />
                         </button>
                       </div>
                     </div>
@@ -1258,8 +1269,37 @@ export const EventoWorkspacePage: React.FC = () => {
             )}
           </div>
 
+          {/* Celular: el total queda a mano mientras se eligen productos y lleva al cobro. */}
+          {!posBloqueado && posTotals.unidades > 0 && (
+            <div className="@4xl/main:hidden sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-3 z-20 s-card bg-surface shadow-lg rounded-2xl p-2.5 pl-4 flex items-center justify-between gap-3">
+              <div className="min-w-0 s-tabular leading-tight">
+                <span className="block text-xs font-bold text-ink-muted">
+                  {posTotals.unidades} unid. · +{formatearMoneda(posTotals.ganancia)}
+                </span>
+                <span className="text-lg font-black text-ink">{formatearMoneda(posTotals.total)}</span>
+              </div>
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
+                className="shrink-0"
+                onClick={() =>
+                  document
+                    .getElementById('pos-datos-cobro')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                }
+                rightIcon={<ArrowDown className="w-4 h-4" />}
+              >
+                Comprador y cobro
+              </Button>
+            </div>
+          )}
+
           {/* Datos del Comprador, Vendedor y Cobro */}
-          <div className="@4xl/main:col-span-5 s-card rounded-2xl p-5 space-y-4">
+          <div
+            id="pos-datos-cobro"
+            className="@4xl/main:col-span-5 @[100rem]/main:col-span-4 s-card rounded-2xl p-3 sm:p-5 space-y-3 sm:space-y-4 scroll-mt-20"
+          >
             <h2 className="text-base font-black text-ink">2. Comprador y cobro</h2>
 
             <Input
@@ -1464,7 +1504,7 @@ export const EventoWorkspacePage: React.FC = () => {
               </div>
             )}
 
-            <div className="s-panel rounded-2xl p-4 flex items-center justify-between gap-2">
+            <div className="s-panel rounded-2xl p-3 sm:p-4 flex items-center justify-between gap-2">
               <div>
                 <span className="text-xs font-bold uppercase tracking-wider text-ink-muted block">
                   Total pedido
@@ -1501,8 +1541,8 @@ export const EventoWorkspacePage: React.FC = () => {
       {/* SUB-TAB 2: PEDIDOS Y VALES */}
       {tab === 'pedidos' && (
         <div className="s-card rounded-2xl overflow-hidden s-anim-tab">
-          <div className="p-4 bg-paper-2 border-b border-rule flex flex-col @3xl/main:flex-row @3xl/main:items-center justify-between gap-3">
-            <div className="flex items-center gap-2 flex-wrap">
+          <div className="p-3 sm:p-4 bg-paper-2 border-b border-rule flex flex-col @3xl/main:flex-row @3xl/main:items-center justify-between gap-3">
+            <div className="flex items-center gap-2 overflow-x-auto -mx-3 px-3 sm:mx-0 sm:px-0 sm:flex-wrap sm:overflow-visible">
               {(
                 [
                   { id: 'TODOS', label: `Todos (${contadoresTabs.todos})` },
@@ -1525,7 +1565,7 @@ export const EventoWorkspacePage: React.FC = () => {
                     key={f.id}
                     type="button"
                     onClick={() => setFiltroPedidos(f.id)}
-                    className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-[13px] font-bold cursor-pointer transition border ${
+                    className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-[13px] font-bold cursor-pointer transition border shrink-0 whitespace-nowrap ${
                       f.danger
                         ? active
                           ? 'bg-rose-600 text-white border-rose-600'
@@ -1541,7 +1581,7 @@ export const EventoWorkspacePage: React.FC = () => {
               })}
             </div>
 
-            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full lg:w-auto">
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full @3xl/main:w-auto">
               {(opcionesRama.length > 1 || filtroRama) && (
                 <select
                   value={filtroRama}
@@ -1557,7 +1597,7 @@ export const EventoWorkspacePage: React.FC = () => {
                   ))}
                 </select>
               )}
-              <div className="relative w-full sm:w-auto sm:flex-1 lg:w-72 lg:flex-none">
+              <div className="relative w-full sm:w-auto sm:flex-1 @3xl/main:w-72 @3xl/main:flex-none">
                 <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none" />
                 <input
                   type="text"
@@ -1570,7 +1610,7 @@ export const EventoWorkspacePage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setBusquedaPedidos('')}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink cursor-pointer"
+                    className="absolute right-0.5 top-1/2 -translate-y-1/2 rounded-lg flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer"
                     aria-label="Limpiar búsqueda"
                   >
                     <X className="w-4 h-4" />
@@ -1588,7 +1628,7 @@ export const EventoWorkspacePage: React.FC = () => {
           </div>
 
           {totalesPorProducto.length > 0 && (
-            <div className="p-4 border-b border-rule space-y-2.5">
+            <div className="p-3 sm:p-4 border-b border-rule space-y-2.5">
               <h3 className="text-xs font-bold text-ink-muted uppercase tracking-wider">
                 Totales por producto
                 {(filtroPedidos !== 'TODOS' || filtroRama || busquedaPedidos.trim()) &&
@@ -1639,7 +1679,7 @@ export const EventoWorkspacePage: React.FC = () => {
           ) : (
             <>
               {/* Desktop Table */}
-              <div className="hidden md:block overflow-x-auto">
+              <div className="hidden @4xl/main:block overflow-x-auto">
                 <table className="w-full text-sm text-left">
                   <thead>
                     <tr className="border-b border-rule bg-paper-2/70 text-xs uppercase tracking-wider text-ink-muted">
@@ -1794,7 +1834,7 @@ export const EventoWorkspacePage: React.FC = () => {
               </div>
 
               {/* Mobile Cards */}
-              <div className="md:hidden divide-y divide-rule">
+              <div className="@4xl/main:hidden divide-y divide-rule">
                 {pedidosFiltrados.map((p: any) => {
                   const algunoRetirado = Boolean(
                     p.tickets?.some(tieneRetiro),
@@ -1802,7 +1842,7 @@ export const EventoWorkspacePage: React.FC = () => {
                   const esPendienteRetirado = p.estado === 'PENDIENTE' && algunoRetirado;
 
                   return (
-                    <div key={p.id} className="p-4 space-y-3">
+                    <div key={p.id} className="p-3 sm:p-4 space-y-2.5 sm:space-y-3">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <h3 className="text-[15px] font-black text-ink truncate">
@@ -1852,7 +1892,7 @@ export const EventoWorkspacePage: React.FC = () => {
                               key={t.id}
                               type="button"
                               onClick={() => handleVerTicket(t, p)}
-                              className={`min-h-[38px] px-3 py-1.5 rounded-xl text-[13px] font-bold inline-flex items-center gap-1.5 border cursor-pointer ${
+                              className={`min-h-10 px-3 py-1.5 rounded-xl text-[13px] font-bold inline-flex items-center gap-1.5 border cursor-pointer ${
                                 t.estado === 'UTILIZADO'
                                   ? 'bg-paper-2 text-ink-muted border-rule line-through'
                                   : 's-badge-brand'
@@ -1930,13 +1970,13 @@ export const EventoWorkspacePage: React.FC = () => {
       {/* SUB-TAB 3: LIQUIDACIÓN A FAMILIAS */}
       {tab === 'liquidacion' && caps.canSellEventos && (
         <div className="space-y-4 s-anim-tab">
-          <div className="s-card rounded-2xl p-5 flex flex-col @2xl/main:flex-row @2xl/main:items-center justify-between gap-4">
+          <div className="s-card rounded-2xl p-3 sm:p-5 flex flex-col @2xl/main:flex-row @2xl/main:items-center justify-between gap-3 sm:gap-4">
             <div className="space-y-1">
-              <h2 className="text-lg font-black text-ink flex items-center gap-2">
+              <h2 className="text-base sm:text-lg font-black text-ink flex items-center gap-2">
                 <Award className="w-5 h-5 text-brand shrink-0" />
                 <span>Revisión previa de la liquidación a saldo a favor</span>
               </h2>
-              <p className="text-[13px] text-ink-muted leading-relaxed">
+              <p className="hidden sm:block text-[13px] text-ink-muted leading-relaxed">
                 Revisá el detalle por vendedor scout antes de acreditar ganancias. Solo se liquidan pedidos pagados cuyos vales QR ya fueron retirados.
               </p>
             </div>
@@ -1967,7 +2007,52 @@ export const EventoWorkspacePage: React.FC = () => {
             </div>
           ) : (
             <div className="s-card rounded-2xl overflow-hidden">
-              <div className="overflow-x-auto">
+              {/* Celular y tablet: una tarjeta por vendedor, sin scroll horizontal. */}
+              <ul className="@3xl/main:hidden divide-y divide-rule">
+                {liquidacionPorScout.map((row) => (
+                  <li key={row.key} className="p-3 sm:p-4 space-y-2">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-[15px] font-black text-ink truncate">{row.vendedorNombre}</p>
+                        {row.vendedorDni && (
+                          <p className="text-xs text-ink-muted s-tabular">DNI {row.vendedorDni}</p>
+                        )}
+                      </div>
+                      <div className="text-right shrink-0 s-tabular">
+                        <span className="block text-[15px] font-black text-emerald-600 dark:text-emerald-400">
+                          +{formatearMoneda(row.gananciaListaParaAcreditar)}
+                        </span>
+                        <span className="text-xs text-ink-muted">a acreditar hoy</span>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 text-center s-tabular">
+                      <div className="s-panel rounded-xl px-2 py-1.5">
+                        <span className="block text-[15px] font-black text-ink">{row.totalPedidos}</span>
+                        <span className="text-[11px] font-bold text-ink-muted">Pedidos</span>
+                      </div>
+                      <div className="s-panel rounded-xl px-2 py-1.5">
+                        <span className="block text-[15px] font-black text-ink">{row.pedidosPendientesRetiro}</span>
+                        <span className="text-[11px] font-bold text-ink-muted">Pendientes</span>
+                      </div>
+                      <div
+                        className={`rounded-xl px-2 py-1.5 ${
+                          row.pedidosListosAcreditar > 0 ? 's-badge-ok' : 's-panel'
+                        }`}
+                      >
+                        <span className="block text-[15px] font-black">{row.pedidosListosAcreditar}</span>
+                        <span className="text-[11px] font-bold">Listos</span>
+                      </div>
+                    </div>
+                    {row.gananciaAcreditada > 0 && (
+                      <p className="text-xs text-ink-muted s-tabular">
+                        Ya acreditado: {formatearMoneda(row.gananciaAcreditada)}
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+
+              <div className="hidden @3xl/main:block overflow-x-auto">
                 <table className="w-full text-sm text-left">
                   <thead>
                     <tr className="border-b border-rule bg-paper-2 text-xs uppercase tracking-wider text-ink-muted">

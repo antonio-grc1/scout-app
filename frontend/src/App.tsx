@@ -120,6 +120,23 @@ const RutaProtegida: React.FC<{
   return <>{children}</>;
 };
 
+/**
+ * Expediente de miembro: la pestaña Progresión es un espacio de trabajo y usa todo el ancho,
+ * igual que la pantalla /progresion; el resto de las pestañas conserva el ancho de lectura.
+ */
+const ShellExpedienteMiembro: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [searchParams] = useSearchParams();
+  return (
+    <AppShell
+      title="Miembro"
+      breadcrumb={{ parentLabel: 'Miembros', parentTo: '/miembros', currentLabel: 'Expediente' }}
+      anchoCompleto={searchParams.get('tab') === 'progresion'}
+    >
+      {children}
+    </AppShell>
+  );
+};
+
 const GlobalLegacyRedirect: React.FC = () => {
   const [searchParams] = useSearchParams();
   const caps = useCapabilities();
@@ -293,7 +310,7 @@ const RaizApp: React.FC = () => {
             path="/asistencia"
             element={
               <RutaProtegida allow={(c) => c.canTomarAsistencia || c.canVerAsistenciaUnidad}>
-                <AppShell title="Asistencia">
+                <AppShell title="Asistencia" anchoCompleto>
                   <AsistenciaPage />
                 </AppShell>
               </RutaProtegida>
@@ -343,7 +360,7 @@ const RaizApp: React.FC = () => {
             path="/miembros"
             element={
               <RutaProtegida allow={(c) => c.canViewMiembros}>
-                <AppShell title="Miembros">
+                <AppShell title="Miembros" anchoCompleto>
                   <MiembrosPage />
                 </AppShell>
               </RutaProtegida>
@@ -353,12 +370,9 @@ const RaizApp: React.FC = () => {
             path="/miembros/:id"
             element={
               <RutaProtegida allow={(c) => c.canViewMiembros}>
-                <AppShell
-                  title="Miembro"
-                  breadcrumb={{ parentLabel: 'Miembros', parentTo: '/miembros', currentLabel: 'Expediente' }}
-                >
+                <ShellExpedienteMiembro>
                   <MiembroDetallePage />
-                </AppShell>
+                </ShellExpedienteMiembro>
               </RutaProtegida>
             }
           />
@@ -399,7 +413,7 @@ const RaizApp: React.FC = () => {
             path="/tesoreria"
             element={
               <RutaProtegida allow={(c) => c.canSeeTesoreriaGestion}>
-                <AppShell title="Tesorería">
+                <AppShell title="Tesorería" anchoCompleto>
                   <TesoreriaPage />
                 </AppShell>
               </RutaProtegida>
@@ -422,6 +436,7 @@ const RaizApp: React.FC = () => {
                 <AppShell
                   title="Evento"
                   breadcrumb={{ parentLabel: 'Eventos', parentTo: '/eventos', currentLabel: 'Panel del evento' }}
+                  anchoCompleto
                 >
                   <EventoWorkspacePage />
                 </AppShell>

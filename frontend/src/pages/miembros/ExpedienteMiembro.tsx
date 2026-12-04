@@ -2586,7 +2586,11 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
               )}
 
               {tabVisible === 'progresion' && (
-                <VistaProgresionMiembro usuarioId={miembro.id} esHistorico={esHistorico} />
+                // Mismo contenedor que /progresion: las container queries `/main` de la vista miden
+                // el ancho real disponible (descontando la barra lateral) y los controles crecen.
+                <div className="@container/main s-zona-tactil min-w-0">
+                  <VistaProgresionMiembro usuarioId={miembro.id} esHistorico={esHistorico} />
+                </div>
               )}
 
               {tabVisible === 'asistencia' && puedeVerAsistencia && (
