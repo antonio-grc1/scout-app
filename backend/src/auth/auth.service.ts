@@ -36,6 +36,8 @@ const RECUPERO_VIGENCIA_MS = 30 * 60 * 1000;
 function hashTokenRecupero(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
+/** Anula cualquier enlace de recuperación pendiente (se usa cada vez que cambia la clave). */
+const SIN_ENLACE_RECUPERO = { recuperoTokenHash: null, recuperoExpiraEn: null } as const;
 /** Hash ficticio para igualar tiempos cuando el DNI no existe (evita enumeración de usuarios). */
 const DUMMY_HASH = bcrypt.hashSync('dummy-password-no-valida', BCRYPT_ROUNDS);
 
@@ -104,6 +106,8 @@ export class AuthService {
         passwordHash: await bcrypt.hash(dto.claveNueva, BCRYPT_ROUNDS),
         requiereCambioClave: false,
         tokenVersion: { increment: 1 },
+        // Un enlace de recuperación pedido antes ya no debe poder pisar la clave recién elegida.
+        ...SIN_ENLACE_RECUPERO,
       },
       include: INCLUDE_ASIGNACIONES,
     });
@@ -152,13 +156,17 @@ export class AuthService {
       },
     });
 
-    await this.mailer.enviarEnlaceRecuperacion({
-      destinatario: emailDestino,
-      nombre: usuario.nombre,
-      apellido: usuario.apellido,
-      token,
-      vigenciaMinutos: RECUPERO_VIGENCIA_MS / 60_000,
-    });
+    // Sin await: esperar al SMTP solo cuando el DNI tiene correo haría que la demora de la
+    // respuesta revelara qué DNI tienen cuenta con correo registrado.
+    void this.mailer
+      .enviarEnlaceRecuperacion({
+        destinatario: emailDestino,
+        nombre: usuario.nombre,
+        apellido: usuario.apellido,
+        token,
+        vigenciaMinutos: RECUPERO_VIGENCIA_MS / 60_000,
+      })
+      .catch(() => undefined);
 
     return { mensaje };
   }
@@ -295,6 +303,7 @@ export class AuthService {
           passwordHash: await bcrypt.hash(claveTemporal, BCRYPT_ROUNDS),
           requiereCambioClave: true,
           tokenVersion: { increment: 1 },
+          ...SIN_ENLACE_RECUPERO,
         },
       });
 
@@ -311,6 +320,7 @@ export class AuthService {
         passwordHash: await bcrypt.hash(claveTemporal, BCRYPT_ROUNDS),
         requiereCambioClave: true,
         tokenVersion: { increment: 1 },
+        ...SIN_ENLACE_RECUPERO,
       },
     });
 

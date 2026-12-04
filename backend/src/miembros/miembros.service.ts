@@ -31,6 +31,7 @@ import {
   filtrarClaves,
   sanitizarJsonPlano,
 } from '../common/utils/plantillas.util.js';
+import { generarClaveTemporal } from '../common/utils/password.util.js';
 import { StorageService } from '../common/storage/storage.service.js';
 import { MailerService } from '../mailer/mailer.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -943,8 +944,9 @@ export class MiembrosService {
     );
     assertUnidadEnAlcance(alcance, unidadIdResuelta);
     const tipoMiembroFinal = dto.tipoMiembro ?? tipoMiembroRol;
-    // Temporal: usamos el DNI como clave inicial; se fuerza el cambio en el primer login.
-    const claveTemporal = dto.dni;
+    // Clave inicial aleatoria (nunca el DNI: cualquiera que lo conozca podría entrar antes que
+    // la persona y fijar su propia contraseña). Se fuerza el cambio en el primer ingreso.
+    const claveTemporal = generarClaveTemporal();
     const passwordHash = await bcrypt.hash(claveTemporal, BCRYPT_ROUNDS);
 
     const id = await this.prisma.$transaction(async (tx) => {
@@ -1023,6 +1025,8 @@ export class MiembrosService {
         ...creado,
         emailEnviado,
         emailDestino: creado.emailContacto,
+        // Si el correo no salió, la clave se muestra en pantalla: si no, nadie podría entregarla.
+        ...(emailEnviado ? {} : { claveTemporal }),
       };
     }
 

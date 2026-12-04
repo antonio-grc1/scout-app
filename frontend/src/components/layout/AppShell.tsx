@@ -394,7 +394,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
 
   const handleLogout = async () => {
     if (!(await confirmarSalidaSiHayCambios())) return;
-    logout();
+    await logout();
     navigate('/login', { replace: true });
   };
 

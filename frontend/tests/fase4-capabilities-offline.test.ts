@@ -611,9 +611,7 @@ describe('Fase 4: campamentoSync.ts y bloqueo de mutaciones offline en api/clien
     );
     offlineCache.guardarEnCache('/organizacion/ramas', null, [{ id: 1 }]);
 
-    useAuthStore.getState().logout();
-    // Dar un tick para la suscripción async
-    await new Promise((r) => setTimeout(r, 10));
+    await useAuthStore.getState().logout();
 
     assert.equal(campamentoSync.obtenerUltimoSyncCampamento(77), null);
     assert.equal((await campamentoSync.listarBorradoresLegajoLocales(77)).length, 0);
@@ -667,8 +665,7 @@ describe('Fase 4: campamentoSync.ts y bloqueo de mutaciones offline en api/clien
     });
 
     try {
-      useAuthStore.getState().logout();
-      await new Promise((r) => setTimeout(r, 20));
+      await useAuthStore.getState().logout();
       llamadas.length = 0;
 
       // Entrar: la suscripción que ya tenía el dispositivo se asocia al usuario.
@@ -684,8 +681,7 @@ describe('Fase 4: campamentoSync.ts y bloqueo de mutaciones offline en api/clien
       assert.deepEqual(llamadas, []);
 
       // Salir: se borra en el servidor (antes de /auth/logout), no en el navegador.
-      useAuthStore.getState().logout();
-      await new Promise((r) => setTimeout(r, 20));
+      await useAuthStore.getState().logout();
       assert.equal(desuscriptoEnNavegador, false);
       assert.deepEqual(
         llamadas.map((l) => l.url),
@@ -703,6 +699,44 @@ describe('Fase 4: campamentoSync.ts y bloqueo de mutaciones offline en api/clien
       g.window = prevWindow;
       if (navDesc) Object.defineProperty(globalThis, 'navigator', navDesc);
       else delete g.navigator;
+    }
+  });
+
+  it('logout() cierra la sesión en el servidor antes de limpiar la local (no pisa la cookie de quien entra después)', async () => {
+    const { api } = await vite.ssrLoadModule('/src/api/client.ts');
+    const { useAuthStore } = await vite.ssrLoadModule('/src/store/authStore.ts');
+
+    const prevAdapter = api.defaults.adapter;
+    const autenticadoAlLlamar: boolean[] = [];
+    let liberarLogout: () => void = () => {};
+    api.defaults.adapter = async (config: any) => {
+      if (config.url === '/auth/logout') {
+        autenticadoAlLlamar.push(useAuthStore.getState().autenticado);
+        await new Promise<void>((r) => {
+          liberarLogout = r;
+        });
+      }
+      return { data: { ok: true }, status: 200, statusText: 'OK', headers: {}, config };
+    };
+
+    try {
+      useAuthStore.getState().setSesion({
+        usuario: { id: 501, dni: '501', nombre: 'Ana', apellido: 'Scout' },
+        requiereCambioClave: false,
+        asignaciones: [],
+      });
+      const cierre = useAuthStore.getState().logout();
+      // Un segundo toque mientras tanto reutiliza el mismo cierre.
+      assert.equal(useAuthStore.getState().logout(), cierre);
+      await new Promise((r) => setTimeout(r, 20));
+      assert.deepEqual(autenticadoAlLlamar, [true]);
+      assert.equal(useAuthStore.getState().autenticado, true);
+
+      liberarLogout();
+      await cierre;
+      assert.equal(useAuthStore.getState().autenticado, false);
+    } finally {
+      api.defaults.adapter = prevAdapter;
     }
   });
 

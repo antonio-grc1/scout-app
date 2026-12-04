@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { AlcanceRol, EstadoEntrega, TipoUnidad } from '@prisma/client';
+import * as bcrypt from 'bcrypt';
 import { describe, expect, it, vi } from 'vitest';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import {
@@ -701,7 +702,7 @@ describe('MiembrosService - Trayectoria y MIEMBRO_SELECT', () => {
     );
   });
 
-  it('P1-6 & P1-20: ListarMiembrosSchema limita porPagina <= 200 y parsea ids; crear usa dni como claveTemporal inicial', async () => {
+  it('P1-6 & P1-20: ListarMiembrosSchema limita porPagina <= 200 y parsea ids; crear genera una claveTemporal aleatoria distinta del DNI', async () => {
     const { ListarMiembrosSchema } = await import('./miembros.dto.js');
     expect(ListarMiembrosSchema.safeParse({ porPagina: 2000 }).success).toBe(false);
     const parsed = ListarMiembrosSchema.parse({ ids: '3, 7, 3, invalid', porPagina: 200 });
@@ -762,13 +763,19 @@ describe('MiembrosService - Trayectoria y MIEMBRO_SELECT', () => {
       unidadId: 1,
       rolId: 2,
     });
-    expect((res as Record<string, unknown>).claveTemporal).toBe('44555666');
+    const claveTemporal = (res as Record<string, unknown>).claveTemporal;
+    expect(typeof claveTemporal).toBe('string');
+    expect(claveTemporal).not.toBe('44555666');
+    expect((claveTemporal as string).length).toBeGreaterThanOrEqual(8);
     expect(mailerMock.enviarBienvenidaAlta).toHaveBeenCalledWith(
       expect.objectContaining({
         dni: '44555666',
-        claveTemporal: '44555666',
+        claveTemporal,
       }),
     );
+    const { passwordHash } = txUsuarioCreate.mock.calls[0][0].data;
+    expect(await bcrypt.compare('44555666', passwordHash)).toBe(false);
+    expect(await bcrypt.compare(claveTemporal as string, passwordHash)).toBe(true);
   });
 
   it('MiembrosService.crear con soloEnviarPorCorreo=true omite claveTemporal y exige email y SMTP activo', async () => {
@@ -1769,3 +1776,59 @@ describe('MiembrosService - Exportar afiliación Cruz del Sur', () => {
 });
 
 
+
+describe('MiembrosService.crear - clave inicial', () => {
+  it('con soloEnviarPorCorreo, si el correo falla devuelve la clave para entregarla en mano', async () => {
+    const mailerMock = {
+      estaDisponibleParaEnvio: vi.fn().mockResolvedValue(true),
+      enviarBienvenidaAlta: vi.fn().mockResolvedValue(false),
+    };
+    const mockPrisma: any = {
+      rol: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 2,
+          requiereRama: true,
+          alcancePorDefecto: AlcanceRol.PROPIO,
+          tipoMiembro: 'PROTAGONISTA',
+        }),
+      },
+      unidadOrganizativa: { findUnique: vi.fn().mockResolvedValue({ id: 1, activa: true, tipo: TipoUnidad.SECCION_RAMA }) },
+      $transaction: vi.fn((cb: any) => cb({ usuario: { create: vi.fn().mockResolvedValue({ id: 93 }) } })),
+      usuario: {
+        findUniqueOrThrow: vi.fn().mockResolvedValue({
+          id: 93,
+          dni: '44555999',
+          nombre: 'Ana',
+          apellido: 'Scout',
+          emailContacto: 'ana@scout.test',
+          asignaciones: [{ unidad: { nombre: 'Manada' }, rol: { nombre: 'Protagonista' } }],
+        }),
+      },
+    };
+    const service = new MiembrosService(mockPrisma, undefined, mailerMock as any);
+    const actor: AuthUser = {
+      sub: 1,
+      dni: '10000001',
+      requiereCambioClave: false,
+      asignaciones: [
+        { unidadId: 1, unidadNombre: 'Jefatura', rol: 'Admin', alcance: AlcanceRol.GLOBAL, permisos: ['padron.editar'] },
+      ],
+    };
+
+    const res = (await service.crear(actor, { tipo: 'GLOBAL' }, {
+      dni: '44555999',
+      copiarDatosHermano: false,
+      nombre: 'Ana',
+      apellido: 'Scout',
+      fechaNacimiento: '2014-05-10',
+      emailContacto: 'ana@scout.test',
+      unidadId: 1,
+      rolId: 2,
+      soloEnviarPorCorreo: true,
+    })) as Record<string, unknown>;
+
+    expect(res.emailEnviado).toBe(false);
+    expect(typeof res.claveTemporal).toBe('string');
+    expect(res.claveTemporal).not.toBe('44555999');
+  });
+});

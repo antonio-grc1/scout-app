@@ -23,6 +23,12 @@ import {
   type RestablecerClaveDto,
 } from './auth.dto.js';
 import { AuthService, type SesionResponse } from './auth.service.js';
+import {
+  COOKIE_DISPOSITIVO,
+  COOKIE_DISPOSITIVO_OPCIONES,
+  leerCookie,
+  valorCookieConDni,
+} from './dispositivo-conocido.js';
 import { LoginRateLimitGuard } from './login-rate-limit.guard.js';
 import { Auditar } from '../auditoria/auditoria.interceptor.js';
 
@@ -51,6 +57,16 @@ function clearAuthCookie(res: Response | undefined): void {
   }
 }
 
+/** Recuerda este navegador para el DNI que acaba de entrar (ver dispositivo-conocido.ts). */
+function recordarDispositivo(req: Request | undefined, res: Response | undefined, dni: string): void {
+  if (!dni || typeof res?.cookie !== 'function') return;
+  res.cookie(
+    COOKIE_DISPOSITIVO,
+    valorCookieConDni(leerCookie(req, COOKIE_DISPOSITIVO), dni),
+    COOKIE_DISPOSITIVO_OPCIONES,
+  );
+}
+
 function responderConCookie(res: Response | undefined, sesion: SesionResponse) {
   setAuthCookie(res, sesion.accessToken);
   return {
@@ -70,9 +86,11 @@ export class AuthController {
   @HttpCode(200)
   async login(
     @Body(new ZodValidationPipe(LoginSchema)) dto: LoginDto,
+    @Req() req?: Request,
     @Res({ passthrough: true }) res?: Response,
   ) {
     const sesion = await this.auth.login(dto);
+    recordarDispositivo(req, res, sesion.usuario.dni);
     return responderConCookie(res, sesion);
   }
 
@@ -147,9 +165,11 @@ export class AuthController {
   @HttpCode(200)
   async restablecerClave(
     @Body(new ZodValidationPipe(RestablecerClaveSchema)) dto: RestablecerClaveDto,
+    @Req() req?: Request,
     @Res({ passthrough: true }) res?: Response,
   ) {
     const sesion = await this.auth.restablecerClave(dto);
+    recordarDispositivo(req, res, sesion.usuario.dni);
     return responderConCookie(res, sesion);
   }
 
