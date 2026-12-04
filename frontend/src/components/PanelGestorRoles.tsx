@@ -191,6 +191,50 @@ export const PANELES_SISTEMA: readonly DefinicionPanelRol[] = [
     alcanceMinimoVer: 'PROPIO',
     alcanceMinimoEditar: 'UNIDAD',
   },
+  {
+    id: 'progresion',
+    titulo: 'Progresión personal',
+    pestanas: 'Menú progresión (seguimiento y catálogo) + pestaña progresión de la ficha',
+    detalle:
+      'Solo lectura consulta el avance, las etapas y las insignias de su alcance; Edición registra logros de los protagonistas y configura etapas e hitos de su sección o grupo.',
+    permisoVer: 'progresion.ver',
+    permisoEditar: 'progresion.editar',
+    alcanceMinimoVer: 'PROPIO',
+    alcanceMinimoEditar: 'UNIDAD',
+  },
+  {
+    id: 'asistencia',
+    titulo: 'Asistencia a reuniones',
+    pestanas: 'Menú asistencia (tomar lista y resumen)',
+    detalle:
+      'Solo lectura ve la asistencia propia y el resumen de su sección o grupo; Edición toma lista en las reuniones y la corrige.',
+    permisoVer: 'asistencia.ver',
+    permisoEditar: 'asistencia.editar',
+    alcanceMinimoVer: 'PROPIO',
+    alcanceMinimoEditar: 'UNIDAD',
+  },
+  {
+    id: 'calendario',
+    titulo: 'Calendario de actividades',
+    pestanas: 'Menú calendario',
+    detalle:
+      'Solo lectura consulta actividades, campamentos, eventos y vencimientos; Edición crea, edita y elimina actividades de su sección o grupo.',
+    permisoVer: 'calendario.ver',
+    permisoEditar: 'calendario.editar',
+    alcanceMinimoVer: 'PROPIO',
+    alcanceMinimoEditar: 'UNIDAD',
+  },
+  {
+    id: 'biblioteca',
+    titulo: 'Biblioteca de recursos',
+    pestanas: 'Menú biblioteca',
+    detalle:
+      'Solo lectura consulta y descarga documentos del grupo y de su rama; Edición sube, edita y elimina documentos y enlaces de su sección o grupo.',
+    permisoVer: 'biblioteca.ver',
+    permisoEditar: 'biblioteca.editar',
+    alcanceMinimoVer: 'PROPIO',
+    alcanceMinimoEditar: 'UNIDAD',
+  },
 ];
 
 const ALCANCE_INFO: Record<
