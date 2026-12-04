@@ -285,7 +285,7 @@ export class TesoreriaCajaService {
         where: { id },
         include: {
           _count: {
-            select: { movimientos: true },
+            select: { movimientos: true, gastos: true, eventos: true, pedidosEvento: true },
           },
         },
       });
@@ -301,7 +301,11 @@ export class TesoreriaCajaService {
         );
       }
 
-      if (cuenta._count.movimientos > 0) {
+      // Un gasto anulado no deja movimientos pero sigue apuntando a la cuenta (FK Restrict): borrarla
+      // fallaba con P2003. Eventos y pedidos quedarían sin cuenta (SET NULL). En todos esos casos se
+      // desactiva y se conserva el historial.
+      const { movimientos, gastos, eventos, pedidosEvento } = cuenta._count;
+      if (movimientos > 0 || (gastos ?? 0) > 0 || (eventos ?? 0) > 0 || (pedidosEvento ?? 0) > 0) {
         const desactivada = await tx.cuentaFinanciera.update({
           where: { id },
           data: { activa: false },

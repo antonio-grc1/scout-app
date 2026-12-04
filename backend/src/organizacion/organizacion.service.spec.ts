@@ -188,14 +188,18 @@ describe('OrganizacionService - eliminarRama', () => {
     expect(prisma.rama.findUnique).toHaveBeenCalledWith({
       where: { id: 999 },
       include: {
+        _count: { select: { etapasProgresion: true, insigniasMiembro: true } },
         unidades: {
           include: {
             _count: {
-              select: {
+              select: expect.objectContaining({
                 asignaciones: true,
                 conceptos: true,
                 planesCuota: true,
-              },
+                avisos: true,
+                recursosBiblioteca: true,
+                reunionesAsistencia: true,
+              }),
             },
           },
         },
@@ -352,11 +356,15 @@ describe('OrganizacionService - eliminarUnidad', () => {
       where: { id: 999 },
       include: {
         _count: {
-          select: {
+          select: expect.objectContaining({
             asignaciones: true,
             conceptos: true,
             planesCuota: true,
-          },
+            avisos: true,
+            recursosBiblioteca: true,
+            actividadesCalendario: true,
+            cuentasFinancieras: true,
+          }),
         },
       },
     });
@@ -392,6 +400,37 @@ describe('OrganizacionService - eliminarUnidad', () => {
 
     await expect(service.eliminarUnidad({ tipo: 'GLOBAL' }, 10, true)).rejects.toThrow(ConflictException);
     expect(prisma.unidadOrganizativa.delete).not.toHaveBeenCalled();
+  });
+
+  it('borrado definitivo rechaza si la sección tiene avisos, biblioteca o asistencia (no los vuelve globales)', async () => {
+    const prisma = crearMockPrisma();
+    const service = new OrganizacionService(prisma);
+
+    prisma.unidadOrganizativa.findUnique.mockResolvedValueOnce({
+      id: 10,
+      nombre: 'Manada Impeesa',
+      _count: { asignaciones: 0, conceptos: 0, planesCuota: 0, avisos: 2, recursosBiblioteca: 1, reunionesAsistencia: 4 },
+    });
+
+    await expect(service.eliminarUnidad({ tipo: 'GLOBAL' }, 10, true)).rejects.toThrow(
+      /2 avisos, 1 recursos de biblioteca, 4 días de asistencia/,
+    );
+    expect(prisma.unidadOrganizativa.delete).not.toHaveBeenCalled();
+  });
+
+  it('borrado definitivo de rama rechaza si tiene etapas de progresión', async () => {
+    const prisma = crearMockPrisma();
+    const service = new OrganizacionService(prisma);
+
+    prisma.rama.findUnique.mockResolvedValueOnce({
+      id: 1,
+      nombre: 'Caminantes',
+      _count: { etapasProgresion: 3, insigniasMiembro: 0 },
+      unidades: [],
+    });
+
+    await expect(service.eliminarRama({ tipo: 'GLOBAL' }, 1, true)).rejects.toThrow(/3 etapas de progresión/);
+    expect(prisma.rama.delete).not.toHaveBeenCalled();
   });
 
   it('borrado definitivo elimina físicamente solo si tiene 0 dependencias', async () => {

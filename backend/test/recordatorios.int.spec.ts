@@ -184,6 +184,40 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
   const avisosRecibidos = (titulo: string) =>
     prisma.avisoDestinatario.count({ where: { usuarioId: socioId, aviso: { titulo: { contains: titulo } } } });
 
+  it('registra el envío antes de mandar el aviso y lo deshace si el aviso falla', async () => {
+    const interno = service as unknown as {
+      registrarYEnviar(f: { tipo: string; clave: string; usuarioId: number }[], e: () => Promise<unknown>): Promise<void>;
+      renovarYEnviar(t: string, c: string, u: number[], e: () => Promise<unknown>): Promise<void>;
+    };
+    const tipo = 'PRUEBA_ORDEN';
+    const falla = () => Promise.reject(new Error('push caído'));
+    const filas = () => prisma.recordatorioEnviado.findMany({ where: { tipo, usuarioId: socioId } });
+
+    // Una sola vez: si falla el aviso no queda registro (se reintenta); si sale, queda.
+    await expect(interno.registrarYEnviar([{ tipo, clave: 'unica', usuarioId: socioId }], falla)).rejects.toThrow(
+      'push caído',
+    );
+    expect(await filas()).toHaveLength(0);
+    let registradoAlEnviar = 0;
+    await interno.registrarYEnviar([{ tipo, clave: 'unica', usuarioId: socioId }], async () => {
+      registradoAlEnviar = (await filas()).length;
+    });
+    expect(registradoAlEnviar).toBe(1);
+    // Un fallo posterior no borra un registro que ya existía.
+    await expect(interno.registrarYEnviar([{ tipo, clave: 'unica', usuarioId: socioId }], falla)).rejects.toThrow();
+    expect(await filas()).toHaveLength(1);
+
+    // Periódico: si falla, vuelve a la fecha anterior o se borra si no existía.
+    const vieja = new Date('2026-01-01T12:00:00.000Z');
+    await prisma.recordatorioEnviado.create({ data: { tipo, clave: 'periodica', usuarioId: socioId, enviadoAt: vieja } });
+    await expect(interno.renovarYEnviar(tipo, 'periodica', [socioId], falla)).rejects.toThrow();
+    await expect(interno.renovarYEnviar(tipo, 'nueva', [socioId], falla)).rejects.toThrow();
+    const despues = await filas();
+    expect(despues.find((f) => f.clave === 'periodica')?.enviadoAt.toISOString()).toBe(vieja.toISOString());
+    expect(despues.some((f) => f.clave === 'nueva')).toBe(false);
+    await prisma.recordatorioEnviado.deleteMany({ where: { tipo } });
+  });
+
   it('apagados no hacen nada', async () => {
     await prisma.configuracionRecordatorios.upsert({
       where: { id: 1 },

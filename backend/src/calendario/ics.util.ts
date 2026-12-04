@@ -8,15 +8,27 @@ function escaparTextoIcs(texto: string): string {
     .replace(/,/g, '\\,');
 }
 
-/** Parte líneas largas en bloques <= 75 caracteres (RFC 5545 §3.1). */
-function doblarLineaIcs(linea: string): string {
-  if (linea.length <= 75) return linea;
-  const partes: string[] = [linea.slice(0, 75)];
-  let i = 75;
-  while (i < linea.length) {
-    partes.push(` ${linea.slice(i, i + 74)}`);
-    i += 74;
+/**
+ * Parte líneas largas en bloques de a lo sumo 75 octetos UTF-8 (RFC 5545 §3.1), contando el espacio
+ * inicial de cada continuación. Corta entre puntos de código: antes se contaban unidades UTF-16 y una
+ * línea con tildes o emojis superaba los 75 octetos o partía un emoji al medio.
+ */
+export function doblarLineaIcs(linea: string): string {
+  if (Buffer.byteLength(linea, 'utf8') <= 75) return linea;
+  const partes: string[] = [];
+  let actual = '';
+  let bytes = 0;
+  for (const ch of linea) {
+    const n = Buffer.byteLength(ch, 'utf8');
+    if (bytes + n > 75) {
+      partes.push(actual);
+      actual = ' ';
+      bytes = 1;
+    }
+    actual += ch;
+    bytes += n;
   }
+  partes.push(actual);
   return partes.join('\r\n');
 }
 

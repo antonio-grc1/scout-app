@@ -161,30 +161,39 @@ export class AsistenciaService {
     }
 
     const fechas = dto.cambios.map((c) => aFechaDb(c.fecha));
-    const [actuales, previas] = await Promise.all([
-      this.personasDeUnidad(unidadId),
-      this.prisma.reunionAsistencia.findMany({
-        where: { unidadId, fecha: { in: fechas } },
-        select: { id: true, fecha: true, registros: { select: { usuarioId: true } } },
-      }),
-    ]);
-    const actualesIds = new Set(actuales.map((p) => p.id));
-    const previaPorFecha = new Map(previas.map((p) => [aIso(p.fecha), p]));
-
-    for (const c of dto.cambios) {
-      const permitidos = new Set([...actualesIds, ...(previaPorFecha.get(c.fecha)?.registros.map((r) => r.usuarioId) ?? [])]);
-      if (c.registros.some((r) => !permitidos.has(r.usuarioId))) {
-        throw new BadRequestException(`La planilla del ${c.fecha} incluye personas que no son de esta sección`);
-      }
-    }
+    const actualesIds = new Set((await this.personasDeUnidad(unidadId)).map((p) => p.id));
 
     return this.prisma.$transaction(async (tx) => {
+      // Serializa los guardados de la misma sección: sin esto, dos educadores guardando a la vez
+      // mezclaban listas (borrar + recrear registros) o chocaban con P2002 al crear la reunión.
+      // NO KEY UPDATE no frena a quien solo referencia la unidad (FKs).
+      await tx.$queryRaw`SELECT id FROM unidades_organizativas WHERE id = ${unidadId} FOR NO KEY UPDATE`;
+
+      const previas = await tx.reunionAsistencia.findMany({
+        where: { unidadId, fecha: { in: fechas } },
+        select: { id: true, fecha: true, titulo: true, registros: { select: { usuarioId: true } } },
+      });
+      const previaPorFecha = new Map(previas.map((p) => [aIso(p.fecha), p]));
+
+      for (const c of dto.cambios) {
+        const permitidos = new Set([
+          ...actualesIds,
+          ...(previaPorFecha.get(c.fecha)?.registros.map((r) => r.usuarioId) ?? []),
+        ]);
+        if (c.registros.some((r) => !permitidos.has(r.usuarioId))) {
+          throw new BadRequestException(`La planilla del ${c.fecha} incluye personas que no son de esta sección`);
+        }
+      }
+
       let guardados = 0;
       let borrados = 0;
       for (const c of dto.cambios) {
         const fecha = aFechaDb(c.fecha);
         const titulo = c.titulo === undefined ? undefined : c.titulo?.trim() || null;
-        if (c.registros.length === 0 && !titulo) {
+        // Sin título en el cambio, vale el que ya tenía el día: un día con título no se borra
+        // solo porque se quitaron todas las marcas.
+        const tituloFinal = titulo === undefined ? (previaPorFecha.get(c.fecha)?.titulo ?? null) : titulo;
+        if (c.registros.length === 0 && !tituloFinal) {
           const { count } = await tx.reunionAsistencia.deleteMany({ where: { unidadId, fecha } });
           borrados += count;
           continue;

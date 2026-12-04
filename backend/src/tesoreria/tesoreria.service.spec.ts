@@ -915,6 +915,30 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
       expect(mockPrisma.cuentaFinanciera.delete).toHaveBeenCalledWith({ where: { id: 1 } });
     });
 
+    it('eliminarCuentaFinanciera: desactiva en vez de borrar si solo quedan gastos anulados (evita P2003)', async () => {
+      const mockPrisma = {
+        cuentaFinanciera: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 1,
+            nombre: 'Caja',
+            activa: true,
+            _count: { movimientos: 0, gastos: 2, eventos: 0, pedidosEvento: 0 },
+          }),
+          update: vi.fn().mockImplementation(({ data }) => Promise.resolve({ id: 1, nombre: 'Caja', ...data })),
+          delete: vi.fn(),
+        },
+        movimientoFinanciero: {
+          aggregate: vi.fn().mockResolvedValue({ _sum: { montoIngreso: 0, montoEgreso: 0 } }),
+        },
+      } as any;
+
+      const service = new TesoreriaService(mockPrisma);
+      const res = await service.eliminarCuentaFinanciera(actor, alcanceGlobal, 1);
+      expect(res.eliminadoPermanente).toBe(false);
+      expect(res.activa).toBe(false);
+      expect(mockPrisma.cuentaFinanciera.delete).not.toHaveBeenCalled();
+    });
+
     it('restaurarCuentaFinanciera y restaurarRubroContable reactivan registros soft-deleted', async () => {
       const mockPrisma = {
         cuentaFinanciera: {

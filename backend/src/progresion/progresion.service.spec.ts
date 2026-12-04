@@ -816,4 +816,88 @@ describe('ProgresionService', () => {
       expect.objectContaining({ usuariosIds: [50], titulo: '¡Nueva insignia! Primeros auxilios' }),
     );
   });
+
+  it('el panel solo cuenta logros de hitos activos, para no pasar de 100%', async () => {
+    const prisma = crearPrisma();
+    const service = new ProgresionService(prisma as any);
+    prisma.unidadOrganizativa.findMany.mockResolvedValueOnce([
+      { id: 2, nombre: 'Scout', ramaId: 2, rama: { id: 2, nombre: 'Scout', ordenProgresion: 2 } },
+    ]);
+    prisma.asignacionMiembro.findMany.mockResolvedValueOnce([
+      {
+        unidadId: 2,
+        usuario: { id: 50, nombre: 'Sofía', apellido: 'Alvarez', dni: '45111222', tipoMiembro: 'PROTAGONISTA' },
+        rol: { tipoMiembro: 'PROTAGONISTA', alcancePorDefecto: 'PROPIO' },
+      },
+    ]);
+    prisma.hitoProgresion.findMany.mockResolvedValueOnce([{ id: 1, etapa: { ramaId: 2 } }]);
+    prisma.progresoMiembro.findMany.mockResolvedValueOnce([]);
+    prisma.cartaExploracionMiembro.findMany.mockResolvedValueOnce([]);
+    prisma.progresoDesafioCarta.findMany.mockResolvedValueOnce([]);
+    prisma.insigniaMiembro.findMany.mockResolvedValueOnce([]);
+
+    await service.obtenerPanelRama(educadorScout, { tipo: 'UNIDAD', unidadIds: [2], usuarioIdPropio: 20 }, {});
+
+    expect(prisma.progresoMiembro.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ hito: { activo: true, etapa: { activa: true } } }),
+      }),
+    );
+  });
+
+  it('un protagonista no edita metas ni experiencias ya validadas, y sacar una meta de LOGRADA borra la validación', async () => {
+    const prisma = crearPrisma();
+    const service = new ProgresionService(prisma as any);
+    prisma.usuario.findUnique.mockResolvedValue({ id: 50, asignaciones: [{ unidadId: 2 }] });
+
+    prisma.metaPlanPersonal.findUnique.mockResolvedValueOnce({
+      id: 7,
+      usuarioId: 50,
+      estado: 'LOGRADA',
+      fechaLogro: new Date('2026-11-01T00:00:00.000Z'),
+      validadoPorId: 20,
+    });
+    await expect(
+      service.actualizarMetaRover(protagonista, { tipo: 'PROPIO', usuarioId: 50 }, 50, 7, {
+        titulo: 'Otra meta',
+      }),
+    ).rejects.toThrow(ForbiddenException);
+    expect(prisma.metaPlanPersonal.update).not.toHaveBeenCalled();
+
+    prisma.experienciaRamaMiembro.findUnique.mockResolvedValueOnce({ id: 9, usuarioId: 50, validadoPorId: 20 });
+    await expect(
+      service.actualizarExperienciaRama(protagonista, { tipo: 'PROPIO', usuarioId: 50 }, 50, 9, {
+        notas: 'cambio',
+      }),
+    ).rejects.toThrow(ForbiddenException);
+    expect(prisma.experienciaRamaMiembro.update).not.toHaveBeenCalled();
+
+    prisma.metaPlanPersonal.findUnique.mockResolvedValueOnce({
+      id: 7,
+      usuarioId: 50,
+      estado: 'LOGRADA',
+      fechaLogro: new Date('2026-11-01T00:00:00.000Z'),
+      validadoPorId: 20,
+    });
+    prisma.metaPlanPersonal.update.mockResolvedValueOnce({
+      id: 7,
+      titulo: 'Meta',
+      estado: 'EN_CURSO',
+      fechaLogro: null,
+      validadoPor: null,
+      updatedAt: new Date('2026-12-02T12:00:00.000Z'),
+    });
+    await service.actualizarMetaRover(
+      educadorScout,
+      { tipo: 'UNIDAD', unidadIds: [2], usuarioIdPropio: 20 },
+      50,
+      7,
+      { estado: 'EN_CURSO' },
+    );
+    expect(prisma.metaPlanPersonal.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ estado: 'EN_CURSO', validadoPorId: null, fechaLogro: null }),
+      }),
+    );
+  });
 });
