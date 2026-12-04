@@ -407,7 +407,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
   const showQrFab = caps.canUseQrScanner && !esHistorico;
   const esPerfilSoloPropio = !caps.canViewMiembros && !esEducadorConAsistencia;
   const mobileLinkCandidates: Array<SlotLink & { show: boolean }> = [
-    // Educador en sábado: Miembros + Asistencia
+    // Educador en sábado: Miembros + Asistencia (Jefatura con tesorería: Tesorería en lugar de Asistencia)
     {
       kind: 'link',
       to: '/miembros',
@@ -420,7 +420,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, title, breadcrumb 
       to: '/asistencia',
       label: 'Asistencia',
       icon: <ClipboardCheck className="w-5 h-5" />,
-      show: esEducadorConAsistencia,
+      show: esEducadorConAsistencia && !(caps.esGlobal && caps.canSeeTesoreriaGestion),
     },
     // Tesorero sin asistencia: Tesorería a mano
     {
