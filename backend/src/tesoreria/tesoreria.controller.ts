@@ -622,17 +622,6 @@ export class TesoreriaController {
     return this.tesoreria.restaurarGasto(u, a, id);
   }
 
-  @RequireAnyPermission(TESORERIA_GASTOS, TESORERIA_GESTIONAR)
-  @Auditar({ entidad: 'Gasto', accion: 'ELIMINAR' })
-  @Delete('gastos/:id')
-  eliminarGasto(
-    @CurrentUser() u: AuthUser,
-    @Alcance() a: AlcanceAcceso,
-    @Param('id', ParseIntPipe) id: number,
-  ) {
-    return this.tesoreria.eliminarGasto(u, a, id);
-  }
-
   // ---------------- Ingresos Directos / Manuales ----------------
   @RequireAnyPermission(TESORERIA_CAJA, TESORERIA_GASTOS, TESORERIA_GESTIONAR)
   @Get('ingresos')

@@ -21,7 +21,6 @@ import {
   Tag,
   AlertCircle,
   Search,
-  Trash2,
   X,
 } from 'lucide-react';
 
@@ -86,8 +85,6 @@ export const PanelGastosTesoreria: React.FC<PanelGastosTesoreriaProps> = ({ onTo
   const [gastoAAnular, setGastoAAnular] = useState<GastoItem | null>(null);
   const [modalConfirmarAnular, setModalConfirmarAnular] = useState(false);
   const [anulandoId, setAnulandoId] = useState<number | null>(null);
-  const [gastoAEliminar, setGastoAEliminar] = useState<GastoItem | null>(null);
-  const [eliminandoId, setEliminandoId] = useState<number | null>(null);
 
   const cargarDatos = useCallback(async () => {
     try {
@@ -165,35 +162,6 @@ export const PanelGastosTesoreria: React.FC<PanelGastosTesoreriaProps> = ({ onTo
       if (onToast) onToast(msg, 'error');
     } finally {
       setAnulandoId(null);
-    }
-  };
-
-  const handleEliminar = (gasto: GastoItem) => {
-    setGastoAEliminar(gasto);
-  };
-
-  const ejecutarEliminacion = async () => {
-    if (!gastoAEliminar) return;
-    const g = gastoAEliminar;
-    try {
-      setEliminandoId(g.id);
-      await api.delete(`/tesoreria/gastos/${g.id}`);
-      setGastoAEliminar(null);
-      await cargarDatos();
-      if (onToast) {
-        onToast(`Gasto "${g.descripcion}" eliminado definitivamente.`, 'exito');
-      } else {
-        useToastStore.getState().mostrarToast(`Gasto "${g.descripcion}" eliminado definitivamente.`);
-      }
-    } catch (err) {
-      const msg = traducirErrorAmigable(err, 'No se pudo eliminar el gasto.');
-      if (onToast) {
-        onToast(msg, 'error');
-      } else {
-        useToastStore.getState().mostrarToast(msg, 'error');
-      }
-    } finally {
-      setEliminandoId(null);
     }
   };
 
@@ -551,40 +519,16 @@ export const PanelGastosTesoreria: React.FC<PanelGastosTesoreriaProps> = ({ onTo
                             <button
                               type="button"
                               onClick={() => handleAnular(gasto)}
-                              disabled={anulandoId === gasto.id || eliminandoId === gasto.id}
-                              className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer disabled:opacity-40"
+                              disabled={anulandoId === gasto.id}
+                              className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer"
                               title="Anular gasto y restituir saldo a la cuenta"
                             >
                               <Ban className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleEliminar(gasto)}
-                              disabled={anulandoId === gasto.id || eliminandoId === gasto.id}
-                              className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer disabled:opacity-40"
-                              title="Eliminar gasto definitivamente"
-                              aria-label="Eliminar gasto definitivamente"
-                            >
-                              <Trash2 className="w-4 h-4" />
                             </button>
                           </div>
                         ) : (
                           <span className="text-xs font-bold text-ink-muted">-</span>
                         )
-                      ) : puedeGestionarTesoreria ? (
-                        <div className="flex items-center justify-center gap-1.5">
-                          <span className="text-xs font-bold text-rose-500">Anulado</span>
-                          <button
-                            type="button"
-                            onClick={() => handleEliminar(gasto)}
-                            disabled={eliminandoId === gasto.id}
-                            className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer disabled:opacity-40"
-                            title="Eliminar gasto definitivamente"
-                            aria-label="Eliminar gasto definitivamente"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
                       ) : (
                         <span className="text-xs font-bold text-rose-500">Anulado</span>
                       )}
@@ -694,43 +638,29 @@ export const PanelGastosTesoreria: React.FC<PanelGastosTesoreriaProps> = ({ onTo
                     />
                   )}
 
-                  {puedeGestionarTesoreria && (
+                  {!gasto.anulado && puedeGestionarTesoreria && (
                     <div className="flex items-center gap-1 shrink-0">
-                      {!gasto.anulado && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setGastoAEditar(gasto);
-                              setModalGastoAbierto(true);
-                            }}
-                            className="min-h-[38px] min-w-[38px] flex items-center justify-center p-2 rounded-lg text-ink-muted hover:text-ink hover:bg-paper-2 transition cursor-pointer"
-                            title="Modificar gasto"
-                            aria-label="Modificar gasto"
-                          >
-                            <Pencil className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleAnular(gasto)}
-                            disabled={anulandoId === gasto.id || eliminandoId === gasto.id}
-                            className="min-h-[38px] min-w-[38px] flex items-center justify-center p-2 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer disabled:opacity-40"
-                            title="Anular gasto"
-                            aria-label="Anular gasto"
-                          >
-                            <Ban className="w-4 h-4" />
-                          </button>
-                        </>
-                      )}
                       <button
                         type="button"
-                        onClick={() => handleEliminar(gasto)}
-                        disabled={anulandoId === gasto.id || eliminandoId === gasto.id}
-                        className="min-h-[38px] min-w-[38px] flex items-center justify-center p-2 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer disabled:opacity-40"
-                        title="Eliminar gasto definitivamente"
-                        aria-label="Eliminar gasto definitivamente"
+                        onClick={() => {
+                          setGastoAEditar(gasto);
+                          setModalGastoAbierto(true);
+                        }}
+                        className="min-h-[38px] min-w-[38px] flex items-center justify-center p-2 rounded-lg text-ink-muted hover:text-ink hover:bg-paper-2 transition cursor-pointer"
+                        title="Modificar gasto"
+                        aria-label="Modificar gasto"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleAnular(gasto)}
+                        disabled={anulandoId === gasto.id}
+                        className="min-h-[38px] min-w-[38px] flex items-center justify-center p-2 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer"
+                        title="Anular gasto"
+                        aria-label="Anular gasto"
+                      >
+                        <Ban className="w-4 h-4" />
                       </button>
                     </div>
                   )}
@@ -790,34 +720,6 @@ export const PanelGastosTesoreria: React.FC<PanelGastosTesoreriaProps> = ({ onTo
               <p className="text-xs text-ink-muted leading-relaxed">
                 El dinero se restituirá al saldo de {gastoAAnular.cuenta?.nombre || 'la cuenta'}. Podrás deshacer esta acción durante unos segundos.
               </p>
-            </div>
-          }
-        />
-      )}
-
-      {gastoAEliminar && (
-        <ModalConfirmacion
-          abierto={Boolean(gastoAEliminar)}
-          onCerrar={() => !eliminandoId && setGastoAEliminar(null)}
-          onConfirmar={ejecutarEliminacion}
-          titulo="Eliminar gasto"
-          tipo="peligro"
-          textoConfirmar={eliminandoId ? 'Eliminando...' : 'Sí, eliminar definitivamente'}
-          textoCancelar="Cancelar"
-          cargando={Boolean(eliminandoId)}
-          mensaje={
-            <div className="space-y-3">
-              <p className="text-sm text-ink leading-relaxed">
-                ¿Eliminar definitivamente el gasto{' '}
-                <strong className="text-ink font-bold">"{gastoAEliminar.descripcion}"</strong> por{' '}
-                <strong className="text-ink font-bold">{formatearMoneda(Number(gastoAEliminar.monto))}</strong>?
-                Esta acción no se puede deshacer y también borra el comprobante adjunto.
-              </p>
-              {!gastoAEliminar.anulado && (
-                <p className="text-xs text-ink-muted leading-relaxed">
-                  El monto vuelve al saldo de {gastoAEliminar.cuenta?.nombre || 'la cuenta'}.
-                </p>
-              )}
             </div>
           }
         />
