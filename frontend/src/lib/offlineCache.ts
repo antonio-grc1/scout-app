@@ -5,6 +5,8 @@ interface ItemCache<T = unknown> {
   timestamp: number;
   /** Vencimiento propio (ms epoch). Sin este campo vale la regla general de CACHE_TTL_MS. */
   expiraEn?: number;
+  /** Usuario de la sesión que lo guardó: solo esa sesión lo lee. */
+  usuarioId?: number | null;
 }
 
 const PREFIJO_CACHE = 'scout_cache_v1:';
@@ -18,6 +20,30 @@ export const DURACION_SIN_CONEXION_MS = 15 * 24 * 60 * 60 * 1000;
 // Espejo rápido en memoria respaldado por IndexedDB (soporta payloads mayores a 5 MB sin bloquear el hilo)
 const memoriaCache = new Map<string, ItemCache<unknown>>();
 let idbPromise: Promise<IDBDatabase | null> | null = null;
+
+/**
+ * Dueño de la caché: el usuario con sesión en este dispositivo. Cada entrada guarda quién la
+ * escribió y solo se sirve a esa persona, aunque la caché de otra haya quedado sin limpiar.
+ */
+let duenioCache: number | null = null;
+/**
+ * Sube cada vez que se limpia la caché (cierre de sesión, cambio de usuario). Una respuesta, una
+ * descarga para campamento o una lectura de IndexedDB que empezó antes no puede escribir después:
+ * si no, volvían a quedar en el dispositivo datos de quien ya salió.
+ */
+let generacionCache = 0;
+
+export function establecerDuenioCache(usuarioId: number | null | undefined): void {
+  duenioCache = typeof usuarioId === 'number' && Number.isFinite(usuarioId) ? usuarioId : null;
+}
+
+export function obtenerGeneracionCache(): number {
+  return generacionCache;
+}
+
+function esDelDuenio(item: Partial<ItemCache<unknown>> | null | undefined): boolean {
+  return (item?.usuarioId ?? null) === duenioCache;
+}
 
 function estaExpirado(item: Partial<ItemCache<unknown>> | null | undefined, ahora = Date.now()): boolean {
   if (!item || typeof item.timestamp !== 'number' || !Number.isFinite(item.timestamp)) {
@@ -53,8 +79,9 @@ function abrirIndexedDB(): Promise<IDBDatabase | null> {
 }
 
 async function putItemIndexedDB(clave: string, item: ItemCache<unknown>): Promise<void> {
+  const generacion = generacionCache;
   const db = await abrirIndexedDB();
-  if (!db) return;
+  if (!db || generacion !== generacionCache) return;
   try {
     await new Promise<void>((resolve) => {
       const tx = db.transaction(IDB_STORE, 'readwrite');
@@ -104,8 +131,9 @@ async function clearStoreIndexedDB(): Promise<void> {
  * Hidrata el espejo en memoria desde IndexedDB en segundo plano sin pisar entradas más recientes.
  */
 export async function hidratarCacheDesdeIndexedDB(): Promise<void> {
+  const generacion = generacionCache;
   const db = await abrirIndexedDB();
-  if (!db) return;
+  if (!db || generacion !== generacionCache) return;
   try {
     const ahora = Date.now();
     await new Promise<void>((resolve) => {
@@ -117,6 +145,8 @@ export async function hidratarCacheDesdeIndexedDB(): Promise<void> {
       req.onsuccess = () => {
         const cursor = req.result;
         if (!cursor) return;
+        // Se limpió la caché mientras se leía: lo que queda por leer ya no vale.
+        if (generacion !== generacionCache) return;
         const clave = String(cursor.key);
         const val = cursor.value as ItemCache<unknown>;
         if (estaExpirado(val, ahora)) {
@@ -230,7 +260,12 @@ function guardarItemCrudo<T = unknown>(
   // pedir navegando con conexión (24 h), no se acorta su validez.
   const previo = memoriaCache.get(clave);
   const expiraPrevio = previo ? (previo.expiraEn ?? previo.timestamp + CACHE_TTL_MS) : 0;
-  const item: ItemCache<T> = { data, timestamp, expiraEn: Math.max(timestamp + duracionMs, expiraPrevio) };
+  const item: ItemCache<T> = {
+    data,
+    timestamp,
+    expiraEn: Math.max(timestamp + duracionMs, expiraPrevio),
+    usuarioId: duenioCache,
+  };
   memoriaCache.set(clave, item);
   void putItemIndexedDB(clave, item);
 }
@@ -244,8 +279,10 @@ export function guardarEnCache<T = unknown>(
   url?: string,
   params?: Record<string, unknown> | null,
   data?: T,
-  opciones: { duracionMs?: number } = {},
+  opciones: { duracionMs?: number; generacion?: number } = {},
 ): void {
+  // Lo pidió una sesión que ya terminó (o una caché ya limpiada): no se guarda.
+  if (opciones.generacion !== undefined && opciones.generacion !== generacionCache) return;
   const duracionMs = opciones.duracionMs ?? CACHE_TTL_MS;
   // No persistir endpoints de autenticación para evitar duplicar tokens en la caché
   if (!url || data === undefined || data === null || url.includes('/auth/')) return;
@@ -301,7 +338,7 @@ export function obtenerDeCache<T = unknown>(
 
   // 1. Intento directo por clave exacta (espejo en memoria de IndexedDB)
   const memItem = memoriaCache.get(clave) as ItemCache<T> | undefined;
-  if (memItem) {
+  if (memItem && esDelDuenio(memItem)) {
     if (!estaExpirado(memItem)) {
       return memItem;
     }
@@ -610,7 +647,7 @@ function buscarListaEnCache<D>(rutaBase: string): ItemCache<D> | null {
       clavesExpiradas.push(k);
       continue;
     }
-    if (item?.data) {
+    if (item?.data && esDelDuenio(item)) {
       candidatos.set(k, item as ItemCache<D>);
     }
   }
@@ -677,6 +714,7 @@ export function contarMiembrosEnCache(): number {
 export function obtenerUltimoTimestampCache(): number | null {
   let maxTimestamp: number | null = null;
   for (const item of memoriaCache.values()) {
+    if (!esDelDuenio(item)) continue;
     if (item?.timestamp && (maxTimestamp === null || item.timestamp > maxTimestamp)) {
       maxTimestamp = item.timestamp;
     }
@@ -688,6 +726,7 @@ export function obtenerUltimoTimestampCache(): number | null {
  * Elimina todas las entradas de caché de la API en memoria e IndexedDB (y restos viejos en localStorage).
  */
 export function limpiarCacheApi(): void {
+  generacionCache += 1;
   memoriaCache.clear();
   void clearStoreIndexedDB();
   try {

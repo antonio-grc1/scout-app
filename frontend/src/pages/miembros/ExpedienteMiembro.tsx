@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useBlobUrl } from '../../hooks/useBlobUrl';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -282,7 +283,7 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
   const [validandoFichaId, setValidandoFichaId] = useState<number | null>(null);
   const [descargandoPdfId, setDescargandoPdfId] = useState<number | null>(null);
   const [generandoVistaPrevia, setGenerandoVistaPrevia] = useState(false);
-  const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useBlobUrl();
   const [editandoFicha, setEditandoFicha] = useState(false);
   const [plantillasAplicables, setPlantillasAplicables] = useState<any[]>([]);
   const [plantillaActiva, setPlantillaActiva] = useState<any | null>(null);

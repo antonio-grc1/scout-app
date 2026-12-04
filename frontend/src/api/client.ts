@@ -5,6 +5,7 @@ import {
   obtenerDeCache,
   limpiarCacheApi,
   esperarCacheLista,
+  obtenerGeneracionCache,
 } from '../lib/offlineCache';
 import { useOfflineStore } from '../store/offlineStore';
 import { useToastStore } from '../store/toastStore';
@@ -23,6 +24,16 @@ export const api = axios.create({
 
 // Deduplicación de peticiones GET concurrentes idénticas en vuelo
 const inFlightGetRequests = new Map<string, Promise<unknown>>();
+
+/**
+ * Olvida los GET en vuelo al cerrar sesión o cambiar de usuario: si no, quien entra enseguida
+ * recibía la respuesta pedida con la sesión anterior.
+ */
+export function olvidarPeticionesEnVuelo(): void {
+  inFlightGetRequests.clear();
+}
+
+type ConfigConGeneracion = { __generacionCache?: number };
 const rawApiGet = api.get.bind(api);
 
 api.get = ((url: string, config?: AxiosRequestConfig) => {
@@ -57,6 +68,7 @@ function estaOfflineCliente(): boolean {
 
 api.interceptors.request.use((config) => {
   // La autenticación viaja exclusivamente en cookie HttpOnly (withCredentials: true)
+  (config as ConfigConGeneracion).__generacionCache = obtenerGeneracionCache();
 
   const method = config.method?.toLowerCase() || 'get';
   const offline = estaOfflineCliente();
@@ -115,7 +127,9 @@ api.interceptors.response.use(
       config.responseType !== 'blob' &&
       config.responseType !== 'arraybuffer'
     ) {
-      guardarEnCache(config.url, config.params, data);
+      guardarEnCache(config.url, config.params, data, {
+        generacion: (config as ConfigConGeneracion).__generacionCache,
+      });
     }
     return response;
   },
@@ -156,6 +170,7 @@ api.interceptors.response.use(
         // error acá dejaba la bandera en true para siempre y los 401 siguientes se ignoraban.
         try {
           limpiarCacheApi();
+          olvidarPeticionesEnVuelo();
           for (const clave of ['scout_token', 'scout_user', 'scout_asignaciones', 'scout_cambio_clave']) {
             try {
               localStorage.removeItem(clave);

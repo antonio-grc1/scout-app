@@ -22,7 +22,8 @@ Configures and exports the shared Axios HTTP client (`api`) for `/api` backend c
 ## Side Effects
 
 - `[client.ts:api.interceptors.request]` — Shows a 5000ms `'advertencia'` toast via `useToastStore.getState().mostrarToast` when a non-logout mutation is blocked offline.
-- `[client.ts:api.interceptors.response]` — Calls `guardarEnCache(config.url, config.params, data)` on successful non-binary GET responses.
+- `[client.ts:api.interceptors.response]` — Calls `guardarEnCache(config.url, config.params, data, { generacion })` on successful non-binary GET responses, with the cache generation captured by the request interceptor (stale responses after logout are not cached).
+- `[client.ts:olvidarPeticionesEnVuelo]` — Clears the in-flight GET dedup map; called on 401 handling, logout and user change so a new session never receives a response requested by the previous one.
 - `[client.ts:api.interceptors.response]` — Awaits `esperarCacheLista()`, reads offline cache via `obtenerDeCache(config.url, config.params)`, and mutates `useOfflineStore.getState().marcarUsoCache(cached.timestamp)` when a GET request fails due to network/timeout/offline errors.
 - `[client.ts:api.interceptors.response]` — On HTTP 401, calls `limpiarCacheApi()`, removes `'scout_token'`, `'scout_user'`, `'scout_asignaciones'`, and `'scout_cambio_clave'` from `localStorage`, invokes `onAuthErrorCallback` (or redirects `window.location.href` to `'/login'` if unset and not already on `'/login'`), and sets a 1500ms `setTimeout` to reset `isHandlingAuthError`.
 - `[client.ts:api.interceptors.response]` — On HTTP 403 requiring password change, invokes `onRequirePasswordChangeCallback` (or redirects `window.location.href` to `'/cambiar-clave'` if unset and not already on `'/cambiar-clave'`).

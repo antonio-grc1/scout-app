@@ -26,7 +26,14 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || '/avisos';
+  // Solo se abren rutas de la propia app: una URL de otro origen en el aviso cae en /avisos.
+  let targetUrl = '/avisos';
+  try {
+    const pedida = new URL((event.notification.data && event.notification.data.url) || '/avisos', self.location.origin);
+    if (pedida.origin === self.location.origin) targetUrl = pedida.pathname + pedida.search + pedida.hash;
+  } catch {
+    // URL inválida: queda /avisos
+  }
 
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
@@ -34,10 +41,13 @@ self.addEventListener('notificationclick', (event) => {
         try {
           const clientUrl = new URL(client.url);
           if (clientUrl.origin === self.location.origin) {
-            if ('navigate' in client && typeof client.navigate === 'function') {
-              void client.navigate(targetUrl);
-            }
-            return client.focus();
+            // Se espera la navegación dentro de waitUntil: si no, el navegador podía cortar el
+            // service worker antes de que terminara.
+            const navegar =
+              'navigate' in client && typeof client.navigate === 'function'
+                ? client.navigate(targetUrl).catch(() => client)
+                : Promise.resolve(client);
+            return navegar.then((c) => (c || client).focus());
           }
         } catch {
           // Ignorar URLs inválidas

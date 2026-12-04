@@ -31,7 +31,7 @@ Global client-side state management built on Zustand (`zustand`), managing authe
 - `[themeStore.ts:DEFAULT_THEME_CUSTOMIZATION]` — `{ preset: 'scout', fontScale: '100%', logoScale: 1.0, logoUrl: '/brand/Logo%20Juancho%20Icono.png' }`.
 - `[themeStore.ts:getContrastTextColor]` — `(hexColor: string) => '#ffffff' | '#090a0f'` WCAG relative luminance contrast helper.
 - `[themeStore.ts:updateMetaThemeColor]` — `(color: string) => void` updates `<meta name="theme-color">`.
-- `[themeStore.ts:esLogoUrlSegura]` — `(url: unknown) => url is string` validates local root-relative or `https://` logo URLs without `..`.
+- `[themeStore.ts:esLogoUrlSegura]` — `(url: unknown) => url is string` validates local root-relative (not `//host`) or `https://` logo URLs without `..`.
 - `[themeStore.ts:useThemeStore]` — Zustand store hook managing `ThemeState` (`theme`, `resolvedTheme`, `isCustomizerOpen`, `customization`, `openCustomizer`, `closeCustomizer`, `setTheme`, `toggleTheme`, `setPreset`, `setCustomization`, `setFontScale`, `setLogoScale`, `resetDefaults`, `resetThemeCustomization`).
 - `[toastStore.ts:ToastAccion]` — `interface { label?: string; onEjecutar: () => void | Promise<void> }`.
 - `[toastStore.ts:ToastItem]` — `interface { id: string; texto: string; tipo: 'exito' | 'error' | 'info' | 'advertencia'; accion?: ToastAccion; duracionMs: number; creadoEn: number }`.
@@ -42,6 +42,7 @@ Global client-side state management built on Zustand (`zustand`), managing authe
 ## Invariants
 
 - `[authStore.ts:useAuthStore]` — Authentication uses HttpOnly cookies; `'scout_token'` is actively removed from `localStorage` at store initialization and on `setSesion`/`limpiarSesionLocal`.
+- `[authStore.ts:limpiarDatosLocalesDeSesion]` — On `limpiarSesionLocal` and on `setSesion` with a different user: clears the API cache, in-flight GETs (`olvidarPeticionesEnVuelo`) and the offline library (`limpiarCacheBiblioteca`); the cache owner (`establecerDuenioCache`) follows the session user.
 - `[authStore.ts:tieneGlobal]` / `[authStore.ts:tieneUnidad]` — Checks both `a.alcance` and `Object.values(a.permisosAlcance ?? {})` for `'GLOBAL'` / `'UNIDAD'`.
 - `[authStore.ts:tienePropio]` — Returns `true` iff `asignaciones.length > 0`.
 - `[authStore.ts:puedeVerPadron]` — Evaluates `tienePermisoUnidadOGlobal(['padron.ver', 'padron.editar'])`.

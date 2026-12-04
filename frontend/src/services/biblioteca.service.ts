@@ -136,6 +136,19 @@ export async function quitarRecursoDeCacheOffline(id: number): Promise<void> {
   }
 }
 
+/**
+ * Borra los documentos guardados sin conexión. Se llama al cerrar sesión o cambiar de usuario:
+ * pueden ser recursos solo para educadores y no deben quedar para quien use el dispositivo después.
+ */
+export async function limpiarCacheBiblioteca(): Promise<void> {
+  if (typeof caches === 'undefined') return;
+  try {
+    await caches.delete(CACHE_BIBLIOTECA_NAME);
+  } catch {
+    // ignorar
+  }
+}
+
 export async function listarIdsCacheadosOffline(): Promise<Set<number>> {
   const ids = new Set<number>();
   if (typeof caches === 'undefined') return ids;

@@ -166,6 +166,14 @@ let cachePadron: {
   scrollY: number;
 } | null = null;
 
+// El padrón en memoria (con fichas médicas) no sobrevive a un cierre de sesión ni a un cambio de
+// permisos: la próxima visita lo vuelve a pedir con lo que la sesión actual puede ver.
+useAuthStore.subscribe((estado, previo) => {
+  if (estado.usuario?.id !== previo.usuario?.id || estado.asignaciones !== previo.asignaciones) {
+    cachePadron = null;
+  }
+});
+
 export const MiembrosPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();

@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useBlobUrl } from '../../hooks/useBlobUrl';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
@@ -101,7 +102,7 @@ export const CompletarLegajoPage: React.FC = () => {
   const [cargando, setCargando] = useState(true);
   const [guardando, setGuardando] = useState(false);
   const [generandoPreview, setGenerandoPreview] = useState(false);
-  const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useBlobUrl();
   const [previewBytes, setPreviewBytes] = useState<Uint8Array | null>(null);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
   const [formDirty, setFormDirty] = useState(false);

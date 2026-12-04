@@ -13,7 +13,7 @@ Provides client-side file and export utilities: RFC 5545 `.ics` calendar generat
 - `[exportadorPlanillas.ts:ColumnaExportacion]` — Generic interface `{ header: string; clave?: keyof T | string; ancho?: number; formatear?: (fila: T) => string | number }`.
 - `[exportadorPlanillas.ts:FilaResumen]` — Interface `{ etiqueta: string; valor: string | number }`.
 - `[exportadorPlanillas.ts:OpcionesExportacion]` — Generic interface `{ nombreArchivo: string; nombreHoja?: string; columnas: ColumnaExportacion<T>[]; filas: T[]; resumenSuperior?: FilaResumen[]; resumenInferior?: FilaResumen[] }`.
-- `[exportadorPlanillas.ts:sanitizarCeldaPlanilla]` — `(valor: unknown) => string | number` prefixes strings matching `/^[\t\r=+\-@]/` with `'`.
+- `[exportadorPlanillas.ts:sanitizarCeldaPlanilla]` — `(valor: unknown) => string | number` prefixes with `'` strings starting with tab/CR/LF or with `= + - @ |` (also fullwidth), even after leading whitespace.
 - `[exportadorPlanillas.ts:exportarACSV]` — `<T>(opciones: OpcionesExportacion<T>) => void` exports semicolon-delimited UTF-8 with BOM `.csv`.
 - `[exportadorPlanillas.ts:exportarAExcel]` — `<T>(opciones: OpcionesExportacion<T>) => Promise<void>` dynamically imports `xlsx` and writes `.xlsx`.
 - `[prepararArchivoAdjunto.ts:MimeAdjunto]` — `type 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf'`.
@@ -28,7 +28,7 @@ Provides client-side file and export utilities: RFC 5545 `.ics` calendar generat
 
 - `[exportadorIcs.ts:construirContenidoIcs]` — All-day events emit `DTSTART;VALUE=DATE` and exclusive `DTEND;VALUE=DATE` (`fechaFin + 1 day`); timed events default missing/invalid end times to `inicio + 1h` in UTC; lines > 75 chars are folded per RFC 5545 §3.1; timezone metadata is `America/Argentina/Buenos_Aires`.
 - `[exportadorIcs.ts:construirUrlGoogleCalendar]` — Truncates `details` to 1500 chars and sets `ctz=America/Argentina/Buenos_Aires`.
-- `[exportadorPlanillas.ts:sanitizarCeldaPlanilla]` — Neutralizes spreadsheet formula prefixes (`=`, `+`, `-`, `@`, `\t`, `\r`) with a leading `'` while preserving native `number` values for `.xlsx`.
+- `[exportadorPlanillas.ts:sanitizarCeldaPlanilla]` — Neutralizes spreadsheet formula prefixes (`=`, `+`, `-`, `@`, `|`, fullwidth variants, after optional leading whitespace, or a leading `\t`/`\r`/`\n`) with a leading `'` while preserving native `number` values for `.xlsx`.
 - `[exportadorPlanillas.ts:escaparValorCSV]` — Finite numbers format decimal points as `,` for `es-AR` Excel compatibility; `null`/`undefined` serialize to `''`; outputs UTF-8 BOM `\uFEFF` and `\r\n` line endings.
 - `[exportadorPlanillas.ts:exportarAExcel]` — Worksheet name defaults to `'Datos'` truncated to 31 chars; column width defaults to `Math.max(col.header.length + 4, 12)`.
 - `[prepararArchivoAdjunto.ts:prepararArchivoAdjunto]` — Rejects empty files, unsupported MIME types, PDFs > 2 MB, and compressed images > 512 KB; compresses images > 400 KB iteratively across max dimensions `1600/1400/1200/960` preferring `image/webp` with `image/jpeg` fallback.

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
-import { api, setOnAuthError, setOnRequirePasswordChange } from '../api/client';
-import { limpiarCacheApi } from '../lib/offlineCache';
+import { api, olvidarPeticionesEnVuelo, setOnAuthError, setOnRequirePasswordChange } from '../api/client';
+import { establecerDuenioCache, limpiarCacheApi } from '../lib/offlineCache';
+import { limpiarCacheBiblioteca } from '../services/biblioteca.service';
 import { obtenerSuscripcionPushActual, leerSuscripcionPushActual } from '../lib/webPush';
 import { desuscribirPushAviso, suscribirPushAviso } from '../services/avisos.service';
 import type { TipoUnidad } from '../types/miembro';
@@ -39,6 +40,13 @@ async function cerrarSesionEnServidor(): Promise<void> {
     }),
   ]);
   clearTimeout(temporizador);
+}
+
+/** Borra todo lo que la sesión dejó en el dispositivo: caché de la API, GET en vuelo y biblioteca. */
+function limpiarDatosLocalesDeSesion(): void {
+  limpiarCacheApi();
+  olvidarPeticionesEnVuelo();
+  void limpiarCacheBiblioteca();
 }
 
 // localStorage puede estar bloqueado (Safari privado, cookies deshabilitadas): nunca debe romper la app.
@@ -204,6 +212,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
   const savedAsignaciones = almacen.getItem('scout_asignaciones');
   const savedCambioClave = almacen.getItem('scout_cambio_clave');
   const initialUser = safeJsonParse<UsuarioSesion | null>(savedUser, null);
+  establecerDuenioCache(initialUser?.id);
 
   return {
     autenticado: initialUser !== null,
@@ -215,8 +224,9 @@ export const useAuthStore = create<AuthState>((set, get) => {
       const prev = get();
       const prevUsuario = prev.usuario;
       if (prevUsuario && prevUsuario.id !== usuario.id) {
-        limpiarCacheApi();
+        limpiarDatosLocalesDeSesion();
       }
+      establecerDuenioCache(usuario.id);
       // Recién entra (o terminó de cambiar la clave): si el dispositivo ya tenía las alertas
       // activadas, se asocian a este usuario sin que tenga que volver a activarlas.
       const entraAhora =
@@ -289,7 +299,8 @@ export const useAuthStore = create<AuthState>((set, get) => {
     },
 
     limpiarSesionLocal: () => {
-      limpiarCacheApi();
+      limpiarDatosLocalesDeSesion();
+      establecerDuenioCache(null);
       almacen.removeItem('scout_token');
       almacen.removeItem('scout_user');
       almacen.removeItem('scout_asignaciones');
