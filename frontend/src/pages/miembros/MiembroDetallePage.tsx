@@ -93,7 +93,7 @@ export const MiembroDetallePage: React.FC = () => {
       </div>
 
       {/* Mismo relleno en todas las pestañas: el expediente no cambia de tamaño al navegar. */}
-      <div className="s-card rounded-2xl p-2.5 sm:p-4">
+      <div className="s-card rounded-2xl p-2.5 sm:p-4 md:p-6">
         <ExpedienteMiembro
           usuarioId={usuarioId}
           tabInicial={tabInicial}
