@@ -124,14 +124,14 @@ const RutaProtegida: React.FC<{
  * Expediente de miembro: la pestaña Progresión es un espacio de trabajo y usa todo el ancho,
  * igual que la pantalla /progresion; el resto de las pestañas conserva el ancho de lectura.
  */
-// Todas las pestañas del expediente comparten el ancho completo: cambiar de pestaña no
-// debe agrandar ni achicar la página.
+// Todas las pestañas del expediente comparten el mismo ancho, así cambiar de pestaña no
+// agranda ni achica la página: márgenes chicos en celular y ancho habitual en computadora.
 const ShellExpedienteMiembro: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   return (
     <AppShell
       title="Miembro"
       breadcrumb={{ parentLabel: 'Miembros', parentTo: '/miembros', currentLabel: 'Expediente' }}
-      anchoCompleto
+      anchoCompleto="movil"
     >
       {children}
     </AppShell>

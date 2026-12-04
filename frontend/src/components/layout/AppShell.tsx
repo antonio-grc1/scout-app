@@ -72,8 +72,11 @@ interface AppShellProps {
   children: React.ReactNode;
   title?: string;
   breadcrumb?: AppShellBreadcrumb;
-  /** Espacio de trabajo: ocupa todo el ancho disponible, sin tope de ancho y con menos margen. */
-  anchoCompleto?: boolean;
+  /**
+   * Espacio de trabajo: ocupa todo el ancho disponible, sin tope de ancho y con menos margen.
+   * `'movil'` solo achica los márgenes en celular y deja el ancho y margen habituales desde `md`.
+   */
+  anchoCompleto?: boolean | 'movil';
 }
 
 type NavGroup = 'Personal' | 'Grupo y actividades' | 'Operación scout' | 'Administración';
@@ -872,13 +875,17 @@ export const AppShell: React.FC<AppShellProps> = ({
         {/* Contenido de Vista */}
         <main
           className={`@container/main flex-1 min-w-0 pb-26 md:pb-8 ${
-            anchoCompleto ? 'px-2.5 pt-2.5 sm:px-4 sm:pt-4' : 'p-4 sm:p-6'
+            anchoCompleto === 'movil'
+              ? 'px-2.5 pt-2.5 sm:px-4 sm:pt-4 md:p-6'
+              : anchoCompleto
+                ? 'px-2.5 pt-2.5 sm:px-4 sm:pt-4'
+                : 'p-4 sm:p-6'
           }`}
         >
           <div
             key={location.pathname}
             className={`${
-              anchoCompleto ? 'w-full' : sidebarCompacta ? 'max-w-[1440px]' : 'max-w-7xl'
+              anchoCompleto === true ? 'w-full' : sidebarCompacta ? 'max-w-[1440px]' : 'max-w-7xl'
             } mx-auto s-anim-view`}
           >
             {breadcrumb && (() => {
