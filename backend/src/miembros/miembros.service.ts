@@ -41,6 +41,7 @@ import { TesoreriaService } from '../tesoreria/tesoreria.service.js';
 import {
   CAMPOS_EDITABLES_PROPIOS,
   LIMITE_FOTO_PERFIL_BYTES,
+  MAX_BYTES_DATOS_FIJOS,
   type SubirFotoPerfilDto,
   type ActualizarMiPerfilDto,
   type CrearAsignacionDto,
@@ -779,6 +780,9 @@ export class MiembrosService {
         const entrante = sanitizarJsonPlano(dto.datosFijosJson);
         const merged = { ...base, ...entrante };
         for (const [k, v] of Object.entries(entrante)) if (v === null) delete merged[k];
+        if (Buffer.byteLength(JSON.stringify(merged), 'utf8') > MAX_BYTES_DATOS_FIJOS) {
+          throw new BadRequestException('Los datos del perfil superan el tamaño máximo permitido');
+        }
         datosFijosJson = merged as Prisma.InputJsonObject;
       }
 
@@ -1015,11 +1019,40 @@ export class MiembrosService {
         const hermano = tx.usuario.findFirst
           ? await tx.usuario.findFirst({
               where: { AND: [{ dni: dto.hermanoDni, activo: true }, filtroUsuariosPorAlcance(alcance)] },
+              include: {
+                asignaciones: {
+                  where: { activo: true },
+                  include: { rol: { include: { permisos: { include: { permiso: true } } } } },
+                },
+              },
             })
           : null;
         if (!hermano || !hermano.activo) throw new NotFoundException('Hermano no encontrado en su alcance');
 
-        grupoFamiliarId = hermano.grupoFamiliarId;
+        if (alcance.tipo !== 'GLOBAL') {
+          const hermanoAsigs = hermano.asignaciones ?? [];
+          if (hermanoAsigs.some((a) => alcanceEfectivo(a) === AlcanceRol.GLOBAL)) {
+            throw new ForbiddenException('No puede vincular como hermano a un usuario con alcance global');
+          }
+          assertActorDominaObjetivo(
+            actor,
+            hermanoAsigs,
+            alcance,
+            'No puede vincular como hermano a un usuario con permisos o alcance superiores a los suyos',
+          );
+        }
+
+        if ('$queryRaw' in tx && typeof tx.$queryRaw === 'function') {
+          await tx.$queryRaw`SELECT id FROM usuarios WHERE id = ${hermano.id} FOR UPDATE`;
+          const hermanoFresco = await tx.usuario.findUnique({
+            where: { id: hermano.id },
+            select: { grupoFamiliarId: true },
+          });
+          grupoFamiliarId = hermanoFresco?.grupoFamiliarId ?? null;
+        } else {
+          grupoFamiliarId = hermano.grupoFamiliarId;
+        }
+
         if (grupoFamiliarId === null) {
           const grupo = await tx.grupoFamiliar.create({ data: { nombreFamilia: `Familia ${hermano.apellido}` } });
           grupoFamiliarId = grupo.id;
@@ -1225,17 +1258,23 @@ export class MiembrosService {
           }
         }
       }
-      if (alcance.tipo !== 'GLOBAL' && objetivoTieneGlobal) {
-        throw new ForbiddenException('No puede modificar a un usuario con alcance global');
+      if (alcance.tipo !== 'GLOBAL') {
+        if (objetivoTieneGlobal) {
+          throw new ForbiddenException('No puede modificar a un usuario con alcance global');
+        }
+        const objetivoEsEducador =
+          (objetivo as { tipoMiembro?: string | null }).tipoMiembro === 'EDUCADOR' ||
+          objetivo.asignaciones.some((a) => a.rol?.tipoMiembro === 'EDUCADOR');
+        if (objetivoEsEducador) {
+          throw new ForbiddenException('Solo un usuario con alcance global puede editar datos de un educador');
+        }
       }
-      if (camposModificados.length > 0) {
-        assertActorDominaObjetivo(
-          actor,
-          objetivo.asignaciones,
-          alcance,
-          'No puede modificar a un usuario con permisos o alcance superiores a los suyos',
-        );
-      }
+      assertActorDominaObjetivo(
+        actor,
+        objetivo.asignaciones,
+        alcance,
+        'No puede modificar a un usuario con permisos o alcance superiores a los suyos',
+      );
     }
 
     const cambioEstadoActivo = dto.activo !== undefined && dto.activo !== objetivo.activo;
@@ -1268,6 +1307,9 @@ export class MiembrosService {
         const entrante = sanitizarJsonPlano(dto.datosFijosJson);
         const merged = { ...actual, ...entrante };
         for (const [k, v] of Object.entries(entrante)) if (v === null) delete merged[k];
+        if (Buffer.byteLength(JSON.stringify(merged), 'utf8') > MAX_BYTES_DATOS_FIJOS) {
+          throw new BadRequestException('Los datos del perfil superan el tamaño máximo permitido');
+        }
         datosFijosJson = merged as Prisma.InputJsonObject;
       }
 
@@ -1282,6 +1324,13 @@ export class MiembrosService {
         },
         select: MIEMBRO_SELECT,
       });
+
+      if (dto.activo === false && objetivo.activo && tx.solicitudPase?.updateMany) {
+        await tx.solicitudPase.updateMany({
+          where: { usuarioId: id, estado: 'PENDIENTE' },
+          data: { estado: 'CANCELADA', resueltoPorId: actor.sub, resueltoAt: new Date() },
+        });
+      }
 
       if ((cambioEstadoActivo || cambioTipoMiembro) && this.tesoreria) {
         if (dto.activo === false) {
@@ -1312,9 +1361,10 @@ export class MiembrosService {
       return actualizado;
     };
 
-    return this.prisma.$transaction
-      ? this.prisma.$transaction((tx) => ejecutarEdicion(tx))
-      : ejecutarEdicion(this.prisma as unknown as Prisma.TransactionClient);
+    const editado = this.prisma.$transaction
+      ? await this.prisma.$transaction((tx) => ejecutarEdicion(tx))
+      : await ejecutarEdicion(this.prisma as unknown as Prisma.TransactionClient);
+    return this.ocultarSaludSinLegajos(actor, editado, false);
   }
 
   // ---------------- Eliminación definitiva ----------------
@@ -1379,6 +1429,13 @@ export class MiembrosService {
         tickets,
         entregasPropiasBloqueantes,
         entregasValidadasAjenas,
+        solicitudesPaseRel,
+        avisosCreados,
+        campamentosCreados,
+        reunionesAsistencia,
+        actividadesCalendario,
+        comprobantesEnviados,
+        recursosBiblioteca,
       ] = await Promise.all([
         tx.cargoMiembro.count({
           where: {
@@ -1402,7 +1459,37 @@ export class MiembrosService {
         tx.entregaFormulario.count({
           where: { validadoPorUsuarioId: id, usuarioId: { not: id } },
         }),
+        tx.solicitudPase?.count
+          ? tx.solicitudPase.count({ where: { OR: [{ solicitadoPorId: id }, { resueltoPorId: id }] } })
+          : Promise.resolve(0),
+        tx.aviso?.count
+          ? tx.aviso.count({ where: { creadoPorUsuarioId: id } })
+          : Promise.resolve(0),
+        tx.campamento?.count
+          ? tx.campamento.count({ where: { creadoPorUsuarioId: id } })
+          : Promise.resolve(0),
+        tx.reunionAsistencia?.count
+          ? tx.reunionAsistencia.count({ where: { creadoPorUsuarioId: id } })
+          : Promise.resolve(0),
+        tx.actividadCalendario?.count
+          ? tx.actividadCalendario.count({ where: { creadoPorUsuarioId: id } })
+          : Promise.resolve(0),
+        tx.comprobanteTransferencia?.count
+          ? tx.comprobanteTransferencia.count({ where: { enviadoPorUsuarioId: id } })
+          : Promise.resolve(0),
+        tx.recursoBiblioteca?.count
+          ? tx.recursoBiblioteca.count({ where: { creadoPorId: id } })
+          : Promise.resolve(0),
       ]);
+
+      const otrosRegistros =
+        solicitudesPaseRel +
+        avisosCreados +
+        campamentosCreados +
+        reunionesAsistencia +
+        actividadesCalendario +
+        comprobantesEnviados +
+        recursosBiblioteca;
 
       const saldoAFavor = Number(objetivo.saldoAFavor ?? 0);
       const detalles: string[] = [];
@@ -1419,6 +1506,13 @@ export class MiembrosService {
       if (entregasValidadasAjenas > 0) {
         detalles.push(`${entregasValidadasAjenas} ficha(s) médica(s) de otros miembros validada(s)`);
       }
+      if (solicitudesPaseRel > 0) detalles.push(`${solicitudesPaseRel} solicitud(es) de pase`);
+      if (avisosCreados > 0) detalles.push(`${avisosCreados} aviso(s) creado(s)`);
+      if (campamentosCreados > 0) detalles.push(`${campamentosCreados} campamento(s) creado(s)`);
+      if (reunionesAsistencia > 0) detalles.push(`${reunionesAsistencia} reunión(es) de asistencia`);
+      if (actividadesCalendario > 0) detalles.push(`${actividadesCalendario} actividad(es) de calendario`);
+      if (comprobantesEnviados > 0) detalles.push(`${comprobantesEnviados} comprobante(s) enviado(s)`);
+      if (recursosBiblioteca > 0) detalles.push(`${recursosBiblioteca} recurso(s) de biblioteca`);
       if (saldoAFavor > 0) detalles.push('saldo a favor pendiente');
 
       if (detalles.length > 0) {
@@ -1433,6 +1527,7 @@ export class MiembrosService {
           pedidos === 0 &&
           tickets === 0 &&
           entregasValidadasAjenas === 0 &&
+          otrosRegistros === 0 &&
           saldoAFavor <= 0;
 
         throw new ConflictException({
@@ -1571,7 +1666,8 @@ export class MiembrosService {
       }
     });
 
-    return this.prisma.usuario.findUniqueOrThrow({ where: { id: usuarioId }, select: MIEMBRO_SELECT });
+    const actualizado = await this.prisma.usuario.findUniqueOrThrow({ where: { id: usuarioId }, select: MIEMBRO_SELECT });
+    return this.ocultarSaludSinLegajos(actor, actualizado, false);
   }
 
   /** Cierra (nunca borra) una asignación activa: activo=false + fechaFin=hoy. */
@@ -1636,6 +1732,13 @@ export class MiembrosService {
 
       await asegurarAsignacionPrincipalEnTx(tx, usuarioId);
 
+      if (tx.solicitudPase?.updateMany) {
+        await tx.solicitudPase.updateMany({
+          where: { asignacionOrigenId: asignacionId, estado: 'PENDIENTE' },
+          data: { estado: 'CANCELADA', resueltoPorId: actor.sub, resueltoAt: new Date() },
+        });
+      }
+
       if (this.tesoreria) {
         const hoy = hoyUtc();
         await this.tesoreria.sincronizarCuotasMiembroActivoEnTx(
@@ -1647,7 +1750,8 @@ export class MiembrosService {
       }
     });
 
-    return this.prisma.usuario.findUniqueOrThrow({ where: { id: usuarioId }, select: MIEMBRO_SELECT });
+    const actualizado = await this.prisma.usuario.findUniqueOrThrow({ where: { id: usuarioId }, select: MIEMBRO_SELECT });
+    return this.ocultarSaludSinLegajos(actor, actualizado, false);
   }
 
   /** Marca una asignación activa como el rol principal del miembro (desmarca el resto). */
@@ -1661,19 +1765,55 @@ export class MiembrosService {
 
     const usuario = await this.prisma.usuario.findFirst({
       where: { AND: [{ id: usuarioId }, filtroUsuariosPorAlcance(alcance)] },
-      select: { id: true },
+      select: {
+        id: true,
+        activo: true,
+        tipoMiembro: true,
+        asignaciones: {
+          where: { activo: true },
+          include: { rol: { include: { permisos: { include: { permiso: true } } } } },
+        },
+      },
     });
     if (!usuario) throw new NotFoundException('Miembro no encontrado en su alcance');
+    if (usuario.activo === false) {
+      throw new BadRequestException('No se puede modificar la asignación principal de un miembro inactivo');
+    }
+
+    const asigsUsuario = usuario.asignaciones ?? [];
+    if (alcance.tipo !== 'GLOBAL') {
+      const tieneGlobal = asigsUsuario.some((a) => alcanceEfectivo(a) === AlcanceRol.GLOBAL);
+      if (tieneGlobal) {
+        throw new ForbiddenException('No puede gestionar asignaciones de un usuario con alcance global');
+      }
+      const esEducador =
+        usuario.tipoMiembro === 'EDUCADOR' || asigsUsuario.some((a) => esRolEducadorEfectivo(a.rol));
+      if (esEducador) {
+        throw new ForbiddenException('Solo un usuario con alcance global puede gestionar asignaciones de educadores');
+      }
+      assertActorDominaObjetivo(
+        actor,
+        asigsUsuario,
+        alcance,
+        'No puede gestionar asignaciones de un usuario con permisos o alcance superiores a los suyos',
+      );
+    }
 
     const trans = this.prisma.$transaction
       ? (cb: (tx: any) => Promise<any>) => this.prisma.$transaction(cb)
       : async (cb: (tx: any) => Promise<any>) => cb(this.prisma);
 
     await trans(async (tx) => {
+      if ('$queryRaw' in tx && typeof tx.$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM usuarios WHERE id = ${usuarioId} FOR UPDATE`;
+      }
       const asig = await tx.asignacionMiembro.findFirst({
         where: { id: asignacionId, usuarioId, activo: true },
       });
       if (!asig) throw new NotFoundException('Asignación activa no encontrada');
+      if (alcance.tipo !== 'GLOBAL' && asig.unidadId !== undefined) {
+        assertUnidadEnAlcance(alcance, asig.unidadId);
+      }
 
       await tx.asignacionMiembro.updateMany({
         where: { usuarioId, activo: true, id: { not: asignacionId } },
@@ -1686,7 +1826,8 @@ export class MiembrosService {
       });
     });
 
-    return this.prisma.usuario.findUniqueOrThrow({ where: { id: usuarioId }, select: MIEMBRO_SELECT });
+    const actualizado = await this.prisma.usuario.findUniqueOrThrow({ where: { id: usuarioId }, select: MIEMBRO_SELECT });
+    return this.ocultarSaludSinLegajos(actor, actualizado, false);
   }
 
   // ---------------- Anti-Lockout Helpers ----------------

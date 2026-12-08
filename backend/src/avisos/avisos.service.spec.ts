@@ -514,6 +514,25 @@ describe('AvisosService', () => {
     expect(sendMail.mock.calls[0][0].subject).toContain('[URGENTE]');
   });
 
+  it('con alcance de unidad se puede eliminar un aviso propio enviado a personas puntuales', async () => {
+    const prisma = crearMockPrisma();
+    const service = new AvisosService(prisma as any);
+    const fila: Record<string, unknown> = {
+      id: 60,
+      creadoPorUsuarioId: 20,
+      unidadId: null,
+      destinatarioTipo: 'USUARIOS',
+    };
+    // Como Prisma: devuelve solo los campos pedidos en el select.
+    prisma.aviso.findUnique.mockImplementationOnce(async ({ select }: any) =>
+      Object.fromEntries(Object.keys(select).map((k) => [k, fila[k]])),
+    );
+    prisma.aviso.delete.mockResolvedValueOnce({ id: 60 });
+    expect(
+      await service.eliminar({ tipo: 'UNIDAD', unidadIds: [3], usuarioIdPropio: 20 }, 20, 60),
+    ).toEqual({ eliminado: true, id: 60 });
+  });
+
   it('el creador pierde el aviso de una sección que ya no cubre y las lecturas ocultan DNIs sin padron.ver', async () => {
     const prisma = crearMockPrisma();
     const service = new AvisosService(prisma as any);

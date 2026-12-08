@@ -240,40 +240,62 @@ export async function limpiarBorradoresLegajoLocales(): Promise<void> {
   await clearBorradoresIDB();
 }
 
+let syncBorradoresEnCurso: Promise<{ sincronizados: number; fallidos: number }> | null = null;
+
 export async function sincronizarBorradoresLegajoLocales(
   ownerUserId?: number | null,
 ): Promise<{ sincronizados: number; fallidos: number }> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     throw new Error('Sin conexión a internet para sincronizar los borradores.');
   }
+  if (syncBorradoresEnCurso) return syncBorradoresEnCurso;
 
-  const pendientes = await listarBorradoresLegajoLocales(ownerUserId);
-  let sincronizados = 0;
-  let fallidos = 0;
+  const ejecutar = async (): Promise<{ sincronizados: number; fallidos: number }> => {
+    const genInicial = obtenerGeneracionCache();
+    const duenioInicial =
+      ownerUserId !== undefined ? ownerUserId : (useAuthStore.getState().usuario?.id ?? null);
+    const pendientes = await listarBorradoresLegajoLocales(ownerUserId);
+    let sincronizados = 0;
+    let fallidos = 0;
 
-  for (const b of pendientes) {
-    try {
-      await api.post('/legajos/entregas', {
-        usuarioId: b.usuarioId,
-        plantillaId: b.plantillaId,
-        cicloAnio: b.cicloAnio,
-        respuestas: b.respuestas,
-        finalizarParaFirma: false,
-        actualizarDatosFijos: true,
-      });
-      await eliminarBorradorLegajoLocal({
-        ownerUserId: b.ownerUserId,
-        usuarioId: b.usuarioId,
-        plantillaId: b.plantillaId,
-        cicloAnio: b.cicloAnio,
-      });
-      sincronizados += 1;
-    } catch {
-      fallidos += 1;
+    for (const b of pendientes) {
+      const usuarioActual = useAuthStore.getState().usuario?.id ?? null;
+      if (obtenerGeneracionCache() !== genInicial || usuarioActual !== duenioInicial) {
+        break;
+      }
+      try {
+        await api.post('/legajos/entregas', {
+          usuarioId: b.usuarioId,
+          plantillaId: b.plantillaId,
+          cicloAnio: b.cicloAnio,
+          respuestas: b.respuestas,
+          finalizarParaFirma: false,
+          actualizarDatosFijos: true,
+        });
+        if (
+          obtenerGeneracionCache() === genInicial &&
+          (useAuthStore.getState().usuario?.id ?? null) === duenioInicial
+        ) {
+          await eliminarBorradorLegajoLocal({
+            ownerUserId: b.ownerUserId,
+            usuarioId: b.usuarioId,
+            plantillaId: b.plantillaId,
+            cicloAnio: b.cicloAnio,
+          });
+        }
+        sincronizados += 1;
+      } catch {
+        fallidos += 1;
+      }
     }
-  }
 
-  return { sincronizados, fallidos };
+    return { sincronizados, fallidos };
+  };
+
+  syncBorradoresEnCurso = ejecutar().finally(() => {
+    syncBorradoresEnCurso = null;
+  });
+  return syncBorradoresEnCurso;
 }
 
 export function obtenerClaveSyncCampamento(usuarioId?: number | null): string {
@@ -375,6 +397,7 @@ export async function sincronizarParaCampamento(
   }
 
   const { usuarioId, onProgreso } = opciones;
+  const duenioSyncId = usuarioId ?? useAuthStore.getState().usuario?.id ?? null;
   const ciclo = obtenerCicloAnioActual();
   // Si se cierra sesión durante la descarga, lo que llegue después no se guarda.
   const SIN_CONEXION = { duracionMs: DURACION_SIN_CONEXION_MS, generacion: obtenerGeneracionCache() };
@@ -437,8 +460,12 @@ export async function sincronizarParaCampamento(
   };
 
   try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(obtenerClaveSyncCampamento(usuarioId), JSON.stringify(resumen));
+    if (
+      typeof localStorage !== 'undefined' &&
+      obtenerGeneracionCache() === SIN_CONEXION.generacion &&
+      (useAuthStore.getState().usuario?.id ?? null) === duenioSyncId
+    ) {
+      localStorage.setItem(obtenerClaveSyncCampamento(duenioSyncId), JSON.stringify(resumen));
     }
   } catch {
     // Ignorar errores de cuota al guardar metadata de sincronización

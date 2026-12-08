@@ -5,9 +5,13 @@ import { ImputacionItemSchema, referenciaComprobanteSchema } from './tesoreria.d
 
 const montoPositivo = z.coerce
   .number()
-  .positive('El monto debe ser mayor a cero')
+  .min(0.01, 'El monto debe ser al menos $0,01')
   .max(999_999_999.99, 'El monto excede el límite permitido')
-  .refine((n) => Number.isFinite(n), 'Monto inválido');
+  .refine((n) => Number.isFinite(n), 'Monto inválido')
+  .refine(
+    (n) => Math.abs(Math.round(n * 100) - n * 100) < 1e-6,
+    'El monto puede tener como máximo 2 decimales',
+  );
 
 const fechaIso = z.iso.date('Fecha inválida (AAAA-MM-DD)');
 

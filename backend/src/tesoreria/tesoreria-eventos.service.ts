@@ -35,6 +35,7 @@ import {
   deCentavos,
   lockFilasPorIds,
   runInTransaction,
+  truncarConceptoTexto,
   type MontoDecimal,
 } from './tesoreria-shared.js';
 
@@ -524,7 +525,7 @@ export class TesoreriaEventosService {
       throw new ForbiddenException('Solo usuarios con alcance global pueden editar eventos');
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    return runInTransaction(this.prisma, async (tx) => {
       await lockFilasPorIds(tx, 'eventos', [id]);
 
       const evento = await tx.evento.findUnique({ where: { id } });
@@ -599,38 +600,81 @@ export class TesoreriaEventosService {
       throw new ForbiddenException('Solo usuarios con alcance global pueden eliminar eventos económicos');
     }
 
-    const evento = await this.prisma.evento.findUnique({
-      where: { id },
-      include: {
-        pedidos: {
-          include: {
-            tickets: true,
+    return runInTransaction(this.prisma, async (tx) => {
+      await lockFilasPorIds(tx, 'eventos', [id]);
+      const findEvento = (tx as any).evento?.findUnique
+        ? (tx as any).evento.findUnique.bind((tx as any).evento)
+        : this.prisma.evento.findUnique.bind(this.prisma.evento);
+
+      const evento = await findEvento({
+        where: { id },
+        include: {
+          pedidos: {
+            include: {
+              tickets: true,
+            },
           },
         },
-      },
-    });
+      });
 
-    if (!evento) {
-      throw new NotFoundException(`Evento con ID ${id} no encontrado`);
-    }
+      if (!evento) {
+        throw new NotFoundException(`Evento con ID ${id} no encontrado`);
+      }
 
-    const tieneGananciasAcreditadas = evento.pedidos.some((p) => p.gananciaAcreditada);
-    if (tieneGananciasAcreditadas) {
-      throw new BadRequestException(
-        'No se puede eliminar un evento que ya tiene pedidos con ganancias liquidadas a las familias. Puede marcarlo como CANCELADO o FINALIZADO.',
+      const tieneGananciasAcreditadas = evento.pedidos.some((p: any) => p.gananciaAcreditada);
+      if (tieneGananciasAcreditadas) {
+        throw new BadRequestException(
+          'No se puede eliminar un evento que ya tiene pedidos con ganancias liquidadas a las familias. Puede marcarlo como CANCELADO o FINALIZADO.',
+        );
+      }
+
+      const tieneTicketsUtilizados = evento.pedidos.some((p: any) =>
+        p.tickets.some(tieneRetiro),
       );
-    }
+      if (tieneTicketsUtilizados) {
+        throw new BadRequestException(
+          'No se puede eliminar un evento con vales o entradas ya canjeadas/utilizadas. Puede cambiar su estado a CANCELADO.',
+        );
+      }
 
-    const tieneTicketsUtilizados = evento.pedidos.some((p) =>
-      p.tickets.some(tieneRetiro),
-    );
-    if (tieneTicketsUtilizados) {
-      throw new BadRequestException(
-        'No se puede eliminar un evento con vales o entradas ya canjeadas/utilizadas. Puede cambiar su estado a CANCELADO.',
-      );
-    }
+      const movs = tx.movimientoFinanciero?.findMany
+        ? await tx.movimientoFinanciero.findMany({
+            where: { pedidoEvento: { eventoId: id } },
+            include: { cuenta: true },
+          })
+        : [];
+      if (Array.isArray(movs) && movs.length > 0) {
+        await lockFilasPorIds(
+          tx,
+          'cuentas_financieras',
+          movs.map((m: any) => m.cuentaId),
+        );
+        const totalPorCuentaCts = new Map<number, number>();
+        for (const mov of movs as any[]) {
+          if (mov.cuenta && 'activa' in mov.cuenta && !mov.cuenta.activa) {
+            throw new BadRequestException(
+              `No se puede eliminar el evento porque la cuenta ${mov.cuenta.nombre} se encuentra inactiva`,
+            );
+          }
+          totalPorCuentaCts.set(
+            mov.cuentaId,
+            (totalPorCuentaCts.get(mov.cuentaId) ?? 0) + aCentavos(mov.montoIngreso),
+          );
+        }
+        for (const [cuentaId, montoCts] of totalPorCuentaCts) {
+          if (montoCts > 0) {
+            const monto = deCentavos(montoCts);
+            await assertSaldoCuentaDisponibleEnTx(
+              tx,
+              cuentaId,
+              monto,
+              (saldoDisp) =>
+                `Saldo insuficiente en la cuenta #${cuentaId} para revertir los cobros del evento ($${saldoDisp} disponibles vs $${monto} a revertir).`,
+            );
+          }
+        }
+      }
 
-    return this.prisma.$transaction(async (tx) => {
       await tx.movimientoFinanciero.deleteMany({
         where: { pedidoEvento: { eventoId: id } },
       });
@@ -789,7 +833,7 @@ export class TesoreriaEventosService {
             tipo: TipoMovimientoFinanciero.INGRESO_COBRANZA,
             montoIngreso: centavosADecimal(totalVentaCts),
             montoEgreso: 0,
-            conceptoTexto: `Cobro Pedido #${pedido.id} (${evento.titulo}) - ${dto.compradorNombre}`,
+            conceptoTexto: truncarConceptoTexto(`Cobro Pedido #${pedido.id} (${evento.titulo}) - ${dto.compradorNombre}`),
             pedidoEventoId: pedido.id,
             rubroId: evento.rubroId ?? null,
             creadoPorUsuarioId: actor.sub,
@@ -839,13 +883,13 @@ export class TesoreriaEventosService {
       }
 
       if (alcance.tipo === 'PROPIO') {
-        if (pedido.vendedorUsuarioId !== actor.sub && pedido.registradoPorUsuarioId !== actor.sub) {
+        if (pedido.vendedorUsuarioId !== actor.sub) {
           throw new ForbiddenException('No tienes permisos para modificar este pedido');
         }
         if (pedido.estado === EstadoPedidoEvento.PAGADO) {
           throw new ForbiddenException('No tienes permisos para modificar un pedido ya cobrado');
         }
-        if (dto.vendedorUsuarioId && dto.vendedorUsuarioId !== actor.sub) {
+        if (dto.vendedorUsuarioId !== undefined && dto.vendedorUsuarioId !== actor.sub) {
           throw new ForbiddenException('Solo puedes asignar pedidos a tu propio usuario');
         }
         if (dto.cuentaId !== undefined && dto.cuentaId !== null) {
@@ -1001,6 +1045,7 @@ export class TesoreriaEventosService {
       // Sincronizar MovimientoFinanciero si el pedido fue cobrado o se le quitó la cuenta
       const movExistente = await tx.movimientoFinanciero.findFirst({
         where: { pedidoEventoId: pedido.id },
+        include: { cuenta: true },
       });
 
       if (nuevaCuentaId) {
@@ -1008,6 +1053,13 @@ export class TesoreriaEventosService {
           const cuentaDestino = await tx.cuentaFinanciera.findUnique({ where: { id: nuevaCuentaId } });
           if (!cuentaDestino) throw new NotFoundException('Cuenta seleccionada no encontrada');
           if ('activa' in cuentaDestino && !cuentaDestino.activa) throw new BadRequestException('La cuenta seleccionada está inactiva');
+          const metodoPagoFinal = (dto.metodoPago ?? pedido.metodoPago) as MetodoPago | null;
+          if (metodoPagoFinal === MetodoPago.EFECTIVO && cuentaDestino.tipo !== TipoCuenta.CAJA_EFECTIVO) {
+            throw new BadRequestException('Los cobros en efectivo deben imputarse a una cuenta de Caja en efectivo');
+          }
+          if (metodoPagoFinal === MetodoPago.TRANSFERENCIA && cuentaDestino.tipo !== TipoCuenta.BANCO) {
+            throw new BadRequestException('Las transferencias deben imputarse a una cuenta bancaria');
+          }
         }
 
         if (movExistente) {
@@ -1040,7 +1092,7 @@ export class TesoreriaEventosService {
             data: {
               cuentaId: nuevaCuentaId,
               montoIngreso: nuevoTotal,
-              conceptoTexto: `Cobro Venta Evento: ${pedido.evento.titulo} (Pedido #${pedido.id})`,
+              conceptoTexto: truncarConceptoTexto(`Cobro Venta Evento: ${pedido.evento.titulo} (Pedido #${pedido.id})`),
               rubroId: pedido.evento.rubroId || undefined,
             },
           });
@@ -1051,7 +1103,7 @@ export class TesoreriaEventosService {
               tipo: TipoMovimientoFinanciero.INGRESO_COBRANZA,
               montoIngreso: nuevoTotal,
               montoEgreso: 0,
-              conceptoTexto: `Cobro Venta Evento: ${pedido.evento.titulo} (Pedido #${pedido.id})`,
+              conceptoTexto: truncarConceptoTexto(`Cobro Venta Evento: ${pedido.evento.titulo} (Pedido #${pedido.id})`),
               rubroId: pedido.evento.rubroId || undefined,
               pedidoEventoId: pedido.id,
               creadoPorUsuarioId: actor.sub,
@@ -1059,6 +1111,11 @@ export class TesoreriaEventosService {
           });
         }
       } else if (movExistente) {
+        if (movExistente.cuenta && 'activa' in movExistente.cuenta && !movExistente.cuenta.activa) {
+          throw new BadRequestException(
+            `La cuenta financiera ${movExistente.cuenta.nombre} se encuentra inactiva.`,
+          );
+        }
         const impOld = Number(movExistente.montoIngreso);
         await assertSaldoCuentaDisponibleEnTx(
           tx,
@@ -1124,7 +1181,7 @@ export class TesoreriaEventosService {
       }
 
       if (alcance.tipo === 'PROPIO') {
-        if (pedido.vendedorUsuarioId !== actor.sub && pedido.registradoPorUsuarioId !== actor.sub) {
+        if (pedido.vendedorUsuarioId !== actor.sub) {
           throw new ForbiddenException('No tienes permisos para eliminar este pedido');
         }
         if (pedido.estado === EstadoPedidoEvento.PAGADO) {
@@ -1458,6 +1515,7 @@ export class TesoreriaEventosService {
 
     return this.prisma.$transaction(
       async (tx) => {
+        await lockFilasPorIds(tx, 'eventos', [dto.eventoId]);
         const findEvento = (tx as any).evento?.findUnique
           ? (tx as any).evento.findUnique.bind((tx as any).evento)
           : this.prisma.evento.findUnique.bind(this.prisma.evento);
@@ -1480,8 +1538,11 @@ export class TesoreriaEventosService {
         });
 
         if (!evento) throw new NotFoundException('Evento no encontrado');
+        if (evento.estado === EstadoEvento.CANCELADO || evento.estado === EstadoEvento.BORRADOR) {
+          throw new BadRequestException('No se pueden liquidar ganancias de un evento en borrador o cancelado');
+        }
 
-        const pedidosParaAcreditar = evento.pedidos.filter((p: any) => {
+        const pedidosParaAcreditarInicial = evento.pedidos.filter((p: any) => {
           if (Number(p.totalGanancia) < 0) return false;
           if (!dto.soloRetirados) return true;
           // Validar que todos sus tickets estén en estado UTILIZADO
@@ -1491,8 +1552,34 @@ export class TesoreriaEventosService {
         await lockFilasPorIds(
           tx,
           'pedidos_evento',
-          pedidosParaAcreditar.map((p: any) => p.id),
+          pedidosParaAcreditarInicial.map((p: any) => p.id),
         );
+        await lockFilasPorIds(
+          tx,
+          'usuarios',
+          pedidosParaAcreditarInicial.map((p: any) => p.vendedorUsuarioId),
+        );
+
+        let pedidosParaAcreditar = pedidosParaAcreditarInicial;
+        if (
+          pedidosParaAcreditarInicial.length > 0 &&
+          typeof (tx as any)?.$queryRaw === 'function' &&
+          (tx as any).pedidoEvento?.findMany
+        ) {
+          const releidos = await (tx as any).pedidoEvento.findMany({
+            where: {
+              id: { in: pedidosParaAcreditarInicial.map((p: any) => p.id) },
+              gananciaAcreditada: false,
+              estado: EstadoPedidoEvento.PAGADO,
+            },
+            include: { tickets: true, vendedorUsuario: true },
+          });
+          pedidosParaAcreditar = (Array.isArray(releidos) ? releidos : []).filter((p: any) => {
+            if (Number(p.totalGanancia) < 0) return false;
+            if (!dto.soloRetirados) return true;
+            return p.tickets.length > 0 && p.tickets.every((t: any) => t.estado === EstadoTicketEvento.UTILIZADO);
+          });
+        }
 
         let totalGananciaAcreditadaCts = 0;
         let pedidosAcreditadosCount = 0;
@@ -1553,10 +1640,7 @@ export class TesoreriaEventosService {
     const tickets = await this.prisma.ticketEvento.findMany({
       where: {
         pedido: {
-          OR: [
-            { vendedorUsuarioId: actor.sub },
-            { registradoPorUsuarioId: actor.sub },
-          ],
+          vendedorUsuarioId: actor.sub,
         },
       },
       include: {
@@ -1576,10 +1660,7 @@ export class TesoreriaEventosService {
   async obtenerMisPedidos(actor: AuthUser) {
     const pedidos = await this.prisma.pedidoEvento.findMany({
       where: {
-        OR: [
-          { vendedorUsuarioId: actor.sub },
-          { registradoPorUsuarioId: actor.sub },
-        ],
+        vendedorUsuarioId: actor.sub,
       },
       include: {
         evento: {

@@ -118,8 +118,10 @@ export const CompletarLegajoPage: React.FC = () => {
     datos: Record<string, unknown>;
   } | null>(null);
   const obtenerValoresRef = useRef<(() => Record<string, unknown>) | null>(null);
+  const cargaSeqRef = useRef(0);
 
   const cargarDatos = useCallback(async (opts?: { silencioso?: boolean }) => {
+    const seq = ++cargaSeqRef.current;
     const { usuario: usuarioActual, asignaciones: asignacionesActuales } = useAuthStore.getState();
     if (!targetUserId) {
       setCargando(false);
@@ -140,6 +142,7 @@ export const CompletarLegajoPage: React.FC = () => {
         api.get(`/miembros/${targetUserId}`).catch(() => ({ data: null })),
         api.get(`/legajos/entregas?usuarioId=${targetUserId}&cicloAnio=${ciclo}`).catch(() => ({ data: [] })),
       ]);
+      if (seq !== cargaSeqRef.current) return;
 
       let listaPlantillas: any[] = Array.isArray(resPlantillas.data) ? resPlantillas.data : [];
       if (listaPlantillas.length === 0) {
@@ -147,6 +150,7 @@ export const CompletarLegajoPage: React.FC = () => {
           fallaPlantillas = true;
           return { data: [] as any[] };
         });
+        if (seq !== cargaSeqRef.current) return;
         listaPlantillas = plantillasDelCicloMasReciente(
           Array.isArray(resTodas.data) ? resTodas.data : [],
         );
@@ -214,6 +218,7 @@ export const CompletarLegajoPage: React.FC = () => {
           datosFamiliaresSugeridos: {},
         };
       }
+      if (seq !== cargaSeqRef.current) return;
 
       const borradorGuardado = await obtenerBorradorLegajoLocal({
         ownerUserId: usuarioActual?.id,
@@ -221,6 +226,7 @@ export const CompletarLegajoPage: React.FC = () => {
         plantillaId: plantilla.id,
         cicloAnio: ciclo,
       });
+      if (seq !== cargaSeqRef.current) return;
 
       setPrecarga(datosPrecarga);
       setBorradorLocal(borradorGuardado);
@@ -229,15 +235,18 @@ export const CompletarLegajoPage: React.FC = () => {
         setFormDirty(false);
       }
     } catch (err) {
+      if (seq !== cargaSeqRef.current) return;
       const msg = traducirErrorAmigable(err, 'No se pudo cargar la ficha de inscripción.');
       if (!esErrorOffline(err, msg)) {
         setErrorCarga(msg);
         mostrarToast(msg, 'error');
       }
     } finally {
-      setCargando(false);
+      if (seq === cargaSeqRef.current) {
+        setCargando(false);
+      }
     }
-  }, [targetUserId, paramPlantillaId, usuarioSesion?.id, cicloAnio, mostrarToast]);
+  }, [targetUserId, esOtroMiembro, paramPlantillaId, usuarioSesion?.id, cicloAnio, mostrarToast]);
 
   useEffect(() => {
     void cargarDatos();

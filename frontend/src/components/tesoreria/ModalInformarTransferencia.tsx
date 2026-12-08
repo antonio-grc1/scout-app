@@ -59,6 +59,7 @@ export const ModalInformarTransferencia: React.FC<ModalInformarTransferenciaProp
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [procesandoArchivo, setProcesandoArchivo] = useState(false);
   const [enviando, setEnviando] = useState(false);
+  const abiertoPrevRef = useRef(false);
 
   const cargosValidos = useMemo(
     () => cargosPendientes.filter((c) => c.saldoPendiente > 0),
@@ -66,7 +67,9 @@ export const ModalInformarTransferencia: React.FC<ModalInformarTransferenciaProp
   );
 
   useEffect(() => {
-    if (!abierto) return;
+    const recienAbierto = abierto && !abiertoPrevRef.current;
+    abiertoPrevRef.current = abierto;
+    if (!recienAbierto) return;
     const iniciales = cargosValidos.map((c) => c.id);
     const totalInicial = cargosValidos.reduce((acc, c) => acc + c.saldoPendiente, 0);
     setCargosSeleccionados(iniciales);
@@ -108,13 +111,13 @@ export const ModalInformarTransferencia: React.FC<ModalInformarTransferenciaProp
     setProcesandoArchivo(true);
     try {
       const preparado = await prepararArchivoAdjunto(file);
+      const nuevaPreviewUrl = preparado.mimeType.startsWith('image/')
+        ? URL.createObjectURL(file)
+        : null;
       setArchivo(preparado);
       setPreviewUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
-        if (preparado.mimeType.startsWith('image/')) {
-          return URL.createObjectURL(file);
-        }
-        return null;
+        return nuevaPreviewUrl;
       });
     } catch (err) {
       mostrarToast(

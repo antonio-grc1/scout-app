@@ -66,7 +66,7 @@ interface CuentaSimple {
   nombre: string;
   tipo: 'CAJA_EFECTIVO' | 'BANCO';
   activa: boolean;
-  saldoActual: number;
+  saldoActual?: number | null;
 }
 
 /** UUID para la clave de idempotencia. `randomUUID` exige https; en http (p. ej. la IP local) se arma a mano. */
@@ -708,7 +708,7 @@ export const ModalCobrarDeuda: React.FC<Props> = ({
                   .filter((c) => c.tipo === 'BANCO')
                   .map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.nombre} (Saldo: {formatearMoneda(c.saldoActual)})
+                      {c.nombre}{c.saldoActual != null ? ` (Saldo: ${formatearMoneda(c.saldoActual)})` : ''}
                     </option>
                   ))}
               </select>
@@ -734,7 +734,7 @@ export const ModalCobrarDeuda: React.FC<Props> = ({
                     .filter((c) => c.tipo === 'CAJA_EFECTIVO')
                     .map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.nombre} (Saldo: {formatearMoneda(c.saldoActual)})
+                        {c.nombre}{c.saldoActual != null ? ` (Saldo: ${formatearMoneda(c.saldoActual)})` : ''}
                       </option>
                     ))}
                 </select>
@@ -743,7 +743,7 @@ export const ModalCobrarDeuda: React.FC<Props> = ({
                   <span className="font-bold">
                     {cuentas.find((c) => c.id === cuentaId)?.nombre || 'Caja Chica Central'}
                   </span>
-                  {cuentas.find((c) => c.id === cuentaId)?.saldoActual !== undefined && (
+                  {cuentas.find((c) => c.id === cuentaId)?.saldoActual != null && (
                     <span className="text-ink-muted text-xs">
                       Saldo: {formatearMoneda(cuentas.find((c) => c.id === cuentaId)?.saldoActual)}
                     </span>

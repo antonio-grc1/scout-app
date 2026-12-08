@@ -49,7 +49,7 @@ export class CampamentosController {
     @Alcance() a: AlcanceAcceso,
     @Query(new ZodValidationPipe(ListarCampamentosQuerySchema)) q: ListarCampamentosQueryDto,
   ) {
-    return this.campamentos.listarGestion(a, u.sub, q);
+    return this.campamentos.listarGestion(a, u.sub, q, u);
   }
 
   @RequirePermission('campamentos.editar')
@@ -69,7 +69,7 @@ export class CampamentosController {
     @Alcance() a: AlcanceAcceso,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.campamentos.obtenerDetalle(a, u.sub, id);
+    return this.campamentos.obtenerDetalle(a, u.sub, id, u);
   }
 
   @RequirePermission('campamentos.ver')

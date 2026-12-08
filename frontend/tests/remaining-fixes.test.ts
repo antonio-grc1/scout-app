@@ -609,4 +609,89 @@ describe('Mejoras arquitectónicas: offlineCache memoria/IDB, deduplicación GET
     });
     assert.equal(useCicloStore.getState().cicloAnio, actual);
   });
+
+  it('Batch 3: CSP estricta sin inline script y plantillas.ver no habilita legajos.ver en UI', async () => {
+    const vercelRaw = fs.readFileSync(path.join(process.cwd(), 'vercel.json'), 'utf8');
+    const vercel = JSON.parse(vercelRaw);
+    const headers = vercel.headers?.[0]?.headers ?? [];
+    const cspHeader = headers.find((h: { key: string; value: string }) => h.key === 'Content-Security-Policy');
+    assert.ok(cspHeader?.value);
+    assert.ok(cspHeader.value.includes("script-src 'self'"));
+    assert.equal(cspHeader.value.includes("script-src 'self' 'unsafe-inline'"), false);
+    assert.ok(cspHeader.value.includes("frame-ancestors 'none'"));
+
+    const indexHtml = fs.readFileSync(path.join(process.cwd(), 'index.html'), 'utf8');
+    assert.ok(indexHtml.includes('src="/theme-init.js"'));
+    assert.equal(indexHtml.includes('savedTheme'), false);
+    assert.equal(fs.existsSync(path.join(process.cwd(), 'public/theme-init.js')), true);
+
+    const { useAuthStore } = await vite.ssrLoadModule('/src/store/authStore.ts');
+    useAuthStore.setState({
+      autenticado: true,
+      usuario: { id: 902, dni: '222', nombre: 'Gestor', apellido: 'Plantillas' },
+      requiereCambioClave: false,
+      asignaciones: [
+        {
+          unidadId: 1,
+          unidadNombre: 'Grupo',
+          rol: 'Gestor',
+          alcance: 'GLOBAL',
+          permisos: ['plantillas.ver', 'plantillas.editar'],
+        },
+      ],
+    });
+    assert.equal(useAuthStore.getState().tienePermiso('legajos.ver'), false);
+    assert.equal(useAuthStore.getState().tienePermiso('plantillas.ver'), true);
+
+    // Con legajos.ver solo PROPIO, tienePermisoUnidadOGlobal('legajos.ver') debe ser false
+    // y puedeVerDatosDeMiembro no habilita fichas ni cuotas de miembros de otra unidad.
+    useAuthStore.setState({
+      asignaciones: [
+        {
+          unidadId: 1,
+          unidadNombre: 'Manada',
+          rol: 'Protagonista',
+          alcance: 'PROPIO',
+          permisos: ['padron.ver', 'legajos.ver'],
+        },
+        {
+          unidadId: 2,
+          unidadNombre: 'Tropa',
+          rol: 'Ayudante',
+          alcance: 'UNIDAD',
+          permisos: ['padron.ver', 'legajos.ver'],
+          permisosAlcance: { 'padron.ver': 'UNIDAD', 'legajos.ver': 'PROPIO' },
+        },
+      ],
+    });
+    assert.equal(useAuthStore.getState().tienePermisoUnidadOGlobal('legajos.ver'), false);
+    const { puedeVerDatosDeMiembro } = await vite.ssrLoadModule('/src/lib/permisos.ts');
+    const miembroOtraUnidad = { asignaciones: [{ activo: true, unidad: { id: 3 } }] };
+    assert.equal(
+      puedeVerDatosDeMiembro(useAuthStore.getState().asignaciones, ['legajos.ver'], miembroOtraUnidad),
+      false,
+    );
+  });
+
+  it('regresiones: CSP permite blob/data, ModalCobrarDeuda oculta saldos null y ExpedienteMiembro bloquea edición de educadores sin alcance global', () => {
+    const vercel = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'vercel.json'), 'utf8'));
+    const cspHeader = (vercel.headers?.[0]?.headers ?? []).find(
+      (h: { key: string; value: string }) => h.key === 'Content-Security-Policy',
+    );
+    assert.ok(cspHeader?.value?.includes("connect-src 'self' blob: data:"));
+
+    const modalCobrarSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/ModalCobrarDeuda.tsx'),
+      'utf8',
+    );
+    assert.ok(modalCobrarSrc.includes('c.saldoActual != null'));
+    assert.equal(modalCobrarSrc.includes('?.saldoActual !== undefined'), false);
+
+    const expedienteSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/pages/miembros/ExpedienteMiembro.tsx'),
+      'utf8',
+    );
+    assert.ok(expedienteSrc.includes('bloqueadoPorSerEducadorPadron'));
+    assert.ok(expedienteSrc.includes('bloqueadoPorSerEducadorLegajos'));
+  });
 });

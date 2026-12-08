@@ -36,6 +36,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../../api/client';
+import { obtenerGeneracionCache } from '../../lib/offlineCache';
 import { useAuthStore } from '../../store/authStore';
 import { useCicloActivo } from '../../store/cicloStore';
 import { useOfflineStore } from '../../store/offlineStore';
@@ -179,7 +180,7 @@ export const MiembrosPage: React.FC = () => {
   const location = useLocation();
   const navigationType = useNavigationType();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { usuario: usuarioActual, asignaciones, tienePermisoGlobal } = useAuthStore();
+  const { usuario: usuarioActual, asignaciones, tienePermisoGlobal, tienePermisoUnidadOGlobal } = useAuthStore();
   const { cicloAnio, esHistorico } = useCicloActivo();
   const usuarioId = usuarioActual?.id;
   const [cacheInicial] = useState(() =>
@@ -201,7 +202,7 @@ export const MiembrosPage: React.FC = () => {
   const puedeEjecutarPases = caps.canExecutePases;
   // Una sola fuente para ver deudas (antes desktop sumaba canSeeTesoreriaGestion, que incluye padrón).
   const puedeVerCuotas = caps.canViewCuotas;
-  const puedeVerFichas = caps.hasPermiso('legajos.ver');
+  const puedeVerFichas = tienePermisoUnidadOGlobal('legajos.ver');
   const puedeVerProgresion = caps.canViewProgresionUnidad || caps.canEditProgresion;
   const puedeValidarFisico = caps.canValidateQr && !esHistorico;
   // ?filtro= de la URL no debe filtrar por datos que el usuario no puede ver
@@ -453,8 +454,12 @@ export const MiembrosPage: React.FC = () => {
     return acumulados;
   }, [esHistorico, cicloAnio]);
 
+  const cargaSeqRef = useRef(0);
   const cargarDatos = useCallback(
     async (silencioso = false) => {
+      const seq = ++cargaSeqRef.current;
+      const genInicio = obtenerGeneracionCache();
+      const asigSnap = JSON.stringify(asignaciones);
       if (!silencioso) setCargando(true);
       try {
         const [
@@ -487,6 +492,16 @@ export const MiembrosPage: React.FC = () => {
             ? api.get('/organizacion/ramas').catch(() => ({ data: [] }))
             : Promise.resolve({ data: [] }),
         ]);
+
+        const estadoAuth = useAuthStore.getState();
+        if (
+          !estadoAuth.autenticado ||
+          estadoAuth.usuario?.id !== usuarioId ||
+          obtenerGeneracionCache() !== genInicio ||
+          JSON.stringify(estadoAuth.asignaciones) !== asigSnap
+        ) {
+          return;
+        }
 
         setMiembros(miembrosLista);
         setCandidatosPase(resCandidatos.data || []);
@@ -532,11 +547,13 @@ export const MiembrosPage: React.FC = () => {
           if (!silencioso) mostrarToast(mensaje, 'error');
         }
       } finally {
-        if (!silencioso) setCargando(false);
+        // Solo la última carga apaga el esqueleto: una descartada dejaba la lista vacía a la vista.
+        if (seq === cargaSeqRef.current) setCargando(false);
       }
     },
     [
       cargarTodosLosMiembrosPaginados,
+      asignaciones, // Si cambian los permisos a mitad de una carga, se descarta y se pide de nuevo.
       puedeVerPases,
       puedeVerFichas,
       cicloAnio,

@@ -35,4 +35,79 @@ describe('Endpoint del cron de recordatorios', () => {
     expect(controller.salud()).toEqual({ ok: true });
     expect(ejecutar).not.toHaveBeenCalled();
   });
+
+  it('avisarCumpleanos calcula edad exacta para 29/02 en años no bisiestos y resumirComprobantes excluye propios', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-02-28T15:00:00.000Z'));
+    try {
+      const { RecordatoriosService } = await import('./recordatorios.service.js');
+      const { AlcanceRol } = await import('@prisma/client');
+      const avisosMock = { crearDelSistema: vi.fn().mockResolvedValue({}) };
+      const prisma: any = {
+        configuracionCalendario: {
+          findUnique: vi.fn().mockResolvedValue({ alcanceCumpleanosEducadores: 'UNIDAD' }),
+        },
+        usuario: {
+          findMany: vi
+            .fn()
+            .mockResolvedValueOnce([
+              {
+                id: 50,
+                nombre: 'Bisiesto',
+                apellido: 'Scout',
+                fechaNacimiento: new Date('2000-02-29T00:00:00.000Z'),
+                asignaciones: [{ unidadId: 3, unidad: { nombre: 'Tropa' } }],
+              },
+            ])
+            .mockResolvedValueOnce([]),
+        },
+        asignacionMiembro: {
+          findMany: vi.fn().mockResolvedValue([
+            {
+              usuarioId: 20,
+              unidadId: 3,
+              rol: {
+                alcancePorDefecto: AlcanceRol.UNIDAD,
+                permisos: [
+                  { alcance: AlcanceRol.UNIDAD, permiso: { clave: 'padron.ver' } },
+                  { alcance: AlcanceRol.UNIDAD, permiso: { clave: 'cobranzas.editar' } },
+                ],
+              },
+            },
+          ]),
+        },
+        $transaction: vi.fn(async (arg: any) => (Array.isArray(arg) ? Promise.all(arg) : arg(prisma))),
+        recordatorioEnviado: {
+          findMany: vi.fn().mockResolvedValue([]),
+          upsert: vi.fn().mockResolvedValue({}),
+          updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+          createManyAndReturn: vi.fn().mockResolvedValue([{ id: 1 }]),
+          deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+        },
+        comprobanteTransferencia: {
+          count: vi.fn().mockResolvedValue(0),
+        },
+      };
+      const service = new RecordatoriosService(prisma, avisosMock as any);
+
+      const res = await (service as any).avisarCumpleanos({ enviarPush: true, enviarEmail: false });
+      expect(res.cumpleaneros).toBe(1);
+      const resumenCall = avisosMock.crearDelSistema.mock.calls.find(
+        (c) => Array.isArray(c[0]?.usuariosIds) && c[0].usuariosIds.includes(20),
+      );
+      expect(resumenCall?.[0]?.mensaje).toContain('cumple 26');
+
+      await (service as any).resumirComprobantesPendientes({ enviarPush: true, enviarEmail: false });
+      expect(prisma.comprobanteTransferencia.count).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            usuarioId: { not: 20 },
+            enviadoPorUsuarioId: { not: 20 },
+          }),
+        }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

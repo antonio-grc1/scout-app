@@ -41,12 +41,17 @@ export const ModalFotoMiembro: React.FC<ModalFotoMiembroProps> = ({
   const inputGaleriaRef = useRef<HTMLInputElement>(null);
   const arrastreRef = useRef<{ px: number; py: number; x: number; y: number; id: number } | null>(null);
 
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const abiertoRef = useRef(abierto);
+  abiertoRef.current = abierto;
+
   const [img, setImg] = useState<HTMLImageElement | null>(null);
+  imgRef.current = img;
   const [encuadre, setEncuadre] = useState<EncuadreFoto>(ENCUADRE_INICIAL);
   const [guardando, setGuardando] = useState(false);
   const [confirmandoQuitar, setConfirmandoQuitar] = useState(false);
 
-  // Al cerrar, se descarta la foto elegida y se libera su URL temporal.
+  // Al cerrar o desmontar, se descarta la foto elegida y se libera su URL temporal.
   useEffect(() => {
     if (abierto) return;
     setImg((actual) => {
@@ -56,6 +61,14 @@ export const ModalFotoMiembro: React.FC<ModalFotoMiembroProps> = ({
     setEncuadre(ENCUADRE_INICIAL);
     setConfirmandoQuitar(false);
   }, [abierto]);
+
+  useEffect(() => {
+    return () => {
+      if (imgRef.current?.src.startsWith('blob:')) {
+        URL.revokeObjectURL(imgRef.current.src);
+      }
+    };
+  }, []);
 
   const ancho = img?.naturalWidth || 1;
   const alto = img?.naturalHeight || 1;
@@ -67,7 +80,11 @@ export const ModalFotoMiembro: React.FC<ModalFotoMiembroProps> = ({
     if (!file) return;
     try {
       const nueva = await cargarImagenDeArchivo(file);
-      if (img?.src.startsWith('blob:')) URL.revokeObjectURL(img.src);
+      if (!abiertoRef.current) {
+        if (nueva.src.startsWith('blob:')) URL.revokeObjectURL(nueva.src);
+        return;
+      }
+      if (imgRef.current?.src.startsWith('blob:')) URL.revokeObjectURL(imgRef.current.src);
       setImg(nueva);
       setEncuadre(ENCUADRE_INICIAL);
       setConfirmandoQuitar(false);

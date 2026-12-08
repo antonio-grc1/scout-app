@@ -210,8 +210,10 @@ export const MiEspacioPage: React.FC = () => {
     try {
       const blob = await obtenerBlobArchivoComprobante(comp.id);
       const url = URL.createObjectURL(blob);
-      const nueva = window.open(url, '_blank', 'noopener,noreferrer');
-      if (!nueva) {
+      const nueva = window.open(url, '_blank');
+      if (nueva) {
+        nueva.opener = null;
+      } else {
         const a = document.createElement('a');
         a.href = url;
         a.download = comp.archivo.nombreOriginal;
@@ -226,6 +228,17 @@ export const MiEspacioPage: React.FC = () => {
       setAbriendoArchivoCompId(null);
     }
   };
+  const cargosPendientesComprobante = useMemo(
+    () =>
+      (estadoCuenta?.cargos ?? [])
+        .filter((c: any) => c.estado === 'PENDIENTE' || c.estado === 'PARCIAL')
+        .map((c: any) => ({
+          id: c.id,
+          conceptoNombre: c.concepto?.nombre || `Cuota #${c.id}`,
+          saldoPendiente: Math.max(0, Number(c.montoFinal) - Number(c.montoPagado)),
+        })),
+    [estadoCuenta?.cargos],
+  );
   const [cargandoInicial, setCargandoInicial] = useState(true);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
   const [guardandoLegajo, setGuardandoLegajo] = useState(false);
@@ -2450,13 +2463,7 @@ export const MiEspacioPage: React.FC = () => {
       </Drawer>
       <ModalInformarTransferencia
         abierto={modalComprobanteAbierto}
-        cargosPendientes={(estadoCuenta?.cargos ?? [])
-          .filter((c: any) => c.estado === 'PENDIENTE' || c.estado === 'PARCIAL')
-          .map((c: any) => ({
-            id: c.id,
-            conceptoNombre: c.concepto?.nombre || `Cuota #${c.id}`,
-            saldoPendiente: Math.max(0, Number(c.montoFinal) - Number(c.montoPagado)),
-          }))}
+        cargosPendientes={cargosPendientesComprobante}
         onCerrar={() => setModalComprobanteAbierto(false)}
         onEnviado={() => void recargarMisComprobantes()}
       />

@@ -200,31 +200,28 @@ export const QrScannerUniversalModal: React.FC = () => {
     !subVistaCobro &&
     (continuo ? !enSeleccion : !resultadoLegajo && !resultadoEvento);
 
-  const seleccionarCuentaPorMetodo = useCallback(
+  const filtrarCuentasPorMetodo = useCallback(
     (listaCuentas: CuentaFinancieraItem[], metodo: 'EFECTIVO' | 'TRANSFERENCIA' | 'OTRO') => {
-      if (listaCuentas.length === 0) {
-        setCuentaId('');
-        return;
-      }
       if (metodo === 'EFECTIVO') {
-        const caja = listaCuentas.find((c) => c.tipo === 'CAJA_EFECTIVO');
-        if (caja) {
-          setCuentaId(String(caja.id));
-          return;
-        }
-      } else if (metodo === 'TRANSFERENCIA') {
-        const banco = listaCuentas.find(
-          (c) => c.tipo === 'BANCO' || c.tipo === 'MERCADOPAGO',
-        );
-        if (banco) {
-          setCuentaId(String(banco.id));
-          return;
-        }
+        return listaCuentas.filter((c) => c.tipo === 'CAJA_EFECTIVO');
       }
-      setCuentaId(String(listaCuentas[0].id));
+      if (metodo === 'TRANSFERENCIA') {
+        return listaCuentas.filter((c) => c.tipo === 'BANCO' || c.tipo === 'MERCADOPAGO');
+      }
+      return listaCuentas;
     },
     [],
   );
+
+  const seleccionarCuentaPorMetodo = useCallback(
+    (listaCuentas: CuentaFinancieraItem[], metodo: 'EFECTIVO' | 'TRANSFERENCIA' | 'OTRO') => {
+      const compatibles = filtrarCuentasPorMetodo(listaCuentas, metodo);
+      setCuentaId(compatibles.length > 0 ? String(compatibles[0].id) : '');
+    },
+    [filtrarCuentasPorMetodo],
+  );
+
+  const cuentasCompatibles = filtrarCuentasPorMetodo(cuentas, metodoPago);
 
   const abrirSubVistaCobro = useCallback(
     async (datos: SubVistaCobroDatos) => {
@@ -838,7 +835,7 @@ export const QrScannerUniversalModal: React.FC = () => {
                         <Loader2 className="w-4 h-4 animate-spin" />
                         <span>Cargando cuentas…</span>
                       </div>
-                    ) : cuentas.length > 0 ? (
+                    ) : cuentasCompatibles.length > 0 ? (
                       <select
                         id="qr-cuenta-destino"
                         value={cuentaId}
@@ -846,7 +843,7 @@ export const QrScannerUniversalModal: React.FC = () => {
                         className="s-input w-full min-h-[44px] px-3 py-2 rounded-xl text-sm"
                         required
                       >
-                        {cuentas.map((c) => (
+                        {cuentasCompatibles.map((c) => (
                           <option key={c.id} value={c.id}>
                             {c.nombre} {c.tipo ? `(${c.tipo.replace('_', ' ')})` : ''}
                           </option>
@@ -854,7 +851,7 @@ export const QrScannerUniversalModal: React.FC = () => {
                       </select>
                     ) : (
                       <p className="text-xs text-ink-muted">
-                        Sin cuentas activas: se asentará sin cuenta asociada.
+                        Sin cuentas compatibles para este método: se asentará sin cuenta asociada.
                       </p>
                     )}
                   </div>

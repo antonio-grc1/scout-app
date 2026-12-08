@@ -7,12 +7,15 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { EstadoEntrega, type Prisma } from '@prisma/client';
+import { AlcanceRol, EstadoEntrega, type Prisma } from '@prisma/client';
 import { AvisosService } from '../avisos/avisos.service.js';
 import * as crypto from 'crypto';
 import {
+  alcanceEfectivo,
+  assertActorDominaObjetivo,
   esRolEducadorEfectivo,
   filtroAsignacionVigenteEnCiclo,
+  filtroPorDuenioSegunAlcance,
   filtroUsuariosPorAlcance,
 } from '../common/scope/alcance.util.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
@@ -306,14 +309,49 @@ export class LegajosService {
   async guardarEntrega(actor: AuthUser, alcance: AlcanceAcceso, dto: GuardarEntregaDto) {
     const usuario = await this.prisma.usuario.findFirst({
       where: { AND: [{ id: dto.usuarioId }, filtroUsuariosPorAlcance(alcance)] },
+      include: {
+        asignaciones: {
+          where: { activo: true },
+          include: { rol: { include: { permisos: { include: { permiso: true } } } } },
+        },
+      },
     });
     if (!usuario) throw new NotFoundException('Miembro no encontrado en su alcance');
-    if (!usuario.activo) {
+    if (usuario.activo === false) {
       throw new BadRequestException('No se pueden gestionar legajos para un miembro inactivo o dado de baja');
+    }
+
+    if (actor.sub !== dto.usuarioId && alcance.tipo !== 'GLOBAL') {
+      const asigsUsuario = usuario.asignaciones ?? [];
+      if (asigsUsuario.some((a) => alcanceEfectivo(a) === AlcanceRol.GLOBAL)) {
+        throw new ForbiddenException('No puede gestionar legajos de un usuario con alcance global');
+      }
+      if (usuario.tipoMiembro === 'EDUCADOR' || asigsUsuario.some((a) => a.rol?.tipoMiembro === 'EDUCADOR')) {
+        throw new ForbiddenException('Solo un usuario con alcance global puede editar legajos de educadores');
+      }
+      assertActorDominaObjetivo(
+        actor,
+        asigsUsuario,
+        alcance,
+        'No puede gestionar legajos de un usuario con permisos o alcance superiores a los suyos',
+      );
     }
 
     const plantilla = await this.prisma.plantillaFormulario.findUnique({ where: { id: dto.plantillaId } });
     if (!plantilla || !plantilla.activa) throw new BadRequestException('Plantilla no encontrada o inactiva');
+    if (typeof plantilla.cicloAnio === 'number' && dto.cicloAnio !== plantilla.cicloAnio) {
+      if (dto.cicloAnio < plantilla.cicloAnio) {
+        throw new BadRequestException('El ciclo no coincide con la plantilla seleccionada');
+      }
+      const plantillasCicloObjetivo = this.prisma.plantillaFormulario.count
+        ? await this.prisma.plantillaFormulario.count({
+            where: { activa: true, cicloAnio: dto.cicloAnio },
+          })
+        : 0;
+      if (plantillasCicloObjetivo > 0) {
+        throw new BadRequestException('El ciclo no coincide con la plantilla seleccionada');
+      }
+    }
 
     const edad = calcularEdad(usuario.fechaNacimiento);
 
@@ -330,10 +368,21 @@ export class LegajosService {
     let quedoDesactualizada = false;
 
     const entregaGuardada = await this.prisma.$transaction(async (tx) => {
+      if ('$queryRaw' in tx && typeof tx.$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM usuarios WHERE id = ${usuario.id} FOR UPDATE`;
+      }
       const entregaActual = await tx.entregaFormulario.findFirst({
         where: { usuarioId: dto.usuarioId, plantillaId: dto.plantillaId, cicloAnio: dto.cicloAnio },
         orderBy: { id: 'desc' },
       });
+
+      if (
+        entregaActual?.estado === EstadoEntrega.VALIDADO_FISICAMENTE &&
+        dto.cicloAnio < anioActual() &&
+        alcance.tipo !== 'GLOBAL'
+      ) {
+        throw new ForbiddenException('No se puede modificar un legajo validado de un ciclo anterior');
+      }
 
       let estado: EstadoEntrega = EstadoEntrega.BORRADOR;
       let versionImpresion = entregaActual ? entregaActual.versionImpresion : 1;
@@ -437,6 +486,9 @@ export class LegajosService {
           }
         }
         const nuevosDatos = { ...datosActuales, ...filtrados };
+        if (Buffer.byteLength(JSON.stringify(nuevosDatos), 'utf8') > 256 * 1024) {
+          throw new BadRequestException('Los datos del perfil superan el tamaño máximo permitido');
+        }
         await tx.usuario.update({
           where: { id: usuario.id },
           data: { datosFijosJson: nuevosDatos as Prisma.InputJsonObject },
@@ -502,7 +554,7 @@ export class LegajosService {
    */
   private async resolverEntregaPorCodigo(
     codigoRaw: string,
-    opciones: { permitirPrefijo?: boolean; permitirDni?: boolean } = {},
+    opciones: { permitirPrefijo?: boolean; permitirDni?: boolean; alcance?: AlcanceAcceso } = {},
   ) {
     const limpio = codigoRaw
       .trim()
@@ -514,9 +566,10 @@ export class LegajosService {
     if (!limpio) return null;
 
     const selectDetalle = SELECT_DETALLE_ENTREGA_QR;
+    const filtroAlcance = opciones.alcance ? filtroPorDuenioSegunAlcance(opciones.alcance) : {};
 
     const exacta = await this.prisma.entregaFormulario.findFirst({
-      where: { hashVerificacion: { equals: limpio, mode: 'insensitive' } },
+      where: { AND: [{ hashVerificacion: { equals: limpio, mode: 'insensitive' } }, filtroAlcance] },
       select: selectDetalle,
     });
     if (exacta) return exacta;
@@ -524,7 +577,7 @@ export class LegajosService {
     if (opciones.permitirPrefijo !== false && limpio.length >= 6 && /^[0-9a-f]+$/i.test(limpio)) {
       if (this.prisma.entregaFormulario.findMany) {
         const coincidencias = await this.prisma.entregaFormulario.findMany({
-          where: { hashVerificacion: { startsWith: limpio, mode: 'insensitive' } },
+          where: { AND: [{ hashVerificacion: { startsWith: limpio, mode: 'insensitive' } }, filtroAlcance] },
           orderBy: [{ cicloAnio: 'desc' }, { id: 'desc' }],
           take: 2,
           select: selectDetalle,
@@ -535,7 +588,7 @@ export class LegajosService {
         if (coincidencias.length === 1) return coincidencias[0];
       } else {
         const porPrefijo = await this.prisma.entregaFormulario.findFirst({
-          where: { hashVerificacion: { startsWith: limpio, mode: 'insensitive' } },
+          where: { AND: [{ hashVerificacion: { startsWith: limpio, mode: 'insensitive' } }, filtroAlcance] },
           orderBy: [{ cicloAnio: 'desc' }, { id: 'desc' }],
           select: selectDetalle,
         });
@@ -551,7 +604,7 @@ export class LegajosService {
       /^\d+$/.test(limpio.replace(/\./g, ''))
     ) {
       const porDni = await this.prisma.entregaFormulario.findFirst({
-        where: { usuario: { dni: soloDigitos } },
+        where: { AND: [{ usuario: { dni: soloDigitos } }, filtroAlcance] },
         orderBy: [{ cicloAnio: 'desc' }, { id: 'desc' }],
         select: selectDetalle,
       });
@@ -562,7 +615,7 @@ export class LegajosService {
   }
 
   async verificarQr(alcance: AlcanceAcceso, hashVerificacion: string) {
-    const entrega = await this.resolverEntregaPorCodigo(hashVerificacion);
+    const entrega = await this.resolverEntregaPorCodigo(hashVerificacion, { alcance });
     if (!entrega) throw new NotFoundException('Comprobante QR no válido o inexistente');
 
     if (alcance.tipo === 'UNIDAD') {

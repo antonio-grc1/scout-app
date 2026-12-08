@@ -68,6 +68,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   const caps = useCapabilities();
   const usuario = useAuthStore((s) => s.usuario);
   const asignaciones = useAuthStore((s) => s.asignaciones);
+  const tienePermisoUnidadOGlobal = useAuthStore((s) => s.tienePermisoUnidadOGlobal);
   const { esHistorico } = useCicloActivo();
   const esProtagonista = usuario?.tipoMiembro !== 'EDUCADOR';
   const activeUnitId = useActiveUnitStore((s) => s.activeUnitId);
@@ -566,8 +567,11 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                   const asigActiva =
                     m.asignaciones?.find((a) => a.activo !== false) ?? m.asignaciones?.[0];
                   const esEducador =
-                    m.tipoMiembro === 'EDUCADOR' || asigActiva?.rol?.tipoMiembro === 'EDUCADOR';
-                  const puedeVerFicha = caps.hasPermiso('legajos.ver');
+                    m.tipoMiembro === 'EDUCADOR' ||
+                    m.asignaciones?.some(
+                      (a) => a.activo !== false && a.rol?.tipoMiembro === 'EDUCADOR',
+                    );
+                  const puedeVerFicha = tienePermisoUnidadOGlobal('legajos.ver');
                   const puedeVerProgresion =
                     !esEducador && caps.hasAnyPermiso('progresion.ver', 'progresion.editar');
                   const abrirTab = (tab?: 'cuotas' | 'ficha' | 'progresion') => {

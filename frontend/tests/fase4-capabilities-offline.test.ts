@@ -740,6 +740,50 @@ describe('Fase 4: campamentoSync.ts y bloqueo de mutaciones offline en api/clien
     }
   });
 
+  it('logout() llega al servidor aunque la baja de la suscripción push se cuelgue', async () => {
+    const g = globalThis as any;
+    const { api } = await vite.ssrLoadModule('/src/api/client.ts');
+    const { useAuthStore } = await vite.ssrLoadModule('/src/store/authStore.ts');
+
+    const prevAdapter = api.defaults.adapter;
+    const navDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    const prevWindow = g.window;
+    const llamadas: string[] = [];
+    const sub = { endpoint: 'https://fcm.googleapis.com/x', toJSON: () => ({}) };
+    api.defaults.adapter = (config: any) => {
+      llamadas.push(config.url);
+      if (config.url === '/avisos/push/desuscribir') {
+        return new Promise((_, rechazar) => {
+          config.signal?.addEventListener('abort', () => rechazar(new Error('abortado')));
+        });
+      }
+      return Promise.resolve({ data: { ok: true }, status: 200, statusText: 'OK', headers: {}, config });
+    };
+
+    try {
+      const reg = { pushManager: { getSubscription: async () => sub } };
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: { onLine: true, serviceWorker: { ready: Promise.resolve(reg), getRegistration: async () => reg } },
+      });
+      g.window = { ...(prevWindow ?? {}), PushManager: class {}, Notification: { permission: 'granted' } };
+      useAuthStore.setState({
+        autenticado: true,
+        usuario: { id: 502, dni: '502', nombre: 'Ana', apellido: 'Scout' },
+        asignaciones: [],
+      });
+      await useAuthStore.getState().logout();
+      assert.deepEqual(llamadas, ['/avisos/push/desuscribir', '/auth/logout']);
+      assert.equal(useAuthStore.getState().autenticado, false);
+    } finally {
+      api.defaults.adapter = prevAdapter;
+      if (navDesc) Object.defineProperty(globalThis, 'navigator', navDesc);
+      else delete g.navigator;
+      if (prevWindow === undefined) delete g.window;
+      else g.window = prevWindow;
+    }
+  });
+
   it('api bloquea mutaciones de servidor cuando !isOnline y muestra aviso claro sin disparar red', async () => {
     const { api } = await vite.ssrLoadModule('/src/api/client.ts');
     const { useOfflineStore } = await vite.ssrLoadModule('/src/store/offlineStore.ts');
@@ -780,6 +824,91 @@ describe('Fase 4: campamentoSync.ts y bloqueo de mutaciones offline en api/clien
         conexionRestablecida: false,
         mostrarBanner: false,
       });
+    }
+  });
+
+  it('biblioteca offline aísla claves por usuarioId y respeta red online sin servir blob obsoleto', async () => {
+    const { useAuthStore } = await vite.ssrLoadModule('/src/store/authStore.ts');
+    const {
+      guardarRecursoEnCacheOffline,
+      listarIdsCacheadosOffline,
+      obtenerBlobRecursoBiblioteca,
+    } = await vite.ssrLoadModule('/src/services/biblioteca.service.ts');
+    const { api } = await vite.ssrLoadModule('/src/api/client.ts');
+
+    const storeCaches = new Map<string, Map<string, Response>>();
+    const prevCaches = (globalThis as any).caches;
+    const prevWindow = (globalThis as any).window;
+    const prevAdapter = api.defaults.adapter;
+
+    (globalThis as any).window = prevWindow ?? { location: { origin: 'https://scout.test' } };
+    if (!(globalThis as any).window.location) {
+      (globalThis as any).window.location = { origin: 'https://scout.test' };
+    }
+    (globalThis as any).caches = {
+      open: async (name: string) => {
+        if (!storeCaches.has(name)) storeCaches.set(name, new Map());
+        const map = storeCaches.get(name)!;
+        return {
+          put: async (key: string, res: Response) => {
+            map.set(key, res);
+          },
+          match: async (key: string) => map.get(key),
+          delete: async (key: string) => map.delete(key),
+          keys: async () => [...map.keys()].map((url) => ({ url })),
+        };
+      },
+      delete: async (name: string) => storeCaches.delete(name),
+    };
+
+    let fuenteActual = 'red-v1';
+    api.defaults.adapter = async (config: any) => {
+      if (config.url === '/biblioteca/42/archivo') {
+        return {
+          data: new Blob([fuenteActual], { type: 'text/plain' }),
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config,
+        };
+      }
+      return { data: {}, status: 200, statusText: 'OK', headers: {}, config };
+    };
+
+    try {
+      useAuthStore.setState({
+        autenticado: true,
+        usuario: { id: 101, dni: '101', nombre: 'Edu', apellido: 'Uno' },
+        asignaciones: [],
+      });
+      await guardarRecursoEnCacheOffline(42, 'text/plain');
+      const idsU1 = await listarIdsCacheadosOffline();
+      assert.equal(idsU1.has(42), true);
+
+      // Lo guardado por versiones anteriores (clave sin usuario) se sigue reconociendo.
+      const cacheBiblioteca = [...storeCaches.values()][0];
+      const origen = (globalThis as any).window.location.origin;
+      cacheBiblioteca.set(`${origen}/__biblioteca_offline/77`, new Response('viejo'));
+      assert.deepEqual([...(await listarIdsCacheadosOffline())].sort(), [42, 77]);
+      assert.equal(cacheBiblioteca.has(`${origen}/__biblioteca_offline/77`), false);
+
+      // Si estando online cambia en servidor, no devuelve el blob viejo de caché
+      fuenteActual = 'red-v2';
+      const blobNuevo = await obtenerBlobRecursoBiblioteca(42);
+      assert.equal(await blobNuevo.text(), 'red-v2');
+
+      // Otro usuario en el mismo dispositivo no hereda la clave cacheada del usuario 101
+      useAuthStore.setState({
+        autenticado: true,
+        usuario: { id: 202, dni: '202', nombre: 'Otro', apellido: 'Dos' },
+        asignaciones: [],
+      });
+      const idsU2 = await listarIdsCacheadosOffline();
+      assert.equal(idsU2.has(42), false);
+    } finally {
+      api.defaults.adapter = prevAdapter;
+      (globalThis as any).caches = prevCaches;
+      if (!prevWindow) delete (globalThis as any).window;
     }
   });
 });

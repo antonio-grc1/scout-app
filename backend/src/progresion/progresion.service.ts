@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -12,7 +13,6 @@ import {
   alcanceSobreMiembros,
   assertUnidadEnAlcance,
   resolverAlcance,
-  tipoMiembroEfectivo,
 } from '../common/scope/alcance.util.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import { hoyUtc, validarFechaCalendarioIso } from '../common/utils/fechas.util.js';
@@ -180,7 +180,9 @@ export class ProgresionService {
         unidadId: { in: targetUnitIds },
         usuario: { activo: true },
       },
+      orderBy: [{ esPrincipal: 'desc' }, { fechaInicio: 'desc' }, { id: 'asc' }],
       select: {
+        esPrincipal: true,
         unidadId: true,
         usuario: {
           select: { id: true, nombre: true, apellido: true, dni: true, tipoMiembro: true },
@@ -190,11 +192,14 @@ export class ProgresionService {
     });
 
     const unidadPorId = new Map(unidades.map((u) => [u.id, u]));
-    // Si una persona tiene rol educador en la sección, no la listamos como protagonista
-    const educadoresEnSeccion = new Set<number>();
+    // Si una persona tiene rol educador en esa sección, no la listamos como protagonista ahí
+    const educadoresEnSeccion = new Set<string>();
     for (const a of asignaciones) {
-      if (tipoMiembroEfectivo(a.rol, a.usuario) === 'EDUCADOR') {
-        educadoresEnSeccion.add(a.usuario.id);
+      const esEducadorEnUnidad =
+        a.rol?.tipoMiembro === 'EDUCADOR' ||
+        (!a.rol?.tipoMiembro && a.rol?.alcancePorDefecto !== 'PROPIO');
+      if (esEducadorEnUnidad) {
+        educadoresEnSeccion.add(`${a.usuario.id}:${a.unidadId}`);
       }
     }
 
@@ -213,7 +218,7 @@ export class ProgresionService {
     >();
 
     for (const a of asignaciones) {
-      if (educadoresEnSeccion.has(a.usuario.id)) continue;
+      if (educadoresEnSeccion.has(`${a.usuario.id}:${a.unidadId}`)) continue;
       if (miembrosMap.has(a.usuario.id)) continue;
       const u = unidadPorId.get(a.unidadId);
       if (!u) continue;
@@ -524,6 +529,17 @@ export class ProgresionService {
     if (!existente) throw new NotFoundException('Etapa de progresión no encontrada');
     await this.assertPuedeGestionarRama(alcance, existente.ramaId);
 
+    if (this.prisma.progresoMiembro?.count) {
+      const usados = await this.prisma.progresoMiembro.count({
+        where: { hito: { etapaId: id } },
+      });
+      if (usados > 0) {
+        throw new ConflictException(
+          'No se puede eliminar una etapa que ya tiene hitos registrados por miembros. Desactivala en su lugar.',
+        );
+      }
+    }
+
     await this.prisma.etapaProgresion.delete({ where: { id } });
     return { id, eliminada: true };
   }
@@ -578,6 +594,17 @@ export class ProgresionService {
     if (!existente) throw new NotFoundException('Hito de progresión no encontrado');
     await this.assertPuedeGestionarRama(alcance, existente.etapa.ramaId);
 
+    if (this.prisma.progresoMiembro?.count) {
+      const usados = await this.prisma.progresoMiembro.count({
+        where: { hitoId: id },
+      });
+      if (usados > 0) {
+        throw new ConflictException(
+          'No se puede eliminar un hito que ya tiene avances registrados por miembros. Desactivalo en su lugar.',
+        );
+      }
+    }
+
     await this.prisma.hitoProgresion.delete({ where: { id } });
     return { id, eliminado: true };
   }
@@ -593,10 +620,12 @@ export class ProgresionService {
         apellido: true,
         tipoMiembro: true,
         asignaciones: {
-          where: { activo: true },
-          orderBy: [{ fechaInicio: 'desc' }, { id: 'desc' }],
+          where: { activo: true, unidad: { activa: true } },
+          orderBy: [{ esPrincipal: 'desc' }, { fechaInicio: 'desc' }, { id: 'desc' }],
           select: {
+            esPrincipal: true,
             unidadId: true,
+            rol: { select: { tipoMiembro: true } },
             unidad: {
               select: {
                 id: true,
@@ -617,9 +646,23 @@ export class ProgresionService {
       this.assertMiembroEnAlcance(actor, alcance, unidadesMiembro);
     }
 
-    const asigRama = miembro.asignaciones.find(
-      (a) => a.unidad.tipo === TipoUnidad.SECCION_RAMA && a.unidad.rama !== null,
-    );
+    const asigRama =
+      miembro.asignaciones.find(
+        (a) =>
+          a.esPrincipal &&
+          a.rol?.tipoMiembro !== 'EDUCADOR' &&
+          a.unidad.tipo === TipoUnidad.SECCION_RAMA &&
+          a.unidad.rama !== null,
+      ) ??
+      miembro.asignaciones.find(
+        (a) =>
+          a.rol?.tipoMiembro !== 'EDUCADOR' &&
+          a.unidad.tipo === TipoUnidad.SECCION_RAMA &&
+          a.unidad.rama !== null,
+      ) ??
+      miembro.asignaciones.find(
+        (a) => a.unidad.tipo === TipoUnidad.SECCION_RAMA && a.unidad.rama !== null,
+      );
     const ramaActual = asigRama?.unidad.rama ?? null;
 
     const progresosGuardados = await this.prisma.progresoMiembro.findMany({
@@ -677,6 +720,26 @@ export class ProgresionService {
           })
         : [];
 
+    const alcanceEdicionRaw = resolverAlcance(actor, 'progresion.editar');
+    const alcanceEdicion = alcanceEdicionRaw ? alcanceSobreMiembros(actor, alcanceEdicionRaw) : null;
+    const puedeEditar =
+      usuarioId !== actor.sub &&
+      (alcanceEdicion?.tipo === 'GLOBAL' ||
+        (alcanceEdicion?.tipo === 'UNIDAD' &&
+          unidadesMiembro.some((id) => alcanceEdicion.unidadIds.includes(id))));
+    // Con alcance de unidad solo se registran hitos de las ramas propias (misma regla que al guardar).
+    const ramasPropias =
+      puedeEditar && alcanceEdicionRaw?.tipo === 'UNIDAD'
+        ? new Set(
+            (
+              await this.prisma.unidadOrganizativa.findMany({
+                where: { id: { in: alcanceEdicionRaw.unidadIds }, ramaId: { not: null } },
+                select: { ramaId: true },
+              })
+            ).map((u) => u.ramaId),
+          )
+        : null;
+
     const ramas = ramasDb.map((r) => {
       const esActual = ramaActual?.id === r.id;
       const etapas = r.etapasProgresion
@@ -723,6 +786,7 @@ export class ProgresionService {
         ramaId: r.id,
         ramaNombre: r.nombre,
         esActual,
+        puedeEditar: puedeEditar && (ramasPropias === null || ramasPropias.has(r.id)),
         totalHitos,
         logrados,
         enProgreso,
@@ -730,12 +794,6 @@ export class ProgresionService {
         etapas,
       };
     });
-
-    const alcanceEdicion = resolverAlcance(actor, 'progresion.editar');
-    const puedeEditar =
-      alcanceEdicion?.tipo === 'GLOBAL' ||
-      (alcanceEdicion?.tipo === 'UNIDAD' &&
-        unidadesMiembro.some((id) => alcanceEdicion.unidadIds.includes(id)));
 
     const ramaActualResumen = ramas.find((r) => r.esActual) ?? ramas[0] ?? null;
 
@@ -765,6 +823,9 @@ export class ProgresionService {
     if (alcance.tipo === 'PROPIO') {
       throw new ForbiddenException('Solo los educadores pueden registrar avances de progresión');
     }
+    if (actor.sub === usuarioId) {
+      throw new ForbiddenException('No podés validar tu propia progresión');
+    }
 
     const [miembro, hito] = await Promise.all([
       this.prisma.usuario.findUnique({
@@ -776,7 +837,12 @@ export class ProgresionService {
       }),
       this.prisma.hitoProgresion.findUnique({
         where: { id: hitoId },
-        select: { id: true, activo: true, titulo: true },
+        select: {
+          id: true,
+          activo: true,
+          titulo: true,
+          etapa: { select: { id: true, ramaId: true, activa: true } },
+        },
       }),
     ]);
 
@@ -788,6 +854,12 @@ export class ProgresionService {
       alcance,
       miembro.asignaciones.map((a) => a.unidadId),
     );
+    if (alcance.tipo === 'UNIDAD' && hito.etapa?.ramaId != null) {
+      await this.assertPuedeGestionarRama(alcance, hito.etapa.ramaId);
+    }
+    if (dto.estado !== 'PENDIENTE' && (!hito.activo || (hito.etapa && !hito.etapa.activa))) {
+      throw new BadRequestException('No se puede registrar avance sobre un hito o etapa inactiva');
+    }
 
     if (dto.estado === 'PENDIENTE') {
       await this.prisma.progresoMiembro.deleteMany({

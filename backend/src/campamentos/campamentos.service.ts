@@ -7,9 +7,20 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { EstadoCargo, type CargoMiembro, type Prisma } from '@prisma/client';
+import {
+  DestinatarioAvisoTipo,
+  EstadoCampamento,
+  EstadoCargo,
+  TipoRubro,
+  type CargoMiembro,
+  type Prisma,
+} from '@prisma/client';
 import { AvisosService } from '../avisos/avisos.service.js';
-import { assertUnidadEnAlcance, filtroUsuariosPorAlcance } from '../common/scope/alcance.util.js';
+import {
+  assertUnidadEnAlcance,
+  filtroUsuariosPorAlcance,
+  resolverAlcance,
+} from '../common/scope/alcance.util.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import { finDelDiaArgentina, validarFechaCalendarioIso } from '../common/utils/fechas.util.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -158,6 +169,7 @@ export class CampamentosService {
     camp: {
       unidadId: number | null;
       creadoPorUsuarioId: number;
+      destinatarioTipo?: DestinatarioAvisoTipo;
       unidades?: Array<{ unidadId?: number; unidad?: { id: number } | null }>;
     },
   ): 'TOTAL' | 'PARCIAL' {
@@ -172,7 +184,12 @@ export class CampamentosService {
         ]),
       ];
       if (ids.length === 0) {
-        if (camp.creadoPorUsuarioId === actorId) return 'TOTAL';
+        if (
+          camp.creadoPorUsuarioId === actorId &&
+          camp.destinatarioTipo === DestinatarioAvisoTipo.USUARIOS
+        ) {
+          return 'TOTAL';
+        }
       } else {
         const cubiertas = ids.filter((id) => alcance.unidadIds.includes(id)).length;
         if (cubiertas === ids.length) return 'TOTAL';
@@ -191,6 +208,26 @@ export class CampamentosService {
       throw new ForbiddenException(
         'Este campamento incluye otras unidades: editarlo o eliminarlo le corresponde a la jefatura de grupo.',
       );
+    }
+  }
+
+  private async validarRubroCampamento(
+    alcance: AlcanceAcceso,
+    rubroId: number | null | undefined,
+  ): Promise<void> {
+    if (rubroId == null || !this.prisma.rubroContable?.findUnique) return;
+    const rubro = await this.prisma.rubroContable.findUnique({
+      where: { id: rubroId },
+      select: { id: true, tipo: true, activo: true, unidadId: true },
+    });
+    if (!rubro || !rubro.activo) {
+      throw new BadRequestException('El rubro seleccionado no existe o está inactivo');
+    }
+    if (rubro.tipo !== TipoRubro.INGRESO) {
+      throw new BadRequestException('El rubro del campamento debe ser de tipo ingreso');
+    }
+    if (rubro.unidadId != null) {
+      assertUnidadEnAlcance(alcance, rubro.unidadId);
     }
   }
 
@@ -660,8 +697,10 @@ export class CampamentosService {
     alcance: AlcanceAcceso,
     actorId: number,
     query: ListarCampamentosQueryDto,
+    actor?: AuthUser,
   ) {
     this.assertGestionPermitida(alcance, 'No posee permiso para gestionar campamentos');
+    const puedeVerDni = actor ? resolverAlcance(actor, 'padron.ver') !== null : false;
 
     if (query.unidadId !== undefined) {
       assertUnidadEnAlcance(alcance, query.unidadId);
@@ -687,7 +726,12 @@ export class CampamentosService {
               OR: [
                 filtroPorUnidades((alcance as Extract<AlcanceAcceso, { tipo: 'UNIDAD' }>).unidadIds),
                 // Por invitación y sin unidades: solo lo gestiona quien lo creó.
-                { creadoPorUsuarioId: actorId, unidadId: null, unidades: { none: {} } },
+                {
+                  creadoPorUsuarioId: actorId,
+                  unidadId: null,
+                  unidades: { none: {} },
+                  destinatarioTipo: DestinatarioAvisoTipo.USUARIOS,
+                },
               ],
             }),
     };
@@ -735,9 +779,17 @@ export class CampamentosService {
       const usuariosInvitados =
         c.destinatarioTipo === 'USUARIOS'
           ? c.inscripciones
-              .map((i) => i.usuario)
-              .filter((u): u is { id: number; nombre: string; apellido: string; dni: string } =>
-                Boolean(u),
+              .map((i) =>
+                i.usuario
+                  ? {
+                      ...i.usuario,
+                      dni: puedeVerDni ? i.usuario.dni : null,
+                    }
+                  : null,
+              )
+              .filter(
+                (u): u is { id: number; nombre: string; apellido: string; dni: string | null } =>
+                  Boolean(u),
               )
           : undefined;
 
@@ -779,8 +831,14 @@ export class CampamentosService {
     });
   }
 
-  async obtenerDetalle(alcance: AlcanceAcceso, actorId: number, campamentoId: number) {
+  async obtenerDetalle(
+    alcance: AlcanceAcceso,
+    actorId: number,
+    campamentoId: number,
+    actor?: AuthUser,
+  ) {
     this.assertGestionPermitida(alcance, 'No posee permiso para consultar el detalle del campamento');
+    const puedeVerDni = actor ? resolverAlcance(actor, 'padron.ver') !== null : false;
 
     const camp = await this.prisma.campamento.findUnique({
       where: { id: campamentoId },
@@ -878,7 +936,7 @@ export class CampamentosService {
           id: ins.usuario.id,
           nombre: ins.usuario.nombre,
           apellido: ins.usuario.apellido,
-          dni: ins.usuario.dni,
+          dni: puedeVerDni ? ins.usuario.dni : null,
           tipoMiembro: ins.usuario.tipoMiembro,
           unidadNombre: ins.usuario.asignaciones[0]?.unidad?.nombre ?? null,
         },
@@ -957,6 +1015,7 @@ export class CampamentosService {
     });
 
     const cicloAnio = dto.cicloAnio ?? fechaInicio.getUTCFullYear();
+    await this.validarRubroCampamento(alcance, dto.rubroId);
     const costoBase = Number(dto.costoBase ?? 0);
     const permiteDescuentoHermanos = dto.permiteDescuentoHermanos ?? true;
     const porcentajeDescuentoHermanos =
@@ -1171,6 +1230,9 @@ export class CampamentosService {
           ? Number(actual.porcentajeDescuentoHermanos)
           : null;
     const nuevoRubroId = dto.rubroId !== undefined ? dto.rubroId : actual.rubroId;
+    if (dto.rubroId !== undefined && dto.rubroId !== actual.rubroId) {
+      await this.validarRubroCampamento(alcance, dto.rubroId);
+    }
     const nuevoTitulo = dto.titulo ?? actual.titulo;
 
     const actualizado = await this.runInTx(async (tx) => {
@@ -1199,40 +1261,38 @@ export class CampamentosService {
       }));
       let conceptoCuotaId = actual.conceptoCuotaId;
 
-      if (nuevoCostoBase > 0) {
-        if (conceptoCuotaId) {
-          await tx.conceptoCuota.update({
-            where: { id: conceptoCuotaId },
-            data: {
-              nombre: `Campamento: ${nuevoTitulo}`.slice(0, 120),
-              montoBase: nuevoCostoBase,
-              fechaVencimiento: nuevaFechaLimite ?? nuevaFechaInicio,
-              permiteDescuentoHermanos: nuevoPermiteDto,
-              porcentajeDescuentoHermanos: nuevoPorcentajeDto,
-              esParaEducadores: nuevoDestTipo === 'EDUCADORES',
-              unidadId: nuevaUnidadPrincipalId,
-              rubroId: nuevoRubroId,
-            },
-          });
-        } else {
-          const concepto = await tx.conceptoCuota.create({
-            data: {
-              nombre: `Campamento: ${nuevoTitulo}`.slice(0, 120),
-              tipo: 'CAMPAMENTO',
-              montoBase: nuevoCostoBase,
-              cicloAnio: actual.cicloAnio,
-              fechaVencimiento: nuevaFechaLimite ?? nuevaFechaInicio,
-              permiteDescuentoHermanos: nuevoPermiteDto,
-              porcentajeDescuentoHermanos: nuevoPorcentajeDto,
-              esParaEducadores: nuevoDestTipo === 'EDUCADORES',
-              destinatarioTipo: 'POR_CONFIRMACION',
-              unidadId: nuevaUnidadPrincipalId,
-              rubroId: nuevoRubroId,
-            },
-            select: { id: true },
-          });
-          conceptoCuotaId = concepto.id;
-        }
+      if (conceptoCuotaId) {
+        await tx.conceptoCuota.update({
+          where: { id: conceptoCuotaId },
+          data: {
+            nombre: `Campamento: ${nuevoTitulo}`.slice(0, 120),
+            montoBase: nuevoCostoBase,
+            fechaVencimiento: nuevaFechaLimite ?? nuevaFechaInicio,
+            permiteDescuentoHermanos: nuevoPermiteDto,
+            porcentajeDescuentoHermanos: nuevoPorcentajeDto,
+            esParaEducadores: nuevoDestTipo === 'EDUCADORES',
+            unidadId: nuevaUnidadPrincipalId,
+            rubroId: nuevoRubroId,
+          },
+        });
+      } else if (nuevoCostoBase > 0) {
+        const concepto = await tx.conceptoCuota.create({
+          data: {
+            nombre: `Campamento: ${nuevoTitulo}`.slice(0, 120),
+            tipo: 'CAMPAMENTO',
+            montoBase: nuevoCostoBase,
+            cicloAnio: actual.cicloAnio,
+            fechaVencimiento: nuevaFechaLimite ?? nuevaFechaInicio,
+            permiteDescuentoHermanos: nuevoPermiteDto,
+            porcentajeDescuentoHermanos: nuevoPorcentajeDto,
+            esParaEducadores: nuevoDestTipo === 'EDUCADORES',
+            destinatarioTipo: 'POR_CONFIRMACION',
+            unidadId: nuevaUnidadPrincipalId,
+            rubroId: nuevoRubroId,
+          },
+          select: { id: true },
+        });
+        conceptoCuotaId = concepto.id;
       }
 
       if (cambiaDestinatarios) {
@@ -1306,37 +1366,63 @@ export class CampamentosService {
         }
       }
 
+      // El formulario manda siempre el costo y el descuento: se compara con lo guardado para no
+      // recalcular (y pisar becas) cuando solo se edita el título, el lugar o las fechas.
+      const porcentajePrevio =
+        actual.permiteDescuentoHermanos && actual.porcentajeDescuentoHermanos != null
+          ? Number(actual.porcentajeDescuentoHermanos)
+          : null;
       const cambiosEconomicos =
-        dto.costoBase !== undefined ||
-        dto.permiteDescuentoHermanos !== undefined ||
-        dto.porcentajeDescuentoHermanos !== undefined;
+        aCentavos(nuevoCostoBase) !== aCentavos(actual.costoBase) ||
+        nuevoPermiteDto !== actual.permiteDescuentoHermanos ||
+        (nuevoPorcentajeDto ?? null) !== porcentajePrevio;
 
-      if (cambiosEconomicos && conceptoCuotaId && tx.cargoMiembro?.findMany) {
-        const cargosPendientes = await tx.cargoMiembro.findMany({
+      if (cambiosEconomicos && conceptoCuotaId && !pasaACancelado && actual.estado !== 'CANCELADO' && tx.cargoMiembro?.findMany) {
+        const cargosActivos = await tx.cargoMiembro.findMany({
           where: {
             conceptoId: conceptoCuotaId,
-            // PAGADO sin pagos = cargo de $0 (campamento gratis o 100% de descuento).
-            estado: { in: [EstadoCargo.PENDIENTE, EstadoCargo.PAGADO] },
-            montoPagado: 0,
+            estado: { not: EstadoCargo.ANULADO },
           },
           include: {
             usuario: { select: { grupoFamiliar: { select: { porcentajeDescuentoHermanos: true } } } },
           },
         });
-        for (const cargo of cargosPendientes) {
+        for (const cargo of cargosActivos) {
+          const pagadoCts = aCentavos(cargo.montoPagado ?? 0);
+          // Quien ya pagó todo no paga la diferencia. PAGADO sin pagos es un cargo de $0
+          // (campamento gratis o 100% de descuento) y sí se recalcula.
+          if (cargo.estado === EstadoCargo.PAGADO && pagadoCts > 0) continue;
           const { montoOriginal, montoDescuento, montoFinal } = calcularMontosCargo(
             nuevoCostoBase,
             nuevoPermiteDto,
             nuevoPorcentajeDto,
             cargo.usuario?.grupoFamiliar,
           );
+          const finalCts = aCentavos(montoFinal);
+          let nuevoPagadoCts = pagadoCts;
+          if (pagadoCts > finalCts) {
+            await liberarMontoPagadoDeCargoEnTx(
+              tx,
+              cargo.id,
+              cargo.usuarioId,
+              deCentavos(pagadoCts - finalCts),
+            );
+            nuevoPagadoCts = finalCts;
+          }
+          const nuevoEstado =
+            nuevoPagadoCts >= finalCts
+              ? EstadoCargo.PAGADO
+              : nuevoPagadoCts > 0
+                ? EstadoCargo.PARCIAL
+                : EstadoCargo.PENDIENTE;
           await tx.cargoMiembro.update({
             where: { id: cargo.id },
             data: {
               montoOriginal,
               montoDescuento,
               montoFinal,
-              estado: Number(montoFinal) > 0 ? EstadoCargo.PENDIENTE : EstadoCargo.PAGADO,
+              montoPagado: deCentavos(nuevoPagadoCts),
+              estado: nuevoEstado,
             },
           });
         }
@@ -1513,6 +1599,11 @@ export class CampamentosService {
 
       const camp = inscripcion.campamento;
       this.accesoCampamento(alcance, actor.sub, camp);
+      if (camp.estado === EstadoCampamento.CANCELADO || camp.estado === EstadoCampamento.BORRADOR) {
+        throw new BadRequestException(
+          'No se pueden gestionar inscripciones de un campamento en borrador o cancelado',
+        );
+      }
       // En un campamento compartido cada unidad gestiona solo a sus miembros.
       if (alcance.tipo === 'UNIDAD' && usuarioId !== alcance.usuarioIdPropio) {
         const unidadesMiembro = (inscripcion.usuario?.asignaciones ?? []).map((a) => a.unidadId);

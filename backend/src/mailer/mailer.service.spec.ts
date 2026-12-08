@@ -255,3 +255,44 @@ describe('GuardarConfigCorreoSchema', () => {
     expect(GuardarConfigCorreoSchema.safeParse({ ...base, port: 22 }).success).toBe(false);
   });
 });
+
+describe('MailerService - protección anti-SSRF DNS en SMTP', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('rechaza host que resuelve a IP privada/link-local y conecta usando IP pública validada + TLS servername', async () => {
+    const dns = await import('node:dns');
+    const lookupSpy = vi
+      .spyOn(dns.promises, 'lookup')
+      .mockResolvedValueOnce([{ address: '169.254.169.254', family: 4 }] as any)
+      // El DNS lista primero la IPv6: se usa igual la IPv4.
+      .mockResolvedValueOnce([
+        { address: '2001:db8::25', family: 6 },
+        { address: '198.51.100.25', family: 4 },
+      ] as any);
+
+    const service = new MailerService();
+    const baseCfg = {
+      habilitado: true,
+      host: 'smtp.ejemplo.org',
+      port: 587,
+      user: 'user@ejemplo.org',
+      pass: 'secret',
+      from: 'Grupo <user@ejemplo.org>',
+      appUrl: null,
+    };
+
+    await expect((service as any).obtenerTransporter(baseCfg)).rejects.toThrow(/IP interna/);
+    expect((service as any).cachedTransporter).toBeNull();
+
+    const transporter = await (service as any).obtenerTransporter(baseCfg);
+    expect(transporter).toBeTruthy();
+    expect(lookupSpy).toHaveBeenCalledWith('smtp.ejemplo.org', { all: true });
+    const opts = (transporter as any).transporter?.options ?? (transporter as any).options;
+    expect(opts).toMatchObject({
+      host: '198.51.100.25',
+      tls: { servername: 'smtp.ejemplo.org' },
+    });
+  });
+});

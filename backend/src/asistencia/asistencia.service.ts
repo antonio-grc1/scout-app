@@ -249,10 +249,10 @@ export class AsistenciaService {
       }
     }
 
-    return this.consultarPorUsuario(usuarioId, anio);
+    return this.consultarPorUsuario(usuarioId, anio, usuarioId !== actor.sub ? alcance : undefined);
   }
 
-  private async consultarPorUsuario(usuarioId: number, anioParam?: number) {
+  private async consultarPorUsuario(usuarioId: number, anioParam?: number, alcance?: AlcanceAcceso) {
     const anio = anioParam ?? anioActual();
     if (!Number.isInteger(anio) || anio < 2000 || anio > 2100) {
       throw new BadRequestException('Año inválido');
@@ -261,6 +261,7 @@ export class AsistenciaService {
       where: {
         usuarioId,
         reunion: {
+          ...(alcance?.tipo === 'UNIDAD' ? { unidadId: { in: alcance.unidadIds } } : {}),
           fecha: {
             gte: aFechaDb(`${anio}-01-01`),
             lte: aFechaDb(`${anio}-12-31`),

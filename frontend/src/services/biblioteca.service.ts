@@ -1,5 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
+import { obtenerGeneracionCache } from '../lib/offlineCache';
+import { useAuthStore } from '../store/authStore';
 import type { ArchivoAdjuntoPreparado } from '../utils/prepararArchivoAdjunto';
 
 export type CategoriaRecurso =
@@ -48,8 +50,33 @@ export const CATEGORIA_RECURSO_LABELS: Record<CategoriaRecurso, string> = {
 
 const CACHE_BIBLIOTECA_NAME = 'scout-biblioteca-offline-v1';
 
-function cacheKeyRecurso(id: number): string {
-  return `${window.location.origin}/__biblioteca_offline/${id}`;
+function usuarioIdCacheActual(): string {
+  const id = useAuthStore.getState().usuario?.id;
+  return typeof id === 'number' && Number.isFinite(id) ? String(id) : 'anon';
+}
+
+function cacheKeyRecurso(id: number, usuarioId?: string | number | null): string {
+  const uid =
+    usuarioId !== undefined && usuarioId !== null && usuarioId !== ''
+      ? String(usuarioId)
+      : usuarioIdCacheActual();
+  return `${window.location.origin}/__biblioteca_offline/u_${uid}/${id}`;
+}
+
+/**
+ * Pasa a la clave por usuario los documentos guardados con la clave vieja (sin usuario). Son de quien
+ * tiene la sesión abierta: la caché se borra al cerrar sesión o entrar con otra cuenta.
+ */
+async function migrarClavesViejas(cache: Cache, uid: string): Promise<void> {
+  if (uid === 'anon') return;
+  for (const req of await cache.keys()) {
+    const m = /\/__biblioteca_offline\/(\d+)$/.exec(req.url);
+    if (!m) continue;
+    const nueva = cacheKeyRecurso(Number(m[1]), uid);
+    const guardado = await cache.match(req.url);
+    if (guardado && !(await cache.match(nueva))) await cache.put(nueva, guardado);
+    await cache.delete(req.url);
+  }
 }
 
 export async function listarRecursosBiblioteca(params?: {
@@ -90,6 +117,9 @@ export async function editarRecursoBiblioteca(
   },
 ) {
   const res = await api.patch<RecursoBibliotecaItem>(`/biblioteca/${id}`, payload);
+  if (payload.archivo) {
+    await quitarRecursoDeCacheOffline(id);
+  }
   return res.data;
 }
 
@@ -100,28 +130,55 @@ export async function eliminarRecursoBiblioteca(id: number) {
 }
 
 export async function obtenerBlobRecursoBiblioteca(id: number): Promise<Blob> {
-  // Primero intentar desde caché offline local si existe (permite abrir sin señal)
-  if (typeof caches !== 'undefined') {
+  const uid = usuarioIdCacheActual();
+  const leerDeCache = async (): Promise<Blob | null> => {
+    if (typeof caches === 'undefined') return null;
     try {
       const cache = await caches.open(CACHE_BIBLIOTECA_NAME);
-      const cached = await cache.match(cacheKeyRecurso(id));
-      if (cached) return await cached.blob();
+      await migrarClavesViejas(cache, uid);
+      const cached = await cache.match(cacheKeyRecurso(id, uid));
+      return cached ? await cached.blob() : null;
     } catch {
-      // continuar con red
+      return null;
     }
+  };
+
+  const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+  if (!online) {
+    const cachedBlob = await leerDeCache();
+    if (cachedBlob) return cachedBlob;
   }
-  const res = await api.get<Blob>(`/biblioteca/${id}/archivo`, { responseType: 'blob' });
-  return res.data;
+
+  try {
+    const res = await api.get<Blob>(`/biblioteca/${id}/archivo`, { responseType: 'blob' });
+    return res.data;
+  } catch (err) {
+    const status = (err as { response?: { status?: number } })?.response?.status;
+    if (status === 401 || status === 403 || status === 404) {
+      throw err;
+    }
+    const cachedBlob = await leerDeCache();
+    if (cachedBlob) return cachedBlob;
+    throw err;
+  }
 }
 
 export async function guardarRecursoEnCacheOffline(id: number, mimeType: string): Promise<void> {
   if (typeof caches === 'undefined') {
     throw new Error('Este navegador no soporta guardado local sin conexión.');
   }
+  const uid = useAuthStore.getState().usuario?.id ?? null;
+  const gen = obtenerGeneracionCache();
   const res = await api.get<Blob>(`/biblioteca/${id}/archivo`, { responseType: 'blob' });
+  if (useAuthStore.getState().usuario?.id !== uid || obtenerGeneracionCache() !== gen) {
+    return;
+  }
   const cache = await caches.open(CACHE_BIBLIOTECA_NAME);
+  if (useAuthStore.getState().usuario?.id !== uid || obtenerGeneracionCache() !== gen) {
+    return;
+  }
   await cache.put(
-    cacheKeyRecurso(id),
+    cacheKeyRecurso(id, uid ?? 'anon'),
     new Response(res.data, { headers: { 'Content-Type': mimeType } }),
   );
 }
@@ -131,6 +188,7 @@ export async function quitarRecursoDeCacheOffline(id: number): Promise<void> {
   try {
     const cache = await caches.open(CACHE_BIBLIOTECA_NAME);
     await cache.delete(cacheKeyRecurso(id));
+    await cache.delete(`${window.location.origin}/__biblioteca_offline/${id}`);
   } catch {
     // ignorar
   }
@@ -152,12 +210,17 @@ export async function limpiarCacheBiblioteca(): Promise<void> {
 export async function listarIdsCacheadosOffline(): Promise<Set<number>> {
   const ids = new Set<number>();
   if (typeof caches === 'undefined') return ids;
+  const uid = usuarioIdCacheActual();
+  const prefijo = `/__biblioteca_offline/u_${uid}/`;
   try {
     const cache = await caches.open(CACHE_BIBLIOTECA_NAME);
+    await migrarClavesViejas(cache, uid);
     const keys = await cache.keys();
     for (const req of keys) {
-      const m = /\/__biblioteca_offline\/(\d+)$/.exec(req.url);
-      if (m) ids.add(Number(m[1]));
+      const idx = req.url.indexOf(prefijo);
+      if (idx === -1) continue;
+      const idNum = Number(req.url.slice(idx + prefijo.length));
+      if (Number.isInteger(idNum) && idNum > 0) ids.add(idNum);
     }
   } catch {
     // ignorar

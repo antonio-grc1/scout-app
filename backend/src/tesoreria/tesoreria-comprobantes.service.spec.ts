@@ -343,5 +343,19 @@ describe('TesoreriaComprobantesService', () => {
         22,
       ),
     ).rejects.toThrow(ForbiddenException);
+
+    const { InformarComprobanteSchema } = await import('./tesoreria-comprobantes.dto.js');
+    expect(() =>
+      InformarComprobanteSchema.parse({
+        montoInformado: 0.001,
+        fechaTransferencia: '2026-05-10',
+        cargosIds: [],
+        archivo: {
+          nombreOriginal: 'comp.pdf',
+          mimeType: 'application/pdf',
+          contenidoBase64: Buffer.from('%PDF-1.4 test').toString('base64'),
+        },
+      }),
+    ).toThrow();
   });
 });

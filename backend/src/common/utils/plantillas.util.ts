@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { esClaveSalud } from './datos-salud.util.js';
 
 export const OpcionCampoSchema = z.looseObject({
   label: z.string(),
@@ -147,7 +148,11 @@ export function clavesCopiablesEntreHermanos(esquemas: unknown[]): Set<string> {
     const parsed = EsquemaCamposSchema.safeParse(raw);
     if (!parsed.success) continue;
     for (const s of parsed.data.secciones) {
-      if (s.permiteCopiarHermano) s.campos.forEach((c) => claves.add(c.key));
+      if (s.permiteCopiarHermano) {
+        s.campos.forEach((c) => {
+          if (!esClaveSalud(c.key)) claves.add(c.key);
+        });
+      }
     }
   }
   return claves;

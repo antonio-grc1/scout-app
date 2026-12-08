@@ -23,9 +23,11 @@ export interface OpcionesAuditar {
 /** Deja registro en el historial cuando la operación termina bien. */
 export const Auditar = (opciones: OpcionesAuditar) => SetMetadata(AUDITAR_KEY, opciones);
 
-const CLAVES_OCULTAS = /pass|clave|token|secret|pdfBase64|contenidoBase64|p256dh|auth$/i;
+const CLAVES_OCULTAS =
+  /pass|clave|token|secret|apiKey|credential|datosFijosJson|salud|alergia|medicacion|diagnostico|pdfBase64|contenidoBase64|p256dh|auth$/i;
 const MAX_TEXTO = 300;
 const MAX_ITEMS = 50;
+const MAX_KEYS = 50;
 const CAMPOS_RESULTADO = [
   'id',
   'nombre',
@@ -54,9 +56,16 @@ export function resumirParaAuditoria(valor: unknown, profundidad = 0): unknown {
   }
   if (typeof valor === 'object') {
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(valor as Record<string, unknown>)) {
+    const entradas = Object.entries(valor as Record<string, unknown>);
+    let contadas = 0;
+    for (const [k, v] of entradas) {
       if (CLAVES_OCULTAS.test(k)) continue;
+      if (contadas >= MAX_KEYS) {
+        out.__truncado = `+${entradas.length - contadas} claves`;
+        break;
+      }
       out[k] = resumirParaAuditoria(v, profundidad + 1);
+      contadas++;
     }
     return out;
   }
@@ -92,6 +101,12 @@ const ORIGEN_EDICION: Record<string, { modelo: string; param: string }> = {
   MetaPlanPersonal: { modelo: 'metaPlanPersonal', param: 'metaId' },
   ExperienciaRamaMiembro: { modelo: 'experienciaRamaMiembro', param: 'experienciaId' },
   InsigniaMiembro: { modelo: 'insigniaMiembro', param: 'insigniaId' },
+  ConceptoCuota: { modelo: 'conceptoCuota', param: 'id' },
+  PlanCuotaMensual: { modelo: 'planCuotaMensual', param: 'id' },
+  GrupoFamiliar: { modelo: 'grupoFamiliar', param: 'id' },
+  RubroContable: { modelo: 'rubroContable', param: 'id' },
+  Evento: { modelo: 'evento', param: 'id' },
+  PedidoEvento: { modelo: 'pedidoEvento', param: 'id' },
 };
 
 /** De lo que tenía el registro, solo los campos que se mandaron a cambiar. */
@@ -159,7 +174,12 @@ export class AuditoriaInterceptor implements NestInterceptor {
   ): void {
     const params = (req.params ?? {}) as Record<string, string>;
     const r = resultado as Record<string, unknown> | null;
-    const entidadId = idNumerico(params.id) ?? idNumerico(r?.id);
+    const paramClave = ORIGEN_EDICION[opciones.entidad]?.param ?? 'id';
+    const entidadId =
+      idNumerico(params[paramClave]) ??
+      idNumerico(params.id) ??
+      idNumerico(r?.id) ??
+      idNumerico(r?.pagoId);
     void this.prisma.registroAuditoria
       .create({
         data: {

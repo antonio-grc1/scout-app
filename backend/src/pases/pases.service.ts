@@ -374,6 +374,11 @@ export class PasesService {
                   'eventos.editar',
                   'cobranzas.editar',
                   'padron.editar',
+                  'roles.editar',
+                  'pases.editar',
+                  'plantillas.editar',
+                  'planes.editar',
+                  'auditoria.ver',
                 ],
               },
             },
@@ -429,12 +434,11 @@ export class PasesService {
         }
       } else if (esOrigenProtagonista) {
         const edad = calcularEdad(origen.usuario.fechaNacimiento, hoy);
-        if (
-          edad >= edadEgreso &&
-          (esRolEducadorEfectivo(rolDestino) ||
-            unidadDestino.tipo === TipoUnidad.SIN_RAMA_APOYO ||
-            unidadDestino.tipo === TipoUnidad.JEFATURA)
-        ) {
+        const rolDestinoEsEducador =
+          esRolEducadorEfectivo(rolDestino) ||
+          unidadDestino.tipo === TipoUnidad.SIN_RAMA_APOYO ||
+          unidadDestino.tipo === TipoUnidad.JEFATURA;
+        if (rolDestinoEsEducador && (alcance.tipo === 'GLOBAL' || edad >= edadEgreso)) {
           convierteAEducador = true;
         }
       }
@@ -638,6 +642,20 @@ export class PasesService {
       throw new ConflictException(`La asignación ${params.asignacionOrigenId} fue modificada por otro proceso`);
     }
 
+    if (tx.solicitudPase?.updateMany) {
+      await tx.solicitudPase.updateMany({
+        where: {
+          asignacionOrigenId: params.asignacionOrigenId,
+          estado: EstadoSolicitudPase.PENDIENTE,
+        },
+        data: {
+          estado: EstadoSolicitudPase.CANCELADA,
+          resueltoAt: params.fechaHoy,
+          motivoRechazo: 'La asignación origen fue cerrada por otro pase',
+        },
+      });
+    }
+
     if (params.convertirAEducador && tx.usuario?.update) {
       await tx.usuario.update({
         where: { id: params.usuarioId },
@@ -748,7 +766,18 @@ export class PasesService {
             include: {
               rol: { include: { permisos: { include: { permiso: true } } } },
               unidad: { include: { rama: true } },
-              usuario: { select: { id: true, activo: true, fechaNacimiento: true } },
+              usuario: {
+                select: {
+                  id: true,
+                  activo: true,
+                  fechaNacimiento: true,
+                  tipoMiembro: true,
+                  asignaciones: {
+                    where: { activo: true },
+                    include: { rol: { include: { permisos: { include: { permiso: true } } } } },
+                  },
+                },
+              },
             },
           },
         },
@@ -781,16 +810,24 @@ export class PasesService {
         throw new BadRequestException('El rol destino está archivado o inactivo');
       }
 
+      const otrasAsignaciones = origen.usuario.asignaciones ?? [];
+      const asignacionesAjenas = otrasAsignaciones.filter((a) => a.id !== origen.id);
       if (alcance.tipo !== 'GLOBAL') {
         if (
-          esRolEducadorEfectivo(origen.rol) ||
-          esRolEducadorEfectivo(solicitud.rolDestino)
+          tipoMiembroEfectivo(origen.rol, origen.usuario) === 'EDUCADOR' ||
+          esRolEducadorEfectivo(solicitud.rolDestino) ||
+          otrasAsignaciones.some((a) => esRolEducadorEfectivo(a.rol))
         ) {
           throw new ForbiddenException('Solo un usuario con alcance global puede aprobar pases de educadores');
         }
+        if (otrasAsignaciones.some((a) => alcanceEfectivo(a) === AlcanceRol.GLOBAL)) {
+          throw new ForbiddenException('Solo un usuario con alcance global puede aprobar pases de alguien con alcance global');
+        }
+        for (const a of asignacionesAjenas) {
+          assertPuedeOtorgar(alcance, a.rol, actor);
+        }
       }
       assertPuedeOtorgar(alcance, origen.rol, actor);
-      assertPuedeOtorgar(alcance, solicitud.rolDestino, actor, solicitud.unidadDestinoId);
 
       let unidadDestinoFinalId = solicitud.unidadDestinoId;
       if (dto.unidadDestinoId && dto.unidadDestinoId !== solicitud.unidadDestinoId) {
@@ -808,6 +845,8 @@ export class PasesService {
         }
         unidadDestinoFinalId = unidadAlt.id;
       }
+
+      assertPuedeOtorgar(alcance, solicitud.rolDestino, actor, unidadDestinoFinalId);
 
       const duplicada = await tx.asignacionMiembro.findFirst({
         where: {

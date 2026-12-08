@@ -34,6 +34,11 @@ const NOMBRE_ENTIDAD: Record<string, string> = {
   Transferencia: 'Transferencia',
   SaldoAFavor: 'Saldo a favor',
   Evento: 'Evento',
+  PedidoEvento: 'Pedido de evento',
+  ConceptoCuota: 'Concepto de cobro',
+  PlanCuotaMensual: 'Plan de cuotas',
+  GrupoFamiliar: 'Grupo familiar',
+  RubroContable: 'Rubro',
   Rol: 'Rol',
   AsignacionRol: 'Asignación de rol',
   Miembro: 'Miembro',
@@ -53,6 +58,10 @@ const ACCION: Record<string, { texto: string; variante: 'success' | 'warning' | 
   ACREDITAR_GANANCIAS: { texto: 'Acreditó ganancias', variante: 'success' },
   RESETEAR_CLAVE: { texto: 'Restableció', variante: 'warning' },
   ELIMINAR: { texto: 'Eliminó', variante: 'danger' },
+  VINCULAR_HERMANO: { texto: 'Vinculó hermano', variante: 'brand' },
+  DESVINCULAR_HERMANO: { texto: 'Desvinculó hermano', variante: 'warning' },
+  ENVIAR_RECIBO: { texto: 'Envió recibo', variante: 'neutral' },
+  SINCRONIZAR_MESES: { texto: 'Sincronizó meses', variante: 'brand' },
 };
 
 /** Monto más representativo del cambio, si lo hay. */

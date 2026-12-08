@@ -42,7 +42,7 @@ export class LegajosController {
   constructor(private readonly legajos: LegajosService) {}
 
   // ---------------- Plantillas ----------------
-  @RequirePermission(VER)
+  @RequireAnyPermission(VER, 'plantillas.ver', PLANTILLAS_GESTIONAR)
   @PermitirAutogestionPropia()
   @Get('plantillas')
   listarPlantillas(
@@ -53,7 +53,7 @@ export class LegajosController {
     return this.legajos.listarPlantillas(alcance, inc ?? false, cicloAnio);
   }
 
-  @RequirePermission(VER)
+  @RequireAnyPermission(VER, 'plantillas.ver', PLANTILLAS_GESTIONAR)
   @PermitirAutogestionPropia()
   @Get('plantillas/:id')
   obtenerPlantilla(@Alcance() a: AlcanceAcceso, @Param('id', ParseIntPipe) id: number) {

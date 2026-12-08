@@ -215,8 +215,12 @@ export class TesoreriaService {
 
   // ---------------- Cuentas, Libro Diario, Rubros, Gastos, Ingresos y Balance ----------------
 
-  listarCuentasFinancieras(alcance: AlcanceAcceso, incluirInactivas?: boolean) {
-    return this.caja.listarCuentasFinancieras(alcance, incluirInactivas);
+  listarCuentasFinancieras(
+    alcance: AlcanceAcceso,
+    incluirInactivas?: boolean,
+    alcanceCaja?: AlcanceAcceso | null,
+  ) {
+    return this.caja.listarCuentasFinancieras(alcance, incluirInactivas, alcanceCaja);
   }
 
   crearCuentaFinanciera(actor: AuthUser, alcance: AlcanceAcceso, dto: CrearCuentaFinancieraDto) {

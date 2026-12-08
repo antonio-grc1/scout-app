@@ -232,6 +232,81 @@ describe('Legajos - Plantillas dinámicas y selectores estructurados', () => {
     });
     expect(updateArg.data.datosFijosJson.solo_evento).toBeUndefined();
   });
+
+  it('guardarEntrega permite fallback de plantilla de ciclo anterior solo si no hay plantillas en el ciclo objetivo', async () => {
+    const plantilla2026 = {
+      id: 10,
+      codigo: 'LEGAJO_MENORES',
+      cicloAnio: 2026,
+      activa: true,
+      esquemaCamposJson: { destinatario: 'TODOS', secciones: [] },
+    };
+    const countMock = vi.fn().mockResolvedValue(1);
+    const mockPrisma: any = {
+      usuario: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: 5,
+          activo: true,
+          tipoMiembro: 'PROTAGONISTA',
+          fechaNacimiento: new Date('2012-05-01T00:00:00.000Z'),
+          datosFijosJson: {},
+          asignaciones: [],
+        }),
+      },
+      plantillaFormulario: {
+        findUnique: vi.fn().mockResolvedValue(plantilla2026),
+        count: countMock,
+      },
+      $transaction: vi.fn().mockImplementation(async (cb: any) =>
+        cb({
+          entregaFormulario: {
+            findFirst: vi.fn().mockResolvedValue(null),
+            create: vi.fn().mockImplementation(async ({ data }: any) => ({ id: 1, ...data })),
+          },
+          $queryRaw: vi.fn(),
+        }),
+      ),
+    };
+    const service = new LegajosService(mockPrisma);
+    const actor: any = { id: 1, sub: 1, dni: '12345678', asignaciones: [] };
+
+    // Ciclo menor al de la plantilla: siempre rechazado
+    await expect(
+      service.guardarEntrega(actor, { tipo: 'GLOBAL' }, {
+        usuarioId: 5,
+        plantillaId: 10,
+        cicloAnio: 2025,
+        respuestas: {},
+        finalizarParaFirma: false,
+        actualizarDatosFijos: false,
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    // Ciclo posterior cuando ya existen plantillas activas para 2027: rechazado
+    countMock.mockResolvedValueOnce(1);
+    await expect(
+      service.guardarEntrega(actor, { tipo: 'GLOBAL' }, {
+        usuarioId: 5,
+        plantillaId: 10,
+        cicloAnio: 2027,
+        respuestas: {},
+        finalizarParaFirma: false,
+        actualizarDatosFijos: false,
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    // Ciclo posterior cuando aún no existen plantillas para 2027: fallback permitido
+    countMock.mockResolvedValueOnce(0);
+    const entrega = await service.guardarEntrega(actor, { tipo: 'GLOBAL' }, {
+      usuarioId: 5,
+      plantillaId: 10,
+      cicloAnio: 2027,
+      respuestas: {},
+      finalizarParaFirma: false,
+      actualizarDatosFijos: false,
+    });
+    expect(entrega.cicloAnio).toBe(2027);
+  });
 });
 
 describe('SELECT_DETALLE_ENTREGA_QR (verificación de QR)', () => {

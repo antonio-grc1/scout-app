@@ -60,7 +60,8 @@ export type CrearAvisoDto = z.infer<typeof CrearAvisoSchema>;
  * arbitrarios o internos.
  */
 export const SUFIJOS_HOSTS_PUSH = [
-  'googleapis.com',
+  'fcm.googleapis.com',
+  'android.googleapis.com',
   'push.services.mozilla.com',
   'push.apple.com',
   'notify.windows.com',

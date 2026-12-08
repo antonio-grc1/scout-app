@@ -10,7 +10,11 @@ import { JwtService } from '@nestjs/jwt';
 import { AlcanceRol, type Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { createHash, randomBytes } from 'crypto';
-import { assertActorDominaObjetivo, filtroUsuariosPorAlcance } from '../common/scope/alcance.util.js';
+import {
+  assertActorDominaObjetivo,
+  esRolEducadorEfectivo,
+  filtroUsuariosPorAlcance,
+} from '../common/scope/alcance.util.js';
 import type {
   AlcanceAcceso,
   AsignacionToken,
@@ -258,6 +262,15 @@ export class AuthService {
             'No puede restablecer la contraseña de un usuario con asignaciones en unidades fuera de su alcance',
           );
         }
+      }
+
+      const esEducador =
+        (objetivo as { tipoMiembro?: string | null }).tipoMiembro === 'EDUCADOR' ||
+        objetivo.asignaciones.some((a) => esRolEducadorEfectivo(a.rol));
+      if (esEducador) {
+        throw new ForbiddenException(
+          'Solo un usuario con alcance global puede restablecer la contraseña de un educador',
+        );
       }
     }
 

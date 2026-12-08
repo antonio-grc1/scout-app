@@ -593,9 +593,9 @@ export const BibliotecaPage: React.FC = () => {
                               <span>{guardadoOffline ? 'Offline' : 'Guardar'}</span>
                             </button>
                           </>
-                        ) : (
+                        ) : /^https?:\/\//i.test((recurso.urlExterna ?? '').trim()) ? (
                           <a
-                            href={recurso.urlExterna ?? '#'}
+                            href={recurso.urlExterna!.trim()}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="s-btn-brand min-h-[38px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 flex-1"
@@ -603,6 +603,8 @@ export const BibliotecaPage: React.FC = () => {
                             <ExternalLink className="w-3.5 h-3.5" />
                             <span>Abrir enlace</span>
                           </a>
+                        ) : (
+                          <span className="text-xs text-ink-muted italic">Enlace inválido</span>
                         )}
                       </div>
                     </div>
@@ -621,7 +623,10 @@ export const BibliotecaPage: React.FC = () => {
             url={pdfPreview.url}
             titulo={pdfPreview.titulo}
             subtitulo={pdfPreview.nombreArchivo}
-            onCerrar={() => setPdfPreview(null)}
+            onCerrar={() => {
+              URL.revokeObjectURL(pdfPreview.url);
+              setPdfPreview(null);
+            }}
             onDescargar={() => descargarBlobComo(pdfPreview.url, pdfPreview.nombreArchivo)}
           />
         </Suspense>
@@ -630,7 +635,10 @@ export const BibliotecaPage: React.FC = () => {
       {/* Visor de imagen */}
       <Drawer
         abierto={imagenPreview !== null}
-        onCerrar={() => setImagenPreview(null)}
+        onCerrar={() => {
+          if (imagenPreview) URL.revokeObjectURL(imagenPreview.url);
+          setImagenPreview(null);
+        }}
         maxWidthClass="sm:max-w-2xl"
         allowFullscreen
         titulo={imagenPreview?.titulo ?? ''}

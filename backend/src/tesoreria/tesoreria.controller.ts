@@ -147,6 +147,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(TESORERIA_CONCEPTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'ConceptoCuota', accion: 'CREAR' })
   @Post('conceptos')
   crearConcepto(
     @Alcance() a: AlcanceAcceso,
@@ -156,6 +157,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(TESORERIA_CONCEPTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'ConceptoCuota', accion: 'EDITAR' })
   @Patch('conceptos/:id')
   editarConcepto(
     @Alcance() a: AlcanceAcceso,
@@ -166,6 +168,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(TESORERIA_CONCEPTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'ConceptoCuota', accion: 'ELIMINAR' })
   @Delete('conceptos/:id')
   eliminarConcepto(
     @Alcance() a: AlcanceAcceso,
@@ -182,6 +185,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(CUOTAS_AJUSTAR, TESORERIA_GESTIONAR, TESORERIA_CONCEPTOS)
+  @Auditar({ entidad: 'GrupoFamiliar', accion: 'EDITAR' })
   @Patch('familias/:id')
   actualizarDescuentoFamilia(
     @Alcance() a: AlcanceAcceso,
@@ -192,12 +196,14 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(CUOTAS_AJUSTAR, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'GrupoFamiliar', accion: 'ELIMINAR' })
   @Delete('familias/:id')
   eliminarGrupoFamiliar(@Alcance() a: AlcanceAcceso, @Param('id', ParseIntPipe) id: number) {
     return this.tesoreria.eliminarGrupoFamiliar(a, id);
   }
 
   @RequireAnyPermission('padron.editar', CUOTAS_AJUSTAR, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'GrupoFamiliar', accion: 'VINCULAR_HERMANO' })
   @Post('familias/vincular-hermano')
   vincularHermano(
     @Alcance() a: AlcanceAcceso,
@@ -207,6 +213,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission('padron.editar', CUOTAS_AJUSTAR, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'GrupoFamiliar', accion: 'DESVINCULAR_HERMANO' })
   @Post('familias/desvincular-hermano')
   desvincularHermano(
     @Alcance() a: AlcanceAcceso,
@@ -326,6 +333,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(CUOTAS_COBRAR, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Pago', accion: 'ENVIAR_RECIBO' })
   @Post('pagos/:id/recibo/enviar-correo')
   @HttpCode(200)
   enviarReciboPorCorreo(
@@ -356,6 +364,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(TESORERIA_CONCEPTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'PlanCuotaMensual', accion: 'CREAR' })
   @Post('planes-mensuales')
   crearPlanCuotaMensual(
     @Alcance() a: AlcanceAcceso,
@@ -365,6 +374,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(TESORERIA_CONCEPTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'PlanCuotaMensual', accion: 'EDITAR' })
   @Patch('planes-mensuales/:id')
   editarPlanCuotaMensual(
     @Alcance() a: AlcanceAcceso,
@@ -375,6 +385,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(TESORERIA_CONCEPTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'PlanCuotaMensual', accion: 'ELIMINAR' })
   @Delete('planes-mensuales/:id')
   eliminarPlanCuotaMensual(
     @Alcance() a: AlcanceAcceso,
@@ -384,6 +395,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(TESORERIA_CONCEPTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'PlanCuotaMensual', accion: 'SINCRONIZAR_MESES' })
   @Post('planes-mensuales/:id/sincronizar-meses')
   sincronizarMesesPlan(
     @Alcance() a: AlcanceAcceso,
@@ -432,7 +444,11 @@ export class TesoreriaController {
     @Query('incluirInactivas', new ParseBoolPipe({ optional: true })) incluirInactivas?: boolean,
     @Query('ambito') ambito?: string,
   ) {
-    return this.tesoreria.listarCuentasFinancieras(alcanceListadoCuentas(u, a, ambito), incluirInactivas);
+    return this.tesoreria.listarCuentasFinancieras(
+      alcanceListadoCuentas(u, a, ambito),
+      incluirInactivas,
+      resolverAlcance(u, [TESORERIA_CAJA, TESORERIA_GASTOS]),
+    );
   }
 
   @RequireAnyPermission(TESORERIA_GASTOS, TESORERIA_GESTIONAR)
@@ -519,6 +535,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(TESORERIA_GASTOS, TESORERIA_CONCEPTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'RubroContable', accion: 'CREAR' })
   @Post('rubros')
   crearRubro(
     @Alcance() a: AlcanceAcceso,
@@ -528,6 +545,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(TESORERIA_GASTOS, TESORERIA_CONCEPTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'RubroContable', accion: 'EDITAR' })
   @Patch('rubros/:id')
   actualizarRubro(
     @Alcance() a: AlcanceAcceso,
@@ -538,6 +556,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(TESORERIA_GASTOS, TESORERIA_CONCEPTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'RubroContable', accion: 'ELIMINAR' })
   @Delete('rubros/:id')
   eliminarRubro(
     @Alcance() a: AlcanceAcceso,
@@ -547,6 +566,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(TESORERIA_GASTOS, TESORERIA_CONCEPTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'RubroContable', accion: 'RESTAURAR' })
   @Post('rubros/:id/restaurar')
   restaurarRubro(
     @Alcance() a: AlcanceAcceso,
@@ -696,6 +716,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(EVENTOS_GESTIONAR, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Evento', accion: 'CREAR' })
   @Post('eventos')
   crearEvento(
     @CurrentUser() u: AuthUser,
@@ -706,6 +727,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(EVENTOS_GESTIONAR, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Evento', accion: 'EDITAR' })
   @Patch('eventos/:id')
   actualizarEvento(
     @CurrentUser() u: AuthUser,
@@ -717,6 +739,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(EVENTOS_GESTIONAR, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Evento', accion: 'ELIMINAR' })
   @Delete('eventos/:id')
   eliminarEvento(
     @Alcance() a: AlcanceAcceso,
@@ -726,6 +749,7 @@ export class TesoreriaController {
   }
 
   @RequirePermission(EVENTOS_VER)
+  @Auditar({ entidad: 'PedidoEvento', accion: 'CREAR' })
   @Post('eventos/pedidos')
   crearPedidoEvento(
     @CurrentUser() u: AuthUser,
@@ -736,6 +760,7 @@ export class TesoreriaController {
   }
 
   @RequirePermission(EVENTOS_VER)
+  @Auditar({ entidad: 'PedidoEvento', accion: 'EDITAR' })
   @Patch('eventos/pedidos/:id')
   actualizarPedidoEvento(
     @CurrentUser() u: AuthUser,
@@ -747,6 +772,7 @@ export class TesoreriaController {
   }
 
   @RequirePermission(EVENTOS_VER)
+  @Auditar({ entidad: 'PedidoEvento', accion: 'ELIMINAR' })
   @Delete('eventos/pedidos/:id')
   eliminarPedidoEvento(
     @CurrentUser() u: AuthUser,

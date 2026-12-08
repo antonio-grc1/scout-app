@@ -20,8 +20,10 @@ export class PrismaExceptionFilter implements ExceptionFilter {
     }
 
     const map: Record<string, [number, string]> = {
+      P2000: [HttpStatus.BAD_REQUEST, 'Alguno de los textos supera el largo máximo permitido'],
       P2002: [HttpStatus.CONFLICT, 'Ya existe un registro con ese valor'],
       P2003: [HttpStatus.BAD_REQUEST, 'Referencia a un registro inexistente'],
+      P2011: [HttpStatus.BAD_REQUEST, 'Falta un dato obligatorio para la operación'],
       P2024: [HttpStatus.SERVICE_UNAVAILABLE, 'Servicio temporalmente saturado, reintentá en unos instantes'],
       P2025: [HttpStatus.NOT_FOUND, 'Registro no encontrado'],
       P2028: [HttpStatus.SERVICE_UNAVAILABLE, 'No se pudo iniciar la transacción, reintentá en unos instantes'],
