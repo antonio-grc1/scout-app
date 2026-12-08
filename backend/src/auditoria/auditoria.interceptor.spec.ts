@@ -68,6 +68,20 @@ describe('Historial de cambios (AuditoriaInterceptor)', () => {
 
     expect(findUnique).toHaveBeenCalledWith({ where: { id: 5 } });
     expect(create.mock.calls[0][0].data.detalleJson.antes).toEqual({ metodoPago: 'EFECTIVO', observaciones: 'viejo' });
+
+    const createMeta = vi.fn().mockResolvedValue({});
+    const reflectorMeta: any = { get: vi.fn(() => ({ entidad: 'MetaPlanPersonal', accion: 'EDITAR' })) };
+    const interceptorMeta = new AuditoriaInterceptor(reflectorMeta, {
+      registroAuditoria: { create: createMeta },
+      metaPlanPersonal: { findUnique: vi.fn().mockResolvedValue({ id: 12, titulo: 'Prev' }) },
+    } as any);
+    await lastValueFrom(
+      interceptorMeta.intercept(
+        ctx({ method: 'PATCH', url: '/metas/12', params: { metaId: '12' }, body: { titulo: 'Nueva' } }),
+        { handle: () => of({ pagoId: 99 }) },
+      ),
+    );
+    expect(createMeta.mock.calls[0][0].data.entidadId).toBe(12);
   });
 
   it('si no puede leer el estado previo, igual completa la edición y la registra', async () => {
@@ -106,19 +120,28 @@ describe('Historial de cambios (AuditoriaInterceptor)', () => {
   });
 
   it('no guarda contraseñas, tokens ni PDFs y acota textos y listas largas', () => {
+    const extraKeys: Record<string, number> = {};
+    for (let i = 0; i < 60; i++) extraKeys[`k${i}`] = i;
+
     const resumen: any = resumirParaAuditoria({
       claveNueva: 'secreta',
       passEncrypted: 'x',
+      apiKey: 'xkeysib-secret',
+      datosFijosJson: { alergia: 'polen' },
       token: 'abc',
       pdfBase64: 'JVBER',
       descripcion: 'a'.repeat(400),
       imputaciones: Array.from({ length: 60 }, (_, i) => ({ cargoId: i })),
+      nested: extraKeys,
     });
     expect(resumen).not.toHaveProperty('claveNueva');
     expect(resumen).not.toHaveProperty('passEncrypted');
+    expect(resumen).not.toHaveProperty('apiKey');
+    expect(resumen).not.toHaveProperty('datosFijosJson');
     expect(resumen).not.toHaveProperty('token');
     expect(resumen).not.toHaveProperty('pdfBase64');
     expect(resumen.descripcion).toHaveLength(301);
     expect(resumen.imputaciones).toHaveLength(51);
+    expect(resumen.nested.__truncado).toBe('+10 claves');
   });
 });

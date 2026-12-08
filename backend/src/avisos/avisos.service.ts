@@ -6,7 +6,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { DestinatarioAvisoTipo, type Prisma } from '@prisma/client';
 import {
   assertUnidadEnAlcance,
   filtroUsuariosPorAlcance,
@@ -55,14 +55,23 @@ export class AvisosService {
   private assertAccesoAvisoEnviado(
     alcance: AlcanceAcceso,
     actorId: number,
-    aviso: { creadoPorUsuarioId: number | null; unidadId: number | null },
+    aviso: {
+      creadoPorUsuarioId: number | null;
+      unidadId: number | null;
+      destinatarioTipo: DestinatarioAvisoTipo;
+    },
   ): void {
     if (alcance.tipo === 'GLOBAL') return;
     if (alcance.tipo === 'UNIDAD') {
       // Un aviso de una sección solo lo gestiona quien hoy cubre esa sección: el creador ya no
       // conserva el acceso si cambió de unidad. Las listas personales (sin sección) siguen
       // siendo de quien las creó.
-      if (aviso.unidadId != null ? alcance.unidadIds.includes(aviso.unidadId) : aviso.creadoPorUsuarioId === actorId) {
+      if (
+        aviso.unidadId != null
+          ? alcance.unidadIds.includes(aviso.unidadId)
+          : aviso.creadoPorUsuarioId === actorId &&
+            aviso.destinatarioTipo === DestinatarioAvisoTipo.USUARIOS
+      ) {
         return;
       }
     }
@@ -196,7 +205,11 @@ export class AvisosService {
 
   async marcarTodosLeidos(usuarioId: number) {
     const res = await this.prisma.avisoDestinatario.updateMany({
-      where: { usuarioId, leidoAt: null },
+      where: {
+        usuarioId,
+        leidoAt: null,
+        aviso: this.construirFiltroVigente(new Date()),
+      },
       data: { leidoAt: new Date() },
     });
     return { actualizados: res.count };
@@ -219,7 +232,11 @@ export class AvisosService {
           : {
               OR: [
                 { unidadId: { in: (alcance as Extract<AlcanceAcceso, { tipo: 'UNIDAD' }>).unidadIds } },
-                { creadoPorUsuarioId: actorId, unidadId: null },
+                {
+                  creadoPorUsuarioId: actorId,
+                  unidadId: null,
+                  destinatarioTipo: DestinatarioAvisoTipo.USUARIOS,
+                },
               ],
             };
 
@@ -604,7 +621,7 @@ export class AvisosService {
 
     const aviso = await this.prisma.aviso.findUnique({
       where: { id: avisoId },
-      select: { id: true, creadoPorUsuarioId: true, unidadId: true },
+      select: { id: true, creadoPorUsuarioId: true, unidadId: true, destinatarioTipo: true },
     });
     if (!aviso) {
       throw new NotFoundException('Aviso no encontrado');

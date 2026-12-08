@@ -207,6 +207,23 @@ describe('TesoreriaService - Flujo Completo Reversible y Modificable', () => {
     expect(txMock.conceptoCuota.delete).toHaveBeenCalledWith({ where: { id: 5 } });
   });
 
+  it('editarConcepto: acepta conservar un rubro desactivado, pero no elegir uno', async () => {
+    const mockPrisma = {
+      conceptoCuota: {
+        findUnique: vi.fn().mockResolvedValue({ id: 1, nombre: 'Cuota', unidadId: null, rubroId: 9 }),
+        update: vi.fn().mockResolvedValue({ id: 1, nombre: 'Cuota nueva', montoBase: '100.00' }),
+      },
+      rubroContable: {
+        findUnique: vi.fn().mockResolvedValue({ id: 8, activo: false, tipo: 'INGRESO', unidadId: null }),
+      },
+    } as any;
+    const service = new TesoreriaService(mockPrisma);
+
+    await service.editarConcepto(alcanceGlobal, 1, { nombre: 'Cuota nueva', rubroId: 9 } as any);
+    expect(mockPrisma.conceptoCuota.update).toHaveBeenCalledTimes(1);
+    await expect(service.editarConcepto(alcanceGlobal, 1, { rubroId: 8 } as any)).rejects.toThrow(/inactivo/);
+  });
+
   it('editarConcepto: actualiza datos correctamente y sincroniza cargos', async () => {
     const mockPrisma = {
       conceptoCuota: {
@@ -2909,7 +2926,7 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
       expect(tx.evento.delete).toHaveBeenCalledWith({ where: { id: 1 } });
     });
 
-    it('obtenerMisPedidos: consulta pedidos donde el usuario es vendedor o registrador', async () => {
+    it('obtenerMisPedidos: consulta solo pedidos donde el usuario es vendedor', async () => {
       const mockPrisma = {
         pedidoEvento: {
           findMany: vi.fn().mockResolvedValue([
@@ -2923,12 +2940,7 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
       expect(pedidos).toHaveLength(1);
       expect(mockPrisma.pedidoEvento.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: {
-            OR: [
-              { vendedorUsuarioId: 10 },
-              { registradoPorUsuarioId: 10 },
-            ],
-          },
+          where: { vendedorUsuarioId: 10 },
         }),
       );
     });
@@ -3839,6 +3851,187 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
           },
         }),
       );
+    });
+
+    it('Batch 2: trunca conceptoTexto >300, valida rubro de ingreso en crearConcepto y bloquea cargo sobre concepto de campamento', async () => {
+      const { truncarConceptoTexto } = await import('./tesoreria-shared.js');
+      const largo = 'x'.repeat(350);
+      const truncado = truncarConceptoTexto(largo);
+      expect(truncado).toHaveLength(300);
+      expect(truncado.endsWith('…')).toBe(true);
+
+      const mockPrisma: any = {
+        rubroContable: {
+          findUnique: vi.fn().mockResolvedValue({ id: 4, activo: true, tipo: 'EGRESO', unidadId: null }),
+        },
+        usuario: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 50,
+            activo: true,
+            asignaciones: [{ unidadId: 1 }],
+          }),
+        },
+        conceptoCuota: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 7,
+            unidadId: null,
+            destinatarioTipo: 'POR_CONFIRMACION',
+          }),
+        },
+      };
+      const service = new TesoreriaService(mockPrisma);
+
+      await expect(
+        service.crearConcepto(alcanceGlobal, {
+          nombre: 'Cuota inválida',
+          tipo: 'CUOTA_MENSUAL',
+          montoBase: 1000,
+          cicloAnio: 2026,
+          rubroId: 4,
+          destinatarioTipo: 'TODOS',
+        } as any),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.generarCargoIndividual(
+          { sub: 1, dni: '1', requiereCambioClave: false, asignaciones: [] },
+          alcanceGlobal,
+          { usuarioId: 50, conceptoId: 7, monto: 5000 } as any,
+        ),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('Batch 2 cierre: reservas idempotencia, masking de saldos sin caja.ver, PROPIO eventos y acreditar CANCELADO', async () => {
+      expect(() =>
+        RegistrarPagoSchema.parse({
+          usuarioId: 1,
+          montoTotal: 1000,
+          metodoPago: 'EFECTIVO',
+          imputaciones: [],
+          claveIdempotencia: 'comprobante-aprob-000001',
+        }),
+      ).toThrow();
+
+      const mockPrisma: any = {
+        cuentaFinanciera: {
+          findMany: vi.fn().mockResolvedValue([
+            { id: 1, nombre: 'Caja Central', tipo: 'CAJA_EFECTIVO', unidadId: null, activa: true },
+          ]),
+        },
+        movimientoFinanciero: {
+          groupBy: vi.fn().mockResolvedValue([
+            { cuentaId: 1, _sum: { montoIngreso: 5000, montoEgreso: 1000 }, _count: { id: 4 } },
+          ]),
+        },
+        pedidoEvento: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 55,
+            estado: 'PENDIENTE',
+            vendedorUsuarioId: 88,
+            registradoPorUsuarioId: 10,
+            evento: { estado: 'PUBLICADO', items: [] },
+            detalles: [],
+            tickets: [],
+          }),
+        },
+        evento: {
+          findUnique: vi.fn().mockResolvedValue({ id: 9, estado: 'CANCELADO', pedidos: [] }),
+        },
+        $transaction: vi.fn(async (cb: any) => cb(mockPrisma)),
+      };
+      const service = new TesoreriaService(mockPrisma);
+
+      const cuentasSinCaja = await service.listarCuentasFinancieras(alcanceGlobal, false, null);
+      expect(cuentasSinCaja[0]?.saldoActual).toBeNull();
+      expect(cuentasSinCaja[0]?.totalIngresos).toBeNull();
+
+      await expect(
+        service.actualizarPedidoEvento(
+          { sub: 10, dni: '10', requiereCambioClave: false, asignaciones: [] },
+          { tipo: 'PROPIO', usuarioId: 10 },
+          55,
+          { vendedorUsuarioId: 10 },
+        ),
+      ).rejects.toThrow(ForbiddenException);
+
+      await expect(
+        service.acreditarGananciasEvento(
+          { sub: 1, dni: '1', requiereCambioClave: false, asignaciones: [] },
+          alcanceGlobal,
+          { eventoId: 9, soloRetirados: false },
+        ),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('permite a UNIDAD editar un cargo INDIVIDUAL creado por GLOBAL (unidadId null) pero rechaza conceptos grupales o compartidos', async () => {
+      const alcanceManada: AlcanceAcceso = { tipo: 'UNIDAD', unidadIds: [1], usuarioIdPropio: 99 };
+      const cargoUpdate = vi.fn().mockResolvedValue({ id: 70, estado: 'PENDIENTE' });
+      const conceptoUpdate = vi.fn().mockResolvedValue({ id: 80 });
+      const countMock = vi.fn().mockResolvedValue(1);
+      const cargoBase = {
+        id: 70,
+        usuarioId: 50,
+        conceptoId: 80,
+        montoOriginal: 3000,
+        montoDescuento: 0,
+        montoFinal: 3000,
+        montoPagado: 0,
+        estado: 'PENDIENTE',
+        usuario: { id: 50, asignaciones: [{ unidadId: 1 }] },
+        concepto: {
+          id: 80,
+          nombre: 'Uniforme',
+          destinatarioTipo: 'INDIVIDUAL',
+          unidadId: null,
+        },
+      };
+      const findUniqueCargo = vi.fn().mockResolvedValue(cargoBase);
+      const mockPrisma: any = {
+        $transaction: vi.fn(async (cb: any) =>
+          cb({
+            $queryRaw: vi.fn(),
+            cargoMiembro: {
+              findUnique: findUniqueCargo,
+              count: countMock,
+              update: cargoUpdate,
+            },
+            conceptoCuota: { update: conceptoUpdate },
+          }),
+        ),
+      };
+      const service = new TesoreriaService(mockPrisma);
+
+      await service.editarCargoIndividual(alcanceManada, 70, {
+        montoOriginal: 3000,
+        montoDescuento: 500,
+        nombreConcepto: 'Uniforme con beca',
+        fechaVencimiento: '2026-06-01',
+      });
+      expect(conceptoUpdate).toHaveBeenCalledTimes(1);
+      expect(cargoUpdate).toHaveBeenCalledTimes(1);
+
+      // Concepto compartido por más de 1 cargo => 403
+      countMock.mockResolvedValueOnce(2);
+      await expect(
+        service.editarCargoIndividual(alcanceManada, 70, {
+          montoOriginal: 3000,
+          montoDescuento: 0,
+          nombreConcepto: 'Cambio indebido',
+        }),
+      ).rejects.toThrow(ForbiddenException);
+
+      // Concepto grupal => 403
+      findUniqueCargo.mockResolvedValueOnce({
+        ...cargoBase,
+        concepto: { id: 81, nombre: 'Mensual', destinatarioTipo: 'TODOS', unidadId: 1 },
+      });
+      await expect(
+        service.editarCargoIndividual(alcanceManada, 70, {
+          montoOriginal: 3000,
+          montoDescuento: 0,
+          nombreConcepto: 'Cambio grupal',
+        }),
+      ).rejects.toThrow(ForbiddenException);
     });
   });
 });

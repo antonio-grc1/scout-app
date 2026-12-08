@@ -6,7 +6,7 @@ import {
   PERMITIR_AUTOGESTION_PROPIA_KEY,
   REQUIRED_PERMISSION_KEY,
 } from '../src/common/decorators/auth.decorators.js';
-import { alcanceSobreMiembros, assertUnidadEnAlcance } from '../src/common/scope/alcance.util.js';
+import { alcanceSobreMiembros, assertUnidadEnAlcance, resolverAlcance } from '../src/common/scope/alcance.util.js';
 import { MiembrosService } from '../src/miembros/miembros.service.js';
 import { PasesService } from '../src/pases/pases.service.js';
 import { AuthService } from '../src/auth/auth.service.js';
@@ -1441,6 +1441,38 @@ describe('BLOQUE 1 - Blindaje de Seguridad, Alcances y RBAC', () => {
           'eventos.editar': AlcanceRol.GLOBAL,
         }),
       ).not.toThrow();
+    });
+
+    it('plantillas.ver / plantillas.editar no otorgan acceso implícito a legajos.ver y datos-salud filtra campos clínicos', async () => {
+      const gestorPlantillas: AuthUser = {
+        sub: 88,
+        dni: '33111222',
+        requiereCambioClave: false,
+        asignaciones: [
+          {
+            unidadId: 1,
+            unidadNombre: 'Grupo',
+            rol: 'Gestor Plantillas',
+            alcance: AlcanceRol.GLOBAL,
+            permisos: ['plantillas.ver', 'plantillas.editar'],
+          },
+        ],
+      };
+      expect(resolverAlcance(gestorPlantillas, 'legajos.ver')).toBeNull();
+
+      const { esClaveSalud, quitarDatosSalud } = await import('../src/common/utils/datos-salud.util.js');
+      expect(esClaveSalud('ne_disc')).toBe(true);
+      expect(esClaveSalud('vacuna_calendario')).toBe(true);
+      expect(esClaveSalud('sit_judicial_detalle')).toBe(true);
+      expect(esClaveSalud('telefono')).toBe(false);
+      expect(
+        quitarDatosSalud({
+          telefono: '123456',
+          ne_disc: 'Si',
+          vacuna_calendario: 'Completa',
+          sit_judicial_detalle: 'Restricción',
+        }),
+      ).toEqual({ telefono: '123456' });
     });
   });
 });

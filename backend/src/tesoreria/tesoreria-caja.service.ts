@@ -48,6 +48,7 @@ import {
   obtenerSaldoCuentaEnTx,
   parsearLimiteDia,
   runInTransaction,
+  truncarConceptoTexto,
 } from './tesoreria-shared.js';
 
 const SELECT_META_ARCHIVO = {
@@ -80,7 +81,11 @@ export class TesoreriaCajaService {
   // 7. MOTOR FINANCIERO: CUENTAS, LIBRO DIARIO Y TRANSFERENCIAS (FASE 1)
   // ===========================================================================
 
-  async listarCuentasFinancieras(alcance: AlcanceAcceso, incluirInactivas?: boolean) {
+  async listarCuentasFinancieras(
+    alcance: AlcanceAcceso,
+    incluirInactivas?: boolean,
+    alcanceCaja?: AlcanceAcceso | null,
+  ) {
     if (alcance.tipo === 'PROPIO') {
       throw new ForbiddenException('No tiene permisos para ver cuentas financieras de tesorería');
     }
@@ -126,6 +131,13 @@ export class TesoreriaCajaService {
       const totalEgresos = deCentavos(agg.egresoCts);
       const saldoActual = deCentavos(saldoCts);
       const unidad = (c as { unidad?: { id: number; nombre: string } | null }).unidad ?? null;
+      const puedeVerSaldos =
+        alcanceCaja === undefined ||
+        (alcanceCaja !== null &&
+          (alcanceCaja.tipo === 'GLOBAL' ||
+            (alcanceCaja.tipo === 'UNIDAD' &&
+              c.unidadId != null &&
+              alcanceCaja.unidadIds.includes(c.unidadId))));
 
       return {
         id: c.id,
@@ -134,11 +146,11 @@ export class TesoreriaCajaService {
         unidadId: c.unidadId ?? null,
         unidad,
         activa: c.activa,
-        saldoActual,
-        saldoActualConsolidado: saldoActual,
-        totalIngresos,
-        totalEgresos,
-        cantidadMovimientos: agg.cantidad,
+        saldoActual: puedeVerSaldos ? saldoActual : null,
+        saldoActualConsolidado: puedeVerSaldos ? saldoActual : null,
+        totalIngresos: puedeVerSaldos ? totalIngresos : null,
+        totalEgresos: puedeVerSaldos ? totalEgresos : null,
+        cantidadMovimientos: puedeVerSaldos ? agg.cantidad : null,
         createdAt: c.createdAt,
         updatedAt: c.updatedAt,
       };
@@ -567,7 +579,7 @@ export class TesoreriaCajaService {
           tipo: TipoMovimientoFinanciero.TRANSFERENCIA_SALIDA,
           montoIngreso: 0,
           montoEgreso: montoDecimal,
-          conceptoTexto: `Transferencia a ${destino.nombre}: ${dto.concepto}`,
+          conceptoTexto: truncarConceptoTexto(`Transferencia a ${destino.nombre}: ${dto.concepto}`),
           transferenciaGrupoId,
           creadoPorUsuarioId: actor.sub,
         },
@@ -580,7 +592,7 @@ export class TesoreriaCajaService {
           tipo: TipoMovimientoFinanciero.TRANSFERENCIA_ENTRADA,
           montoIngreso: montoDecimal,
           montoEgreso: 0,
-          conceptoTexto: `Transferencia desde ${origen.nombre}: ${dto.concepto}`,
+          conceptoTexto: truncarConceptoTexto(`Transferencia desde ${origen.nombre}: ${dto.concepto}`),
           transferenciaGrupoId,
           creadoPorUsuarioId: actor.sub,
         },
@@ -899,7 +911,7 @@ export class TesoreriaCajaService {
           tipo: TipoMovimientoFinanciero.EGRESO_GASTO,
           montoIngreso: 0,
           montoEgreso: montoDecimal,
-          conceptoTexto: `Gasto: ${dto.descripcion} - ${rubro.nombre}${refTexto}`,
+          conceptoTexto: truncarConceptoTexto(`Gasto: ${dto.descripcion} - ${rubro.nombre}${refTexto}`),
           gastoId: gasto.id,
           rubroId: rubro.id,
           creadoPorUsuarioId: actor.sub,
@@ -988,6 +1000,9 @@ export class TesoreriaCajaService {
         if (!nuevaCuenta.activa) {
           throw new BadRequestException('La cuenta financiera seleccionada no está activa');
         }
+        if (gasto.cuenta && 'activa' in gasto.cuenta && !gasto.cuenta.activa) {
+          throw new BadRequestException('La cuenta financiera de origen se encuentra inactiva');
+        }
 
         await lockFilasPorIds(tx, 'cuentas_financieras', [gasto.cuentaId, nuevaCuenta.id]);
 
@@ -1041,7 +1056,7 @@ export class TesoreriaCajaService {
             cuentaId: nuevaCuenta.id,
             fecha: nuevaFecha,
             montoEgreso: nuevoMonto,
-            conceptoTexto: `Gasto: ${nuevaDescripcion} - ${nuevoRubro.nombre}${refTexto}`,
+            conceptoTexto: truncarConceptoTexto(`Gasto: ${nuevaDescripcion} - ${nuevoRubro.nombre}${refTexto}`),
             rubroId: nuevoRubro.id,
           },
         });
@@ -1109,6 +1124,10 @@ export class TesoreriaCajaService {
         assertUnidadEnAlcance(alcance, gasto.rubro.unidadId);
       }
       this.assertCuentaEnAlcance(alcance, gasto.cuenta);
+      if (gasto.cuenta && 'activa' in gasto.cuenta && !gasto.cuenta.activa) {
+        throw new BadRequestException('La cuenta financiera asociada se encuentra inactiva');
+      }
+      await lockFilasPorIds(tx, 'cuentas_financieras', [gasto.cuentaId]);
 
       await tx.movimientoFinanciero.deleteMany({
         where: { gastoId: gasto.id },
@@ -1153,6 +1172,10 @@ export class TesoreriaCajaService {
         assertUnidadEnAlcance(alcance, gasto.rubro.unidadId);
       }
       this.assertCuentaEnAlcance(alcance, gasto.cuenta);
+      if (gasto.cuenta && 'activa' in gasto.cuenta && !gasto.cuenta.activa) {
+        throw new BadRequestException('La cuenta financiera asociada se encuentra inactiva');
+      }
+      await lockFilasPorIds(tx, 'cuentas_financieras', [gasto.cuentaId]);
 
       await assertSaldoCuentaDisponibleEnTx(
         tx,
@@ -1180,7 +1203,7 @@ export class TesoreriaCajaService {
           tipo: TipoMovimientoFinanciero.EGRESO_GASTO,
           montoIngreso: 0,
           montoEgreso: centavosADecimal(aCentavos(gasto.monto)),
-          conceptoTexto: `Gasto: ${gasto.descripcion} - ${gasto.rubro.nombre}${refTexto}`,
+          conceptoTexto: truncarConceptoTexto(`Gasto: ${gasto.descripcion} - ${gasto.rubro.nombre}${refTexto}`),
           gastoId: gasto.id,
           rubroId: gasto.rubroId,
           creadoPorUsuarioId: actor.sub,
@@ -1206,6 +1229,7 @@ export class TesoreriaCajaService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      await lockFilasPorIds(tx, 'cuentas_financieras', [dto.cuentaId]);
       const [cuenta, rubro] = await Promise.all([
         tx.cuentaFinanciera.findUnique({ where: { id: dto.cuentaId } }),
         tx.rubroContable.findUnique({ where: { id: dto.rubroId } }),
@@ -1233,7 +1257,7 @@ export class TesoreriaCajaService {
           tipo: TipoMovimientoFinanciero.INGRESO_OTRO,
           montoIngreso: centavosADecimal(montoCts),
           montoEgreso: 0,
-          conceptoTexto: `Ingreso: ${dto.descripcion} - ${rubro.nombre}${refTexto}`,
+          conceptoTexto: truncarConceptoTexto(`Ingreso: ${dto.descripcion} - ${rubro.nombre}${refTexto}`),
           rubroId: rubro.id,
           creadoPorUsuarioId: actor.sub,
         },
@@ -1280,6 +1304,9 @@ export class TesoreriaCajaService {
 
       let cuentaId = movimiento.cuentaId;
       if (dto.cuentaId !== undefined && dto.cuentaId !== movimiento.cuentaId) {
+        if (movimiento.cuenta && 'activa' in movimiento.cuenta && !movimiento.cuenta.activa) {
+          throw new BadRequestException(`La cuenta financiera ${movimiento.cuenta.nombre} se encuentra inactiva.`);
+        }
         const c = await tx.cuentaFinanciera.findUnique({ where: { id: dto.cuentaId } });
         if (!c) throw new NotFoundException('Cuenta destino no encontrada');
         if (!c.activa) throw new BadRequestException('La cuenta seleccionada está inactiva');
@@ -1349,7 +1376,7 @@ export class TesoreriaCajaService {
           desc = partes[0] || movimiento.conceptoTexto;
         }
         const refTexto = dto.comprobanteNro ? ` (Comp. #${dto.comprobanteNro})` : '';
-        conceptoTexto = `Ingreso: ${desc} - ${rubroNombre}${refTexto}`;
+        conceptoTexto = truncarConceptoTexto(`Ingreso: ${desc} - ${rubroNombre}${refTexto}`);
       }
 
       return tx.movimientoFinanciero.update({

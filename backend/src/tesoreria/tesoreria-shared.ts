@@ -82,6 +82,14 @@ export function calcularDescuentoCentavos(montoBaseCentavos: number, porcentaje:
   return Math.round((montoBaseCentavos * pctCentavos) / 10000);
 }
 
+export const MAX_LARGO_CONCEPTO_MOVIMIENTO = 300;
+
+export function truncarConceptoTexto(texto: string): string {
+  return texto.length > MAX_LARGO_CONCEPTO_MOVIMIENTO
+    ? `${texto.slice(0, MAX_LARGO_CONCEPTO_MOVIMIENTO - 1)}…`
+    : texto;
+}
+
 export function round2(n: MontoDecimal): number {
   return deCentavos(aCentavos(n));
 }

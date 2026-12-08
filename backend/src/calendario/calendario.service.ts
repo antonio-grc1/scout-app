@@ -282,11 +282,25 @@ export class CalendarioService {
   private destinatariosDelUsuario(user: AuthUser): DestinatarioAvisoTipo[] {
     const res: DestinatarioAvisoTipo[] = [DestinatarioAvisoTipo.TODOS];
     const esEducador = user.asignaciones.some(
-      (a) => a.tipoMiembro === 'EDUCADOR' || a.alcance !== 'PROPIO',
+      (a) => a.tipoMiembro === 'EDUCADOR' || (!a.tipoMiembro && a.alcance !== 'PROPIO'),
     );
     const esProtagonista = user.asignaciones.some(
       (a) =>
         a.tipoMiembro === 'PROTAGONISTA' || (!a.tipoMiembro && a.alcance === 'PROPIO'),
+    );
+    if (esEducador) res.push(DestinatarioAvisoTipo.EDUCADORES);
+    if (esProtagonista) res.push(DestinatarioAvisoTipo.PROTAGONISTAS);
+    return res;
+  }
+
+  private destinatariosEnUnidad(user: AuthUser, unidadId: number): DestinatarioAvisoTipo[] {
+    const res: DestinatarioAvisoTipo[] = [DestinatarioAvisoTipo.TODOS];
+    const asigsUnidad = user.asignaciones.filter((a) => a.unidadId === unidadId);
+    const esEducador = asigsUnidad.some(
+      (a) => a.tipoMiembro === 'EDUCADOR' || (!a.tipoMiembro && a.alcance !== 'PROPIO'),
+    );
+    const esProtagonista = asigsUnidad.some(
+      (a) => a.tipoMiembro === 'PROTAGONISTA' || (!a.tipoMiembro && a.alcance === 'PROPIO'),
     );
     if (esEducador) res.push(DestinatarioAvisoTipo.EDUCADORES);
     if (esProtagonista) res.push(DestinatarioAvisoTipo.PROTAGONISTAS);
@@ -479,34 +493,60 @@ export class CalendarioService {
       : { modo: ModoCumpleanosUsuario.NADIE, unidadIds: [] };
 
     // 1. Actividades propias del calendario
-    const filtroVisibilidadActividad: Prisma.ActividadCalendarioWhereInput =
-      alcance.tipo === 'GLOBAL'
-        ? q.unidadId !== undefined
+    const filtrosActividadExtra = (unidades: number[]): Prisma.ActividadCalendarioWhereInput[] =>
+      unidades.map((uid) => ({
+        unidadId: uid,
+        destinatarioTipo: { in: this.destinatariosEnUnidad(user, uid) },
+      }));
+
+    const filtroVisibilidadActividad: Prisma.ActividadCalendarioWhereInput = (() => {
+      if (alcance.tipo === 'GLOBAL') {
+        return q.unidadId !== undefined
           ? { OR: [{ unidadId: q.unidadId }, { unidadId: null }] }
-          : {}
-        : alcance.tipo === 'UNIDAD'
-          ? q.unidadId !== undefined
-            ? {
-                OR: [
-                  { unidadId: q.unidadId },
-                  { unidadId: null, destinatarioTipo: { in: destinatarios } },
-                ],
-              }
+          : {};
+      }
+      if (alcance.tipo === 'UNIDAD') {
+        const unidadesAlcance = alcance.unidadIds;
+        if (q.unidadId !== undefined) {
+          const branchUnidad: Prisma.ActividadCalendarioWhereInput = unidadesAlcance.includes(
+            q.unidadId,
+          )
+            ? { unidadId: q.unidadId }
             : {
-                OR: [
-                  { unidadId: { in: unidadesVisibles } },
-                  { unidadId: null, destinatarioTipo: { in: destinatarios } },
-                ],
-              }
-          : {
-              destinatarioTipo: { in: destinatarios },
-              OR:
-                q.unidadId !== undefined
-                  ? [{ unidadId: q.unidadId }, { unidadId: null }]
-                  : unidadesUsuario.length > 0
-                    ? [{ unidadId: { in: unidadesUsuario } }, { unidadId: null }]
-                    : [{ unidadId: null }],
-            };
+                unidadId: q.unidadId,
+                destinatarioTipo: { in: this.destinatariosEnUnidad(user, q.unidadId) },
+              };
+          return {
+            OR: [branchUnidad, { unidadId: null, destinatarioTipo: { in: destinatarios } }],
+          };
+        }
+        const extraUnidades = unidadesUsuario.filter((uid) => !unidadesAlcance.includes(uid));
+        return {
+          OR: [
+            ...(unidadesAlcance.length > 0 ? [{ unidadId: { in: unidadesAlcance } }] : []),
+            ...filtrosActividadExtra(extraUnidades),
+            { unidadId: null, destinatarioTipo: { in: destinatarios } },
+          ],
+        };
+      }
+      if (q.unidadId !== undefined) {
+        return {
+          OR: [
+            {
+              unidadId: q.unidadId,
+              destinatarioTipo: { in: this.destinatariosEnUnidad(user, q.unidadId) },
+            },
+            { unidadId: null, destinatarioTipo: { in: destinatarios } },
+          ],
+        };
+      }
+      return {
+        OR: [
+          ...filtrosActividadExtra(unidadesUsuario),
+          { unidadId: null, destinatarioTipo: { in: destinatarios } },
+        ],
+      };
+    })();
 
     const actividadesPromise = this.prisma.actividadCalendario.findMany({
       where: {
@@ -528,9 +568,15 @@ export class CalendarioService {
     });
 
     // 2. Campamentos publicados / cerrados / finalizados
-    const filtroVisibilidadCampamento: Prisma.CampamentoWhereInput =
-      alcance.tipo === 'GLOBAL'
-        ? q.unidadId !== undefined
+    const filtrosCampamentoExtra = (unidades: number[]): Prisma.CampamentoWhereInput[] =>
+      unidades.map((uid) => ({
+        destinatarioTipo: { in: this.destinatariosEnUnidad(user, uid) },
+        OR: [{ unidadId: uid }, { unidades: { some: { unidadId: uid } } }],
+      }));
+
+    const filtroVisibilidadCampamento: Prisma.CampamentoWhereInput = (() => {
+      if (alcance.tipo === 'GLOBAL') {
+        return q.unidadId !== undefined
           ? {
               OR: [
                 { unidadId: q.unidadId },
@@ -538,56 +584,87 @@ export class CalendarioService {
                 { unidadId: null, unidades: { none: {} } },
               ],
             }
-          : {}
-        : alcance.tipo === 'UNIDAD'
-          ? q.unidadId !== undefined
-            ? {
-                OR: [
-                  { unidadId: q.unidadId },
-                  { unidades: { some: { unidadId: q.unidadId } } },
-                  {
-                    unidadId: null,
-                    unidades: { none: {} },
-                    destinatarioTipo: { in: destinatarios },
-                  },
-                ],
-              }
-            : {
-                OR: [
-                  { inscripciones: { some: { usuarioId: user.sub } } },
-                  { unidadId: { in: unidadesVisibles } },
-                  { unidades: { some: { unidadId: { in: unidadesVisibles } } } },
-                  {
-                    unidadId: null,
-                    unidades: { none: {} },
-                    destinatarioTipo: { in: destinatarios },
-                  },
-                ],
-              }
-          : {
-              OR: [
-                { inscripciones: { some: { usuarioId: user.sub } } },
+          : {};
+      }
+      if (alcance.tipo === 'UNIDAD') {
+        const unidadesAlcance = alcance.unidadIds;
+        if (q.unidadId !== undefined) {
+          const branchesUnidad: Prisma.CampamentoWhereInput[] = unidadesAlcance.includes(
+            q.unidadId,
+          )
+            ? [{ unidadId: q.unidadId }, { unidades: { some: { unidadId: q.unidadId } } }]
+            : [
+                ...filtrosCampamentoExtra([q.unidadId]),
                 {
-                  destinatarioTipo: { in: destinatarios },
-                  OR:
-                    q.unidadId !== undefined
-                      ? [
-                          { unidadId: q.unidadId },
-                          { unidades: { some: { unidadId: q.unidadId } } },
-                          { unidadId: null, unidades: { none: {} } },
-                        ]
-                      : [
-                          ...(unidadesUsuario.length > 0
-                            ? [
-                                { unidadId: { in: unidadesUsuario } },
-                                { unidades: { some: { unidadId: { in: unidadesUsuario } } } },
-                              ]
-                            : []),
-                          { unidadId: null, unidades: { none: {} } },
-                        ],
+                  inscripciones: { some: { usuarioId: user.sub } },
+                  OR: [{ unidadId: q.unidadId }, { unidades: { some: { unidadId: q.unidadId } } }],
                 },
+              ];
+          return {
+            OR: [
+              ...branchesUnidad,
+              {
+                unidadId: null,
+                unidades: { none: {} },
+                OR: [
+                  { destinatarioTipo: { in: destinatarios } },
+                  { inscripciones: { some: { usuarioId: user.sub } } },
+                ],
+              },
+            ],
+          };
+        }
+        const extraUnidades = unidadesUsuario.filter((uid) => !unidadesAlcance.includes(uid));
+        return {
+          OR: [
+            { inscripciones: { some: { usuarioId: user.sub } } },
+            ...(unidadesAlcance.length > 0
+              ? [
+                  { unidadId: { in: unidadesAlcance } },
+                  { unidades: { some: { unidadId: { in: unidadesAlcance } } } },
+                ]
+              : []),
+            ...filtrosCampamentoExtra(extraUnidades),
+            {
+              unidadId: null,
+              unidades: { none: {} },
+              destinatarioTipo: { in: destinatarios },
+            },
+          ],
+        };
+      }
+      if (q.unidadId !== undefined) {
+        return {
+          OR: [
+            ...filtrosCampamentoExtra([q.unidadId]),
+            {
+              inscripciones: { some: { usuarioId: user.sub } },
+              OR: [
+                { unidadId: q.unidadId },
+                { unidades: { some: { unidadId: q.unidadId } } },
+                { unidadId: null, unidades: { none: {} } },
               ],
-            };
+            },
+            {
+              destinatarioTipo: { in: destinatarios },
+              unidadId: null,
+              unidades: { none: {} },
+            },
+          ],
+        };
+      }
+      return {
+        OR: [
+          { inscripciones: { some: { usuarioId: user.sub } } },
+          ...filtrosCampamentoExtra(unidadesUsuario),
+          {
+            destinatarioTipo: { in: destinatarios },
+            unidadId: null,
+            unidades: { none: {} },
+          },
+        ],
+      };
+    })();
 
     const campamentosPromise = this.prisma.campamento.findMany({
       where: {
@@ -981,8 +1058,12 @@ export class CalendarioService {
         alcancePadron?.tipo === 'GLOBAL' ||
         (alcancePadron?.tipo === 'UNIDAD' &&
           unidadIdsMiembro.some((uid) => alcancePadron.unidadIds.includes(uid)));
+      const enUnidadDeAlcance =
+        alcance.tipo === 'GLOBAL' ||
+        (alcance.tipo === 'UNIDAD' &&
+          unidadIdsMiembro.some((uid) => alcance.unidadIds.includes(uid)));
       const mostrarEdad =
-        alcance.tipo !== 'PROPIO' ||
+        enUnidadDeAlcance ||
         configCalendario.mostrarEdadAProtagonistas ||
         miembro.id === user.sub;
 

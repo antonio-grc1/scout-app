@@ -301,11 +301,16 @@ export class TesoreriaComprobantesService {
         ? await this.prisma.cargoMiembro.findMany({
             where: {
               estado: { in: [EstadoCargo.PENDIENTE, EstadoCargo.PARCIAL] },
-              OR: [
-                { usuarioId: { in: titularIdsPendientes } },
-                ...(familiaIdsPendientes.length > 0
-                  ? [{ usuario: { grupoFamiliarId: { in: familiaIdsPendientes } } }]
-                  : []),
+              AND: [
+                {
+                  OR: [
+                    { usuarioId: { in: titularIdsPendientes } },
+                    ...(familiaIdsPendientes.length > 0
+                      ? [{ usuario: { grupoFamiliarId: { in: familiaIdsPendientes } } }]
+                      : []),
+                  ],
+                },
+                ...(alcance.tipo !== 'GLOBAL' ? [{ usuario: filtroUsuariosPorAlcance(alcance) }] : []),
               ],
             },
             orderBy: [{ concepto: { fechaVencimiento: 'asc' } }, { id: 'asc' }],

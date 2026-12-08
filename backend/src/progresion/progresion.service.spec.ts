@@ -192,6 +192,47 @@ describe('ProgresionService', () => {
     expect(res.ramas[1].porcentaje).toBe(100);
   });
 
+  it('un educador de unidad solo puede editar los hitos de su rama en el recorrido del miembro', async () => {
+    const prisma = crearPrisma();
+    prisma.usuario.findUnique.mockResolvedValueOnce({
+      id: 50,
+      nombre: 'Lu',
+      apellido: 'Scout',
+      tipoMiembro: 'PROTAGONISTA',
+      asignaciones: [
+        {
+          esPrincipal: true,
+          unidadId: 2,
+          rol: { tipoMiembro: 'PROTAGONISTA' },
+          unidad: {
+            id: 2,
+            nombre: 'Rama Scout',
+            tipo: TipoUnidad.SECCION_RAMA,
+            ramaId: 2,
+            rama: { id: 2, nombre: 'Scout', ordenProgresion: 2 },
+          },
+        },
+      ],
+    });
+    prisma.progresoMiembro.findMany.mockResolvedValueOnce([]);
+    prisma.rama.findMany.mockResolvedValueOnce([
+      { id: 2, nombre: 'Scout', ordenProgresion: 2, etapasProgresion: [] },
+      { id: 1, nombre: 'Lobatos', ordenProgresion: 1, etapasProgresion: [] },
+    ]);
+    prisma.unidadOrganizativa.findMany.mockResolvedValueOnce([{ ramaId: 2 }]);
+
+    const res = await new ProgresionService(prisma as any).obtenerProgresoMiembro(
+      educadorScout,
+      { tipo: 'UNIDAD', unidadIds: [2], usuarioIdPropio: 20 },
+      50,
+    );
+    expect(res.puedeEditar).toBe(true);
+    expect(res.ramas.map((r) => [r.ramaId, r.puedeEditar])).toEqual([
+      [2, true],
+      [1, false],
+    ]);
+  });
+
   it('impide a un protagonista ver o editar el progreso de otro miembro y restringe educadores a su unidad', async () => {
     const prisma = crearPrisma();
     const service = new ProgresionService(prisma as any);
@@ -933,5 +974,39 @@ describe('ProgresionService', () => {
     expect(args.update).not.toHaveProperty('fechaPartida');
     expect(args.create.etapaActual).toBe('AMBIENTACION');
     expect(args.create.fechaPartida).toBeNull();
+  });
+
+  it('actualizarProgresoMiembro rechaza autovalidación, hitos de otra rama e hitos inactivos', async () => {
+    const prisma = crearPrisma();
+    const service = new ProgresionService(prisma as any);
+    const alcanceEdu = { tipo: 'UNIDAD' as const, unidadIds: [2], usuarioIdPropio: 20 };
+
+    await expect(
+      service.actualizarProgresoMiembro(educadorScout, alcanceEdu, 20, 1, { estado: 'LOGRADO' }),
+    ).rejects.toThrow(ForbiddenException);
+
+    prisma.usuario.findUnique.mockResolvedValueOnce({ id: 50, asignaciones: [{ unidadId: 2 }] });
+    prisma.hitoProgresion.findUnique.mockResolvedValueOnce({
+      id: 99,
+      activo: true,
+      titulo: 'Otro hito',
+      etapa: { id: 9, ramaId: 1, activa: true },
+    });
+    prisma.unidadOrganizativa.findFirst.mockResolvedValueOnce(null);
+    await expect(
+      service.actualizarProgresoMiembro(educadorScout, alcanceEdu, 50, 99, { estado: 'LOGRADO' }),
+    ).rejects.toThrow(ForbiddenException);
+
+    prisma.usuario.findUnique.mockResolvedValueOnce({ id: 50, asignaciones: [{ unidadId: 2 }] });
+    prisma.hitoProgresion.findUnique.mockResolvedValueOnce({
+      id: 100,
+      activo: true,
+      titulo: 'Hito etapa inactiva',
+      etapa: { id: 10, ramaId: 2, activa: false },
+    });
+    prisma.unidadOrganizativa.findFirst.mockResolvedValueOnce({ id: 2 });
+    await expect(
+      service.actualizarProgresoMiembro(educadorScout, alcanceEdu, 50, 100, { estado: 'LOGRADO' }),
+    ).rejects.toThrow(BadRequestException);
   });
 });

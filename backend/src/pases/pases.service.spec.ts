@@ -710,6 +710,197 @@ describe('PasesService - Reglas de Alcance, Progresión y Solicitudes en Dos Pas
     );
     expect(resCancel.estado).toBe(EstadoSolicitudPase.CANCELADA);
   });
+
+  it('aprobarSolicitud verifica assertPuedeOtorgar sobre la unidad redirigida y rechaza objetivos GLOBAL para no globales', async () => {
+    const tx = crearTxBase();
+    const rolUnidadDestino = {
+      id: 2,
+      nombre: 'Subjefe',
+      tipoMiembro: 'PROTAGONISTA',
+      alcancePorDefecto: AlcanceRol.UNIDAD,
+      activo: true,
+      permisos: [{ permiso: { clave: 'padron.ver' } }],
+    };
+    tx.solicitudPase.findUnique.mockResolvedValueOnce({
+      id: 91,
+      asignacionOrigenId: 30,
+      usuarioId: 103,
+      unidadOrigenId: 1,
+      unidadDestinoId: 3,
+      rolDestinoId: 2,
+      estado: EstadoSolicitudPase.PENDIENTE,
+      unidadDestino: { id: 3, ramaId: 2, tipo: TipoUnidad.SECCION_RAMA, activa: true },
+      rolDestino: rolUnidadDestino,
+      asignacionOrigen: {
+        id: 30,
+        usuarioId: 103,
+        unidadId: 1,
+        rolId: 1,
+        activo: true,
+        rol: { id: 1, nombre: 'Protagonista', tipoMiembro: 'PROTAGONISTA', alcancePorDefecto: AlcanceRol.PROPIO, permisos: [] },
+        unidad: { id: 1, rama: { id: 1, nombre: 'Manada' } },
+        usuario: {
+          id: 103,
+          activo: true,
+          fechaNacimiento: new Date('2015-01-01'),
+          tipoMiembro: 'PROTAGONISTA',
+          asignaciones: [
+            {
+              unidadId: 99,
+              activo: true,
+              rol: { id: 99, nombre: 'Global', alcancePorDefecto: AlcanceRol.GLOBAL, permisos: [] },
+            },
+          ],
+        },
+      },
+    });
+    const service = new PasesService({ $transaction: vi.fn(async (cb: any) => cb(tx)) } as any);
+    const actorMultiUnidad: AuthUser = {
+      sub: 20,
+      dni: '20111222',
+      requiereCambioClave: false,
+      asignaciones: [
+        {
+          unidadId: 3,
+          unidadNombre: 'Scout A',
+          rol: 'Dirigente',
+          alcance: AlcanceRol.UNIDAD,
+          permisos: ['pases.editar', 'padron.ver'],
+        },
+        {
+          unidadId: 4,
+          unidadNombre: 'Scout B',
+          rol: 'Ayudante',
+          alcance: AlcanceRol.UNIDAD,
+          permisos: ['pases.editar'],
+        },
+      ],
+    };
+
+    await expect(
+      service.aprobarSolicitud({ tipo: 'UNIDAD', unidadIds: [3, 4], usuarioIdPropio: 20 }, 91, {}, actorMultiUnidad),
+    ).rejects.toThrow(ForbiddenException);
+
+    // Ahora sin asignación GLOBAL en el objetivo, redirigiendo a unidad 4 donde el actor no tiene padron.ver
+    tx.solicitudPase.findUnique.mockResolvedValueOnce({
+      id: 92,
+      asignacionOrigenId: 30,
+      usuarioId: 103,
+      unidadOrigenId: 1,
+      unidadDestinoId: 3,
+      rolDestinoId: 2,
+      estado: EstadoSolicitudPase.PENDIENTE,
+      unidadDestino: { id: 3, ramaId: 2, tipo: TipoUnidad.SECCION_RAMA, activa: true },
+      rolDestino: rolUnidadDestino,
+      asignacionOrigen: {
+        id: 30,
+        usuarioId: 103,
+        unidadId: 1,
+        rolId: 1,
+        activo: true,
+        rol: { id: 1, nombre: 'Protagonista', tipoMiembro: 'PROTAGONISTA', alcancePorDefecto: AlcanceRol.PROPIO, permisos: [] },
+        unidad: { id: 1, rama: { id: 1, nombre: 'Manada' } },
+        usuario: { id: 103, activo: true, fechaNacimiento: new Date('2015-01-01'), tipoMiembro: 'PROTAGONISTA', asignaciones: [] },
+      },
+    });
+    tx.unidadOrganizativa.findUnique.mockResolvedValueOnce({
+      id: 4,
+      ramaId: 2,
+      tipo: TipoUnidad.SECCION_RAMA,
+      activa: true,
+    });
+
+    await expect(
+      service.aprobarSolicitud(
+        { tipo: 'UNIDAD', unidadIds: [3, 4], usuarioIdPropio: 20 },
+        92,
+        { unidadDestinoId: 4 },
+        actorMultiUnidad,
+      ),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('permite a la unidad destino aprobar una solicitud de un protagonista de otra unidad y envía resueltoAt (no resueltaAt)', async () => {
+    const tx = crearTxBase();
+    const rolProtagonista = {
+      id: 1,
+      nombre: 'Protagonista',
+      tipoMiembro: 'PROTAGONISTA',
+      alcancePorDefecto: AlcanceRol.PROPIO,
+      activo: true,
+      permisos: [],
+    };
+    const rolDestino = {
+      id: 2,
+      nombre: 'Caminante',
+      tipoMiembro: 'PROTAGONISTA',
+      alcancePorDefecto: AlcanceRol.PROPIO,
+      activo: true,
+      permisos: [],
+    };
+    tx.solicitudPase.findUnique.mockResolvedValueOnce({
+      id: 93,
+      asignacionOrigenId: 30,
+      usuarioId: 103,
+      unidadOrigenId: 1,
+      unidadDestinoId: 3,
+      rolDestinoId: 2,
+      estado: EstadoSolicitudPase.PENDIENTE,
+      unidadDestino: { id: 3, ramaId: 2, tipo: TipoUnidad.SECCION_RAMA, activa: true },
+      rolDestino,
+      asignacionOrigen: {
+        id: 30,
+        usuarioId: 103,
+        unidadId: 1,
+        rolId: 1,
+        activo: true,
+        esPrincipal: true,
+        rol: rolProtagonista,
+        unidad: { id: 1, rama: { id: 1, nombre: 'Manada' } },
+        usuario: {
+          id: 103,
+          activo: true,
+          fechaNacimiento: new Date('2012-01-01'),
+          tipoMiembro: 'PROTAGONISTA',
+          asignaciones: [
+            {
+              id: 30,
+              unidadId: 1,
+              activo: true,
+              rol: rolProtagonista,
+            },
+          ],
+        },
+      },
+    });
+    tx.asignacionMiembro.findUnique.mockResolvedValue({ esPrincipal: true });
+    tx.asignacionMiembro.create.mockResolvedValueOnce({
+      id: 31,
+      usuarioId: 103,
+      unidadId: 3,
+      rolId: 2,
+      unidad: { id: 3, nombre: 'Unidad Scout' },
+      rol: { id: 2, nombre: 'Caminante' },
+    });
+
+    const service = new PasesService({ $transaction: vi.fn(async (cb: any) => cb(tx)) } as any);
+    const actorReceptor = mkActorUnidadPases([3], 20);
+
+    const res = await service.aprobarSolicitud(
+      { tipo: 'UNIDAD', unidadIds: [3], usuarioIdPropio: 20 },
+      93,
+      {},
+      actorReceptor,
+    );
+
+    expect(res.aprobada).toBe(true);
+    const cancelCall = tx.solicitudPase.updateMany.mock.calls.find(
+      (c: any[]) => c[0]?.data?.estado === EstadoSolicitudPase.CANCELADA,
+    );
+    expect(cancelCall).toBeTruthy();
+    expect(cancelCall![0].data.resueltoAt).toBeInstanceOf(Date);
+    expect(cancelCall![0].data.resueltaAt).toBeUndefined();
+  });
 });
 
 describe('PasesService - Avisos de solicitudes de pase', () => {

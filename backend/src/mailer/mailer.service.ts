@@ -1,5 +1,7 @@
 import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/common';
 import * as crypto from 'node:crypto';
+import * as dns from 'node:dns';
+import * as net from 'node:net';
 import * as nodemailer from 'nodemailer';
 import { crearVerificadorOrigen, normalizarOrigen } from '../common/http/origenes.js';
 import { env } from '../config/env.js';
@@ -86,6 +88,47 @@ function sanitizarAsuntoTextoPlano(text?: string | null): string {
   return String(text ?? '')
     .replace(/[\r\n]+/g, ' ')
     .trim();
+}
+
+function esIpPrivadaOInterna(ip: string): boolean {
+  const limpio = ip.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!net.isIP(limpio)) return false;
+  if (limpio.startsWith('::ffff:')) {
+    return esIpPrivadaOInterna(limpio.slice(7));
+  }
+  if (net.isIPv4(limpio)) {
+    const [a, b] = limpio.split('.').map(Number);
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127)
+    );
+  }
+  return (
+    limpio === '::' ||
+    limpio === '::1' ||
+    limpio.startsWith('fe80:') ||
+    limpio.startsWith('fc') ||
+    limpio.startsWith('fd')
+  );
+}
+
+function esHostSmtpInterno(rawHost?: string | null): boolean {
+  const host = rawHost?.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return false;
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    return true;
+  }
+  return esIpPrivadaOInterna(host);
 }
 
 function appUrlPermitida(url: string): boolean {
@@ -323,7 +366,34 @@ export class MailerService {
     }
   }
 
-  private obtenerTransporter(config?: ConfiguracionCorreoInterna): nodemailer.Transporter | null {
+  private async resolverHostSmtpSeguro(host: string): Promise<string> {
+    if (esHostSmtpInterno(host)) {
+      throw new ErrorConfiguracionCorreo('El servidor SMTP apunta a una dirección interna no permitida.');
+    }
+    const sinCorchetes = host.trim().replace(/^\[|\]$/g, '');
+    if (net.isIP(sinCorchetes)) {
+      if (esIpPrivadaOInterna(sinCorchetes)) {
+        throw new ErrorConfiguracionCorreo('El servidor SMTP apunta a una dirección interna no permitida.');
+      }
+      return sinCorchetes;
+    }
+    let direcciones: dns.LookupAddress[];
+    try {
+      direcciones = await dns.promises.lookup(host, { all: true });
+    } catch {
+      throw new ErrorConfiguracionCorreo('No se pudo resolver el servidor SMTP configurado.');
+    }
+    if (!Array.isArray(direcciones) || direcciones.length === 0) {
+      throw new ErrorConfiguracionCorreo('No se pudo resolver el servidor SMTP configurado.');
+    }
+    if (direcciones.some((d) => esIpPrivadaOInterna(d.address))) {
+      throw new ErrorConfiguracionCorreo('El servidor SMTP resuelve a una IP interna no permitida.');
+    }
+    // IPv4 primero: el DNS suele listar antes la IPv6 y el hosting puede no tener salida IPv6.
+    return (direcciones.find((d) => d.family === 4) ?? direcciones[0]).address;
+  }
+
+  private async obtenerTransporter(config?: ConfiguracionCorreoInterna): Promise<nodemailer.Transporter | null> {
     const resolved = config ?? this.leerConfigEnv();
     const host = resolved.host?.trim();
     const port = Number(resolved.port || 587);
@@ -334,20 +404,22 @@ export class MailerService {
       return null;
     }
 
+    const ipValidada = await this.resolverHostSmtpSeguro(host);
     const passDigest = crypto.createHash('sha256').update(pass).digest('hex').slice(0, 12);
-    const configKey = `${host}:${port}:${user}:${passDigest}`;
+    const configKey = `${host}:${ipValidada}:${port}:${user}:${passDigest}`;
     if (this.cachedTransporter && this.cachedConfigKey === configKey) {
       return this.cachedTransporter;
     }
 
     this.cachedTransporter = nodemailer.createTransport({
-      host,
+      host: ipValidada,
       port,
       secure: port === 465,
       auth: { user, pass },
       connectionTimeout: 5000,
       greetingTimeout: 5000,
       socketTimeout: 10000,
+      ...(ipValidada !== host ? { tls: { servername: host } } : {}),
     });
     this.cachedConfigKey = configKey;
     return this.cachedTransporter;
@@ -433,7 +505,7 @@ export class MailerService {
       return;
     }
 
-    const transporter = this.obtenerTransporter(config);
+    const transporter = await this.obtenerTransporter(config);
     if (!transporter) {
       throw new ErrorConfiguracionCorreo('Configuración SMTP incompleta.');
     }
@@ -472,6 +544,21 @@ export class MailerService {
     }
 
     const actual = await this.prisma.configuracionCorreo.findUnique({ where: { id: 1 } });
+    if (esHostSmtpInterno(dto.host)) {
+      throw new BadRequestException('El servidor SMTP no puede apuntar a direcciones locales o internas.');
+    }
+    const cambioHost = (dto.host?.trim() || null) !== (actual?.host?.trim() || null);
+    const cambioUser = (dto.user?.trim() || null) !== (actual?.user?.trim() || null);
+    if (
+      (cambioHost || cambioUser) &&
+      actual?.passEncrypted &&
+      dto.pass !== null &&
+      !(typeof dto.pass === 'string' && dto.pass.length > 0)
+    ) {
+      throw new BadRequestException(
+        'Al cambiar el servidor o usuario SMTP debés volver a ingresar la contraseña.',
+      );
+    }
     // Los correos de recuperación llevan el enlace con el token a APP_URL: cambiarla a un dominio
     // ajeno permitiría robar cuentas. Solo se acepta uno de los orígenes configurados en el servidor.
     const appUrlNueva = dto.appUrl?.trim() || null;

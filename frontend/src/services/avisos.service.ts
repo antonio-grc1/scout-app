@@ -180,9 +180,12 @@ export async function suscribirPushAviso(
 
 export async function desuscribirPushAviso(
   endpoint: string,
+  opts?: { signal?: AbortSignal },
 ): Promise<{ ok: boolean; eliminadas: number }> {
-  const res = await api.post<{ ok: boolean; eliminadas: number }>('/avisos/push/desuscribir', {
-    endpoint,
-  });
+  const res = await api.post<{ ok: boolean; eliminadas: number }>(
+    '/avisos/push/desuscribir',
+    { endpoint },
+    { signal: opts?.signal },
+  );
   return res.data;
 }

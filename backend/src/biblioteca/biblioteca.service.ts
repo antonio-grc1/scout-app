@@ -45,7 +45,7 @@ export class BibliotecaService {
   private destinatariosDelUsuario(user: AuthUser): DestinatarioAvisoTipo[] {
     const res: DestinatarioAvisoTipo[] = [DestinatarioAvisoTipo.TODOS];
     const esEducador = user.asignaciones.some(
-      (a) => a.tipoMiembro === 'EDUCADOR' || a.alcance !== 'PROPIO',
+      (a) => a.tipoMiembro === 'EDUCADOR' || (!a.tipoMiembro && a.alcance !== 'PROPIO'),
     );
     const esProtagonista = user.asignaciones.some(
       (a) =>
@@ -68,6 +68,20 @@ export class BibliotecaService {
     return false;
   }
 
+  private destinatariosEnUnidad(user: AuthUser, unidadId: number): DestinatarioAvisoTipo[] {
+    const res: DestinatarioAvisoTipo[] = [DestinatarioAvisoTipo.TODOS];
+    const asigsUnidad = user.asignaciones.filter((a) => a.unidadId === unidadId);
+    const esEducador = asigsUnidad.some(
+      (a) => a.tipoMiembro === 'EDUCADOR' || (!a.tipoMiembro && a.alcance !== 'PROPIO'),
+    );
+    const esProtagonista = asigsUnidad.some(
+      (a) => a.tipoMiembro === 'PROTAGONISTA' || (!a.tipoMiembro && a.alcance === 'PROPIO'),
+    );
+    if (esEducador) res.push(DestinatarioAvisoTipo.EDUCADORES);
+    if (esProtagonista) res.push(DestinatarioAvisoTipo.PROTAGONISTAS);
+    return res;
+  }
+
   private puedeVerRecurso(
     user: AuthUser,
     alcance: AlcanceAcceso,
@@ -80,16 +94,16 @@ export class BibliotecaService {
     ];
     const destinatarios = this.destinatariosDelUsuario(user);
 
-    if (alcance.tipo === 'UNIDAD') {
-      const unidadesVisibles = [...new Set([...alcance.unidadIds, ...unidadesUsuario])];
-      if (recurso.unidadId !== null && unidadesVisibles.includes(recurso.unidadId)) {
-        return true;
-      }
-      return recurso.unidadId === null && destinatarios.includes(recurso.destinatarioTipo);
+    if (recurso.unidadId === null) {
+      return destinatarios.includes(recurso.destinatarioTipo);
     }
 
-    if (!destinatarios.includes(recurso.destinatarioTipo)) return false;
-    return recurso.unidadId === null || unidadesUsuario.includes(recurso.unidadId);
+    if (alcance.tipo === 'UNIDAD' && alcance.unidadIds.includes(recurso.unidadId)) {
+      return true;
+    }
+
+    if (!unidadesUsuario.includes(recurso.unidadId)) return false;
+    return this.destinatariosEnUnidad(user, recurso.unidadId).includes(recurso.destinatarioTipo);
   }
 
   async listar(
@@ -113,34 +127,58 @@ export class BibliotecaService {
 
     const destinatarios = this.destinatariosDelUsuario(user);
 
-    const filtroVisibilidad: Prisma.RecursoBibliotecaWhereInput =
-      alcance.tipo === 'GLOBAL'
-        ? q.unidadId !== undefined
+    const filtrosUnidadExtra = (unidades: number[]): Prisma.RecursoBibliotecaWhereInput[] =>
+      unidades.map((uid) => ({
+        unidadId: uid,
+        destinatarioTipo: { in: this.destinatariosEnUnidad(user, uid) },
+      }));
+
+    const filtroVisibilidad: Prisma.RecursoBibliotecaWhereInput = (() => {
+      if (alcance.tipo === 'GLOBAL') {
+        return q.unidadId !== undefined
           ? { OR: [{ unidadId: q.unidadId }, { unidadId: null }] }
-          : {}
-        : alcance.tipo === 'UNIDAD'
-          ? q.unidadId !== undefined
-            ? {
-                OR: [
-                  { unidadId: q.unidadId },
-                  { unidadId: null, destinatarioTipo: { in: destinatarios } },
-                ],
-              }
+          : {};
+      }
+      if (alcance.tipo === 'UNIDAD') {
+        const unidadesAlcance = alcance.unidadIds;
+        if (q.unidadId !== undefined) {
+          const branchUnidad: Prisma.RecursoBibliotecaWhereInput = unidadesAlcance.includes(q.unidadId)
+            ? { unidadId: q.unidadId }
             : {
-                OR: [
-                  { unidadId: { in: unidadesVisibles } },
-                  { unidadId: null, destinatarioTipo: { in: destinatarios } },
-                ],
-              }
-          : {
-              destinatarioTipo: { in: destinatarios },
-              OR:
-                q.unidadId !== undefined
-                  ? [{ unidadId: q.unidadId }, { unidadId: null }]
-                  : unidadesUsuario.length > 0
-                    ? [{ unidadId: { in: unidadesUsuario } }, { unidadId: null }]
-                    : [{ unidadId: null }],
-            };
+                unidadId: q.unidadId,
+                destinatarioTipo: { in: this.destinatariosEnUnidad(user, q.unidadId) },
+              };
+          return {
+            OR: [branchUnidad, { unidadId: null, destinatarioTipo: { in: destinatarios } }],
+          };
+        }
+        const extraUnidades = unidadesUsuario.filter((uid) => !unidadesAlcance.includes(uid));
+        return {
+          OR: [
+            ...(unidadesAlcance.length > 0 ? [{ unidadId: { in: unidadesAlcance } }] : []),
+            ...filtrosUnidadExtra(extraUnidades),
+            { unidadId: null, destinatarioTipo: { in: destinatarios } },
+          ],
+        };
+      }
+      if (q.unidadId !== undefined) {
+        return {
+          OR: [
+            {
+              unidadId: q.unidadId,
+              destinatarioTipo: { in: this.destinatariosEnUnidad(user, q.unidadId) },
+            },
+            { unidadId: null, destinatarioTipo: { in: destinatarios } },
+          ],
+        };
+      }
+      return {
+        OR: [
+          ...filtrosUnidadExtra(unidadesUsuario),
+          { unidadId: null, destinatarioTipo: { in: destinatarios } },
+        ],
+      };
+    })();
 
     const registros = await this.prisma.recursoBiblioteca.findMany({
       where: {
@@ -309,6 +347,16 @@ export class BibliotecaService {
       unidadId = dto.unidadId;
     }
 
+    if (dto.urlExterna !== undefined && existente.tipo !== TipoRecursoBiblioteca.ENLACE) {
+      throw new BadRequestException('No se puede definir URL externa en un recurso de tipo archivo');
+    }
+    if (
+      existente.tipo === TipoRecursoBiblioteca.ENLACE &&
+      dto.urlExterna === null
+    ) {
+      throw new BadRequestException('El enlace externo es obligatorio para este recurso');
+    }
+
     let nuevoArchivoId: number | undefined;
     if (dto.archivo) {
       if (existente.tipo !== TipoRecursoBiblioteca.ARCHIVO) {
@@ -321,16 +369,6 @@ export class BibliotecaService {
         subidoPorId: user.sub,
       });
       nuevoArchivoId = guardado.id;
-    }
-
-    if (dto.urlExterna !== undefined && existente.tipo !== TipoRecursoBiblioteca.ENLACE) {
-      throw new BadRequestException('No se puede definir URL externa en un recurso de tipo archivo');
-    }
-    if (
-      existente.tipo === TipoRecursoBiblioteca.ENLACE &&
-      dto.urlExterna === null
-    ) {
-      throw new BadRequestException('El enlace externo es obligatorio para este recurso');
     }
 
     const archivoAnteriorId = existente.archivoId;

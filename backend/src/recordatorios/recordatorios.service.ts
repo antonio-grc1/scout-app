@@ -13,7 +13,6 @@ import { filtroUsuariosPorAlcance } from '../common/scope/alcance.util.js';
 import { usuariosConPermiso } from '../common/scope/usuarios-con-permiso.js';
 import {
   anioActual,
-  calcularEdad,
   describirFechaArgentina,
   fechaIsoArgentinaHoy,
   finDelDiaArgentina,
@@ -497,7 +496,12 @@ export class RecordatoriosService {
     for (const r of revisores) {
       if (recientesSet.has(r.usuarioId)) continue;
       const cantidad = await this.prisma.comprobanteTransferencia.count({
-        where: { estado: EstadoComprobanteTransferencia.PENDIENTE, usuario: filtroUsuariosPorAlcance(r.alcance) },
+        where: {
+          estado: EstadoComprobanteTransferencia.PENDIENTE,
+          usuario: filtroUsuariosPorAlcance(r.alcance),
+          usuarioId: { not: r.usuarioId },
+          enviadoPorUsuarioId: { not: r.usuarioId },
+        },
       });
       if (cantidad === 0) continue;
       porCantidad.set(cantidad, [...(porCantidad.get(cantidad) ?? []), r.usuarioId]);
@@ -646,6 +650,16 @@ export class RecordatoriosService {
     }
 
     // Resumen a educadores con alcance de unidad sobre la unidad del cumpleañero.
+    const configCalendario = this.prisma.configuracionCalendario?.findUnique
+      ? await this.prisma.configuracionCalendario.findUnique({ where: { id: 1 } })
+      : null;
+    if (
+      configCalendario?.alcanceCumpleanosEducadores === 'NADIE' ||
+      configCalendario?.alcanceCumpleanosEducadores === 'PROPIO'
+    ) {
+      return { cumpleaneros: cumpleaneros.length, educadores: 0 };
+    }
+
     const educadores = (await usuariosConPermiso(this.prisma, ['padron.ver'])).flatMap((r) =>
       r.alcance.tipo === 'UNIDAD' ? [{ usuarioId: r.usuarioId, unidadIds: r.alcance.unidadIds }] : [],
     );
@@ -653,7 +667,10 @@ export class RecordatoriosService {
 
     const [noQuieren, recientes] = await Promise.all([
       this.prisma.usuario.findMany({
-        where: { id: { in: educadores.map((e) => e.usuarioId) }, calendarioCumpleanosModo: 'NADIE' },
+        where: {
+          id: { in: educadores.map((e) => e.usuarioId) },
+          calendarioCumpleanosModo: { in: ['NADIE', 'PROPIO'] },
+        },
         select: { id: true },
       }),
       this.prisma.recordatorioEnviado.findMany({
@@ -675,16 +692,18 @@ export class RecordatoriosService {
         (c) => c.id !== e.usuarioId && c.asignaciones.some((a) => e.unidadIds.includes(a.unidadId)),
       );
       if (suyos.length === 0) continue;
-      const clave = suyos.map((c) => c.id).join(',');
+      const lineas = suyos.map((c) => {
+        const unidades = c.asignaciones
+          .filter((a) => e.unidadIds.includes(a.unidadId))
+          .map((a) => a.unidad.nombre)
+          .join(', ');
+        const edadCumple = anio - c.fechaNacimiento.getUTCFullYear();
+        return `• ${c.nombre} ${c.apellido} (${unidades}): cumple ${edadCumple}`;
+      });
+      const clave = lineas.join('\n');
       const grupo = porLista.get(clave) ?? {
         nombres: suyos.map((c) => `${c.nombre} ${c.apellido}`),
-        lineas: suyos.map((c) => {
-          const unidades = c.asignaciones
-            .filter((a) => e.unidadIds.includes(a.unidadId))
-            .map((a) => a.unidad.nombre)
-            .join(', ');
-          return `• ${c.nombre} ${c.apellido} (${unidades}): cumple ${calcularEdad(c.fechaNacimiento)}`;
-        }),
+        lineas,
         usuarios: [],
       };
       grupo.usuarios.push(e.usuarioId);

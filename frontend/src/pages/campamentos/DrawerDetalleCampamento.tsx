@@ -26,6 +26,7 @@ import {
   type CampamentoInscripcionDetalle,
 } from '../../services/campamentos.service';
 import { useCicloActivo } from '../../store/cicloStore';
+import { useAuthStore } from '../../store/authStore';
 import { useToastStore } from '../../store/toastStore';
 import { Drawer } from '../../components/ui/Drawer';
 
@@ -47,6 +48,7 @@ export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = (
   onCerrar,
 }) => {
   const caps = useCapabilities();
+  const tienePermisoUnidadOGlobal = useAuthStore((s) => s.tienePermisoUnidadOGlobal);
   const { esHistorico } = useCicloActivo();
   const queryClient = useQueryClient();
   const mostrarToast = useToastStore((s) => s.mostrarToast);
@@ -279,8 +281,10 @@ export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = (
                           </div>
                         )}
                         <div className="text-xs text-ink-muted flex items-center gap-2 flex-wrap">
-                          <span>DNI {ins.usuario.dni}</span>
-                          {ins.usuario.unidadNombre && <span>· {ins.usuario.unidadNombre}</span>}
+                          {ins.usuario.dni && <span>DNI {ins.usuario.dni}</span>}
+                          {ins.usuario.unidadNombre && (
+                            <span>{ins.usuario.dni ? `· ${ins.usuario.unidadNombre}` : ins.usuario.unidadNombre}</span>
+                          )}
                         </div>
                       </div>
 
@@ -307,7 +311,7 @@ export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = (
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-rule text-xs">
                       <div className="flex flex-wrap items-center gap-2">
-                        {caps.canViewMiembros && caps.hasPermiso('legajos.ver') ? (
+                        {caps.canViewMiembros && tienePermisoUnidadOGlobal('legajos.ver') ? (
                           <Link
                             to={`/miembros/${ins.usuarioId}?tab=ficha`}
                             onClick={onCerrar}

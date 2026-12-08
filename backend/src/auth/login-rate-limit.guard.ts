@@ -32,6 +32,7 @@ const LARGO_MAX_IP = 64;
 @Injectable()
 export class LoginRateLimitGuard implements CanActivate {
   private readonly intentosPorClave = new Map<string, number[]>();
+  private readonly intentosPorDni = new Map<string, number[]>();
 
   canActivate(context: ExecutionContext): boolean {
     const req = context.switchToHttp().getRequest<Request & { body?: { dni?: unknown } }>();
@@ -40,7 +41,7 @@ export class LoginRateLimitGuard implements CanActivate {
     const ip = this.extraerIp(req);
     const dni = typeof req.body?.dni === 'string' ? req.body.dni.trim().slice(0, LARGO_MAX_DNI) : '';
 
-    if (this.superaLimite(`${ruta}|ip:${ip}`, MAX_INTENTOS_POR_IP, MINUTO_MS, ahora)) {
+    if (this.superaLimite(this.intentosPorClave, `${ruta}|ip:${ip}`, MAX_INTENTOS_POR_IP, MINUTO_MS, ahora)) {
       throw new HttpException(
         'Demasiados intentos desde esta dirección. Intentá nuevamente en un minuto.',
         HttpStatus.TOO_MANY_REQUESTS,
@@ -50,6 +51,7 @@ export class LoginRateLimitGuard implements CanActivate {
     if (!dni) return true;
 
     const limitePorIpYDni = this.superaLimite(
+      this.intentosPorClave,
       `${ruta}|ip-dni:${ip}:${dni}`,
       MAX_INTENTOS_POR_IP_Y_DNI,
       MINUTO_MS,
@@ -58,8 +60,14 @@ export class LoginRateLimitGuard implements CanActivate {
     const dispositivoConocido = esDispositivoConocido(leerCookie(req, COOKIE_DISPOSITIVO), dni);
     const limitePorDni =
       !dispositivoConocido &&
-      (this.superaLimite(`${ruta}|dni-1m:${dni}`, MAX_INTENTOS_POR_DNI_MINUTO, MINUTO_MS, ahora) ||
-        this.superaLimite(`${ruta}|dni-15m:${dni}`, MAX_INTENTOS_POR_DNI_15_MIN, QUINCE_MINUTOS_MS, ahora));
+      (this.superaLimite(this.intentosPorDni, `${ruta}|dni-1m:${dni}`, MAX_INTENTOS_POR_DNI_MINUTO, MINUTO_MS, ahora) ||
+        this.superaLimite(
+          this.intentosPorDni,
+          `${ruta}|dni-15m:${dni}`,
+          MAX_INTENTOS_POR_DNI_15_MIN,
+          QUINCE_MINUTOS_MS,
+          ahora,
+        ));
 
     if (limitePorIpYDni || limitePorDni) {
       throw new HttpException(
@@ -88,6 +96,9 @@ export class LoginRateLimitGuard implements CanActivate {
   private extraerIp(req: Request): string {
     const forwarded = req.headers?.['x-forwarded-for'];
     let ip: string | undefined;
+    // La primera entrada es el cliente. No se cuenta desde el final ni se usa `trust proxy`: entre
+    // Vercel y Render la cantidad de proxies no es fija, y tomar la IP de uno de ellos haría que
+    // todo el grupo comparta el mismo límite.
     if (typeof forwarded === 'string' && forwarded.trim()) {
       ip = forwarded.split(',')[0].trim();
     } else if (Array.isArray(forwarded) && forwarded.length > 0) {
@@ -96,38 +107,51 @@ export class LoginRateLimitGuard implements CanActivate {
     return (ip || req.ip || req.socket?.remoteAddress || 'unknown').slice(0, LARGO_MAX_IP);
   }
 
-  private superaLimite(clave: string, maxIntentos: number, ventanaMs: number, ahora: number): boolean {
+  private superaLimite(
+    mapa: Map<string, number[]>,
+    clave: string,
+    maxIntentos: number,
+    ventanaMs: number,
+    ahora: number,
+  ): boolean {
     const corte = ahora - ventanaMs;
-    const previos = (this.intentosPorClave.get(clave) ?? []).filter((ts) => ts > corte);
+    const previos = (mapa.get(clave) ?? []).filter((ts) => ts > corte);
     if (previos.length >= maxIntentos) {
-      this.intentosPorClave.set(clave, previos);
+      mapa.set(clave, previos);
       return true;
     }
 
     previos.push(ahora);
-    if (!this.intentosPorClave.has(clave) && this.intentosPorClave.size >= MAX_CLAVES_TRACKED) {
-      this.liberarEspacio(ahora);
+    if (!mapa.has(clave) && mapa.size >= MAX_CLAVES_TRACKED) {
+      this.liberarEspacio(mapa, ahora);
     }
-    this.intentosPorClave.set(clave, previos);
+    mapa.set(clave, previos);
     return false;
   }
 
   /**
    * Primero descarta lo vencido; si igual sigue lleno (muchas claves nuevas en 15 minutos),
-   * descarta las más viejas para que el mapa nunca pase el tope.
+   * descarta las claves con menor cantidad de intentos y más viejas para que el ruido no expulse
+   * cubetas ya bloqueadas o activas.
    */
-  private liberarEspacio(ahora: number): void {
+  private liberarEspacio(mapa: Map<string, number[]>, ahora: number): void {
     const corteLimpieza = ahora - QUINCE_MINUTOS_MS;
-    for (const [k, timestamps] of this.intentosPorClave.entries()) {
+    for (const [k, timestamps] of mapa.entries()) {
       if (!timestamps.some((ts) => ts > corteLimpieza)) {
-        this.intentosPorClave.delete(k);
+        mapa.delete(k);
       }
     }
     const objetivo = Math.floor(MAX_CLAVES_TRACKED * 0.9);
-    if (this.intentosPorClave.size < MAX_CLAVES_TRACKED) return;
-    for (const k of this.intentosPorClave.keys()) {
-      if (this.intentosPorClave.size <= objetivo) break;
-      this.intentosPorClave.delete(k);
+    if (mapa.size < MAX_CLAVES_TRACKED) return;
+    const ordenadas = [...mapa.entries()].sort((a, b) => {
+      if (a[1].length !== b[1].length) return a[1].length - b[1].length;
+      const lastA = a[1][a[1].length - 1] ?? 0;
+      const lastB = b[1][b[1].length - 1] ?? 0;
+      return lastA - lastB;
+    });
+    for (const [k] of ordenadas) {
+      if (mapa.size <= objetivo) break;
+      mapa.delete(k);
     }
   }
 }

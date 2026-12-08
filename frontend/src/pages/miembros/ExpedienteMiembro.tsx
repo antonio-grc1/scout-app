@@ -206,6 +206,7 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
   const canView = (modulo: string) => canViewInScope(modulo, 'UNIDAD');
 
   const esGlobalPadron = tienePermisoGlobal('padron.editar');
+  const esGlobalLegajos = tienePermisoGlobal('legajos.editar');
   const tieneBajaGlobal = esGlobalPadron;
   const esGlobalPases = tienePermisoGlobal('pases.editar');
   const unidadesPasesIds = useMemo(
@@ -346,12 +347,20 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
   const targetEsEducador = useMemo(() => miembroEsEducador(miembro), [miembro]);
   const esMismoUsuario = Boolean(miembro && usuarioActual && miembro.id === usuarioActual.id);
 
-  const puedeVerCuotas = canView('cuotas');
+  const puedeVerCuotas =
+    esMismoUsuario ||
+    puedeVerDatosDeMiembro(
+      asignacionesActuales,
+      ['cobranzas.ver', 'cobranzas.editar', 'caja.ver', 'caja.editar'],
+      miembro,
+    );
   const puedeCobrarCuotas = canEdit('cuotas', 'cobrar');
   const puedeCrearCargoIndividual = canEdit('cuotas', 'cargoIndividual');
   const puedeAjustarCuotas = canEdit('cuotas', 'editarCargo');
   const puedeGestionarTesoreria = tienePermisoUnidadOGlobal(['cobranzas.editar', 'caja.editar']);
-  const puedeVerFicha = canView('ficha');
+  const puedeVerFicha =
+    esMismoUsuario ||
+    puedeVerDatosDeMiembro(asignacionesActuales, ['legajos.ver', 'legajos.editar'], miembro);
   const puedeVerProgresion =
     !targetEsEducador &&
     (esMismoUsuario ||
@@ -359,34 +368,57 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
   const puedeVerAsistencia =
     esMismoUsuario ||
     puedeVerDatosDeMiembro(asignacionesActuales, ['asistencia.ver', 'asistencia.editar'], miembro);
-  const puedeCompletarFicha = canEdit('ficha', 'completar');
-  const puedeValidarFisico = canEdit('ficha', 'validarFisico') && !esMismoUsuario;
+  const bloqueadoPorSerEducadorPadron = !esMismoUsuario && targetEsEducador && !esGlobalPadron;
+  const bloqueadoPorSerEducadorLegajos = !esMismoUsuario && targetEsEducador && !esGlobalLegajos;
+  const puedeCompletarFicha =
+    esMismoUsuario ||
+    (!bloqueadoPorSerEducadorLegajos &&
+      puedeVerDatosDeMiembro(asignacionesActuales, ['legajos.editar'], miembro));
+  const puedeValidarFisico =
+    !esMismoUsuario &&
+    puedeVerDatosDeMiembro(asignacionesActuales, ['legajos.editar'], miembro);
   const puedeEditarIdentidad =
-    canEdit('miembro', 'identidad') && (!targetEsGlobal || esGlobalPadron);
+    canEdit('miembro', 'identidad') &&
+    (!targetEsGlobal || esGlobalPadron) &&
+    !bloqueadoPorSerEducadorPadron;
   const puedeEditarContacto =
-    canEdit('miembro', 'contacto') && (!targetEsGlobal || esGlobalPadron);
+    canEdit('miembro', 'contacto') &&
+    (!targetEsGlobal || esGlobalPadron) &&
+    !bloqueadoPorSerEducadorPadron;
   // Alergias y dieta (datos de salud): además de editar contacto, exigen legajos.editar
   // sobre el miembro, salvo en el propio perfil. El backend aplica la misma regla.
   const puedeEditarSalud =
     puedeEditarContacto && (esMismoUsuario || tienePermisoUnidadOGlobal('legajos.editar'));
   const puedeDarBaja =
-    canEdit('miembro', 'estado') && (!targetEsGlobal || tieneBajaGlobal) && !esMismoUsuario;
+    canEdit('miembro', 'estado') &&
+    (!targetEsGlobal || tieneBajaGlobal) &&
+    !bloqueadoPorSerEducadorPadron &&
+    !esMismoUsuario;
   const puedeVerNotas = canView('miembro');
   const puedeGestionarNotas =
-    canEdit('miembro', 'contacto') && (!targetEsGlobal || esGlobalPadron) && !esHistorico;
+    canEdit('miembro', 'contacto') &&
+    (!targetEsGlobal || esGlobalPadron) &&
+    !bloqueadoPorSerEducadorPadron &&
+    !esHistorico;
   const puedeEditarMiembro = puedeEditarIdentidad || puedeEditarContacto || puedeDarBaja;
   // Foto de perfil: el backend pide padron.editar sobre el miembro (o que sea el propio).
   const puedeCambiarFoto =
     !esHistorico &&
     isOnline &&
-    (esMismoUsuario || (canEdit('miembro', 'contacto') && (!targetEsGlobal || esGlobalPadron)));
+    (esMismoUsuario ||
+      (canEdit('miembro', 'contacto') &&
+        (!targetEsGlobal || esGlobalPadron) &&
+        !bloqueadoPorSerEducadorPadron));
   const [modalFotoAbierto, setModalFotoAbierto] = useState(false);
   const puedeHacerPases =
     canEdit('miembro', 'pase') &&
     (!targetEsGlobal || esGlobalPases) &&
     !(!esGlobalPases && (esMismoUsuario || targetEsEducador));
   const puedeResetearClave =
-    canEdit('miembro', 'clave') && (!targetEsGlobal || esGlobalPadron) && !esMismoUsuario; // la propia clave se cambia en Mi Espacio
+    canEdit('miembro', 'clave') &&
+    (!targetEsGlobal || esGlobalPadron) &&
+    !bloqueadoPorSerEducadorPadron &&
+    !esMismoUsuario; // la propia clave se cambia en Mi Espacio
 
   const hayCambiosDatos = useMemo(
     () =>

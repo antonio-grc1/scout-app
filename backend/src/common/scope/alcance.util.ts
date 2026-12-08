@@ -20,10 +20,6 @@ export function clavesQueSatisfacenPermiso(
     const base = requerido.slice(0, -4);
     const editClave = `${base}.editar`;
     if (permisosAsignacion.includes(editClave)) res.push(editClave);
-    if (requerido === 'legajos.ver') {
-      if (permisosAsignacion.includes('plantillas.ver')) res.push('plantillas.ver');
-      if (permisosAsignacion.includes('plantillas.editar')) res.push('plantillas.editar');
-    }
     if (requerido === 'cobranzas.ver' || requerido === 'planes.ver' || requerido === 'eventos.ver') {
       if (permisosAsignacion.includes('caja.editar')) res.push('caja.editar');
     }

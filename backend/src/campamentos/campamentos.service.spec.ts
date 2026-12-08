@@ -640,6 +640,65 @@ describe('CampamentosService', () => {
     });
   });
 
+  describe('editar no reabre deudas ya pagadas', () => {
+    const preparar = () => {
+      const prisma = crearMockPrisma();
+      prisma.campamento.findUnique.mockResolvedValueOnce({
+        id: 10,
+        titulo: 'Salida',
+        lugar: 'Sierras',
+        fechaInicio: new Date('2026-11-28T00:00:00.000Z'),
+        fechaFin: new Date('2026-11-29T00:00:00.000Z'),
+        fechaLimiteConfirmacion: null,
+        estado: 'PUBLICADO',
+        destinatarioTipo: 'PROTAGONISTAS',
+        unidadId: 2,
+        cicloAnio: 2026,
+        costoBase: new Prisma.Decimal(50000),
+        permiteDescuentoHermanos: true,
+        porcentajeDescuentoHermanos: new Prisma.Decimal(10),
+        rubroId: null,
+        conceptoCuotaId: 60,
+        creadoPorUsuarioId: 1,
+        unidades: [{ unidadId: 2 }],
+        inscripciones: [],
+      });
+      prisma.campamento.update.mockResolvedValueOnce({ id: 10, titulo: 'Salida', estado: 'PUBLICADO' });
+      prisma.cargoMiembro.findMany.mockResolvedValue([
+        // Beca de 20.000, pagado completo.
+        { id: 1, usuarioId: 11, estado: EstadoCargo.PAGADO, montoFinal: 30000, montoPagado: 30000, usuario: null },
+        { id: 2, usuarioId: 12, estado: EstadoCargo.PARCIAL, montoFinal: 50000, montoPagado: 10000, usuario: null },
+        { id: 3, usuarioId: 13, estado: EstadoCargo.PAGADO, montoFinal: 0, montoPagado: 0, usuario: null },
+      ]);
+      return { prisma, service: new CampamentosService(prisma) };
+    };
+
+    it('cambiar solo el lugar no recalcula cargos aunque el formulario mande costo y descuento', async () => {
+      const { prisma, service } = preparar();
+      await service.editar({ tipo: 'GLOBAL' }, actorGlobal, 10, {
+        lugar: 'Delta',
+        costoBase: 50000,
+        permiteDescuentoHermanos: true,
+        porcentajeDescuentoHermanos: 10,
+      });
+      expect(prisma.cargoMiembro.update).not.toHaveBeenCalled();
+    });
+
+    it('un aumento alcanza a parciales y cargos de $0, pero no a quien ya pagó', async () => {
+      const { prisma, service } = preparar();
+      await service.editar({ tipo: 'GLOBAL' }, actorGlobal, 10, { costoBase: 60000 });
+      const tocados = prisma.cargoMiembro.update.mock.calls.map((c: any) => [
+        c[0].where.id,
+        Number(c[0].data.montoFinal),
+        c[0].data.estado,
+      ]);
+      expect(tocados).toEqual([
+        [2, 60000, EstadoCargo.PARCIAL],
+        [3, 60000, EstadoCargo.PENDIENTE],
+      ]);
+    });
+  });
+
   it('el miembro no puede revertir una baja registrada por su educador', async () => {
     const prisma = crearMockPrisma();
     const service = new CampamentosService(prisma);
@@ -1028,6 +1087,53 @@ describe('CampamentosService', () => {
       expect(avisos.crearDelSistema).toHaveBeenCalledWith(
         expect.objectContaining({ titulo: 'Cambios en el campamento: Camp', usuariosIds: [10, 12] }),
       );
+    });
+
+    it('impide gestionarInscripcion en campamentos CANCELADO o BORRADOR y oculta DNI sin padron.ver', async () => {
+      const prisma = crearMockPrisma();
+      const service = new CampamentosService(prisma);
+
+      prisma.campamentoInscripcion.findUnique.mockResolvedValueOnce({
+        id: 1,
+        campamentoId: 9,
+        usuarioId: 10,
+        estado: 'PENDIENTE',
+        cargo: null,
+        campamento: { ...campamentoPublicado(), estado: 'CANCELADO' },
+        usuario: { asignaciones: [{ unidadId: 2 }] },
+      });
+      await expect(
+        service.gestionarInscripcion({ tipo: 'GLOBAL' }, actorGlobal, 9, 10, { estado: 'CONFIRMADO' }),
+      ).rejects.toThrow(BadRequestException);
+
+      prisma.campamento.findUnique.mockResolvedValueOnce({
+        ...campamentoPublicado(),
+        rubro: null,
+        creadoPor: null,
+        unidad: { id: 2, nombre: 'Manada' },
+        unidades: [{ unidadId: 2, unidad: { id: 2, nombre: 'Manada' } }],
+        inscripciones: [
+          {
+            id: 100,
+            usuarioId: 10,
+            estado: 'CONFIRMADO',
+            observaciones: null,
+            confirmadoAt: null,
+            cargo: null,
+            usuario: {
+              id: 10,
+              nombre: 'Ana',
+              apellido: 'Scout',
+              dni: '40123456',
+              tipoMiembro: 'PROTAGONISTA',
+              asignaciones: [{ unidad: { id: 2, nombre: 'Manada' } }],
+            },
+          },
+        ],
+      });
+      prisma.entregaFormulario.findMany.mockResolvedValueOnce([]);
+      const detalle = await service.obtenerDetalle({ tipo: 'GLOBAL' }, actorGlobal.sub, 9, actorGlobal);
+      expect(detalle.inscripciones[0]?.usuario.dni).toBeNull();
     });
   });
 });

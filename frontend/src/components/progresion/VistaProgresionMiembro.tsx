@@ -205,7 +205,9 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
   }, [tipoRama, ramaActiva]);
 
   const mostrandoEtapas = subVista === 'etapas';
-  const puedeEditarEfectivo = Boolean(data?.puedeEditar && !modoSoloLectura && !esHistorico);
+  const puedeEditarEfectivo = Boolean(
+    data?.puedeEditar && ramaActiva?.puedeEditar !== false && !modoSoloLectura && !esHistorico,
+  );
 
   const abrirEditorNota = (hito: HitoProgresoMiembro) => {
     setNotaEditandoHitoId(hito.id);

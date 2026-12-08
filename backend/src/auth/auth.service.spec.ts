@@ -255,6 +255,14 @@ describe('LoginRateLimitGuard (P1-6) y MailerService (P3-1)', () => {
     );
   });
 
+  it('LoginRateLimitGuard no junta en un mismo límite a personas que llegan por los mismos proxies', () => {
+    const guard = new LoginRateLimitGuard();
+    for (let i = 0; i < 40; i++) {
+      const cadena = `200.1.1.${i}, 76.76.21.9, 172.70.1.1, 10.2.3.4`;
+      expect(guard.canActivate(mkCtxRuta('/api/auth/login', cadena, `301112${i + 10}`))).toBe(true);
+    }
+  });
+
   it('LoginRateLimitGuard no se evade cambiando mayúsculas o agregando barra final a la ruta', () => {
     const guard = new LoginRateLimitGuard();
     const rutas = ['/api/auth/login', '/api/auth/LOGIN', '/api/auth/Login/', '/api/auth/login/'];
@@ -349,6 +357,34 @@ describe('LoginRateLimitGuard (P1-6) y MailerService (P3-1)', () => {
     for (let i = 0; i < 10; i++) guard.canActivate(mkCtxRuta('/api/auth/login', '1.1.1.1', '30111222'));
     expect(() => guard.canActivate(mkCtxRuta('/api/auth/login', '1.1.1.1', '30111222'))).toThrow(HttpException);
     expect(guard.canActivate(mkCtxRuta('/api/auth/recuperar-clave', '1.1.1.1', '30111222'))).toBe(true);
+  });
+
+  it('LoginRateLimitGuard aísla intentosPorDni frente a inundación de IPs falsas', () => {
+    const guard = new LoginRateLimitGuard();
+    for (let i = 0; i < 5; i++) {
+      expect(guard.canActivate(mkCtxRuta('/api/auth/login', `2.2.2.${i}`, '30999888'))).toBe(true);
+    }
+    const mapaIps = (guard as any).intentosPorClave as Map<string, number[]>;
+    const mapaDni = (guard as any).intentosPorDni as Map<string, number[]>;
+    for (let i = 0; i < 10_500; i++) {
+      guard.canActivate(mkCtxRuta('/api/auth/login', `198.${(i >> 8) & 255}.${i & 255}.1`, ''));
+    }
+    expect(mapaIps.size).toBeLessThanOrEqual(10_000);
+    expect(mapaDni.get('/api/auth/login|dni-15m:30999888')).toHaveLength(5);
+  });
+
+  it('LoginRateLimitGuard usa el último salto de X-Forwarded-For para evitar IP spoofing', () => {
+    const guard = new LoginRateLimitGuard();
+    // Si cambia la primera IP (falsificada por el cliente) pero el último salto del proxy es el mismo,
+    // debe compartir el cubo ip-dni y bloquear al intento 11.
+    for (let i = 0; i < 10; i++) {
+      expect(
+        guard.canActivate(mkCtxRuta('/api/auth/login', `198.51.100.${i}, 203.0.113.5`, '30555666')),
+      ).toBe(true);
+    }
+    expect(() =>
+      guard.canActivate(mkCtxRuta('/api/auth/login', '192.0.2.99, 203.0.113.5', '30555666')),
+    ).toThrow(HttpException);
   });
 
   it('MailerService no escapa entidades HTML en el subject y valida protocolo de APP_URL', async () => {

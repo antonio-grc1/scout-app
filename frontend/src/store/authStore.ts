@@ -8,6 +8,7 @@ import type { TipoUnidad } from '../types/miembro';
 
 /** Tope de espera al cerrar sesión: sin respuesta del servidor, se cierra igual en el dispositivo. */
 const LOGOUT_TIMEOUT_MS = 6000;
+const DESUSCRIBIR_TIMEOUT_MS = 2000;
 let logoutEnCurso: Promise<void> | null = null;
 
 /**
@@ -18,6 +19,9 @@ let logoutEnCurso: Promise<void> | null = null;
  */
 async function cerrarSesionEnServidor(): Promise<void> {
   const sinConexion = typeof navigator !== 'undefined' && navigator.onLine === false;
+  const controlador = new AbortController();
+  let cancelado = false;
+
   const tareas = (async () => {
     // Primero se borra la suscripción push en el servidor, para que el dispositivo no siga
     // recibiendo avisos de este usuario. La del navegador se conserva: al volver a entrar se
@@ -25,18 +29,33 @@ async function cerrarSesionEnServidor(): Promise<void> {
     if (!sinConexion) {
       try {
         const sub = await obtenerSuscripcionPushActual();
-        if (sub) await desuscribirPushAviso(sub.endpoint);
+        if (cancelado) return;
+        if (sub) {
+          // Con tope propio: si este paso se demora, igual tiene que quedar tiempo para /auth/logout.
+          const corte = new AbortController();
+          const tope = setTimeout(() => corte.abort(), DESUSCRIBIR_TIMEOUT_MS);
+          try {
+            await desuscribirPushAviso(sub.endpoint, { signal: corte.signal });
+          } finally {
+            clearTimeout(tope);
+          }
+        }
       } catch {
         // Best effort: una suscripción huérfana se limpia sola al fallar el próximo envío.
       }
     }
-    await api.post('/auth/logout').catch(() => {});
+    if (cancelado) return;
+    await api.post('/auth/logout', undefined, { signal: controlador.signal }).catch(() => {});
   })();
   let temporizador: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([
     tareas,
     new Promise<void>((resolve) => {
-      temporizador = setTimeout(resolve, LOGOUT_TIMEOUT_MS);
+      temporizador = setTimeout(() => {
+        cancelado = true;
+        controlador.abort();
+        resolve();
+      }, LOGOUT_TIMEOUT_MS);
     }),
   ]);
   clearTimeout(temporizador);
@@ -120,10 +139,6 @@ export function clavesQueSatisfacenPermisoUI(
     const base = requerido.slice(0, -4);
     const editClave = `${base}.editar`;
     if (permisosAsignacion.includes(editClave)) res.push(editClave);
-    if (requerido === 'legajos.ver') {
-      if (permisosAsignacion.includes('plantillas.ver')) res.push('plantillas.ver');
-      if (permisosAsignacion.includes('plantillas.editar')) res.push('plantillas.editar');
-    }
     if (
       requerido === 'cobranzas.ver' ||
       requerido === 'planes.ver' ||
@@ -224,7 +239,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
     setSesion: ({ usuario, requiereCambioClave, asignaciones }) => {
       const prev = get();
       const prevUsuario = prev.usuario;
-      if (prevUsuario && prevUsuario.id !== usuario.id) {
+      if (!prev.autenticado || (prevUsuario && prevUsuario.id !== usuario.id)) {
         limpiarDatosLocalesDeSesion();
       }
       establecerDuenioCache(usuario.id);

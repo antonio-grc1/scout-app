@@ -56,6 +56,8 @@ export interface RamaProgresoMiembro {
   ramaId: number;
   ramaNombre: string;
   esActual: boolean;
+  /** Puede registrar hitos de esta rama. Falta en respuestas guardadas sin conexión por versiones anteriores. */
+  puedeEditar?: boolean;
   totalHitos: number;
   logrados: number;
   enProgreso: number;

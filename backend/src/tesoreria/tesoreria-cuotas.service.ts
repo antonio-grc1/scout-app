@@ -54,6 +54,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { MailerService } from '../mailer/mailer.service.js';
 import {
   NOMBRES_MESES,
+  truncarConceptoTexto,
   aCentavos,
   asTrimmedString,
   assertSaldoCuentaDisponibleEnTx,
@@ -247,9 +248,20 @@ export class TesoreriaCuotasService {
    * Si algún cargo tenía pagos, devuelve automáticamente ese dinero al `saldoAFavor` del miembro.
    */
   private async eliminarConceptoConCargosEnTx(tx: Prisma.TransactionClient, conceptoId: number) {
+    await lockFilasPorIds(tx, 'conceptos_cuota', [conceptoId]);
     const cargos = tx.cargoMiembro?.findMany
       ? await tx.cargoMiembro.findMany({ where: { conceptoId } })
       : [];
+    await lockFilasPorIds(
+      tx,
+      'cargos_miembro',
+      cargos.map((c) => c.id),
+    );
+    await lockFilasPorIds(
+      tx,
+      'usuarios',
+      cargos.map((c) => c.usuarioId),
+    );
 
     for (const cg of cargos) {
       const pagado = Number(cg.montoPagado);
@@ -312,11 +324,21 @@ export class TesoreriaCuotasService {
 
     const candidatosMap = new Map<number, any>(candidatos.map((u) => [u.id, u]));
 
-    const cargosExistentes = tx.cargoMiembro?.findMany
+    let cargosExistentes = tx.cargoMiembro?.findMany
       ? await tx.cargoMiembro.findMany({
           where: { conceptoId: concepto.id },
         })
       : [];
+    if (cargosExistentes.length > 0 && typeof (tx as any)?.$queryRaw === 'function') {
+      await lockFilasPorIds(
+        tx,
+        'cargos_miembro',
+        cargosExistentes.map((c) => c.id),
+      );
+      cargosExistentes = await tx.cargoMiembro.findMany({
+        where: { conceptoId: concepto.id },
+      });
+    }
 
     const montoBaseNum = Number(concepto.montoBase);
 
@@ -424,12 +446,42 @@ export class TesoreriaCuotasService {
   }
 
   /**
+   * Bloquea los cargos impagos y después los usuarios, en el mismo orden que los cobros: al revés,
+   * un cobro y un cambio de familia simultáneos se trababan entre sí. Con `grupoFamiliarIds` suma a
+   * todos los integrantes de esas familias.
+   */
+  private async bloquearCargosYUsuariosEnTx(
+    tx: Prisma.TransactionClient,
+    usuarioIds: number[],
+    grupoFamiliarIds: Array<number | null> = [],
+  ) {
+    if (typeof (tx as any)?.$queryRaw !== 'function') return;
+    const grupos = grupoFamiliarIds.filter((id): id is number => id != null);
+    const integrantes =
+      grupos.length > 0
+        ? await tx.usuario.findMany({ where: { grupoFamiliarId: { in: grupos } }, select: { id: true } })
+        : [];
+    const ids = [...new Set([...usuarioIds, ...integrantes.map((u) => u.id)])];
+    const cargos = await tx.cargoMiembro.findMany({
+      where: { usuarioId: { in: ids }, estado: { in: [EstadoCargo.PENDIENTE, EstadoCargo.PARCIAL] } },
+      select: { id: true },
+    });
+    await lockFilasPorIds(
+      tx,
+      'cargos_miembro',
+      cargos.map((c) => c.id),
+    );
+    await lockFilasPorIds(tx, 'usuarios', ids);
+  }
+
+  /**
    * Recalcula automáticamente todas las cuotas PENDIENTE o PARCIAL de los miembros indicados
    * cuando cambia su Grupo Familiar o el porcentaje de descuento familiar.
    */
   async recalcularCargosPendientesDeUsuariosEnTx(tx: Prisma.TransactionClient, usuarioIds: number[]) {
     if (usuarioIds.length === 0) return;
 
+    await this.bloquearCargosYUsuariosEnTx(tx, usuarioIds);
     const usuarios = await tx.usuario.findMany({
       where: { id: { in: usuarioIds } },
       include: {
@@ -794,6 +846,9 @@ export class TesoreriaCuotasService {
     } else if (alcance.tipo !== 'GLOBAL') {
       throw new ForbiddenException('Solo usuarios con alcance global pueden crear planes generales');
     }
+    if (dto.rubroId != null) {
+      await this.validarRubroIngresoEnAlcance(this.prisma, alcance, dto.rubroId);
+    }
 
     const mesesUnicos = [...new Set(dto.mesesHabilitados)].sort((a, b) => a - b);
 
@@ -915,6 +970,10 @@ export class TesoreriaCuotasService {
 
     if (dto.unidadId !== undefined) {
       assertUnidadEnAlcance(alcance, dto.unidadId);
+    }
+    // Si no cambia, no se revalida: el plan o concepto puede tener un rubro ya desactivado.
+    if (dto.rubroId != null && dto.rubroId !== actual.rubroId) {
+      await this.validarRubroIngresoEnAlcance(this.prisma, alcance, dto.rubroId);
     }
 
     const mesesFinales: number[] = dto.mesesHabilitados
@@ -1105,6 +1164,26 @@ export class TesoreriaCuotasService {
     });
   }
 
+  private async validarRubroIngresoEnAlcance(
+    db: { rubroContable?: { findUnique?: (...args: any[]) => Promise<any> } },
+    alcance: AlcanceAcceso,
+    rubroId: number | null | undefined,
+  ): Promise<void> {
+    if (rubroId == null || !db?.rubroContable?.findUnique) return;
+    const rubro = await db.rubroContable.findUnique({
+      where: { id: rubroId },
+      select: { id: true, activo: true, tipo: true, unidadId: true },
+    });
+    if (!rubro) throw new NotFoundException('El rubro contable especificado no existe');
+    if (!rubro.activo) throw new BadRequestException('El rubro contable seleccionado está inactivo');
+    if (rubro.tipo !== TipoRubro.INGRESO) {
+      throw new BadRequestException('El rubro seleccionado debe ser de tipo INGRESO');
+    }
+    if (rubro.unidadId != null) {
+      assertUnidadEnAlcance(alcance, rubro.unidadId);
+    }
+  }
+
   async crearConcepto(alcance: AlcanceAcceso, dto: CrearConceptoDto) {
     if (alcance.tipo === 'PROPIO') {
       throw new ForbiddenException('No tiene permisos para gestionar conceptos');
@@ -1113,6 +1192,21 @@ export class TesoreriaCuotasService {
       assertUnidadEnAlcance(alcance, dto.unidadId);
     } else if (alcance.tipo !== 'GLOBAL') {
       throw new ForbiddenException('Solo usuarios con alcance global pueden crear conceptos generales');
+    }
+    if (dto.rubroId != null) {
+      await this.validarRubroIngresoEnAlcance(this.prisma, alcance, dto.rubroId);
+    }
+    if (dto.planCuotaMensualId != null && this.prisma.planCuotaMensual?.findUnique) {
+      const plan = await this.prisma.planCuotaMensual.findUnique({
+        where: { id: dto.planCuotaMensualId },
+        select: { id: true, unidadId: true },
+      });
+      if (!plan) throw new NotFoundException('El plan mensual especificado no existe');
+      if (plan.unidadId) {
+        assertUnidadEnAlcance(alcance, plan.unidadId);
+      } else if (alcance.tipo !== 'GLOBAL') {
+        throw new ForbiddenException('Solo usuarios con alcance global pueden vincular conceptos a planes generales');
+      }
     }
 
     const destinatarioTipo = dto.destinatarioTipo ?? (dto.esParaEducadores ? 'EDUCADORES' : 'TODOS');
@@ -1197,6 +1291,22 @@ export class TesoreriaCuotasService {
         }
       } else {
         assertUnidadEnAlcance(alcance, dto.unidadId);
+      }
+    }
+    // Si no cambia, no se revalida: el plan o concepto puede tener un rubro ya desactivado.
+    if (dto.rubroId != null && dto.rubroId !== actual.rubroId) {
+      await this.validarRubroIngresoEnAlcance(this.prisma, alcance, dto.rubroId);
+    }
+    if (dto.planCuotaMensualId != null && this.prisma.planCuotaMensual?.findUnique) {
+      const plan = await this.prisma.planCuotaMensual.findUnique({
+        where: { id: dto.planCuotaMensualId },
+        select: { id: true, unidadId: true },
+      });
+      if (!plan) throw new NotFoundException('El plan mensual especificado no existe');
+      if (plan.unidadId) {
+        assertUnidadEnAlcance(alcance, plan.unidadId);
+      } else if (alcance.tipo !== 'GLOBAL') {
+        throw new ForbiddenException('Solo usuarios con alcance global pueden vincular conceptos a planes generales');
       }
     }
 
@@ -1428,12 +1538,36 @@ export class TesoreriaCuotasService {
     if (hermano.activo === false) {
       throw new BadRequestException(`El miembro con DNI ${dto.hermanoDni} se encuentra inactivo`);
     }
-    if (alcance.tipo === 'UNIDAD' && hermano.asignaciones?.length) {
+    if (alcance.tipo === 'UNIDAD') {
       const hermanoEnUnidad = hermano.asignaciones.some((a) => alcance.unidadIds.includes(a.unidadId));
       if (!hermanoEnUnidad) {
         throw new ForbiddenException(
           'Solo usuarios con alcance global pueden vincular hermanos de distintas secciones',
         );
+      }
+      const gruposAVerificar = [usuario.grupoFamiliarId, hermano.grupoFamiliarId].filter(
+        (id): id is number => id != null,
+      );
+      if (gruposAVerificar.length > 0 && this.prisma.usuario?.findMany) {
+        const integrantes = await this.prisma.usuario.findMany({
+          where: { grupoFamiliarId: { in: gruposAVerificar } },
+          select: {
+            id: true,
+            asignaciones: { where: { activo: true }, select: { unidadId: true } },
+          },
+        });
+        if (Array.isArray(integrantes)) {
+          const ajeno = integrantes.some(
+            (m) =>
+              m.asignaciones.length > 0 &&
+              !m.asignaciones.some((a) => alcance.unidadIds.includes(a.unidadId)),
+          );
+          if (ajeno) {
+            throw new ForbiddenException(
+              'Uno de los grupos familiares incluye integrantes de otras secciones; requiere alcance global',
+            );
+          }
+        }
       }
     }
     if (hermano.id === usuario.id) throw new BadRequestException('No puede vincular a un miembro consigo mismo');
@@ -1454,39 +1588,62 @@ export class TesoreriaCuotasService {
     }
 
     return this.prisma.$transaction(async (tx) => {
-      let grupoId = usuario.grupoFamiliarId || hermano.grupoFamiliarId;
+      await this.bloquearCargosYUsuariosEnTx(
+        tx,
+        [usuario.id, hermano.id],
+        [usuario.grupoFamiliarId, hermano.grupoFamiliarId],
+      );
+      let grupoUsuarioActual = usuario.grupoFamiliarId;
+      let grupoHermanoActual = hermano.grupoFamiliarId;
+      if (tx.usuario?.findMany) {
+        const frescos = await tx.usuario.findMany({
+          where: { id: { in: [usuario.id, hermano.id] } },
+          select: { id: true, grupoFamiliarId: true },
+        });
+        if (Array.isArray(frescos)) {
+          const uFresco = frescos.find((f) => f.id === usuario.id);
+          const hFresco = frescos.find((f) => f.id === hermano.id);
+          if (uFresco) grupoUsuarioActual = uFresco.grupoFamiliarId;
+          if (hFresco) grupoHermanoActual = hFresco.grupoFamiliarId;
+        }
+      }
+      if (grupoUsuarioActual && grupoUsuarioActual === grupoHermanoActual) {
+        throw new BadRequestException('Este miembro ya pertenece a ese grupo familiar');
+      }
+
+      let grupoId = grupoUsuarioActual || grupoHermanoActual;
 
       if (
-        usuario.grupoFamiliarId &&
-        hermano.grupoFamiliarId &&
-        usuario.grupoFamiliarId !== hermano.grupoFamiliarId
+        grupoUsuarioActual &&
+        grupoHermanoActual &&
+        grupoUsuarioActual !== grupoHermanoActual
       ) {
         if (tx.grupoFamiliar?.findMany && tx.grupoFamiliar?.update) {
           const grupos = await tx.grupoFamiliar.findMany({
-            where: { id: { in: [usuario.grupoFamiliarId, hermano.grupoFamiliarId] } },
+            where: { id: { in: [grupoUsuarioActual, grupoHermanoActual] } },
             select: { id: true, porcentajeDescuentoHermanos: true },
           });
-          const gUsuario = grupos.find((g) => g.id === usuario.grupoFamiliarId);
-          const gHermano = grupos.find((g) => g.id === hermano.grupoFamiliarId);
+          const gUsuario = grupos.find((g) => g.id === grupoUsuarioActual);
+          const gHermano = grupos.find((g) => g.id === grupoHermanoActual);
           const pctUsuario = Number(gUsuario?.porcentajeDescuentoHermanos ?? 0);
           const pctHermano = Number(gHermano?.porcentajeDescuentoHermanos ?? 0);
           if (pctHermano > pctUsuario) {
             await tx.grupoFamiliar.update({
-              where: { id: usuario.grupoFamiliarId },
+              where: { id: grupoUsuarioActual },
               data: { porcentajeDescuentoHermanos: new Prisma.Decimal(pctHermano) },
             });
           }
         }
         await tx.usuario.updateMany({
-          where: { grupoFamiliarId: hermano.grupoFamiliarId },
-          data: { grupoFamiliarId: usuario.grupoFamiliarId },
+          where: { grupoFamiliarId: grupoHermanoActual },
+          data: { grupoFamiliarId: grupoUsuarioActual },
         });
         if (tx.grupoFamiliar?.deleteMany) {
-          await tx.grupoFamiliar.deleteMany({ where: { id: hermano.grupoFamiliarId } });
+          await tx.grupoFamiliar.deleteMany({ where: { id: grupoHermanoActual } });
         } else {
-          await tx.grupoFamiliar.delete({ where: { id: hermano.grupoFamiliarId } });
+          await tx.grupoFamiliar.delete({ where: { id: grupoHermanoActual } });
         }
-        grupoId = usuario.grupoFamiliarId;
+        grupoId = grupoUsuarioActual;
       } else if (!grupoId) {
         const nuevoGrupo = await tx.grupoFamiliar.create({
           data: {
@@ -1588,6 +1745,7 @@ export class TesoreriaCuotasService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      await this.bloquearCargosYUsuariosEnTx(tx, [usuario.id], [grupoIdAnterior]);
       await tx.usuario.update({
         where: { id: usuario.id },
         data: { grupoFamiliarId: null },
@@ -1658,6 +1816,7 @@ export class TesoreriaCuotasService {
 
     return this.prisma.$transaction(async (tx) => {
       const miembroIds = grupo.miembros.map((m) => m.id);
+      await this.bloquearCargosYUsuariosEnTx(tx, miembroIds);
       await tx.usuario.updateMany({
         where: { grupoFamiliarId: id },
         data: { grupoFamiliarId: null },
@@ -1847,8 +2006,16 @@ export class TesoreriaCuotasService {
         where: { id: dto.conceptoId },
       });
       if (!conceptoExistente) throw new NotFoundException('Concepto no encontrado');
+      this.assertNoEsConceptoDeCampamento(conceptoExistente);
+      if (conceptoExistente.destinatarioTipo === 'INDIVIDUAL') {
+        throw new BadRequestException('No se puede reutilizar un concepto individual existente');
+      }
       if (conceptoExistente.unidadId) {
         assertUnidadEnAlcance(alcance, conceptoExistente.unidadId);
+      } else if (alcance.tipo !== 'GLOBAL') {
+        throw new ForbiddenException(
+          'Solo usuarios con alcance global pueden generar cargos individuales sobre conceptos generales',
+        );
       }
     }
 
@@ -1868,7 +2035,7 @@ export class TesoreriaCuotasService {
           alcance.tipo === 'UNIDAD'
             ? (usuario.asignaciones.find((a) => alcance.unidadIds.includes(a.unidadId))?.unidadId ??
               alcance.unidadIds[0])
-            : undefined;
+            : usuario.asignaciones[0]?.unidadId;
 
         const conceptoNuevo = await tx.conceptoCuota.create({
           data: {
@@ -1934,11 +2101,22 @@ export class TesoreriaCuotasService {
         if (!enAlcance) throw new ForbiddenException('El cargo pertenece a un miembro fuera de su unidad');
       }
 
-      // Si es un concepto INDIVIDUAL, permitir actualizar su nombre y vencimiento
-      if (
-        cargo.concepto?.destinatarioTipo === 'INDIVIDUAL' &&
-        (dto.nombreConcepto !== undefined || dto.fechaVencimiento !== undefined)
-      ) {
+      // Si es un concepto INDIVIDUAL propio/en alcance (sin compartir), permitir actualizar nombre/vencimiento
+      if (dto.nombreConcepto !== undefined || dto.fechaVencimiento !== undefined) {
+        if (cargo.concepto?.destinatarioTipo !== 'INDIVIDUAL') {
+          throw new ForbiddenException('No se puede modificar el nombre o vencimiento de un concepto grupal desde un cargo');
+        }
+        if (cargo.concepto.unidadId != null) {
+          assertUnidadEnAlcance(alcance, cargo.concepto.unidadId);
+        }
+        if (tx.cargoMiembro?.count) {
+          const totalCargosConcepto = await tx.cargoMiembro.count({
+            where: { conceptoId: cargo.conceptoId },
+          });
+          if (totalCargosConcepto > 1) {
+            throw new ForbiddenException('No se puede modificar un concepto compartido por múltiples cargos');
+          }
+        }
         await tx.conceptoCuota.update({
           where: { id: cargo.conceptoId },
           data: {
@@ -2702,7 +2880,7 @@ export class TesoreriaCuotasService {
                 tipo: TipoMovimientoFinanciero.INGRESO_COBRANZA,
                 montoIngreso: centavosADecimal(montoTotalCts),
                 montoEgreso: 0,
-                conceptoTexto: `${detalleConcepto}${titularTexto}${refTexto}`,
+                conceptoTexto: truncarConceptoTexto(`${detalleConcepto}${titularTexto}${refTexto}`),
                 pagoId: pago.id,
                 rubroId: imputacionesList[0]?.cargo?.concepto?.rubroId ?? null,
                 creadoPorUsuarioId: actor.sub,
@@ -2788,6 +2966,18 @@ export class TesoreriaCuotasService {
 
     this.assertUsuariosPagoEnAlcanceUnidad(alcance, pago);
 
+    if (alcance.tipo === 'UNIDAD' && this.prisma.movimientoFinanciero?.findMany) {
+      const movsCuenta = await this.prisma.movimientoFinanciero.findMany({
+        where: { pagoId: id },
+        select: { cuenta: { select: { unidadId: true } } },
+      });
+      if (Array.isArray(movsCuenta)) {
+        for (const mov of movsCuenta) {
+          assertUnidadEnAlcance(alcance, mov.cuenta?.unidadId);
+        }
+      }
+    }
+
     if (pago.esAplicacionSaldoAFavor && (dto.metodoPago !== undefined || dto.referenciaComprobante !== undefined)) {
       throw new BadRequestException(
         'Una aplicación de saldo a favor no tiene medio de pago ni comprobante: solo se pueden editar la fecha y las observaciones.',
@@ -2818,6 +3008,7 @@ export class TesoreriaCuotasService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      await lockFilasPorIds(tx, 'pagos', [id]);
       const fechaOp = dto.fechaPago !== undefined ? parsearFechaOperacion(dto.fechaPago) : undefined;
       const pagoActualizado = await tx.pago.update({
         where: { id },
@@ -2883,15 +3074,28 @@ export class TesoreriaCuotasService {
       if (!pago) throw new NotFoundException('Pago no encontrado');
 
       this.assertUsuariosPagoEnAlcanceUnidad(alcance, pago);
+
+    const movRepo = tx.movimientoFinanciero ?? this.prisma.movimientoFinanciero;
+    if (alcance.tipo === 'UNIDAD' && movRepo?.findMany) {
+      const movsCuenta = await movRepo.findMany({
+        where: { pagoId: id },
+        select: { cuenta: { select: { unidadId: true } } },
+      });
+      if (Array.isArray(movsCuenta)) {
+        for (const mov of movsCuenta) {
+          assertUnidadEnAlcance(alcance, mov.cuenta?.unidadId);
+        }
+      }
+    }
       const titular = pago.usuario || pago.imputaciones[0]?.cargo?.usuario;
 
       const targetUsuarioId = titular?.id;
-      await lockFilasPorIds(tx, 'usuarios', [targetUsuarioId]);
       await lockFilasPorIds(
         tx,
         'cargos_miembro',
         pago.imputaciones.map((imp: any) => imp.cargoId),
       );
+      await lockFilasPorIds(tx, 'usuarios', [targetUsuarioId]);
 
       let sumaImputadaCts = 0;
 
@@ -2945,8 +3149,46 @@ export class TesoreriaCuotasService {
                   id: { not: pago.id },
                 },
                 orderBy: { id: 'desc' },
-                include: { imputaciones: true },
+                include: {
+                  imputaciones: {
+                    include: {
+                      cargo: {
+                        include: {
+                          usuario: {
+                            select: {
+                              asignaciones: { where: { activo: true }, select: { unidadId: true } },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
               });
+
+              if (alcance.tipo === 'UNIDAD') {
+                for (const app of aplicacionesSaldo) {
+                  for (const impApp of app.imputaciones as any[]) {
+                    const asigs = impApp.cargo?.usuario?.asignaciones;
+                    if (Array.isArray(asigs) && !asigs.some((a: any) => alcance.unidadIds.includes(a.unidadId))) {
+                      throw new ForbiddenException(
+                        'La reversión afecta aplicaciones de saldo en cuotas de otra sección; requiere alcance global',
+                      );
+                    }
+                  }
+                }
+              }
+
+              await lockFilasPorIds(
+                tx,
+                'cargos_miembro',
+                aplicacionesSaldo.flatMap((a: any) => a.imputaciones.map((i: any) => i.cargoId)),
+              );
+              await lockFilasPorIds(
+                tx,
+                'pagos',
+                aplicacionesSaldo.map((a: any) => a.id),
+              );
 
               for (const app of aplicacionesSaldo) {
                 if (faltanteRevertirCts <= 0) break;
@@ -3063,8 +3305,8 @@ export class TesoreriaCuotasService {
     const sumaRedondeada = deCentavos(sumaCts);
 
     return this.prisma.$transaction(async (tx) => {
-      await lockFilasPorIds(tx, 'usuarios', [dto.usuarioId]);
       await lockFilasPorIds(tx, 'cargos_miembro', cargoIds);
+      await lockFilasPorIds(tx, 'usuarios', [dto.usuarioId]);
 
       const findUsuario = tx.usuario?.findUnique
         ? tx.usuario.findUnique.bind(tx.usuario)
