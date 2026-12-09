@@ -1467,7 +1467,7 @@ export const TesoreriaPage: React.FC = () => {
 
       {/* SUB-TAB 4: CUADRO DE RESULTADOS (Solo GLOBAL) */}
       {subTab === 'balance' && puedeVerBalance && (
-        <div key="balance" className="s-card rounded-2xl p-3 sm:p-5 s-anim-tab max-w-7xl">
+        <div key="balance" className="s-card rounded-2xl p-3 sm:p-5 s-anim-tab">
           <PanelCuadroResultados onToast={mostrarToast} />
         </div>
       )}
