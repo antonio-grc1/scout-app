@@ -283,7 +283,7 @@ export const PanelCuadroResultados: React.FC<PanelCuadroResultadosProps> = ({ on
         </div>
 
         {/* Acciones */}
-        <div className="flex items-center gap-2 self-end @3xl/cuadro:self-auto flex-wrap">
+        <div className="flex items-center gap-2 self-end @3xl/cuadro:self-auto flex-wrap @3xl/cuadro:flex-nowrap @3xl/cuadro:shrink-0">
           <Button
             variant="secondary"
             size="sm"
@@ -514,7 +514,7 @@ export const PanelCuadroResultados: React.FC<PanelCuadroResultadosProps> = ({ on
             )}
           </div>
 
-          <div className="grid grid-cols-2 @sm/cuadro:grid-cols-3 @lg/cuadro:grid-cols-4 @3xl/cuadro:grid-cols-6 gap-2">
+          <div className="grid grid-cols-2 @sm/cuadro:grid-cols-3 @lg/cuadro:grid-cols-4 @3xl/cuadro:grid-cols-6 @min-[96rem]/cuadro:grid-cols-12 gap-2">
             {mostrarSkeleton
               ? NOMBRES_MESES_CORTO.map((nom) => (
                   <div
@@ -574,13 +574,13 @@ export const PanelCuadroResultados: React.FC<PanelCuadroResultadosProps> = ({ on
         </div>
       )}
 
-      {/* CUADRO DE RESULTADOS FORMAL / TABLAS CONTABLES */}
-      <div className="space-y-4">
+      {/* CUADRO DE RESULTADOS FORMAL / TABLAS CONTABLES (ingresos y egresos lado a lado en pantallas anchas) */}
+      <div className="grid grid-cols-1 @min-[72rem]/cuadro:grid-cols-2 items-start gap-4">
         {/* BLOQUE 1: INGRESOS POR RUBRO */}
         <div className="rounded-2xl border border-rule bg-surface overflow-hidden shadow-2xs">
-          <div className="px-5 py-3.5 bg-emerald-50/60 dark:bg-emerald-950/30 border-b border-rule flex items-center justify-between">
+          <div className="px-5 py-3.5 bg-emerald-50/60 dark:bg-emerald-950/30 border-b border-rule flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <ArrowDownLeft className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              <ArrowDownLeft className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
               <h3 className="text-[15px] font-black text-ink">
                 1. INGRESOS POR RUBRO (COBRANZAS Y ENTRADAS)
               </h3>
@@ -588,7 +588,7 @@ export const PanelCuadroResultados: React.FC<PanelCuadroResultadosProps> = ({ on
             {mostrarSkeleton ? (
               <div className="h-4 w-24 rounded bg-paper-3 animate-pulse" />
             ) : (
-              <span className="text-sm font-black text-emerald-600 dark:text-emerald-400">
+              <span className="text-sm font-black text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
                 Total: {formatearMoneda(datos?.resumen?.totalIngresos ?? 0)}
               </span>
             )}
@@ -599,7 +599,7 @@ export const PanelCuadroResultados: React.FC<PanelCuadroResultadosProps> = ({ on
               <thead>
                 <tr className="border-b border-rule bg-paper-2/60 text-xs text-ink-muted">
                   <th className="py-3 px-4 font-bold">Rubro de ingreso</th>
-                  <th className="py-3 px-4 font-bold text-center w-40 print:hidden">Composición</th>
+                  <th className="py-3 px-4 font-bold text-center w-40 @min-[72rem]/cuadro:w-28 @min-[88rem]/cuadro:w-48 print:hidden">Composición</th>
                   <th className="py-3 px-4 font-bold text-right w-40">Total recaudado</th>
                   <th className="py-3 px-4 font-bold text-right w-28">% del total</th>
                 </tr>
@@ -675,9 +675,9 @@ export const PanelCuadroResultados: React.FC<PanelCuadroResultadosProps> = ({ on
 
         {/* BLOQUE 2: EGRESOS POR RUBRO */}
         <div className="rounded-2xl border border-rule bg-surface overflow-hidden shadow-2xs">
-          <div className="px-5 py-3.5 bg-rose-50/60 dark:bg-rose-950/30 border-b border-rule flex items-center justify-between">
+          <div className="px-5 py-3.5 bg-rose-50/60 dark:bg-rose-950/30 border-b border-rule flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <ArrowUpRight className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+              <ArrowUpRight className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
               <h3 className="text-[15px] font-black text-ink">
                 2. EGRESOS POR RUBRO (GASTOS Y OPERACIONES)
               </h3>
@@ -685,7 +685,7 @@ export const PanelCuadroResultados: React.FC<PanelCuadroResultadosProps> = ({ on
             {mostrarSkeleton ? (
               <div className="h-4 w-24 rounded bg-paper-3 animate-pulse" />
             ) : (
-              <span className="text-sm font-black text-rose-600 dark:text-rose-400">
+              <span className="text-sm font-black text-rose-600 dark:text-rose-400 whitespace-nowrap">
                 Total: {formatearMoneda(datos?.resumen?.totalEgresos ?? 0)}
               </span>
             )}
@@ -696,7 +696,7 @@ export const PanelCuadroResultados: React.FC<PanelCuadroResultadosProps> = ({ on
               <thead>
                 <tr className="border-b border-rule bg-paper-2/60 text-xs text-ink-muted">
                   <th className="py-3 px-4 font-bold">Rubro de gasto</th>
-                  <th className="py-3 px-4 font-bold text-center w-40 print:hidden">Composición</th>
+                  <th className="py-3 px-4 font-bold text-center w-40 @min-[72rem]/cuadro:w-28 @min-[88rem]/cuadro:w-48 print:hidden">Composición</th>
                   <th className="py-3 px-4 font-bold text-right w-40">Total invertido</th>
                   <th className="py-3 px-4 font-bold text-right w-28">% del total</th>
                 </tr>
@@ -772,7 +772,7 @@ export const PanelCuadroResultados: React.FC<PanelCuadroResultadosProps> = ({ on
 
         {/* BLOQUE 3: CIERRE / RESULTADO DEL EJERCICIO */}
         <div
-          className={`p-5 sm:p-6 rounded-2xl border shadow-xs flex flex-wrap items-center justify-between gap-4 ${
+          className={`col-span-full p-5 sm:p-6 rounded-2xl border shadow-xs flex flex-wrap items-center justify-between gap-4 ${
             mostrarSkeleton
               ? 'bg-paper-2 border-rule'
               : esSuperavit
