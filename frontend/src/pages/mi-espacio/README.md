@@ -5,12 +5,12 @@ Personal self-service portal (`MiEspacioPage.tsx`) mounted at `/mi-espacio` with
 
 ## Interface
 - `[MiEspacioPage.tsx:MiEspacioPage]` — Exported `React.FC` orchestrating URL-synced tabs, independent legajo and account loading, PDF preview/download, offline legajo draft sync, and `ModalInformarTransferencia` / `ModalCargarPedidoEvento` / `ModalTicketQR`.
-- `[MiEspacioPage.tsx:TabMiEspacio]` — Exported union type `'legajo' | 'cuotas' | 'pedidos' | 'asistencia' | 'progresion' | 'perfil'`.
+- `[MiEspacioPage.tsx:TabMiEspacio]` — Exported union type `'cuotas' | 'progresion' | 'pedidos' | 'asistencia' | 'legajo' | 'perfil'` (tab strip order, by frequency of use).
 - `[MiEspacioPage.tsx:TABS_VALIDAS]` — Valid tab identifiers list.
-- `[MiEspacioPage.tsx:resolverTabDesdeParams]` — Resolves `?tab=` and legacy `?vista=` (`'cuotas'`, `'eventos' -> 'pedidos'`, `'papeles' -> 'legajo'`) defaulting to `'legajo'`.
+- `[MiEspacioPage.tsx:resolverTabDesdeParams]` — Resolves `?tab=` and legacy `?vista=` (`'cuotas'`, `'eventos' -> 'pedidos'`, `'papeles' -> 'legajo'`) defaulting to `TAB_INICIAL` (`'cuotas'`).
 
 ## Invariants
-- `[MiEspacioPage.tsx:resolverTabPermitida]` — `'pedidos'` requires `caps.canViewEventos`; `'asistencia'` and `'progresion'` require `usuario?.tipoMiembro !== 'EDUCADOR'`; disallowed tabs fall back to `'legajo'`.
+- `[MiEspacioPage.tsx:resolverTabPermitida]` — `'pedidos'` requires `caps.canViewEventos`; `'asistencia'` and `'progresion'` require `usuario?.tipoMiembro !== 'EDUCADOR'`; disallowed tabs fall back to `TAB_INICIAL`.
 - `[MiEspacioPage.tsx:cambiarTab]` — Switching away from `'legajo'` or switching templates while `formDirty` is true requires `confirmarDescartarCambios()`; `useCambiosSinGuardarStore` and `beforeunload` are active only while editing a dirty `'legajo'`.
 - `[MiEspacioPage.tsx:saldoVencido]` / `[MiEspacioPage.tsx:estadoCuentaEstado]` — Account loading state is isolated from legajo loading; `saldoVencido` (`saldoVencido ?? saldoPendiente ?? 0`) is tracked separately from `saldoProximo` and `saldoAFavor`.
 - `[MiEspacioPage.tsx:generarBytesPdfPropio]` / `[MiEspacioPage.tsx:handleSubmitFormulario]` — Official `hashVerificacion` applies only when `estado !== 'BORRADOR' && !formDirty` (otherwise draft hash prefix); `handleSubmitFormulario` aborts when `esHistorico` is true.

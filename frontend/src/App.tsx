@@ -212,13 +212,17 @@ const AuthNavigatorBridge: React.FC = () => {
  * B2-21: con el router de datos, `useBlocker` frena cualquier navegación a otra página
  * (links, navigate(), botón Atrás del navegador o del celular) mientras la vista marcó cambios
  * sin guardar, y pregunta con el diálogo estándar. Los cambios de query (?tab=) no se frenan:
- * cada vista los confirma por su cuenta.
+ * cada vista los confirma por su cuenta. Excepción: Mi espacio, donde Atrás o el menú pueden pasar
+ * del legajo a otra pestaña sin salir de la página y se perdería lo escrito.
  */
 const BloqueoCambiosSinGuardar: React.FC = () => {
-  const pendiente = useCambiosSinGuardarStore((s) => s.pendiente);
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
-      pendiente && currentLocation.pathname !== nextLocation.pathname,
+      // Se lee del store en el momento: la vista puede haberlo limpiado justo antes de navegar.
+      useCambiosSinGuardarStore.getState().pendiente &&
+      (currentLocation.pathname !== nextLocation.pathname ||
+        (currentLocation.pathname === '/mi-espacio' &&
+          currentLocation.search !== nextLocation.search)),
   );
 
   useEffect(() => {

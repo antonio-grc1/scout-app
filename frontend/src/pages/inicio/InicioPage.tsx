@@ -582,7 +582,7 @@ export const InicioPage: React.FC = () => {
     {
       to: '/mi-espacio',
       title: 'Mi espacio personal',
-      desc: 'Mi legajo anual, cuotas, recibos, vales QR y perfil.',
+      desc: 'Mis cuotas, recibos, vales QR, legajo anual y perfil.',
       icon: <User className="w-5 h-5 text-brand" />,
       show: true,
     },
