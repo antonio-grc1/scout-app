@@ -552,7 +552,7 @@ export const CompletarLegajoPage: React.FC = () => {
     () =>
       resolverRetornoLista(
         location.state,
-        esOtroMiembro ? '/legajos' : '/mi-espacio',
+        esOtroMiembro ? '/legajos' : '/mi-espacio?tab=legajo',
         esOtroMiembro ? 'Legajos' : 'Mi espacio',
       ),
     [location.state, esOtroMiembro],

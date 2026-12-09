@@ -99,15 +99,17 @@ const PdfViewerModal = lazy(() =>
   import('../../components/PdfViewerModal').then((m) => ({ default: m.PdfViewerModal })),
 );
 
-export type TabMiEspacio = 'legajo' | 'cuotas' | 'pedidos' | 'asistencia' | 'progresion' | 'perfil';
+export type TabMiEspacio = 'cuotas' | 'progresion' | 'pedidos' | 'asistencia' | 'legajo' | 'perfil';
 const TABS_VALIDAS: readonly TabMiEspacio[] = [
-  'legajo',
   'cuotas',
+  'progresion',
   'pedidos',
   'asistencia',
-  'progresion',
+  'legajo',
   'perfil',
 ];
+/** Pestaña de entrada: la primera de la franja y visible para todos los perfiles. */
+const TAB_INICIAL: TabMiEspacio = 'cuotas';
 
 function resolverTabDesdeParams(searchParams: URLSearchParams): TabMiEspacio {
   const tabParam = searchParams.get('tab') as TabMiEspacio | null;
@@ -117,7 +119,7 @@ function resolverTabDesdeParams(searchParams: URLSearchParams): TabMiEspacio {
   if (vistaParam === 'cuotas') return 'cuotas';
   if (vistaParam === 'eventos') return 'pedidos';
   if (vistaParam === 'papeles') return 'legajo';
-  return 'legajo';
+  return TAB_INICIAL;
 }
 
 export const MiEspacioPage: React.FC = () => {
@@ -140,9 +142,9 @@ export const MiEspacioPage: React.FC = () => {
   const puedeVerProgresion = usuario?.tipoMiembro !== 'EDUCADOR';
   const resolverTabPermitida = (sp: URLSearchParams): TabMiEspacio => {
     const t = resolverTabDesdeParams(sp);
-    if (t === 'pedidos' && !puedeVerPedidos) return 'legajo';
-    if (t === 'asistencia' && !puedeVerAsistencia) return 'legajo';
-    if (t === 'progresion' && !puedeVerProgresion) return 'legajo';
+    if (t === 'pedidos' && !puedeVerPedidos) return TAB_INICIAL;
+    if (t === 'asistencia' && !puedeVerAsistencia) return TAB_INICIAL;
+    if (t === 'progresion' && !puedeVerProgresion) return TAB_INICIAL;
     return t;
   };
 
@@ -153,14 +155,21 @@ export const MiEspacioPage: React.FC = () => {
   // Sincroniza solo cuando cambia la URL: el router la actualiza de forma asíncrona y, si dependiera
   // de tabActiva, volvería a la pestaña anterior un instante tras cada clic (parpadeo).
   useEffect(() => {
-    setTabActiva(resolverTabPermitida(searchParams));
+    const tab = resolverTabPermitida(searchParams);
+    setTabActiva(tab);
+    // Se llegó por un enlace o el botón Atrás (ya confirmado por el router): el formulario se desmontó.
+    if (tab !== 'legajo') setFormDirty(false);
   }, [searchParams, puedeVerPedidos, puedeVerAsistencia, puedeVerProgresion]);
 
   const cambiarTab = async (nuevoTab: TabMiEspacio) => {
     if (nuevoTab === tabActiva) return;
     if (tabActiva === 'legajo' && formDirty && !(await confirmarDescartarCambios())) return;
     // Al salir del legajo (ya confirmado) los cambios se descartan: no seguir marcándolo sucio.
-    if (tabActiva === 'legajo') setFormDirty(false);
+    if (tabActiva === 'legajo') {
+      setFormDirty(false);
+      // Sincrónico: si no, el bloqueo del router volvería a preguntar al cambiar ?tab=.
+      setCambiosPendientes(false);
+    }
     setTabActiva(nuevoTab);
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
@@ -1047,15 +1056,15 @@ export const MiEspacioPage: React.FC = () => {
 
   const tabsItemsTodos: readonly SegmentedTabItem<TabMiEspacio>[] = [
     {
-      id: 'legajo',
-      label: 'Mi legajo',
-      icon: <FileText className="w-4 h-4" />,
-    },
-    {
       id: 'cuotas',
       label: 'Mis cuotas',
       icon: <CreditCard className="w-4 h-4" />,
       badge: saldoVencido > 0 ? formatearMoneda(saldoVencido) : undefined,
+    },
+    {
+      id: 'progresion',
+      label: 'Mi progresión',
+      icon: <Award className="w-4 h-4" />,
     },
     {
       id: 'pedidos',
@@ -1069,9 +1078,9 @@ export const MiEspacioPage: React.FC = () => {
       icon: <ClipboardCheck className="w-4 h-4" />,
     },
     {
-      id: 'progresion',
-      label: 'Mi progresión',
-      icon: <Award className="w-4 h-4" />,
+      id: 'legajo',
+      label: 'Mi legajo',
+      icon: <FileText className="w-4 h-4" />,
     },
     {
       id: 'perfil',
@@ -1095,7 +1104,7 @@ export const MiEspacioPage: React.FC = () => {
   return (
     <div className="s-anim-view max-w-5xl mx-auto space-y-5">
       {dialogoConfirmacion}
-      {/* Cabecera Compacta + Navegación 4 tabs */}
+      {/* Cabecera Compacta + Navegación por pestañas (ordenadas por frecuencia de uso) */}
       <section className="s-card rounded-2xl p-5 sm:p-6 space-y-4 min-w-0">
         <div className="flex flex-col @2xl/main:flex-row @2xl/main:items-center justify-between gap-3.5 min-w-0">
           <div className="min-w-0 flex-1 space-y-1.5">
@@ -1161,7 +1170,7 @@ export const MiEspacioPage: React.FC = () => {
       </section>
 
       {/* ================================================================= */}
-      {/* TAB 1: MI LEGAJO                                                  */}
+      {/* MI LEGAJO                                                         */}
       {/* ================================================================= */}
       {tabActiva === 'legajo' && (
         <div className="s-anim-tab">
@@ -1316,7 +1325,7 @@ export const MiEspacioPage: React.FC = () => {
       )}
 
       {/* ================================================================= */}
-      {/* TAB 2: MIS CUOTAS Y RECIBOS                                       */}
+      {/* MIS CUOTAS Y RECIBOS                                              */}
       {/* ================================================================= */}
       {tabActiva === 'cuotas' && (
         <div className="s-anim-tab s-card rounded-2xl p-5 sm:p-6 space-y-5">
@@ -1609,7 +1618,7 @@ export const MiEspacioPage: React.FC = () => {
       )}
 
       {/* ================================================================= */}
-      {/* TAB 3: MIS PEDIDOS Y VALES (Tarjetas de Evento SIN auto-select)   */}
+      {/* MIS PEDIDOS Y VALES (Tarjetas de Evento SIN auto-select)          */}
       {/* ================================================================= */}
       {tabActiva === 'asistencia' && puedeVerAsistencia && (
         <div className="s-anim-tab">
@@ -2014,7 +2023,7 @@ export const MiEspacioPage: React.FC = () => {
       )}
 
       {/* ================================================================= */}
-      {/* TAB 4: MI PERFIL                                                  */}
+      {/* MI PERFIL                                                         */}
       {/* ================================================================= */}
       {tabActiva === 'perfil' && (
         <div className="s-anim-tab space-y-5">
