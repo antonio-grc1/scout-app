@@ -19,6 +19,7 @@ import {
   esFechaCalendarioValida,
   formatearFecha,
 } from '../lib/formatters';
+import { esDniValido, normalizarDni } from '../lib/formValidation';
 import { filtrarRolesAsignablesPorAlcance } from '../lib/permisos';
 import { exportarAExcel, exportarACSV } from '../utils/exportadorPlanillas';
 
@@ -283,7 +284,7 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
         const rawDni = String(
           encontrarValorPorColumna(fila, ['dni', 'documento', 'nrodocumento', 'cedula']),
         ).trim();
-        const dniLimpio = rawDni.replace(/\D/g, '');
+        const dniLimpio = normalizarDni(rawDni);
 
         const nombre = String(
           encontrarValorPorColumna(fila, ['nombre', 'nombres', 'primernombre']),
@@ -322,7 +323,9 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
         const domicilio = String(rawDom).trim();
 
         // Validaciones de consistencia
-        if (!dniLimpio || dniLimpio.length < 7 || dniLimpio.length > 9) {
+        // Hasta 9 dígitos se tolera cualquier separador; los más largos (documentos extranjeros)
+        // se validan como están escritos para no tomar un CUIL como documento.
+        if (!esDniValido(dniLimpio.length <= 9 ? dniLimpio : rawDni.replace(/[.\s]/g, ''))) {
           resultado.push({
             idTemporal,
             dni: rawDni || '(vacío)',
@@ -333,7 +336,7 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
             emailContacto,
             domicilio,
             estado: 'ERROR',
-            motivoError: 'DNI inválido o vacío (debe tener entre 7 y 9 dígitos).',
+            motivoError: 'DNI inválido o vacío (debe tener entre 7 y 11 dígitos, y no ser el CUIL).',
           });
           continue;
         }

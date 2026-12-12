@@ -35,7 +35,7 @@ Manages member profiles (`Usuario`), sibling lookups and family group linking (`
 
 ## Invariants
 
-- `[miembros.dto.ts:CrearMiembroSchema]` & `[miembros.dto.ts:EditarMiembroSchema]` — `dni` matches `/^[0-9A-Za-z]{6,20}$/`, `fechaNacimiento`/`fechaIngreso` are ISO dates (`YYYY-MM-DD`), `nombre`/`apellido` are 1–100 chars, `emailContacto` <= 150 chars, `telefonoContacto` <= 50 chars, `datosFijosJson` has <= 100 keys and serializes to <= `MAX_BYTES_DATOS_FIJOS` (64 KB), and `cicloAnio` is in `2000..2100`.
+- `[miembros.dto.ts:CrearMiembroSchema]` & `[miembros.dto.ts:EditarMiembroSchema]` — `dni` is stripped of dots, spaces and hyphens and then matches `/^[0-9A-Za-z]{6,20}$/`, `fechaNacimiento`/`fechaIngreso` are ISO dates (`YYYY-MM-DD`), `nombre`/`apellido` are 1–100 chars, `emailContacto` <= 150 chars, `telefonoContacto` <= 50 chars, `datosFijosJson` has <= 100 keys and serializes to <= `MAX_BYTES_DATOS_FIJOS` (64 KB), and `cicloAnio` is in `2000..2100`.
 - `[miembros.dto.ts:ListarMiembrosSchema]` — `pagina >= 1` (default `1`), `porPagina`/`limite` in `1..200` (default `50`), `ids` deduplicated up to `200` positive ints.
 - `[miembros.service.ts:MIEMBRO_SELECT]` — Never exposes `passwordHash` and filters out `EstadoCargo.ANULADO` charges.
 - `[miembros.service.ts:MiembrosService.exportarAfiliacion]` — Rejects `PROPIO` scope (`ForbiddenException`); enriches non-clinical dossier fields only when caller has `legajos.ver` (`GLOBAL` or matching `UNIDAD`).

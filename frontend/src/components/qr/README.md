@@ -8,7 +8,7 @@ Provides the unified QR scanning modal (`QrScannerUniversalModal`) for verifying
 
 ## Invariants
 - `[QrScannerUniversalModal.tsx:scanInProgressRef]` — Guards `onDecode` against concurrent scans; in single-scan mode stops the camera before processing and restarts only if no result card is shown; in `continuo` mode enforces a `2500ms` cooldown (`programarResetScan`) or `1200ms` reset after physical legajo validation.
-- `[QrScannerUniversalModal.tsx:procesarCodigo]` — In `'auto'` scope, routes 6–10 digit DNIs and 64-char hex hashes to legajo verification and all other tokens to event voucher validation.
+- `[QrScannerUniversalModal.tsx:procesarCodigo]` — In `'auto'` scope, routes 6–11 digit DNIs (optionally hyphenated) and 64-char hex hashes to legajo verification and all other tokens to event voucher validation.
 - `[QrScannerUniversalModal.tsx:handleValidarLegajoFisico]` — Guards against missing `resultadoLegajo?.hashVerificacion` or `!isOnline`, while the JSX render condition hides the physical validation button on self-validation (`resultadoLegajo.usuario?.id === usuarioActual?.id`), `VALIDADO_FISICAMENTE`, or `DESACTUALIZADO_REQUIERE_REIMPRESION`.
 - `[QrScannerUniversalModal.tsx:subVistaCobro]` — Replaces nested modal portals with an inline payment sub-view inside the same `Drawer`; guarded by `enviandoCobroRef` against double submission and requires `!isOnline` checks before network mutations.
 

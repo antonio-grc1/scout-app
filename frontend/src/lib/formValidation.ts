@@ -333,9 +333,8 @@ export function validarFormatoCampo(campo: CampoSchema, valor: unknown): string 
   }
 
   if (campo.key.includes('dni')) {
-    const soloDigitos = str.replace(/[.\s]/g, '');
-    if (!/^\d{7,9}$/.test(soloDigitos)) {
-      return 'Ingresá un DNI válido (7 a 9 números)';
+    if (!esDniValido(str.replace(/[.\s]/g, ''))) {
+      return MENSAJE_DNI_INVALIDO;
     }
   }
 
@@ -642,7 +641,20 @@ export function validarNuevaContrasena(params: {
   return null;
 }
 
-/** DNI argentino: solo dígitos, entre 7 y 9 (ya sin puntos ni espacios). */
+export const MENSAJE_DNI_INVALIDO = 'Ingresá un DNI válido (7 a 11 números)';
+
+/**
+ * Número de documento ya sin puntos ni espacios: de 7 a 11 dígitos, con un guion intermedio opcional.
+ * El DNI argentino tiene 7 a 9; los de 10 y 11 son extranjeros (p. ej. Colombia: `990101-12345`).
+ * Sin guion, 11 dígitos que empiezan como un CUIL se rechazan: suele ser el CUIL puesto por error.
+ */
 export function esDniValido(dni: string | null | undefined): boolean {
-  return /^\d{7,9}$/.test(String(dni ?? '').trim());
+  const texto = String(dni ?? '').trim();
+  if (!/^\d+-?\d+$/.test(texto) || /^(20|23|24|27)\d{9}$/.test(texto)) return false;
+  return /^\d{7,11}$/.test(normalizarDni(texto));
+}
+
+/** Formato en que se guarda el documento: solo dígitos, sin puntos, espacios ni guiones. */
+export function normalizarDni(dni: string | null | undefined): string {
+  return String(dni ?? '').replace(/\D/g, '');
 }

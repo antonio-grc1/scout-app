@@ -6,9 +6,18 @@ import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import {
   ActualizarMiPerfilSchema,
   CrearNotaMiembroSchema,
+  EditarMiembroSchema,
   ExportarAfiliacionSchema,
 } from './miembros.dto.js';
 import { MIEMBRO_SELECT, MiembrosService } from './miembros.service.js';
+
+describe('DNI en los esquemas de miembro', () => {
+  it('guarda el documento sin puntos, espacios ni guiones (extranjeros incluidos)', () => {
+    expect(EditarMiembroSchema.parse({ dni: ' 990101-12345 ' })).toEqual({ dni: '99010112345' });
+    expect(EditarMiembroSchema.parse({ dni: '30.111.222' })).toEqual({ dni: '30111222' });
+    expect(EditarMiembroSchema.safeParse({ dni: '---' }).success).toBe(false);
+  });
+});
 
 describe('MiembrosService - Permisos Granulares por Campo', () => {
   const crearMockPrisma = () => {

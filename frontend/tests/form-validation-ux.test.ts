@@ -423,14 +423,23 @@ describe('validarNuevaContrasena (B7-06)', () => {
 });
 
 describe('esDniValido (alta de miembro)', () => {
-  it('acepta DNI de 7 a 9 dígitos y rechaza el resto', async () => {
-    const { esDniValido } = await vite.ssrLoadModule('/src/lib/formValidation.ts');
+  it('acepta DNI argentinos y documentos extranjeros de hasta 11 dígitos, y rechaza el resto', async () => {
+    const { esDniValido, normalizarDni } = await vite.ssrLoadModule('/src/lib/formValidation.ts');
     assert.equal(esDniValido('12345678'), true);
     assert.equal(esDniValido('1234567'), true);
     assert.equal(esDniValido('123456789'), true);
     assert.equal(esDniValido(' 45123456 '), true);
     assert.equal(esDniValido('123456'), false);
-    assert.equal(esDniValido('1234567890'), false);
+    assert.equal(esDniValido('1234567890'), true);
+    assert.equal(esDniValido('990101-12345'), true);
+    assert.equal(esDniValido('99010112345'), true);
+    assert.equal(normalizarDni('990101-12345'), '99010112345');
+    assert.equal(esDniValido('990101-123456'), false);
+    assert.equal(esDniValido('-99010112345'), false);
+    assert.equal(esDniValido('99010112345-'), false);
+    // CUIL cargado por error
+    assert.equal(esDniValido('20-30111222-3'), false);
+    assert.equal(esDniValido('20301112223'), false);
     assert.equal(esDniValido('12.345.678'), false);
     assert.equal(esDniValido(''), false);
   });

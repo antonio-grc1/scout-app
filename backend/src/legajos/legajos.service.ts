@@ -600,8 +600,8 @@ export class LegajosService {
     if (
       opciones.permitirDni !== false &&
       soloDigitos.length >= 6 &&
-      soloDigitos.length <= 10 &&
-      /^\d+$/.test(limpio.replace(/\./g, ''))
+      soloDigitos.length <= 11 &&
+      /^\d+$/.test(limpio.replace(/[.-]/g, ''))
     ) {
       const porDni = await this.prisma.entregaFormulario.findFirst({
         where: { AND: [{ usuario: { dni: soloDigitos } }, filtroAlcance] },

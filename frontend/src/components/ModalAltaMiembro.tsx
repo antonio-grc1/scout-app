@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { esDniValido } from '../lib/formValidation';
+import { esDniValido, MENSAJE_DNI_INVALIDO, normalizarDni } from '../lib/formValidation';
 import { obtenerHoyLocalISO, traducirErrorAmigable } from '../lib/formatters';
 import { useModalOverlay } from '../hooks/useModalOverlay';
 import { api } from '../api/client';
@@ -199,7 +199,7 @@ export const ModalAltaMiembro: React.FC<Props> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!esDniValido(dni)) {
-      setError('Ingresá un DNI válido (7 a 9 números).');
+      setError(`${MENSAJE_DNI_INVALIDO}.`);
       return;
     }
     if (fechaNacimiento && fechaNacimiento > new Date().toISOString().slice(0, 10)) {
@@ -216,7 +216,7 @@ export const ModalAltaMiembro: React.FC<Props> = ({
 
     try {
       const res = await api.post('/miembros', {
-        dni: dni.trim(),
+        dni: normalizarDni(dni),
         nombre: nombre.trim(),
         apellido: apellido.trim(),
         fechaNacimiento,
@@ -250,7 +250,7 @@ export const ModalAltaMiembro: React.FC<Props> = ({
       if (claveTemporal || emailEnviado) {
         setAltaResultado({
           nombreCompleto: `${nombre.trim()} ${apellido.trim()}`,
-          dni: dni.trim(),
+          dni: normalizarDni(dni),
           claveTemporal,
           emailDestino,
           emailEnviado,
@@ -484,7 +484,7 @@ export const ModalAltaMiembro: React.FC<Props> = ({
               required
               placeholder="Sin puntos"
               value={dni}
-              onChange={(e) => setDni(e.target.value.replace(/\D/g, ''))}
+              onChange={(e) => setDni(e.target.value.replace(/[^\d-]/g, ''))}
             />
             <Input
               label="Fecha de nacimiento"
