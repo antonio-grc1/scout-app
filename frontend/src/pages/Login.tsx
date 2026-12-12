@@ -210,7 +210,7 @@ export const Login: React.FC = () => {
                       required
                       value={dni}
                       onChange={(e) => setDni(e.target.value.replace(/\D/g, ''))}
-                      placeholder="Sin puntos ni espacios"
+                      placeholder="Solo números"
                       className="s-input w-full min-h-[48px] px-4 py-2.5 rounded-xl text-base s-tabular"
                     />
                   </div>
@@ -275,7 +275,7 @@ export const Login: React.FC = () => {
                       required
                       value={dni}
                       onChange={(e) => setDni(e.target.value.replace(/\D/g, ''))}
-                      placeholder="Sin puntos ni espacios"
+                      placeholder="Solo números"
                       className="s-input w-full min-h-[48px] px-4 py-2.5 rounded-xl text-base s-tabular"
                     />
                   </div>

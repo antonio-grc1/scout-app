@@ -387,7 +387,7 @@ export const QrScannerUniversalModal: React.FC = () => {
       }
 
       // Auto-detección cuando tiene ambos permisos
-      const pareceLegajo = /^\d{6,10}$/.test(raw) || /^[0-9a-f]{64}$/i.test(raw);
+      const pareceLegajo = /^(\d{6,11}|\d+-\d{1,10})$/.test(raw) || /^[0-9a-f]{64}$/i.test(raw);
       if (pareceLegajo) {
         const ok = await procesarLegajo(raw);
         if (continuo) programarResetScan();

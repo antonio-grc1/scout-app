@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import { queryBooleanOptionalSchema } from '../common/utils/plantillas.util.js';
 
-const dni = z.string().trim().regex(/^[0-9A-Za-z]{6,20}$/, 'DNI inválido');
+/** Se guarda sin puntos, espacios ni guiones: el login y las búsquedas comparan contra ese formato. */
+const dni = z
+  .string()
+  .overwrite((v) => v.replace(/[.\s-]/g, ''))
+  .regex(/^[0-9A-Za-z]{6,20}$/, 'DNI inválido');
 const fecha = z.iso.date('Fecha inválida (AAAA-MM-DD)');
 /** Tope de `datosFijosJson` serializado: la fila del miembro viaja en cada listado del padrón. */
 export const MAX_BYTES_DATOS_FIJOS = 64 * 1024;
