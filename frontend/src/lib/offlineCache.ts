@@ -457,7 +457,7 @@ function resolverFallbackInteligente<T>(
       const plantillaId = Number(matchPrecarga[2]);
 
       let usuarioPrecarga: any = null;
-      const cachedMiembro = resolverFallbackInteligente<any>(`/miembros/${usuarioId}`);
+      const cachedMiembro = obtenerDeCache<any>(`/miembros/${usuarioId}`);
       if (cachedMiembro?.data) {
         usuarioPrecarga = cachedMiembro.data;
       } else {
@@ -479,15 +479,30 @@ function resolverFallbackInteligente<T>(
       } else {
         const listaPlantillas = buscarListaEnCache<any[]>('/legajos/plantillas');
         if (Array.isArray(listaPlantillas?.data)) {
-          plantillaPrecarga =
-            listaPlantillas.data.find((p: any) => p.id === plantillaId) || listaPlantillas.data[0];
+          plantillaPrecarga = listaPlantillas.data.find((p: any) => p.id === plantillaId) ?? null;
         }
       }
 
+      // Igual que el servidor: la última entrega de ese formulario y ese ciclo, nunca la de otro. Se
+      // miran todas las listas guardadas, porque cada una puede ser de otra persona o de otro año.
+      const cicloAnio = Number(params?.cicloAnio ?? extraerParametroUrl(url, 'cicloAnio')) || null;
       let entregaPrecarga: any = null;
-      const cachedEntregas = resolverFallbackInteligente<any[]>(`/legajos/entregas?usuarioId=${usuarioId}`);
-      if (Array.isArray(cachedEntregas?.data) && cachedEntregas.data.length > 0) {
-        entregaPrecarga = cachedEntregas.data[cachedEntregas.data.length - 1];
+      let guardadaAt = 0;
+      for (const [clave, item] of memoriaCache) {
+        if (clave.slice(PREFIJO_CACHE.length).split('?')[0] !== '/legajos/entregas') continue;
+        if (!esDelDuenio(item) || estaExpirado(item) || !Array.isArray(item.data)) continue;
+        for (const e of item.data as any[]) {
+          if (e?.usuarioId !== usuarioId || e.plantillaId !== plantillaId) continue;
+          if (cicloAnio && e.cicloAnio !== cicloAnio) continue;
+          const masNueva =
+            !entregaPrecarga ||
+            e.id > entregaPrecarga.id ||
+            (e.id === entregaPrecarga.id && item.timestamp > guardadaAt);
+          if (masNueva) {
+            entregaPrecarga = e;
+            guardadaAt = item.timestamp;
+          }
+        }
       }
 
       if (usuarioPrecarga || plantillaPrecarga) {
