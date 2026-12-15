@@ -2,6 +2,7 @@ import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { EstadoCargo, EstadoComprobanteTransferencia, MetodoPago } from '@prisma/client';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthUser } from '../common/types/auth.types.js';
+import { ActualizarCuentaFinancieraSchema, CrearCuentaFinancieraSchema, esCbuValido } from './tesoreria.dto.js';
 import {
   MAX_COMPROBANTES_PENDIENTES_POR_USUARIO,
   TesoreriaComprobantesService,
@@ -357,5 +358,88 @@ describe('TesoreriaComprobantesService', () => {
         },
       }),
     ).toThrow();
+  });
+});
+
+describe('Datos para transferir y cuotas de la familia', () => {
+  it('valida los dígitos verificadores del CBU o CVU y limpia separadores', () => {
+    expect(esCbuValido('2850590940090418135201')).toBe(true);
+    expect(esCbuValido('2850590940090418135202')).toBe(false);
+    expect(esCbuValido('2850590840090418135201')).toBe(false);
+    expect(esCbuValido('285059094009041813520')).toBe(false);
+
+    const base = { nombre: 'Banco', tipo: 'BANCO' };
+    const ok = CrearCuentaFinancieraSchema.parse({
+      ...base,
+      alias: ' scouts.juan ',
+      cbu: '28505909 4009-0418135201',
+      titular: '',
+    });
+    expect(ok).toMatchObject({ alias: 'scouts.juan', cbu: '2850590940090418135201', titular: null });
+    expect(CrearCuentaFinancieraSchema.parse({ ...base, alias: '', cbu: '' })).toMatchObject({ alias: null, cbu: null });
+    expect(CrearCuentaFinancieraSchema.safeParse({ ...base, alias: 'corto' }).success).toBe(false);
+    expect(CrearCuentaFinancieraSchema.safeParse({ ...base, cbu: '123' }).success).toBe(false);
+    // Sin mandar los campos, la edición no los toca.
+    expect(ActualizarCuentaFinancieraSchema.parse({ nombre: 'Otro' })).toEqual({ nombre: 'Otro' });
+  });
+
+  const armar = (grupoFamiliarId: number | null) => {
+    const prisma: any = {
+      usuario: {
+        findUnique: vi.fn().mockResolvedValue({ id: 50, activo: true, grupoFamiliarId }),
+        findMany: vi.fn().mockResolvedValue([
+          { id: 50, asignaciones: [{ unidadId: 1 }] },
+          ...(grupoFamiliarId ? [{ id: 51, asignaciones: [{ unidadId: 2 }] }] : []),
+        ]),
+      },
+      cuentaFinanciera: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: 1, nombre: 'Banco', alias: 'scouts.juan', cbu: null, titular: null, unidad: null },
+        ]),
+      },
+      cargoMiembro: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: 100,
+            usuarioId: 50,
+            montoFinal: '1000',
+            montoPagado: '400',
+            usuario: { nombre: 'Ana', apellido: 'Scout' },
+            concepto: { nombre: 'Cuota', fechaVencimiento: new Date('2020-01-10') },
+          },
+          {
+            id: 101,
+            usuarioId: 51,
+            montoFinal: '1000',
+            montoPagado: '0',
+            usuario: { nombre: 'Beto', apellido: 'Scout' },
+            concepto: { nombre: 'Cuota', fechaVencimiento: new Date('2099-01-10') },
+          },
+        ]),
+      },
+      comprobanteTransferencia: { findMany: vi.fn().mockResolvedValue([{ cargosSugeridosJson: [101] }]) },
+    };
+    return { prisma, servicio: new TesoreriaComprobantesService(prisma, {} as any, {} as any) };
+  };
+
+  it('junta las cuotas propias y de los hermanos, y marca las que ya están en revisión', async () => {
+    const { prisma, servicio } = armar(7);
+    const r = await servicio.datosParaPagar(50);
+    expect(r.cuentas).toEqual([
+      { id: 1, nombre: 'Banco', alias: 'scouts.juan', cbu: null, titular: null, unidadNombre: null },
+    ]);
+    expect(r.cargos.map((c) => [c.id, c.esPropio, c.saldoPendiente, c.vencido, c.enRevision])).toEqual([
+      [100, true, 600, true, false],
+      [101, false, 1000, false, true],
+    ]);
+    expect(prisma.usuario.findMany.mock.calls[0][0].where).toEqual({ activo: true, grupoFamiliarId: 7 });
+    expect(prisma.cuentaFinanciera.findMany.mock.calls[0][0].where).toMatchObject({ activa: true, tipo: 'BANCO' });
+  });
+
+  it('sin grupo familiar consulta solo a la propia persona', async () => {
+    const { prisma, servicio } = armar(null);
+    await servicio.datosParaPagar(50);
+    expect(prisma.usuario.findMany.mock.calls[0][0].where).toEqual({ activo: true, id: 50 });
+    expect(prisma.cargoMiembro.findMany.mock.calls[0][0].where.usuarioId).toEqual({ in: [50] });
   });
 });

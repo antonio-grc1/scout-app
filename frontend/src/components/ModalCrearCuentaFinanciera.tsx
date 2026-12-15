@@ -16,6 +16,9 @@ export interface CuentaFinancieraItem {
   unidad?: { id: number; nombre: string } | null;
   activa: boolean;
   saldoActual: number;
+  alias?: string | null;
+  cbu?: string | null;
+  titular?: string | null;
 }
 
 export interface ModalCrearCuentaFinancieraProps {
@@ -57,6 +60,9 @@ export const ModalCrearCuentaFinanciera: React.FC<ModalCrearCuentaFinancieraProp
     Array<{ id: number; nombre: string; activa?: boolean }>
   >([]);
   const [activa, setActiva] = useState<boolean>(true);
+  const [alias, setAlias] = useState('');
+  const [cbu, setCbu] = useState('');
+  const [titular, setTitular] = useState('');
   const [guardando, setGuardando] = useState(false);
   const [eliminando, setEliminando] = useState(false);
   const [modalConfirmarEliminar, setModalConfirmarEliminar] = useState(false);
@@ -106,11 +112,17 @@ export const ModalCrearCuentaFinanciera: React.FC<ModalCrearCuentaFinancieraProp
         setTipo(cuentaAEditar.tipo);
         setUnidadId(cuentaAEditar.unidadId ? String(cuentaAEditar.unidadId) : '');
         setActiva(cuentaAEditar.activa);
+        setAlias(cuentaAEditar.alias ?? '');
+        setCbu(cuentaAEditar.cbu ?? '');
+        setTitular(cuentaAEditar.titular ?? '');
       } else {
         setNombre('');
         setTipo('BANCO');
         setUnidadId('');
         setActiva(true);
+        setAlias('');
+        setCbu('');
+        setTitular('');
       }
       setError(null);
     }
@@ -150,6 +162,12 @@ export const ModalCrearCuentaFinanciera: React.FC<ModalCrearCuentaFinancieraProp
         : null
       : Number(unidadId);
 
+    // Una caja de efectivo no recibe transferencias: si cambia de tipo, los datos se borran.
+    const datosTransferencia =
+      tipo === 'BANCO'
+        ? { alias: alias.trim(), cbu: cbu.trim(), titular: titular.trim() }
+        : { alias: null, cbu: null, titular: null };
+
     setGuardando(true);
     setError(null);
 
@@ -160,6 +178,7 @@ export const ModalCrearCuentaFinanciera: React.FC<ModalCrearCuentaFinancieraProp
           tipo,
           unidadId: unidadIdPayload,
           activa,
+          ...datosTransferencia,
         });
 
         if (onToast) {
@@ -171,6 +190,7 @@ export const ModalCrearCuentaFinanciera: React.FC<ModalCrearCuentaFinancieraProp
           nombre: nombreLimpio,
           tipo,
           unidadId: unidadIdPayload,
+          ...datosTransferencia,
         });
 
         if (onToast) {
@@ -229,7 +249,7 @@ export const ModalCrearCuentaFinanciera: React.FC<ModalCrearCuentaFinancieraProp
         {...backdropProps}
       >
         <div
-          className="bg-surface border border-rule rounded-2xl w-full max-w-md shadow-md overflow-hidden transition-colors"
+          className="bg-surface border border-rule rounded-2xl w-full max-w-md shadow-md overflow-hidden transition-colors my-auto"
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-cuenta-title"
@@ -294,6 +314,47 @@ export const ModalCrearCuentaFinanciera: React.FC<ModalCrearCuentaFinancieraProp
                 <option value="BANCO">Cuenta bancaria / billetera virtual</option>
                 <option value="CAJA_EFECTIVO">Caja chica / efectivo físico</option>
               </Select>
+
+              {tipo === 'BANCO' && (
+                <fieldset className="p-3.5 rounded-xl border border-rule space-y-3.5">
+                  <legend className="px-1 text-xs font-bold text-ink-2">
+                    Para recibir transferencias (opcional)
+                  </legend>
+                  <p className="text-[13px] text-ink-muted">
+                    Las familias ven estos datos en Mis cuotas, con un botón para copiarlos. Si los
+                    dejás vacíos, la cuenta no se muestra.
+                  </p>
+                  <Input
+                    label="Alias"
+                    value={alias}
+                    onChange={(e) => setAlias(e.target.value)}
+                    placeholder="Ej. scouts.juan.xxiii"
+                    maxLength={20}
+                    autoCapitalize="none"
+                    autoComplete="off"
+                    disabled={guardando || eliminando}
+                  />
+                  <Input
+                    label="CBU o CVU"
+                    value={cbu}
+                    onChange={(e) => setCbu(e.target.value)}
+                    placeholder="22 números"
+                    inputMode="numeric"
+                    maxLength={30}
+                    autoComplete="off"
+                    disabled={guardando || eliminando}
+                  />
+                  <Input
+                    label="Titular"
+                    value={titular}
+                    onChange={(e) => setTitular(e.target.value)}
+                    placeholder="A nombre de quién figura al transferir"
+                    maxLength={150}
+                    autoComplete="off"
+                    disabled={guardando || eliminando}
+                  />
+                </fieldset>
+              )}
 
               {esGlobalCuentas ? (
                 <Select

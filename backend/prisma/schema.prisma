@@ -459,6 +459,10 @@ model CuentaFinanciera {
   tipo          TipoCuenta
   unidadId      Int?                   @map("unidad_id")
   activa        Boolean                @default(true)
+  /// Datos para que las familias transfieran; con alias o CBU la cuenta se muestra en Mis cuotas.
+  alias         String?                @db.VarChar(20)
+  cbu           String?                @db.VarChar(22)
+  titular       String?                @db.VarChar(150)
   createdAt     DateTime               @default(now()) @map("created_at")
   updatedAt     DateTime               @updatedAt @map("updated_at")
 

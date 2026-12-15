@@ -44,6 +44,14 @@ export class TesoreriaComprobantesController {
     return this.comprobantes.listarMios(u.sub);
   }
 
+  /** A dónde transferir y qué cuotas impagas tiene la familia del usuario autenticado. */
+  @RequirePermission('cobranzas.ver')
+  @PermitirAutogestionPropia()
+  @Get('para-pagar')
+  datosParaPagar(@CurrentUser() u: AuthUser) {
+    return this.comprobantes.datosParaPagar(u.sub);
+  }
+
   /** Subir comprobante de transferencia desde Mi Espacio. */
   @RequirePermission('cobranzas.ver')
   @PermitirAutogestionPropia()

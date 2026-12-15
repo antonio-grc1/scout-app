@@ -13,6 +13,7 @@ import {
   EstadoComprobanteTransferencia,
   MetodoPago,
   PrioridadAviso,
+  TipoCuenta,
   type Prisma,
 } from '@prisma/client';
 import { AvisosService } from '../avisos/avisos.service.js';
@@ -23,7 +24,7 @@ import {
 } from '../common/scope/alcance.util.js';
 import { StorageService } from '../common/storage/storage.service.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
-import { validarFechaCalendarioIso } from '../common/utils/fechas.util.js';
+import { fechaIsoArgentinaHoy, validarFechaCalendarioIso } from '../common/utils/fechas.util.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type {
   AprobarComprobanteDto,
@@ -32,7 +33,7 @@ import type {
   RechazarComprobanteDto,
 } from './tesoreria-comprobantes.dto.js';
 import { TesoreriaCuotasService } from './tesoreria-cuotas.service.js';
-import { aCentavos, deCentavos } from './tesoreria-shared.js';
+import { aCentavos, deCentavos, esCuotaVencida } from './tesoreria-shared.js';
 
 function normalizarCargosSugeridos(json: Prisma.JsonValue): number[] {
   if (!Array.isArray(json)) return [];
@@ -193,6 +194,89 @@ export class TesoreriaComprobantesService {
       await this.storage.eliminar(archivo.id);
       throw err;
     }
+  }
+
+  /**
+   * Cuentas con alias o CBU cargado (las del grupo y las de las secciones de la familia) y cuotas
+   * impagas propias y de los hermanos activos, para informar una sola transferencia por todas.
+   */
+  async datosParaPagar(actorId: number) {
+    const actor = await this.prisma.usuario.findUnique({
+      where: { id: actorId },
+      select: { id: true, activo: true, grupoFamiliarId: true },
+    });
+    if (!actor || !actor.activo) throw new ForbiddenException('Usuario inactivo');
+
+    const familia = await this.prisma.usuario.findMany({
+      where: {
+        activo: true,
+        ...(actor.grupoFamiliarId ? { grupoFamiliarId: actor.grupoFamiliarId } : { id: actorId }),
+      },
+      select: { id: true, asignaciones: { where: { activo: true }, select: { unidadId: true } } },
+    });
+    const usuarioIds = familia.map((m) => m.id);
+    const unidadIds = [...new Set(familia.flatMap((m) => m.asignaciones.map((a) => a.unidadId)))];
+
+    const [cuentas, cargos, enRevision] = await Promise.all([
+      this.prisma.cuentaFinanciera.findMany({
+        where: {
+          activa: true,
+          tipo: TipoCuenta.BANCO,
+          AND: [
+            { OR: [{ alias: { not: null } }, { cbu: { not: null } }] },
+            { OR: [{ unidadId: null }, { unidadId: { in: unidadIds } }] },
+          ],
+        },
+        orderBy: [{ unidadId: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
+        select: {
+          id: true,
+          nombre: true,
+          alias: true,
+          cbu: true,
+          titular: true,
+          unidad: { select: { nombre: true } },
+        },
+      }),
+      this.prisma.cargoMiembro.findMany({
+        where: {
+          usuarioId: { in: usuarioIds },
+          estado: { in: [EstadoCargo.PENDIENTE, EstadoCargo.PARCIAL] },
+        },
+        orderBy: [{ concepto: { fechaVencimiento: { sort: 'asc', nulls: 'first' } } }, { id: 'asc' }],
+        select: {
+          id: true,
+          usuarioId: true,
+          montoFinal: true,
+          montoPagado: true,
+          usuario: { select: { nombre: true, apellido: true } },
+          concepto: { select: { nombre: true, fechaVencimiento: true } },
+        },
+      }),
+      this.prisma.comprobanteTransferencia.findMany({
+        where: { usuarioId: { in: usuarioIds }, estado: EstadoComprobanteTransferencia.PENDIENTE },
+        select: { cargosSugeridosJson: true },
+      }),
+    ]);
+
+    const yaInformados = new Set(enRevision.flatMap((c) => normalizarCargosSugeridos(c.cargosSugeridosJson)));
+    const hoyIso = fechaIsoArgentinaHoy();
+    return {
+      cuentas: cuentas.map(({ unidad, ...c }) => ({ ...c, unidadNombre: unidad?.nombre ?? null })),
+      cargos: cargos
+        .map((c) => ({
+          id: c.id,
+          usuarioId: c.usuarioId,
+          esPropio: c.usuarioId === actorId,
+          miembroNombre: `${c.usuario.nombre} ${c.usuario.apellido}`,
+          conceptoNombre: c.concepto.nombre,
+          fechaVencimiento: c.concepto.fechaVencimiento?.toISOString().slice(0, 10) ?? null,
+          vencido: esCuotaVencida(c.concepto.fechaVencimiento, hoyIso),
+          saldoPendiente: deCentavos(Math.max(0, aCentavos(c.montoFinal) - aCentavos(c.montoPagado))),
+          /** Figura en un comprobante que Tesorería todavía no revisó. */
+          enRevision: yaInformados.has(c.id),
+        }))
+        .filter((c) => c.saldoPendiente > 0),
+    };
   }
 
   async listarMios(actorId: number) {

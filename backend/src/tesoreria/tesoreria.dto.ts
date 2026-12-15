@@ -273,7 +273,46 @@ export const DesvincularHermanoSchema = z.object({
 export type DesvincularHermanoDto = z.infer<typeof DesvincularHermanoSchema>;
 
 // ---------------- Cuentas Financieras, Transferencias y Libro Diario (Fase 1) ----------------
+/** Dígitos verificadores de un CBU o CVU: un número mal tipeado manda la plata a otra cuenta. */
+export function esCbuValido(cbu: string): boolean {
+  if (!/^\d{22}$/.test(cbu)) return false;
+  const verifica = (bloque: string, pesos: number[]) => {
+    const suma = pesos.reduce((acc, peso, i) => acc + Number(bloque[i]) * peso, 0);
+    return (10 - (suma % 10)) % 10 === Number(bloque[pesos.length]);
+  };
+  return (
+    verifica(cbu.slice(0, 8), [7, 1, 3, 9, 7, 1, 3]) &&
+    verifica(cbu.slice(8), [3, 9, 7, 1, 3, 9, 7, 1, 3, 9, 7, 1, 3])
+  );
+}
+
+/** Datos de transferencia de una cuenta bancaria; vacío o null los borra. */
+const datosTransferencia = {
+  alias: z
+    .string()
+    .trim()
+    .regex(/^([A-Za-z0-9.-]{6,20})?$/, 'El alias tiene entre 6 y 20 letras, números, puntos o guiones')
+    .transform((v) => v || null)
+    .nullable()
+    .optional(),
+  cbu: z
+    .string()
+    .transform((v) => v.replace(/[\s-]/g, ''))
+    .refine((v) => v === '' || esCbuValido(v), 'El CBU o CVU no es válido: revisá los 22 números')
+    .transform((v) => v || null)
+    .nullable()
+    .optional(),
+  titular: z
+    .string()
+    .trim()
+    .max(150)
+    .transform((v) => v || null)
+    .nullable()
+    .optional(),
+};
+
 export const CrearCuentaFinancieraSchema = z.object({
+  ...datosTransferencia,
   nombre: z.string().trim().min(2, 'El nombre debe tener al menos 2 caracteres').max(100),
   tipo: z.enum(TipoCuenta),
   unidadId: z.number().int().positive().nullable().optional(),
@@ -281,6 +320,7 @@ export const CrearCuentaFinancieraSchema = z.object({
 export type CrearCuentaFinancieraDto = z.infer<typeof CrearCuentaFinancieraSchema>;
 
 export const ActualizarCuentaFinancieraSchema = z.object({
+  ...datosTransferencia,
   nombre: z.string().trim().min(2, 'El nombre debe tener al menos 2 caracteres').max(100).optional(),
   tipo: z.enum(TipoCuenta).optional(),
   unidadId: z.number().int().positive().nullable().optional(),
