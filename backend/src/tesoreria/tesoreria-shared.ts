@@ -77,6 +77,9 @@ export function centavosADecimal(centavos: number): Prisma.Decimal {
   return new Prisma.Decimal(`${negativo ? '-' : ''}${pesos}.${resto}`);
 }
 
+/** Transacciones que tocan las cuotas de mucha gente: los 5 s por defecto no alcanzan. */
+export const TX_MASIVA = { maxWait: 10_000, timeout: 20_000 } as const;
+
 export function calcularDescuentoCentavos(montoBaseCentavos: number, porcentaje: MontoDecimal): number {
   const pctCentavos = aCentavos(porcentaje);
   if (pctCentavos <= 0 || montoBaseCentavos <= 0) return 0;

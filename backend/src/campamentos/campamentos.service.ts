@@ -22,7 +22,7 @@ import {
   resolverAlcance,
 } from '../common/scope/alcance.util.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
-import { finDelDiaArgentina, validarFechaCalendarioIso } from '../common/utils/fechas.util.js';
+import { fechaIsoArgentinaHoy, finDelDiaArgentina, parsearDiaCalendario } from '../common/utils/fechas.util.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   aCentavos,
@@ -30,6 +30,7 @@ import {
   deCentavos,
   liberarMontoPagadoDeCargoEnTx,
   lockFilasPorIds,
+  TX_MASIVA,
 } from '../tesoreria/tesoreria-shared.js';
 import type {
   CrearCampamentoDto,
@@ -69,7 +70,7 @@ export class CampamentosService {
 
   private runInTx<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     return this.prisma.$transaction
-      ? this.prisma.$transaction(fn)
+      ? this.prisma.$transaction(fn, TX_MASIVA)
       : fn(this.prisma as unknown as Prisma.TransactionClient);
   }
 
@@ -236,14 +237,14 @@ export class CampamentosService {
     return alcance.tipo === 'GLOBAL' ? undefined : { usuario: filtroUsuariosPorAlcance(alcance) };
   }
 
-  private parsearFechaDate(fechaIso: string): Date {
-    const { anio, mes, dia } = validarFechaCalendarioIso(fechaIso);
-    return new Date(Date.UTC(anio, mes - 1, dia));
-  }
-
   private parsearFechaLimite(fechaIso?: string | null): Date | null {
     if (!fechaIso) return null;
     return finDelDiaArgentina(fechaIso);
+  }
+
+  /** El cobro vence el mismo día que la fecha límite (que se guarda como el último instante de ese día). */
+  private vencimientoDelCobro(fechaLimite: Date | null, fechaInicio: Date): Date {
+    return fechaLimite ? parsearDiaCalendario(fechaIsoArgentinaHoy(fechaLimite)) : fechaInicio;
   }
 
   private formatearFechaCorta(fecha: Date): string {
@@ -998,8 +999,8 @@ export class CampamentosService {
   async crear(alcance: AlcanceAcceso, actor: AuthUser, dto: CrearCampamentoInput) {
     this.assertGestionPermitida(alcance, 'No posee permiso para crear campamentos');
 
-    const fechaInicio = this.parsearFechaDate(dto.fechaInicio);
-    const fechaFin = this.parsearFechaDate(dto.fechaFin);
+    const fechaInicio = parsearDiaCalendario(dto.fechaInicio);
+    const fechaFin = parsearDiaCalendario(dto.fechaFin);
     if (fechaFin < fechaInicio) {
       throw new BadRequestException('La fecha de fin debe ser igual o posterior al inicio');
     }
@@ -1035,7 +1036,7 @@ export class CampamentosService {
             tipo: 'CAMPAMENTO',
             montoBase: costoBase,
             cicloAnio,
-            fechaVencimiento: fechaLimite ?? fechaInicio,
+            fechaVencimiento: this.vencimientoDelCobro(fechaLimite, fechaInicio),
             permiteDescuentoHermanos,
             porcentajeDescuentoHermanos,
             esParaEducadores: destinatarioTipo === 'EDUCADORES',
@@ -1147,9 +1148,9 @@ export class CampamentosService {
     const pasaACancelado = dto.estado === 'CANCELADO' && actual.estado !== 'CANCELADO';
 
     const nuevaFechaInicio = dto.fechaInicio
-      ? this.parsearFechaDate(dto.fechaInicio)
+      ? parsearDiaCalendario(dto.fechaInicio)
       : actual.fechaInicio;
-    const nuevaFechaFin = dto.fechaFin ? this.parsearFechaDate(dto.fechaFin) : actual.fechaFin;
+    const nuevaFechaFin = dto.fechaFin ? parsearDiaCalendario(dto.fechaFin) : actual.fechaFin;
     if (nuevaFechaFin < nuevaFechaInicio) {
       throw new BadRequestException('La fecha de fin debe ser igual o posterior al inicio');
     }
@@ -1269,7 +1270,7 @@ export class CampamentosService {
           data: {
             nombre: `Campamento: ${nuevoTitulo}`.slice(0, 120),
             montoBase: nuevoCostoBase,
-            fechaVencimiento: nuevaFechaLimite ?? nuevaFechaInicio,
+            fechaVencimiento: this.vencimientoDelCobro(nuevaFechaLimite, nuevaFechaInicio),
             permiteDescuentoHermanos: nuevoPermiteDto,
             porcentajeDescuentoHermanos: nuevoPorcentajeDto,
             esParaEducadores: nuevoDestTipo === 'EDUCADORES',
@@ -1284,7 +1285,7 @@ export class CampamentosService {
             tipo: 'CAMPAMENTO',
             montoBase: nuevoCostoBase,
             cicloAnio: actual.cicloAnio,
-            fechaVencimiento: nuevaFechaLimite ?? nuevaFechaInicio,
+            fechaVencimiento: this.vencimientoDelCobro(nuevaFechaLimite, nuevaFechaInicio),
             permiteDescuentoHermanos: nuevoPermiteDto,
             porcentajeDescuentoHermanos: nuevoPorcentajeDto,
             esParaEducadores: nuevoDestTipo === 'EDUCADORES',

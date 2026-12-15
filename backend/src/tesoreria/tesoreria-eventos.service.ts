@@ -16,7 +16,7 @@ import {
   TipoMovimientoFinanciero,
 } from '@prisma/client';
 import { generateTokenQR, verifyTokenQR } from '../common/utils/qr-token.util.js';
-import { parsearFechaOperacion } from '../common/utils/fechas.util.js';
+import { describirFechaArgentina, parsearFechaOperacion } from '../common/utils/fechas.util.js';
 import { filtroUsuariosPorAlcance, resolverAlcance } from '../common/scope/alcance.util.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import type {
@@ -455,7 +455,7 @@ export class TesoreriaEventosService {
     }
     if (alcance.tipo === 'PROPIO') {
       return {
-        ...ev,
+        ...sinCostosInternos(ev),
         cuenta: null,
         cuentaId: null,
         items: this.sanitizeItemsEventoParaPropio(ev.items),
@@ -841,7 +841,7 @@ export class TesoreriaEventosService {
         });
       }
 
-      return tx.pedidoEvento.findUnique({
+      const completo = await tx.pedidoEvento.findUnique({
         where: { id: pedido.id },
         include: {
           detalles: { include: { item: true } },
@@ -849,6 +849,7 @@ export class TesoreriaEventosService {
           vendedorUsuario: { select: { id: true, nombre: true, apellido: true } },
         },
       });
+      return sinCostosInternos(completo);
     });
   }
 
@@ -1133,7 +1134,7 @@ export class TesoreriaEventosService {
       }
 
       // 5. Actualizar cabecera del pedido
-      return tx.pedidoEvento.update({
+      const actualizado = await tx.pedidoEvento.update({
         where: { id: pedido.id },
         data: {
           estado: nuevoEstado,
@@ -1154,6 +1155,7 @@ export class TesoreriaEventosService {
           vendedorUsuario: { select: { id: true, nombre: true, apellido: true } },
         },
       });
+      return sinCostosInternos(actualizado);
     });
   }
 
@@ -1415,7 +1417,7 @@ export class TesoreriaEventosService {
           ok: false,
           estado: 'YA_UTILIZADO',
           ...alertaPago,
-          mensaje: `Este vale ya fue retirado/utilizado el ${ticket.fechaUso ? new Date(ticket.fechaUso).toLocaleString('es-AR') : 'previamente'}. (${detalleTotal})`,
+          mensaje: `Este vale ya fue retirado/utilizado el ${ticket.fechaUso ? describirFechaArgentina(ticket.fechaUso, true) : 'previamente'}. (${detalleTotal})`,
           ticket: datosPedido(detalleTotal, ticket.fechaUso),
         };
       }
@@ -1693,8 +1695,8 @@ export class TesoreriaEventosService {
 const CLAVES_COSTO_INTERNO = new Set(['costoUnitario', 'stockTotal']);
 
 /**
- * "Mis tickets" y "Mis pedidos" los ve cualquier vendedor: sin el costo de compra ni el stock del
- * grupo, que antes viajaban en los items. La ganancia sí queda: es lo que se acredita a la familia
+ * Los pedidos y vales los ve cualquier vendedor: sin el costo de compra ni el stock del grupo, que
+ * antes viajaban en los items. La ganancia sí queda: es lo que se acredita a la familia
  * y la app se la muestra. Solo recorre arrays y objetos planos (no Decimal/Date).
  */
 function sinCostosInternos<T>(valor: T): T {

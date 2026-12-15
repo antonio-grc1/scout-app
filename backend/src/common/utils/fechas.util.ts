@@ -60,6 +60,15 @@ export function finDelDiaArgentina(fechaIso: string): Date {
   return new Date(`${fechaIso}T23:59:59.999-03:00`);
 }
 
+/**
+ * Día YYYY-MM-DD como medianoche UTC, para las columnas `@db.Date` (vencimientos): guardan solo el
+ * día en UTC, así que una fecha con hora de Argentina a la noche caería en el día siguiente.
+ */
+export function parsearDiaCalendario(fechaIso: string): Date {
+  const { anio, mes, dia } = validarFechaCalendarioIso(fechaIso);
+  return new Date(Date.UTC(anio, mes - 1, dia));
+}
+
 /** Fecha de hoy (calendario Argentina GMT-3) como medianoche UTC, igual que las columnas @db.Date. */
 export function hoyUtc(): Date {
   const [anio, mes, dia] = fechaIsoArgentinaHoy().split('-').map(Number);

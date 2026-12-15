@@ -101,22 +101,32 @@ export const EditarConceptoSchema = z.object({
 export type EditarConceptoDto = z.infer<typeof EditarConceptoSchema>;
 
 // ---------------- Planes de Cuota Mensual (Cuadros Anuales) ----------------
-export const CrearPlanCuotaMensualSchema = z.object({
+const PlanCuotaMensualBase = z.object({
   nombre: z.string().trim().min(2, 'El nombre debe tener al menos 2 caracteres').max(150),
   cicloAnio: z.number().int().min(2000).max(2100),
   montoMensual: montoDecimal,
-  diaVencimiento: z.number().int().min(1).max(31).default(10),
-  mesesHabilitados: z.array(z.number().int().min(1).max(12)).default([]),
-  destinatarioTipo: z.enum(['TODOS', 'PROTAGONISTAS', 'EDUCADORES']).default('PROTAGONISTAS'),
+  diaVencimiento: z.number().int().min(1).max(31),
+  mesesHabilitados: z.array(z.number().int().min(1).max(12)),
+  destinatarioTipo: z.enum(['TODOS', 'PROTAGONISTAS', 'EDUCADORES']),
   unidadId: z.number().int().positive().nullable().optional(),
   rubroId: z.number().int().positive().nullable().optional(),
-  permiteDescuentoHermanos: z.boolean().default(true).optional(),
+  permiteDescuentoHermanos: z.boolean().optional(),
   porcentajeDescuentoHermanos: z.number().min(0).max(100).nullable().optional(),
+  excepcionesIds: z.array(z.number().int().positive()).optional(),
+});
+
+// Los valores por defecto van solo en el alta: con `.partial()` se aplicarían también al editar y
+// pisarían lo que el pedido no manda (p. ej. dejar el plan sin meses).
+export const CrearPlanCuotaMensualSchema = PlanCuotaMensualBase.extend({
+  diaVencimiento: PlanCuotaMensualBase.shape.diaVencimiento.default(10),
+  mesesHabilitados: PlanCuotaMensualBase.shape.mesesHabilitados.default([]),
+  destinatarioTipo: PlanCuotaMensualBase.shape.destinatarioTipo.default('PROTAGONISTAS'),
+  permiteDescuentoHermanos: z.boolean().default(true).optional(),
   excepcionesIds: z.array(z.number().int().positive()).default([]).optional(),
 });
 export type CrearPlanCuotaMensualDto = z.infer<typeof CrearPlanCuotaMensualSchema>;
 
-export const EditarPlanCuotaMensualSchema = CrearPlanCuotaMensualSchema.partial();
+export const EditarPlanCuotaMensualSchema = PlanCuotaMensualBase.partial();
 export type EditarPlanCuotaMensualDto = z.infer<typeof EditarPlanCuotaMensualSchema>;
 
 export const SincronizarMesesPlanSchema = z.object({

@@ -20,6 +20,7 @@ import {
   fechaIsoArgentinaHoy,
   hoyUtc,
   mesInicioCuotas,
+  parsearDiaCalendario,
   parsearFechaOperacion,
 } from '../common/utils/fechas.util.js';
 import { cicloOrigenDePreparacion, reemplazarAnio } from '../common/utils/ciclo.util.js';
@@ -63,6 +64,7 @@ import {
   calcularEstadoCargo,
   calcularMontosCargo,
   difiereDelMontoGeneral,
+  TX_MASIVA,
   calcularResumenRecaudacion,
   centavosADecimal,
   construirFiltroRol,
@@ -948,6 +950,7 @@ export class TesoreriaCuotasService {
       const rubroCuota = await tx.rubroContable.findFirst({
         where: {
           tipo: TipoRubro.INGRESO,
+          activo: true,
           nombre: { contains: 'Cuota', mode: 'insensitive' },
         },
       });
@@ -1424,7 +1427,7 @@ export class TesoreriaCuotasService {
       tipo: dto.tipo ?? 'CAMPAMENTO',
       montoBase: redondearDosDecimales(dto.montoBase),
       cicloAnio: dto.cicloAnio,
-      fechaVencimiento: dto.fechaVencimiento ? parsearFechaOperacion(dto.fechaVencimiento) : null,
+      fechaVencimiento: dto.fechaVencimiento ? parsearDiaCalendario(dto.fechaVencimiento) : null,
       permiteDescuentoHermanos: dto.permiteDescuentoHermanos ?? true,
       porcentajeDescuentoHermanos:
         dto.porcentajeDescuentoHermanos !== undefined && dto.porcentajeDescuentoHermanos !== null
@@ -1458,7 +1461,7 @@ export class TesoreriaCuotasService {
 
         await this.sincronizarCargosDeConceptoEnTx(tx, concepto);
         return serializarConceptoCompat(concepto);
-      });
+      }, TX_MASIVA);
     }
 
     const creado = await this.prisma.conceptoCuota.create({
@@ -1524,7 +1527,7 @@ export class TesoreriaCuotasService {
     if (dto.montoBase !== undefined) data.montoBase = redondearDosDecimales(dto.montoBase);
     if (dto.cicloAnio !== undefined) data.cicloAnio = dto.cicloAnio;
     if (dto.fechaVencimiento !== undefined) {
-      data.fechaVencimiento = dto.fechaVencimiento ? parsearFechaOperacion(dto.fechaVencimiento) : null;
+      data.fechaVencimiento = dto.fechaVencimiento ? parsearDiaCalendario(dto.fechaVencimiento) : null;
     }
     if (dto.permiteDescuentoHermanos !== undefined) {
       data.permiteDescuentoHermanos = dto.permiteDescuentoHermanos;
@@ -1569,7 +1572,7 @@ export class TesoreriaCuotasService {
         });
         await this.sincronizarCargosDeConceptoEnTx(tx, actualizado);
         return serializarConceptoCompat(actualizado);
-      });
+      }, TX_MASIVA);
     }
 
     if (dto.excepcionesIds !== undefined) {
@@ -1605,7 +1608,7 @@ export class TesoreriaCuotasService {
     if (actual._count.cargos > 0) {
       return this.prisma.$transaction(async (tx) => {
         return this.eliminarConceptoConCargosEnTx(tx, id);
-      });
+      }, TX_MASIVA);
     }
 
     return this.prisma.conceptoCuota.delete({ where: { id } });
@@ -1704,7 +1707,7 @@ export class TesoreriaCuotasService {
       await this.recalcularCargosPendientesDeUsuariosEnTx(tx, miembroIds);
 
       return actualizado;
-    });
+    }, TX_MASIVA);
   }
 
   async vincularHermano(alcance: AlcanceAcceso, dto: VincularHermanoDto) {
@@ -1903,7 +1906,7 @@ export class TesoreriaCuotasService {
       await this.recalcularCargosPendientesDeUsuariosEnTx(tx, miembroIds);
 
       return grupoActualizado;
-    });
+    }, TX_MASIVA);
   }
 
   async desvincularHermano(alcance: AlcanceAcceso, dto: DesvincularHermanoDto) {
@@ -1984,7 +1987,7 @@ export class TesoreriaCuotasService {
       }
 
       return { mensaje: 'Miembro desvinculado del grupo familiar y cuotas recalculadas.' };
-    });
+    }, TX_MASIVA);
   }
 
   async eliminarGrupoFamiliar(alcance: AlcanceAcceso, id: number) {
@@ -2032,7 +2035,7 @@ export class TesoreriaCuotasService {
       await this.recalcularCargosPendientesDeUsuariosEnTx(tx, miembroIds);
       await tx.grupoFamiliar.delete({ where: { id } });
       return { mensaje: 'Grupo familiar eliminado y cuotas recalculadas.' };
-    });
+    }, TX_MASIVA);
   }
 
   // ===========================================================================
@@ -2253,7 +2256,7 @@ export class TesoreriaCuotasService {
             tipo: dto.tipo ?? 'OTRO',
             montoBase: new Prisma.Decimal(dto.monto),
             cicloAnio: dto.cicloAnio ?? anioActual(),
-            fechaVencimiento: dto.fechaVencimiento ? parsearFechaOperacion(dto.fechaVencimiento) : null,
+            fechaVencimiento: dto.fechaVencimiento ? parsearDiaCalendario(dto.fechaVencimiento) : null,
             permiteDescuentoHermanos: false,
             destinatarioTipo: 'INDIVIDUAL',
             ...(unidadIdConcepto ? { unidadId: unidadIdConcepto } : {}),
@@ -2340,7 +2343,7 @@ export class TesoreriaCuotasService {
             ...(dto.nombreConcepto ? { nombre: dto.nombreConcepto } : {}),
             montoBase: montoOriginal,
             ...(dto.fechaVencimiento !== undefined
-              ? { fechaVencimiento: dto.fechaVencimiento ? parsearFechaOperacion(dto.fechaVencimiento) : null }
+              ? { fechaVencimiento: dto.fechaVencimiento ? parsearDiaCalendario(dto.fechaVencimiento) : null }
               : {}),
           },
         });
@@ -2474,6 +2477,19 @@ export class TesoreriaCuotasService {
 
       if (cargo.estado !== EstadoCargo.ANULADO) {
         throw new BadRequestException('Solo se pueden reactivar cargos que estén anulados');
+      }
+      // La base admite un solo cargo activo por concepto: sin este aviso salía un error genérico.
+      const activo = await tx.cargoMiembro.findFirst?.({
+        where: {
+          usuarioId: cargo.usuarioId,
+          conceptoId: cargo.conceptoId,
+          id: { not: id },
+          estado: { not: EstadoCargo.ANULADO },
+        },
+        select: { id: true },
+      });
+      if (activo) {
+        throw new ConflictException('Ya tiene otra cuota activa de este mismo cobro: no hace falta reactivar esta.');
       }
 
       let montoOriginal = cargo.montoOriginal;
