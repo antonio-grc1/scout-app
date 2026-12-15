@@ -1,7 +1,7 @@
 /**
  * Sincroniza SOLO las plantillas oficiales de legajos (idempotente).
- * Se ejecuta en cada deploy (start:render) para que la base de producción
- * apunte siempre a los PDFs que existen en el frontend desplegado.
+ * Se ejecuta en cada arranque (start:render): crea las que falten y actualiza las que quedaron en
+ * una versión oficial anterior. No borra, pausa ni pisa plantillas creadas o editadas desde la app.
  *
  * Ejecutar con: npm run prisma:seed:plantillas
  */

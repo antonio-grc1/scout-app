@@ -32,7 +32,7 @@ Defines the PostgreSQL relational schema (`schema.prisma`) for the Scout Group m
 - `[schema.prisma:ReunionAsistencia]` & `[schema.prisma:AsistenciaRegistro]` — At most one meeting per `[unidadId, fecha]` and one attendance record per `[reunionId, usuarioId]`.
 - `[seed.ts:seedPermisos]` & `[seed.ts:seedRoles]` — Upsert `permisos` from `PERMISOS` (`CATALOGO_PERMISOS` in `../src/common/scope/permisos-catalogo.js`) and delete obsolete permission keys not present in `PERMISOS`.
 - `[seed.ts:seedAdmin]` — Uses `SEED_ADMIN_DNI` (default `'11111111'`) and `SEED_ADMIN_PASSWORD` (defaults to `'scout2026'` outside production; throws an error if `NODE_ENV === 'production'` and `SEED_ADMIN_PASSWORD` is missing).
-- `[plantilla-oficial-2026.ts:seedPlantillaOficial]` — Upserts the 3 official 2026 templates (`CODIGOS_OFICIALES_ACTIVOS`), deletes obsolete templates with 0 submissions, and deactivates (`activa: false`) obsolete templates that already have historical submissions.
+- `[plantilla-oficial-2026.ts:seedPlantillaOficial]` — Creates missing official 2026 templates (looked up by `codigo`) and updates `titulo`, `version`, `esquemaCamposJson`, and `mapeoPdfJson` only when the stored `version` is an older official one (`AAAA.N`); bump `version` to publish a change. Never deletes, pauses, or overwrites templates created or edited from the app.
 - `[progresion-base.ts:seedProgresionBase]` — Idempotent per branch (`Lobatos`, `Scout`, `Caminante`, `Rover`); replaces existing branch stages only when they match legacy seed names (`esSeedAnterior`) or have zero milestones (`sinHitos`) AND have zero recorded `ProgresoMiembro` rows.
 - `[seed-demo.ts:seedDemo]` — Throws if `NODE_ENV === 'production'` unless `ALLOW_DEMO_SEED === 'true'`.
 

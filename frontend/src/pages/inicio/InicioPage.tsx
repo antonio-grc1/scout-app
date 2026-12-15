@@ -350,7 +350,15 @@ export const InicioPage: React.FC = () => {
   const [progresoSync, setProgresoSync] = useState<{ mensaje: string; porcentaje: number } | null>(
     null,
   );
-  const [borradoresPendientesCount, setBorradoresPendientesCount] = useState(0);
+  // Con react-query para que el envío automático (useEnviarBorradoresLegajo) actualice el cartel.
+  const borradoresQuery = useQuery({
+    queryKey: ['borradores-legajo', usuarioId],
+    enabled: Boolean(usuarioId),
+    networkMode: 'always', // se leen del dispositivo, también sin señal
+    staleTime: 0,
+    queryFn: async () => (await listarBorradoresLegajoLocales(usuarioId)).length,
+  });
+  const borradoresPendientesCount = borradoresQuery.data ?? 0;
   const [sincronizandoBorradores, setSincronizandoBorradores] = useState(false);
 
   // Drawer de Alertas Médicas y sub-vista de teléfonos (máximo 1 overlay)
@@ -362,13 +370,6 @@ export const InicioPage: React.FC = () => {
 
   useEffect(() => {
     setUltimoSync(obtenerUltimoSyncCampamento(usuario?.id));
-    if (usuario?.id) {
-      void listarBorradoresLegajoLocales(usuario.id).then((lista) =>
-        setBorradoresPendientesCount(lista.length),
-      );
-    } else {
-      setBorradoresPendientesCount(0);
-    }
   }, [usuario?.id]);
 
   // Tras validar desde el escáner QR universal cambian legajos y estado personal.
@@ -541,8 +542,7 @@ export const InicioPage: React.FC = () => {
     setSincronizandoBorradores(true);
     try {
       const { sincronizados, fallidos } = await sincronizarBorradoresLegajoLocales(usuario?.id);
-      const restantes = await listarBorradoresLegajoLocales(usuario?.id);
-      setBorradoresPendientesCount(restantes.length);
+      await borradoresQuery.refetch();
       if (sincronizados > 0 && fallidos === 0) {
         mostrarToast(
           `${sincronizados} borrador(es) de legajo guardado(s).`,
@@ -1184,7 +1184,7 @@ export const InicioPage: React.FC = () => {
         <div className="s-badge-warn rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
           <div className="flex items-center gap-2 min-w-0">
             <WifiOff className="w-4 h-4 shrink-0" />
-            <span className="truncate">
+            <span>
               <strong>
                 {borradoresPendientesCount}{' '}
                 {borradoresPendientesCount === 1
@@ -1198,7 +1198,22 @@ export const InicioPage: React.FC = () => {
             <Button
               type="button"
               size="sm"
-              onClick={handleSincronizarBorradores}
+              onClick={() =>
+                // Lo que se puede enviar sin riesgo ya sale solo (useEnviarBorradoresLegajo): lo que
+                // queda acá suele tener otra versión en el servidor.
+                pedirConfirmacion(
+                  {
+                    titulo: 'Enviar fichas guardadas',
+                    mensaje: '¿Enviar las fichas guardadas en este dispositivo?',
+                    impacto:
+                      'Si alguna ya se cargó desde otro lado, se reemplaza por la de este dispositivo. Si ya estaba firmada, hay que volver a imprimirla.',
+                    tipoImpacto: 'warn',
+                    peligroso: false,
+                    textoConfirmar: 'Enviar',
+                  },
+                  handleSincronizarBorradores,
+                )
+              }
               loading={sincronizandoBorradores}
               disabled={sincronizandoBorradores}
               leftIcon={<UploadCloud className="w-4 h-4" />}

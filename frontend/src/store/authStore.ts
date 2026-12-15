@@ -208,6 +208,11 @@ interface AuthState {
   setRequiereCambioClave: (val: boolean) => void;
   refrescarSesionDesdeServidor: () => Promise<void>;
   limpiarSesionLocal: () => void;
+  /**
+   * Último "Cerrar sesión" pedido por la persona. Distingue la salida voluntaria (se borra todo lo
+   * suyo del dispositivo) de una sesión vencida (los legajos sin enviar se conservan).
+   */
+  ultimoLogout: { usuarioId: number } | null;
   /** Cierra la sesión en el servidor y recién después limpia la local (ver comentario en la implementación). */
   logout: () => Promise<void>;
   // Helpers de alcance y capacidades
@@ -235,6 +240,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
     usuario: initialUser,
     requiereCambioClave: savedCambioClave === 'true',
     asignaciones: safeJsonParse<AsignacionUsuario[]>(savedAsignaciones, []),
+    ultimoLogout: null,
 
     setSesion: ({ usuario, requiereCambioClave, asignaciones }) => {
       const prev = get();
@@ -332,11 +338,14 @@ export const useAuthStore = create<AuthState>((set, get) => {
     logout: () => {
       // Un solo cierre a la vez: un doble toque no dispara dos /auth/logout.
       if (logoutEnCurso) return logoutEnCurso;
+      // Se toma ahora: si la sesión ya estaba vencida, un 401 durante el cierre borra el usuario.
+      const usuarioId = get().usuario?.id;
       const cierre = (async () => {
         try {
           if (get().autenticado) await cerrarSesionEnServidor();
         } finally {
           get().limpiarSesionLocal();
+          if (usuarioId !== undefined) set({ ultimoLogout: { usuarioId } });
         }
       })();
       logoutEnCurso = cierre;
