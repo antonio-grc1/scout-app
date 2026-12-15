@@ -76,6 +76,16 @@ const crearMockPrisma = () => {
 };
 
 describe('CampamentosService', () => {
+  it('en el ciclo actual la gestión también trae los campamentos del año siguiente', async () => {
+    const prisma = crearMockPrisma();
+    prisma.campamento.findMany.mockResolvedValue([]);
+    const service = new CampamentosService(prisma);
+    await service.listarGestion({ tipo: 'GLOBAL' }, 1, { cicloAnio: 2026, incluirPosteriores: true });
+    await service.listarGestion({ tipo: 'GLOBAL' }, 1, { cicloAnio: 2026 });
+    const ciclos = prisma.campamento.findMany.mock.calls.map((c: any) => c[0].where.cicloAnio);
+    expect(ciclos).toEqual([{ gte: 2026 }, 2026]);
+  });
+
   it('crea campamento con concepto POR_CONFIRMACION sin generar cargos por adelantado y dispara aviso opcional', async () => {
     const prisma = crearMockPrisma();
     const avisosMock = { crearDelSistema: vi.fn().mockResolvedValue({ id: 99 }) };

@@ -186,6 +186,8 @@ export async function responderCampamento(
 export async function obtenerCampamentosGestion(params?: {
   unidadId?: number;
   cicloAnio?: number;
+  /** Suma los de ciclos posteriores a `cicloAnio`. */
+  incluirPosteriores?: boolean;
   estado?: EstadoCampamento;
 }): Promise<CampamentoGestionItem[]> {
   const res = await api.get<CampamentoGestionItem[]>('/campamentos', { params });

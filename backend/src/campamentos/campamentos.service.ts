@@ -714,7 +714,9 @@ export class CampamentosService {
     });
 
     const where: Prisma.CampamentoWhereInput = {
-      ...(query.cicloAnio !== undefined ? { cicloAnio: query.cicloAnio } : {}),
+      ...(query.cicloAnio !== undefined
+        ? { cicloAnio: query.incluirPosteriores ? { gte: query.cicloAnio } : query.cicloAnio }
+        : {}),
       ...(query.estado !== undefined ? { estado: query.estado } : {}),
       ...(alcance.tipo === 'GLOBAL'
         ? query.unidadId !== undefined

@@ -66,7 +66,7 @@ export const CampamentosPage: React.FC = () => {
   const isOnline = useOfflineStore((s) => s.isOnline);
   const queryClient = useQueryClient();
   const mostrarToast = useToastStore((s) => s.mostrarToast);
-  const { cicloAnio, esHistorico } = useCicloActivo();
+  const { cicloAnio, cicloActual, esHistorico } = useCicloActivo();
   const [searchParams, setSearchParams] = useSearchParams();
   const { pedir: pedirConfirmacion, dialogo: dialogoConfirmacion } = useConfirmar();
 
@@ -160,12 +160,17 @@ export const CampamentosPage: React.FC = () => {
       obtenerCampamentosGestion({
         unidadId: activeUnitId !== 'ALL' ? activeUnitId : undefined,
         cicloAnio,
+        // Los del verano que viene se cargan en diciembre: en el ciclo actual también se muestran.
+        incluirPosteriores: !esHistorico,
       }),
   });
 
   const misItems = useMemo(
-    () => (misCampamentosQuery.data ?? []).filter((c) => c.campamento.cicloAnio === cicloAnio),
-    [misCampamentosQuery.data, cicloAnio],
+    () =>
+      (misCampamentosQuery.data ?? []).filter(({ campamento }) =>
+        esHistorico ? campamento.cicloAnio === cicloAnio : campamento.cicloAnio >= cicloAnio,
+      ),
+    [misCampamentosQuery.data, cicloAnio, esHistorico],
   );
   const pendientesCount = useMemo(
     () =>
@@ -550,9 +555,9 @@ export const CampamentosPage: React.FC = () => {
                           <div className="flex items-start gap-2">
                             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                             <span>
-                              Tu ficha médica del ciclo {camp.cicloAnio} aún no está validada
-                              físicamente. Podés confirmar igual, pero recordá presentarla antes de
-                              salir.
+                              {camp.cicloAnio > cicloActual
+                                ? `Este campamento usa la ficha médica ${camp.cicloAnio}, que se completa desde el 1 de enero. Podés confirmar igual, pero recordá presentarla antes de salir.`
+                                : `Tu ficha médica del ciclo ${camp.cicloAnio} aún no está validada físicamente. Podés confirmar igual, pero recordá presentarla antes de salir.`}
                             </span>
                           </div>
                           <Link

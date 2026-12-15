@@ -1,8 +1,11 @@
 import { z } from 'zod';
+import { queryBooleanOptionalSchema } from '../common/utils/plantillas.util.js';
 
 export const ListarCampamentosQuerySchema = z.object({
   unidadId: z.coerce.number().int().positive().optional(),
   cicloAnio: z.coerce.number().int().min(2020).max(2100).optional(),
+  /** Con `cicloAnio`, suma los de ciclos posteriores (un campamento de enero se carga en diciembre). */
+  incluirPosteriores: queryBooleanOptionalSchema,
   estado: z
     .enum(['BORRADOR', 'PUBLICADO', 'CERRADO', 'FINALIZADO', 'CANCELADO'])
     .optional(),
