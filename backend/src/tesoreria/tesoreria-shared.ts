@@ -15,7 +15,8 @@ export type TablaBloqueable =
   | 'campamentos'
   | 'gastos'
   | 'movimientos_financieros'
-  | 'conceptos_cuota';
+  | 'conceptos_cuota'
+  | 'planes_cuota_mensual';
 
 export const NOMBRES_MESES = [
   'Enero',
@@ -216,6 +217,11 @@ export async function lockFilasPorIds(
       break;
     case 'conceptos_cuota':
       await tx.$queryRaw(Prisma.sql`SELECT id FROM conceptos_cuota WHERE id IN (${joinedIds}) ORDER BY id ASC FOR UPDATE`);
+      break;
+    case 'planes_cuota_mensual':
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM planes_cuota_mensual WHERE id IN (${joinedIds}) ORDER BY id ASC FOR UPDATE`,
+      );
       break;
     case 'gastos':
       await tx.$queryRaw(Prisma.sql`SELECT id FROM gastos WHERE id IN (${joinedIds}) ORDER BY id ASC FOR UPDATE`);

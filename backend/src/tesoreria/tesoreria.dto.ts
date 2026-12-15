@@ -124,6 +124,16 @@ export const SincronizarMesesPlanSchema = z.object({
 });
 export type SincronizarMesesPlanDto = z.infer<typeof SincronizarMesesPlanSchema>;
 
+/** Copia de cobros mensuales del año anterior a `cicloAnio`, cada uno con su monto nuevo. */
+export const PrepararPlanesCicloSchema = z.object({
+  cicloAnio: z.number().int().min(2000).max(2100),
+  planes: z
+    .array(z.object({ planId: z.number().int().positive(), montoMensual: montoDecimal }))
+    .min(1, 'Elegí al menos un cobro mensual')
+    .max(50),
+});
+export type PrepararPlanesCicloDto = z.infer<typeof PrepararPlanesCicloSchema>;
+
 // ---------------- Generación de Cargos Colectivos ----------------
 export const GenerarCargosSchema = z.object({
   conceptoId: z.number().int().positive(),

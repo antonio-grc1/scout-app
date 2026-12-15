@@ -57,6 +57,7 @@ import {
   ListarGastosQuerySchema,
   ListarIngresosQuerySchema,
   ListarRubrosQuerySchema,
+  PrepararPlanesCicloSchema,
   RegistrarGastoSchema,
   RegistrarIngresoSchema,
   ActualizarIngresoSchema,
@@ -93,6 +94,7 @@ import {
   type ListarGastosQueryDto,
   type ListarIngresosQueryDto,
   type ListarRubrosQueryDto,
+  type PrepararPlanesCicloDto,
   type RegistrarGastoDto,
   type RegistrarIngresoDto,
   type ActualizarIngresoDto,
@@ -371,6 +373,26 @@ export class TesoreriaController {
     @Body(new ZodValidationPipe(CrearPlanCuotaMensualSchema)) dto: CrearPlanCuotaMensualDto,
   ) {
     return this.tesoreria.crearPlanCuotaMensual(a, dto);
+  }
+
+  /** Qué cobros mensuales del año anterior se copiarían a `cicloAnio` y cuáles ya están. */
+  @RequireAnyPermission(TESORERIA_CONCEPTOS, TESORERIA_GESTIONAR)
+  @Get('planes-mensuales/preparacion')
+  previsualizarPlanesCiclo(
+    @Alcance() a: AlcanceAcceso,
+    @Query('cicloAnio', ParseIntPipe) cicloAnio: number,
+  ) {
+    return this.tesoreria.previsualizarPlanesCiclo(a, cicloAnio);
+  }
+
+  @RequireAnyPermission(TESORERIA_CONCEPTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'PlanCuotaMensual', accion: 'COPIAR_CICLO' })
+  @Post('planes-mensuales/preparar-ciclo')
+  prepararPlanesCiclo(
+    @Alcance() a: AlcanceAcceso,
+    @Body(new ZodValidationPipe(PrepararPlanesCicloSchema)) dto: PrepararPlanesCicloDto,
+  ) {
+    return this.tesoreria.prepararPlanesCiclo(a, dto);
   }
 
   @RequireAnyPermission(TESORERIA_CONCEPTOS, TESORERIA_GESTIONAR)

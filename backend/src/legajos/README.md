@@ -9,6 +9,8 @@ Manages dynamic member dossier templates (`PlantillaFormulario`), form preloadin
 - `[legajos.module.ts:LegajosModule]` — NestJS module registering `LegajosController` and providing/exporting `LegajosService`.
 - `[legajos.controller.ts:LegajosController]` — REST controller mounted at `@Controller('legajos')`:
   - `[legajos.controller.ts:LegajosController.listarPlantillas]` — `GET /legajos/plantillas` (`@RequirePermission('legajos.ver')`, `@PermitirAutogestionPropia()`), optional queries `incluirInactivas?: boolean`, `cicloAnio?: number`.
+  - `[legajos.controller.ts:LegajosController.previsualizarPlantillasCiclo]` — `GET /legajos/plantillas/preparacion?cicloAnio=` (`@RequirePermission('plantillas.editar')`, GLOBAL scope): last year's active documents, which are already copied and what needs a manual check.
+  - `[legajos.controller.ts:LegajosController.prepararPlantillasCiclo]` — `POST /legajos/plantillas/preparar-ciclo` (`@RequirePermission('plantillas.editar')`, GLOBAL scope): copies the chosen documents to the current or next cycle; repeating it never duplicates or overwrites. Sets `mapeoPdfJson.anioImpreso` so the PDF generator corrects the year printed on the official molds.
   - `[legajos.controller.ts:LegajosController.obtenerPlantilla]` — `GET /legajos/plantillas/:id` (`@RequirePermission('legajos.ver')`, `@PermitirAutogestionPropia()`).
   - `[legajos.controller.ts:LegajosController.crearPlantilla]` — `POST /legajos/plantillas` (`@RequirePermission('plantillas.editar')`), validated by `CrearPlantillaSchema`.
   - `[legajos.controller.ts:LegajosController.editarPlantilla]` — `PATCH /legajos/plantillas/:id` (`@RequirePermission('plantillas.editar')`), validated by `EditarPlantillaSchema`.

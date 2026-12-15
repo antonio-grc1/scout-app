@@ -28,6 +28,13 @@ export type CrearPlantillaDto = z.infer<typeof CrearPlantillaSchema>;
 export const EditarPlantillaSchema = CrearPlantillaSchema.partial();
 export type EditarPlantillaDto = z.infer<typeof EditarPlantillaSchema>;
 
+/** Copia de documentos del año anterior a `cicloAnio`. */
+export const PrepararPlantillasCicloSchema = z.object({
+  cicloAnio: z.number().int().min(2000).max(2100),
+  plantillaIds: z.array(z.number().int().positive()).min(1, 'Elegí al menos un documento').max(200),
+});
+export type PrepararPlantillasCicloDto = z.infer<typeof PrepararPlantillasCicloSchema>;
+
 // ---------------- Entregas / Formularios ----------------
 export const GuardarEntregaSchema = z.object({
   usuarioId: z.number().int().positive(),

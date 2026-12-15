@@ -1088,9 +1088,11 @@ export class MiembrosService {
       });
 
       // Cuotas del ciclo desde el mes de ingreso (por defecto, el mes actual)
-      const mesDesde = mesInicioCuotas(fechaIngreso, ciclo);
+      // y, si ingresa el año que viene, las de ese ciclo si ya está preparado.
+      const cicloCuotas = Math.max(ciclo, fechaIngreso.getUTCFullYear());
+      const mesDesde = mesInicioCuotas(fechaIngreso, cicloCuotas);
       if (this.tesoreria && mesDesde !== null) {
-        await this.tesoreria.sincronizarCuotasMiembroActivoEnTx(tx, usuario.id, mesDesde, ciclo);
+        await this.tesoreria.sincronizarCuotasMiembroActivoEnTx(tx, usuario.id, mesDesde, cicloCuotas);
       }
 
       return usuario.id;
@@ -1350,7 +1352,7 @@ export class MiembrosService {
       // Si se adelantó la fecha de ingreso, se generan las cuotas que faltan desde ese mes.
       // Las que ya existen no se tocan (si se atrasa la fecha, se anulan a mano).
       if (camposModificados.includes('fechaIngreso') && actualizado.fechaIngreso && actualizado.activo && this.tesoreria) {
-        const ciclo = anioActual();
+        const ciclo = Math.max(anioActual(), actualizado.fechaIngreso.getUTCFullYear());
         const mesDesde = mesInicioCuotas(actualizado.fechaIngreso, ciclo);
         if (mesDesde !== null) {
           await this.tesoreria.sincronizarCuotasMiembroActivoEnTx(tx, id, mesDesde, ciclo);

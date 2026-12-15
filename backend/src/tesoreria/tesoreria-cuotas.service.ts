@@ -22,6 +22,7 @@ import {
   mesInicioCuotas,
   parsearFechaOperacion,
 } from '../common/utils/fechas.util.js';
+import { cicloOrigenDePreparacion, reemplazarAnio } from '../common/utils/ciclo.util.js';
 import {
   assertUnidadEnAlcance,
   esRolEducadorEfectivo,
@@ -46,6 +47,7 @@ import type {
   GenerarCargoIndividualDto,
   GenerarCargosDto,
   ListarCargosQueryDto,
+  PrepararPlanesCicloDto,
   RegistrarPagoDto,
   SincronizarMesesPlanDto,
   VincularHermanoDto,
@@ -109,6 +111,15 @@ function esCuotaAnteriorAlIngreso(
   if (concepto.planCuotaMensualId == null || concepto.mes == null) return false;
   const desde = mesInicioCuotas(fechaIngreso, concepto.cicloAnio);
   return desde === null || concepto.mes < desde;
+}
+
+/** Dos planes del mismo ciclo son "el mismo" si coinciden nombre, unidad y destinatarios. */
+function identidadPlan(p: { nombre: string; unidadId: number | null; destinatarioTipo: string }): string {
+  return `${p.nombre.trim().toLowerCase()}|${p.unidadId ?? 'grupo'}|${p.destinatarioTipo}`;
+}
+
+function mesesDePlan(json: unknown): number[] {
+  return Array.isArray(json) ? json.filter((m): m is number => Number.isInteger(m)) : [];
 }
 
 export interface OpcionesRegistrarPago {
@@ -548,8 +559,9 @@ export class TesoreriaCuotasService {
   }
 
   /**
-   * Asigna automáticamente las cuotas vigentes del ciclo actual a un miembro recién dado de alta o reactivado,
-   * desde el mes indicado en adelante.
+   * Asigna automáticamente las cuotas vigentes a un miembro recién dado de alta o reactivado: las del
+   * ciclo indicado (por defecto el actual) desde el mes dado, y las del ciclo siguiente si ya está
+   * preparado. Sin esto último, quien entra en diciembre se quedaría sin las cuotas del año nuevo.
    */
   async sincronizarCuotasMiembroActivoEnTx(
     tx: Prisma.TransactionClient,
@@ -592,7 +604,7 @@ export class TesoreriaCuotasService {
 
     const conceptosVigentes = await tx.conceptoCuota.findMany({
       where: {
-        cicloAnio: cicloEfectivo,
+        cicloAnio: cicloEfectivo >= anioActual() ? { gte: cicloEfectivo } : cicloEfectivo,
         destinatarioTipo: { notIn: ['INDIVIDUAL', 'POR_CONFIRMACION'] },
       },
       include: {
@@ -621,7 +633,12 @@ export class TesoreriaCuotasService {
           (tipoDestCargo === 'EDUCADORES' && !esEducador) ||
           (tipoDestCargo === 'PROTAGONISTAS' && !esProtagonista);
         if (fueraDeUnidad || fueraDeCategoria) {
-          if (concepto.planCuotaMensualId === null || concepto.mes === null || concepto.mes >= mesEfectivo) {
+          if (
+            concepto.planCuotaMensualId === null ||
+            concepto.mes === null ||
+            concepto.cicloAnio > cicloEfectivo ||
+            concepto.mes >= mesEfectivo
+          ) {
             idsCargosAAnular.push(c.id);
           }
         }
@@ -637,8 +654,13 @@ export class TesoreriaCuotasService {
     const hoy = hoyArg;
 
     for (const concepto of conceptosVigentes) {
-      // Si es cuota mensual, solo asignar desde mesDesde en adelante
-      if (concepto.planCuotaMensualId !== null && concepto.mes !== null && concepto.mes < mesEfectivo) {
+      // Si es cuota mensual, solo asignar desde mesDesde en adelante (el ciclo siguiente va completo)
+      if (
+        concepto.planCuotaMensualId !== null &&
+        concepto.mes !== null &&
+        concepto.cicloAnio <= cicloEfectivo &&
+        concepto.mes < mesEfectivo
+      ) {
         continue;
       }
       if (esCuotaAnteriorAlIngreso(concepto, usuario.fechaIngreso)) continue;
@@ -850,56 +872,177 @@ export class TesoreriaCuotasService {
       await this.validarRubroIngresoEnAlcance(this.prisma, alcance, dto.rubroId);
     }
 
+    return this.prisma.$transaction((tx) => this.crearPlanEnTx(tx, dto), { timeout: 20000 });
+  }
+
+  /** Crea el plan y las cuotas de sus meses. Los permisos y el rubro se validan antes. */
+  private async crearPlanEnTx(tx: Prisma.TransactionClient, dto: CrearPlanCuotaMensualDto) {
     const mesesUnicos = [...new Set(dto.mesesHabilitados)].sort((a, b) => a - b);
-
-    return this.prisma.$transaction(async (tx) => {
-      let rubroIdPlan = dto.rubroId ?? null;
-      if (!rubroIdPlan) {
-        const rubroCuota = await tx.rubroContable.findFirst({
-          where: {
-            tipo: TipoRubro.INGRESO,
-            nombre: { contains: 'Cuota', mode: 'insensitive' },
-          },
-        });
-        if (rubroCuota) rubroIdPlan = rubroCuota.id;
-      }
-
-      const excepcionesIds = this.normalizarIdsExcepcion(dto.excepcionesIds);
-      const plan = await tx.planCuotaMensual.create({
-        data: {
-          nombre: dto.nombre,
-          cicloAnio: dto.cicloAnio,
-          montoMensual: redondearDosDecimales(dto.montoMensual),
-          diaVencimiento: dto.diaVencimiento,
-          mesesHabilitadosJson: mesesUnicos,
-          destinatarioTipo: dto.destinatarioTipo,
-          unidadId: dto.unidadId ?? null,
-          rubroId: rubroIdPlan,
-          permiteDescuentoHermanos: dto.permiteDescuentoHermanos ?? true,
-          porcentajeDescuentoHermanos:
-            dto.porcentajeDescuentoHermanos !== undefined && dto.porcentajeDescuentoHermanos !== null
-              ? redondearDosDecimales(dto.porcentajeDescuentoHermanos)
-              : null,
-          ...(excepcionesIds.length > 0
-            ? {
-                excepciones: {
-                  create: excepcionesIds.map((usuarioId) => ({ usuarioId })),
-                },
-              }
-            : {}),
-        },
-        include: {
-          unidad: true,
-          excepciones: { select: { usuarioId: true } },
+    let rubroIdPlan = dto.rubroId ?? null;
+    if (!rubroIdPlan) {
+      const rubroCuota = await tx.rubroContable.findFirst({
+        where: {
+          tipo: TipoRubro.INGRESO,
+          nombre: { contains: 'Cuota', mode: 'insensitive' },
         },
       });
+      if (rubroCuota) rubroIdPlan = rubroCuota.id;
+    }
 
-      for (const m of mesesUnicos) {
-        await this.sincronizarMesDePlanEnTx(tx, plan, m);
-      }
+    const excepcionesIds = this.normalizarIdsExcepcion(dto.excepcionesIds);
+    const plan = await tx.planCuotaMensual.create({
+      data: {
+        nombre: dto.nombre,
+        cicloAnio: dto.cicloAnio,
+        montoMensual: redondearDosDecimales(dto.montoMensual),
+        diaVencimiento: dto.diaVencimiento,
+        mesesHabilitadosJson: mesesUnicos,
+        destinatarioTipo: dto.destinatarioTipo,
+        unidadId: dto.unidadId ?? null,
+        rubroId: rubroIdPlan,
+        permiteDescuentoHermanos: dto.permiteDescuentoHermanos ?? true,
+        porcentajeDescuentoHermanos:
+          dto.porcentajeDescuentoHermanos !== undefined && dto.porcentajeDescuentoHermanos !== null
+            ? redondearDosDecimales(dto.porcentajeDescuentoHermanos)
+            : null,
+        ...(excepcionesIds.length > 0
+          ? {
+              excepciones: {
+                create: excepcionesIds.map((usuarioId) => ({ usuarioId })),
+              },
+            }
+          : {}),
+      },
+      include: {
+        unidad: true,
+        excepciones: { select: { usuarioId: true } },
+      },
+    });
 
-      return serializarPlanCompat(plan);
-    }, { timeout: 20000 });
+    for (const m of mesesUnicos) {
+      await this.sincronizarMesDePlanEnTx(tx, plan, m);
+    }
+
+    return serializarPlanCompat(plan);
+  }
+
+  /**
+   * Cobros mensuales activos del año anterior, con el nombre que tendrían en `cicloDestino`.
+   * Quien tiene alcance de unidad solo ve (y copia) los de sus unidades.
+   */
+  async previsualizarPlanesCiclo(alcance: AlcanceAcceso, cicloDestino: number) {
+    if (alcance.tipo === 'PROPIO') throw new ForbiddenException();
+    const cicloOrigen = cicloOrigenDePreparacion(cicloDestino);
+    const filtroAlcance: Prisma.PlanCuotaMensualWhereInput =
+      alcance.tipo === 'UNIDAD' ? { unidadId: { in: alcance.unidadIds } } : {};
+    const [origen, destino] = await Promise.all([
+      this.prisma.planCuotaMensual.findMany({
+        where: { ...filtroAlcance, cicloAnio: cicloOrigen, activa: true },
+        orderBy: { id: 'asc' },
+        include: {
+          unidad: { select: { id: true, nombre: true } },
+          excepciones: { select: { usuarioId: true } },
+        },
+      }),
+      this.prisma.planCuotaMensual.findMany({
+        where: { ...filtroAlcance, cicloAnio: cicloDestino },
+        select: { nombre: true, unidadId: true, destinatarioTipo: true },
+      }),
+    ]);
+    const yaEnDestino = new Set(destino.map(identidadPlan));
+
+    return {
+      cicloOrigen,
+      cicloDestino,
+      items: origen.map((p) => {
+        const nombreNuevo = reemplazarAnio(p.nombre, cicloOrigen, cicloDestino);
+        return {
+          planId: p.id,
+          nombre: p.nombre,
+          nombreNuevo,
+          montoMensual: Number(p.montoMensual),
+          destinatarioTipo: p.destinatarioTipo,
+          unidad: p.unidad,
+          mesesHabilitados: mesesDePlan(p.mesesHabilitadosJson),
+          becados: p.excepciones.length,
+          yaPreparado: yaEnDestino.has(identidadPlan({ ...p, nombre: nombreNuevo })),
+        };
+      }),
+    };
+  }
+
+  /**
+   * Copia los cobros elegidos al ciclo indicado con su monto nuevo y genera las cuotas de cada mes.
+   * Todo o nada, y repetirla no duplica: los que ya están en el ciclo se saltean.
+   */
+  async prepararPlanesCiclo(alcance: AlcanceAcceso, dto: PrepararPlanesCicloDto) {
+    if (alcance.tipo === 'PROPIO') throw new ForbiddenException();
+    const cicloOrigen = cicloOrigenDePreparacion(dto.cicloAnio);
+    const montoPorPlan = new Map(dto.planes.map((p) => [p.planId, p.montoMensual]));
+    const ids = [...montoPorPlan.keys()];
+
+    return this.prisma.$transaction(
+      async (tx) => {
+        // Dos copias simultáneas esperan acá: la segunda ya ve lo que creó la primera.
+        await lockFilasPorIds(tx, 'planes_cuota_mensual', ids);
+        const origen = await tx.planCuotaMensual.findMany({
+          where: { id: { in: ids }, cicloAnio: cicloOrigen, activa: true },
+          orderBy: { id: 'asc' },
+          include: {
+            rubro: { select: { activo: true } },
+            excepciones: { select: { usuarioId: true } },
+          },
+        });
+        if (origen.length !== ids.length) {
+          throw new BadRequestException(
+            `Algún cobro elegido ya no está en el ciclo ${cicloOrigen}. Actualizá la lista y probá de nuevo.`,
+          );
+        }
+        for (const p of origen) {
+          if (p.unidadId) assertUnidadEnAlcance(alcance, p.unidadId);
+          else if (alcance.tipo !== 'GLOBAL') {
+            throw new ForbiddenException('Solo usuarios con alcance global pueden crear planes generales');
+          }
+        }
+
+        const existentes = await tx.planCuotaMensual.findMany({
+          where: { cicloAnio: dto.cicloAnio },
+          select: { nombre: true, unidadId: true, destinatarioTipo: true },
+        });
+        const yaEnDestino = new Set(existentes.map(identidadPlan));
+
+        let creados = 0;
+        for (const p of origen) {
+          const nombre = reemplazarAnio(p.nombre, cicloOrigen, dto.cicloAnio);
+          const identidad = identidadPlan({ ...p, nombre });
+          if (yaEnDestino.has(identidad)) continue;
+          await this.crearPlanEnTx(tx, {
+            nombre,
+            cicloAnio: dto.cicloAnio,
+            montoMensual: montoPorPlan.get(p.id) as number,
+            diaVencimiento: p.diaVencimiento,
+            mesesHabilitados: mesesDePlan(p.mesesHabilitadosJson),
+            destinatarioTipo: p.destinatarioTipo as CrearPlanCuotaMensualDto['destinatarioTipo'],
+            unidadId: p.unidadId,
+            // Un rubro desactivado no se arrastra: queda el de cuotas por defecto.
+            rubroId: p.rubro?.activo ? p.rubroId : null,
+            permiteDescuentoHermanos: p.permiteDescuentoHermanos,
+            porcentajeDescuentoHermanos:
+              p.porcentajeDescuentoHermanos === null ? null : Number(p.porcentajeDescuentoHermanos),
+            excepcionesIds: p.excepciones.map((e) => e.usuarioId),
+          });
+          yaEnDestino.add(identidad);
+          creados++;
+        }
+        return {
+          cicloAnio: dto.cicloAnio,
+          creados,
+          yaExistian: origen.length - creados,
+          mensaje: `${creados} cobros mensuales copiados al ciclo ${dto.cicloAnio}`,
+        };
+      },
+      { maxWait: 10000, timeout: 60000 },
+    );
   }
 
   async sincronizarMesesPlan(alcance: AlcanceAcceso, planId: number, dto: SincronizarMesesPlanDto) {
