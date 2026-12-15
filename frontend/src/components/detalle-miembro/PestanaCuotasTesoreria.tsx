@@ -37,6 +37,8 @@ export interface CargoEditando {
 
 export interface PagoEditando {
   id: number;
+  /** Se pagó con saldo a favor: no entró plata, así que no tiene medio de pago ni comprobante. */
+  esAplicacionSaldoAFavor: boolean;
   metodoPago: 'EFECTIVO' | 'TRANSFERENCIA' | 'OTRO';
   referenciaComprobante: string;
   observaciones: string;
@@ -716,12 +718,13 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
                               ? setPagoEditando(null)
                               : setPagoEditando({
                                   id: p.id,
+                                  esAplicacionSaldoAFavor: Boolean(p.esAplicacionSaldoAFavor),
                                   metodoPago: p.metodoPago || 'EFECTIVO',
                                   referenciaComprobante: p.referenciaComprobante || '',
                                   observaciones: p.observaciones || '',
                                 })
                           }
-                          title="Editar método o comprobante"
+                          title={p.esAplicacionSaldoAFavor ? 'Editar observaciones' : 'Editar método o comprobante'}
                           className="p-2 rounded-lg text-ink-muted hover:bg-paper-3 cursor-pointer"
                         >
                           <Pencil className="w-4 h-4" />
@@ -745,6 +748,8 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
                       onSubmit={onGuardarEdicionPago}
                       className="pt-2.5 border-t border-rule grid grid-cols-1 @md/pago:grid-cols-2 gap-2.5 animate-in fade-in"
                     >
+                      {!pagoEditando.esAplicacionSaldoAFavor && (
+                      <>
                       <select
                         value={pagoEditando.metodoPago}
                         onChange={(e) =>
@@ -771,6 +776,8 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
                         placeholder="N° comprobante"
                         className="min-h-[40px] px-3 py-1.5 rounded-xl border border-rule bg-surface text-[13px]"
                       />
+                      </>
+                      )}
                       <div className="flex items-center gap-2 @md/pago:col-span-2">
                         <input
                           type="text"

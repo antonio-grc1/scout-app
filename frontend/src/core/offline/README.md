@@ -14,7 +14,7 @@ Provides offline-first camp synchronization and local legajo draft persistence (
 - `[campamentoSync.ts:guardarBorradorLegajoLocal]` — Async function persisting a `BorradorLegajoLocal` in memory (`borradoresMemoria`) and IndexedDB (`scout_campamento_db` / `legajo_borradores`).
 - `[campamentoSync.ts:obtenerBorradorLegajoLocal]` — Async function retrieving a local draft by composite key from memory or IndexedDB.
 - `[campamentoSync.ts:listarBorradoresLegajoLocales]` — `(ownerUserId?: number | null) => Promise<BorradorLegajoLocal[]>` merging IndexedDB and memory drafts, filtered by `ownerUserId` (returns none when the resolved owner is `0`, i.e. no session) and sorted by `actualizadoEn` descending.
-- `[campamentoSync.ts:eliminarBorradorLegajoLocal]` — Async function deleting a draft from memory and IndexedDB.
+- `[campamentoSync.ts:eliminarBorradorLegajoLocal]` — Async function deleting a draft from memory and IndexedDB; with `enviadoEn` it keeps a draft edited after that version was sent.
 - `[campamentoSync.ts:limpiarBorradoresLegajoLocales]` — Async function clearing all in-memory and IndexedDB legajo drafts.
 - `[campamentoSync.ts:eliminarBorradoresAjenosVencidos]` — `(usuarioId: number) => Promise<void>` deleting drafts owned by other accounts older than `DURACION_SIN_CONEXION_MS`.
 - `[campamentoSync.ts:sincronizarBorradoresLegajoLocales]` — `(ownerUserId?: number | null, opciones?: { soloNuevos?: boolean }) => Promise<{ sincronizados: number; fallidos: number }>` (`soloNuevos`: skips drafts whose delivery already exists on the server; used by `hooks/useEnviarBorradoresLegajo.ts`) posting pending local drafts to `/legajos/entregas` and deleting each successfully synced draft.

@@ -226,13 +226,22 @@ export async function listarBorradoresLegajoLocales(
     .sort((a, b) => b.actualizadoEn - a.actualizadoEn);
 }
 
+/**
+ * Con `enviadoEn` (el `actualizadoEn` de lo que se envió) no se borra un borrador que se siguió
+ * editando durante el envío: lo último que se escribió todavía no está en el servidor.
+ */
 export async function eliminarBorradorLegajoLocal(params: {
   ownerUserId?: number | null;
   usuarioId: number;
   plantillaId: number;
   cicloAnio: number;
+  enviadoEn?: number;
 }): Promise<void> {
   const clave = generarClaveBorradorLegajo(params);
+  if (params.enviadoEn !== undefined) {
+    const actual = borradoresMemoria.get(clave) ?? (await getBorradorIDB(clave));
+    if (actual && actual.actualizadoEn > params.enviadoEn) return;
+  }
   borradoresMemoria.delete(clave);
   await deleteBorradorIDB(clave);
 }
@@ -327,6 +336,7 @@ export async function sincronizarBorradoresLegajoLocales(
             usuarioId: b.usuarioId,
             plantillaId: b.plantillaId,
             cicloAnio: b.cicloAnio,
+            enviadoEn: b.actualizadoEn,
           });
         }
         sincronizados += 1;

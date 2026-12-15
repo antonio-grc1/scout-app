@@ -149,6 +149,20 @@ describe('Legajos guardados sin conexión y fin de la sesión', () => {
     assert.equal(await cantidad(7), 0);
   });
 
+  it('lo que se sigue escribiendo mientras se envía el borrador no se pierde', async () => {
+    entrar(7);
+    await guardar(7, 70);
+    servidor();
+    const envio = sync.sincronizarBorradoresLegajoLocales(7, { soloNuevos: true });
+    await new Promise((r) => setTimeout(r, 5));
+    await sync.guardarBorradorLegajoLocal({ ownerUserId: 7, usuarioId: 70, plantillaId: 5, cicloAnio: 2026, respuestas: { alergias_detalle: 'Polen y maní' } });
+    await envio;
+    const [queda] = await sync.listarBorradoresLegajoLocales(7);
+    assert.equal(queda?.respuestas.alergias_detalle, 'Polen y maní');
+    await sync.sincronizarBorradoresLegajoLocales(7);
+    assert.equal(await cantidad(7), 0);
+  });
+
   it('sin señal, la ficha se precarga con la última entrega de ese formulario, esa persona y ese año', async () => {
     entrar(7);
     const cache: any = await vite.ssrLoadModule('/src/lib/offlineCache.ts');
