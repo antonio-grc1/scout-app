@@ -16,7 +16,8 @@ Provides offline-first camp synchronization and local legajo draft persistence (
 - `[campamentoSync.ts:listarBorradoresLegajoLocales]` — `(ownerUserId?: number | null) => Promise<BorradorLegajoLocal[]>` merging IndexedDB and memory drafts, filtered by `ownerUserId` (returns none when the resolved owner is `0`, i.e. no session) and sorted by `actualizadoEn` descending.
 - `[campamentoSync.ts:eliminarBorradorLegajoLocal]` — Async function deleting a draft from memory and IndexedDB.
 - `[campamentoSync.ts:limpiarBorradoresLegajoLocales]` — Async function clearing all in-memory and IndexedDB legajo drafts.
-- `[campamentoSync.ts:sincronizarBorradoresLegajoLocales]` — `(ownerUserId?: number | null) => Promise<{ sincronizados: number; fallidos: number }>` posting pending local drafts to `/legajos/entregas` and deleting each successfully synced draft.
+- `[campamentoSync.ts:eliminarBorradoresAjenosVencidos]` — `(usuarioId: number) => Promise<void>` deleting drafts owned by other accounts older than `DURACION_SIN_CONEXION_MS`.
+- `[campamentoSync.ts:sincronizarBorradoresLegajoLocales]` — `(ownerUserId?: number | null, opciones?: { soloNuevos?: boolean }) => Promise<{ sincronizados: number; fallidos: number }>` (`soloNuevos`: skips drafts whose delivery already exists on the server; used by `hooks/useEnviarBorradoresLegajo.ts`) posting pending local drafts to `/legajos/entregas` and deleting each successfully synced draft.
 - `[campamentoSync.ts:obtenerClaveSyncCampamento]` — `(usuarioId?: number | null) => string` returning `${PREFIJO_SYNC_CAMPAMENTO}${idResuelto}` (`scout_campamento_sync_...`).
 - `[campamentoSync.ts:obtenerUltimoSyncCampamento]` — `(usuarioId?: number | null) => CampamentoSyncResumen | null` reading sync metadata from `localStorage`.
 - `[campamentoSync.ts:limpiarSyncCampamento]` — `(usuarioId?: number | null) => void` removing one or all `scout_campamento_sync_` entries from `localStorage`.
@@ -28,7 +29,7 @@ Provides offline-first camp synchronization and local legajo draft persistence (
 - `[campamentoSync.ts:sincronizarBorradoresLegajoLocales]` — Throws an `Error` if `navigator.onLine === false`; posts drafts with `finalizarParaFirma: false` and `actualizarDatosFijos: true`, removing a draft only if the `POST /legajos/entregas` call succeeds.
 - `[campamentoSync.ts:sincronizarParaCampamento]` — Throws an `Error` if `navigator.onLine === false`.
 - `[campamentoSync.ts:resolverOwnerUserId]` — Non-positive or non-finite owner IDs normalize to `0`.
-- `[campamentoSync.ts:useAuthStore.subscribe]` — Purges all camp offline sync metadata and drafts (`purgarCampamentoOffline()`) whenever the authenticated user logs out (`!state.autenticado`) or switches to a different user ID.
+- `[campamentoSync.ts:useAuthStore.subscribe]` — Clears camp sync metadata whenever the session ends or the user changes. Drafts are deleted only on an explicit logout (`ultimoLogout`, that account's drafts); an expired session (401) keeps them for the next login.
 
 ## Side Effects
 

@@ -240,15 +240,58 @@ export async function limpiarBorradoresLegajoLocales(): Promise<void> {
   await clearBorradoresIDB();
 }
 
-let syncBorradoresEnCurso: Promise<{ sincronizados: number; fallidos: number }> | null = null;
+async function eliminarBorradoresQue(
+  debeBorrarse: (b: BorradorLegajoLocal) => boolean,
+): Promise<void> {
+  const todos = new Map(borradoresMemoria);
+  for (const b of await getAllBorradoresIDB()) {
+    if (!todos.has(b.clave)) todos.set(b.clave, b);
+  }
+  for (const b of todos.values()) {
+    if (!debeBorrarse(b)) continue;
+    borradoresMemoria.delete(b.clave);
+    await deleteBorradorIDB(b.clave);
+  }
+}
 
+/**
+ * Los legajos sin enviar tienen datos de salud: si quedaron de otra cuenta que no volvió a entrar
+ * en este dispositivo, se borran a los 15 días (lo mismo que dura la copia sin conexión).
+ */
+export async function eliminarBorradoresAjenosVencidos(usuarioId: number): Promise<void> {
+  const limite = Date.now() - DURACION_SIN_CONEXION_MS;
+  await eliminarBorradoresQue((b) => b.ownerUserId !== usuarioId && b.actualizadoEn < limite);
+}
+
+let syncBorradoresEnCurso: Promise<{ sincronizados: number; fallidos: number }> | null = null;
+let syncEnCursoSoloNuevos = false;
+
+/** Si el servidor ya tiene ese legajo (cargado desde otro lado). Ante la duda, falla. */
+async function existeEntregaEnServidor(b: BorradorLegajoLocal): Promise<boolean> {
+  const res = await api.get(
+    `/legajos/miembro/${b.usuarioId}/plantilla/${b.plantillaId}/precarga?cicloAnio=${b.cicloAnio}`,
+  );
+  if (res.headers?.['x-from-cache'] === 'true') throw new Error('Sin conexión');
+  return Boolean(res.data?.ultimaEntrega);
+}
+
+/**
+ * Envía los legajos guardados sin conexión. Con `soloNuevos` (envío automático) saltea los que ya
+ * tienen una entrega en el servidor: pisarla sin preguntar podría borrar datos más nuevos o dejar
+ * sin efecto una copia ya firmada. Esos quedan para que la persona los envíe o descarte a mano.
+ */
 export async function sincronizarBorradoresLegajoLocales(
   ownerUserId?: number | null,
+  opciones: { soloNuevos?: boolean } = {},
 ): Promise<{ sincronizados: number; fallidos: number }> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     throw new Error('Sin conexión a internet para sincronizar los borradores.');
   }
-  if (syncBorradoresEnCurso) return syncBorradoresEnCurso;
+  while (syncBorradoresEnCurso) {
+    // Un envío pedido a mano no puede darse por hecho con el automático, que saltea borradores.
+    if (opciones.soloNuevos || !syncEnCursoSoloNuevos) return syncBorradoresEnCurso;
+    await syncBorradoresEnCurso;
+  }
 
   const ejecutar = async (): Promise<{ sincronizados: number; fallidos: number }> => {
     const genInicial = obtenerGeneracionCache();
@@ -264,6 +307,7 @@ export async function sincronizarBorradoresLegajoLocales(
         break;
       }
       try {
+        if (opciones.soloNuevos && (await existeEntregaEnServidor(b))) continue;
         await api.post('/legajos/entregas', {
           usuarioId: b.usuarioId,
           plantillaId: b.plantillaId,
@@ -292,6 +336,7 @@ export async function sincronizarBorradoresLegajoLocales(
     return { sincronizados, fallidos };
   };
 
+  syncEnCursoSoloNuevos = Boolean(opciones.soloNuevos);
   syncBorradoresEnCurso = ejecutar().finally(() => {
     syncBorradoresEnCurso = null;
   });
@@ -352,13 +397,24 @@ export async function purgarCampamentoOffline(): Promise<void> {
   await limpiarBorradoresLegajoLocales();
 }
 
-let ultimoUsuarioCampamentoId = useAuthStore.getState().usuario?.id ?? null;
-useAuthStore.subscribe((state) => {
-  const nextId = state.usuario?.id ?? null;
-  if (!state.autenticado || (ultimoUsuarioCampamentoId !== null && nextId !== ultimoUsuarioCampamentoId)) {
-    void purgarCampamentoOffline();
+// Al terminar la sesión se borra la copia sin conexión, pero los legajos sin enviar solo se borran si
+// la persona eligió "Cerrar sesión". Si la sesión venció sola (p. ej. al volver de un campamento) se
+// conservan: nadie más los ve, porque se listan por cuenta, y se envían cuando vuelve a entrar.
+const usuarioInicialId = useAuthStore.getState().usuario?.id ?? null;
+if (usuarioInicialId !== null) void eliminarBorradoresAjenosVencidos(usuarioInicialId);
+useAuthStore.subscribe((state, previo) => {
+  const usuarioId = state.usuario?.id ?? null;
+  const previoId = previo.usuario?.id ?? null;
+  if (!state.autenticado || (previoId !== null && usuarioId !== previoId)) {
+    limpiarSyncCampamento();
   }
-  ultimoUsuarioCampamentoId = nextId;
+  if (usuarioId !== null && usuarioId !== previoId) {
+    void eliminarBorradoresAjenosVencidos(usuarioId);
+  }
+  if (state.ultimoLogout && state.ultimoLogout !== previo.ultimoLogout) {
+    const { usuarioId: salioId } = state.ultimoLogout;
+    void eliminarBorradoresQue((b) => b.ownerUserId === salioId);
+  }
 });
 
 async function descargarTodosLosMiembros(): Promise<any[]> {
