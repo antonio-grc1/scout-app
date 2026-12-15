@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useModalOverlay } from '../hooks/useModalOverlay';
 import { api } from '../api/client';
+import { generarClaveOperacion } from '../api/operacionUnica';
 import { useAuthStore } from '../store/authStore';
 import {
   X,
@@ -67,12 +68,6 @@ interface CuentaSimple {
   tipo: 'CAJA_EFECTIVO' | 'BANCO';
   activa: boolean;
   saldoActual?: number | null;
-}
-
-/** UUID para la clave de idempotencia. `randomUUID` exige https; en http (p. ej. la IP local) se arma a mano. */
-function generarClaveOperacion(): string {
-  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 export const ModalCobrarDeuda: React.FC<Props> = ({

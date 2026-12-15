@@ -17,6 +17,7 @@ import {
   RequireAnyPermission,
   RequirePermission,
 } from '../common/decorators/auth.decorators.js';
+import { Idempotente } from '../common/idempotencia/idempotencia.interceptor.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { enviarArchivoInline } from '../common/storage/descarga.util.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
@@ -55,6 +56,7 @@ export class TesoreriaComprobantesController {
   /** Subir comprobante de transferencia desde Mi Espacio. */
   @RequirePermission('cobranzas.ver')
   @PermitirAutogestionPropia()
+  @Idempotente()
   @Post()
   informar(
     @CurrentUser() u: AuthUser,

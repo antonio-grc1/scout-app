@@ -408,6 +408,17 @@ export function traducirErrorAmigable(err: any, mensajePorDefecto = 'No pudimos 
     if (lower.includes('dni')) return 'Ya hay una persona registrada con este número de DNI.';
     return 'Este registro ya existe en el sistema.';
   }
+  // Un guardado que se cortó por tiempo pudo haberse hecho igual: no se puede decir que falló.
+  const metodo = String(err?.config?.method ?? '').toLowerCase();
+  const esGuardado = ['post', 'put', 'patch', 'delete'].includes(metodo) && !String(err?.config?.url ?? '').includes('/auth/');
+  if (!err?.response && esGuardado && !err?.__isOfflineFastFail) {
+    if (err?.config?.__operacionUnica) {
+      return 'No llegó la respuesta del servidor y no sabemos si se guardó. Volvé a confirmar sin cambiar nada: si ya estaba guardado, no se repite.';
+    }
+    if (lower.includes('timeout')) {
+      return 'El servidor tardó en responder y puede que se haya guardado. Fijate antes de volver a intentarlo.';
+    }
+  }
   if (!status && (lower.includes('network') || lower.includes('failed to fetch') || lower.includes('timeout'))) {
     return 'Sin conexión a internet. Verificá tu señal e intentá nuevamente.';
   }

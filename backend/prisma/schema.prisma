@@ -166,6 +166,7 @@ model Usuario {
   inscripcionesCampamento            CampamentoInscripcion[] @relation("CampamentoInscripcionesMiembro")
   inscripcionesCampamentoConfirmadas CampamentoInscripcion[] @relation("CampamentoInscripcionesConfirmador")
   registrosAuditoria                 RegistroAuditoria[]     @relation("RegistrosAuditoria")
+  operacionesIdempotentes OperacionIdempotente[] @relation("OperacionesIdempotentes")
   reunionesAsistenciaCreadas         ReunionAsistencia[]     @relation("ReunionesAsistenciaCreadas")
   asistencias                        AsistenciaRegistro[]
   recordatoriosRecibidos             RecordatorioEnviado[]
@@ -904,6 +905,24 @@ model RegistroAuditoria {
   @@index([entidad, entidadId])
   @@index([usuarioId, fecha])
   @@map("registros_auditoria")
+}
+
+/// Altas que no se pueden duplicar: guarda la respuesta por clave para devolverla si el navegador reintenta.
+/// Se borra sola al día siguiente.
+model OperacionIdempotente {
+  id            Int      @id @default(autoincrement())
+  usuarioId     Int      @map("usuario_id")
+  clave         String   @db.VarChar(64)
+  ruta          String   @db.VarChar(200)
+  completada    Boolean  @default(false)
+  respuestaJson Json?    @map("respuesta_json")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  usuario Usuario @relation("OperacionesIdempotentes", fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@unique([usuarioId, clave])
+  @@index([createdAt])
+  @@map("operaciones_idempotentes")
 }
 
 // -------------------------------------------------------------
