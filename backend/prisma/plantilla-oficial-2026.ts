@@ -517,60 +517,62 @@ export const PLANTILLAS_OFICIALES_2026 = [
   },
 ];
 
-const CODIGOS_OFICIALES_ACTIVOS = PLANTILLAS_OFICIALES_2026.map((p) => p.codigo);
+/** "2026.3" → [2026, 3]. Null si no tiene el formato de las versiones oficiales (la cambió el grupo). */
+function partesVersionOficial(version: string): [number, number] | null {
+  const m = /^(\d{4})\.(\d+)$/.exec(version.trim());
+  return m ? [Number(m[1]), Number(m[2])] : null;
+}
 
+/** True solo si la guardada es una versión oficial anterior a la que trae el código. */
+function esVersionOficialAnterior(guardada: string, delCodigo: string): boolean {
+  const a = partesVersionOficial(guardada);
+  const b = partesVersionOficial(delCodigo);
+  if (!a || !b) return false;
+  return a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
+}
+
+/**
+ * Crea las plantillas oficiales que falten y actualiza las que quedaron en una versión oficial
+ * anterior. Corre en cada arranque de producción (start:render), así que nunca borra ni pausa
+ * plantillas del grupo, ni pisa lo que se editó desde la app.
+ *
+ * Para publicar un cambio hecho en este archivo hay que subir `version` (p. ej. 2026.3 → 2026.4):
+ * con la misma versión, la plantilla guardada en la base no se toca.
+ */
 export async function seedPlantillaOficial(prisma: PrismaClient) {
   let firstId = 0;
 
   for (const data of PLANTILLAS_OFICIALES_2026) {
+    // Por código y no por ciclo: si el grupo pasó la oficial a otro ciclo, no se vuelve a crear.
     const existente = await prisma.plantillaFormulario.findFirst({
-      where: { codigo: data.codigo, cicloAnio: data.cicloAnio },
+      where: { codigo: data.codigo },
+      orderBy: { id: 'asc' },
+      select: { id: true, version: true },
     });
 
-    if (existente) {
-      await prisma.plantillaFormulario.update({
-        where: { id: existente.id },
-        data,
-      });
-      console.log(`📄 Documento "${data.titulo}" actualizado (ID: ${existente.id})`);
-      if (!firstId) firstId = existente.id;
-    } else {
+    if (!existente) {
       const creada = await prisma.plantillaFormulario.create({ data });
       console.log(`📄 Documento "${data.titulo}" creado (ID: ${creada.id})`);
       if (!firstId) firstId = creada.id;
+      continue;
     }
-  }
 
-  // Limpiar cualquier otra plantilla que no pertenezca a los 3 legajos oficiales provistos
-  const obsoletas = await prisma.plantillaFormulario.findMany({
-    where: {
-      codigo: { notIn: CODIGOS_OFICIALES_ACTIVOS },
-    },
-    include: {
-      _count: { select: { entregas: true } },
-    },
-  });
+    if (!firstId) firstId = existente.id;
+    if (!esVersionOficialAnterior(existente.version, data.version)) continue;
 
-  let eliminadas = 0;
-  let pausadas = 0;
-  for (const p of obsoletas) {
-    if (p._count.entregas === 0) {
-      await prisma.plantillaFormulario.delete({ where: { id: p.id } });
-      eliminadas++;
-    } else {
-      await prisma.plantillaFormulario.update({
-        where: { id: p.id },
-        data: { activa: false },
-      });
-      pausadas++;
-      console.warn(
-        `⚠️  Plantilla "${p.codigo}" (ID ${p.id}) pausada y conservada porque tiene ${p._count.entregas} entrega(s) histórica(s).`,
-      );
-    }
-  }
-
-  if (eliminadas > 0 || pausadas > 0) {
-    console.log(`🧹 Limpieza de plantillas: ${eliminadas} eliminada(s), ${pausadas} pausada(s).`);
+    // `activa` y `cicloAnio` no se tocan: si el grupo la pausó o la pasó de ciclo, sigue así.
+    await prisma.plantillaFormulario.update({
+      where: { id: existente.id },
+      data: {
+        titulo: data.titulo,
+        version: data.version,
+        esquemaCamposJson: data.esquemaCamposJson,
+        mapeoPdfJson: data.mapeoPdfJson,
+      },
+    });
+    console.log(
+      `📄 Documento "${data.titulo}" actualizado de ${existente.version} a ${data.version} (ID: ${existente.id})`,
+    );
   }
 
   return firstId;
