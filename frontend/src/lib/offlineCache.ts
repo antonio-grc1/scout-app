@@ -283,7 +283,9 @@ export function guardarEnCache<T = unknown>(
 ): void {
   // Lo pidió una sesión que ya terminó (o una caché ya limpiada): no se guarda.
   if (opciones.generacion !== undefined && opciones.generacion !== generacionCache) return;
-  const duracionMs = opciones.duracionMs ?? CACHE_TTL_MS;
+  // La planilla de asistencia tiene que seguir ahí el sábado siguiente, aunque no haya señal.
+  const duracionMs =
+    opciones.duracionMs ?? (url?.startsWith('/asistencia/unidades') ? DURACION_SIN_CONEXION_MS : CACHE_TTL_MS);
   // No persistir endpoints de autenticación para evitar duplicar tokens en la caché
   if (!url || data === undefined || data === null || url.includes('/auth/')) return;
   const clave = generarClaveCache(url, params);
@@ -327,6 +329,7 @@ export function guardarEnCache<T = unknown>(
  * - Para /miembros/:id busca el miembro dentro de la lista de miembros guardada.
  * - Para /legajos/entregas?usuarioId=:id busca las entregas del usuario en la lista de entregas guardada.
  * - Para /legajos/plantillas/:id busca la plantilla en la lista de plantillas guardada.
+ * - Para la planilla de asistencia usa la última guardada de esa sección que cubra el período.
  * - Para /tesoreria/estado-cuenta/:id genera el estado de cuenta sintético desde el miembro guardado.
  */
 export function obtenerDeCache<T = unknown>(
@@ -368,6 +371,26 @@ function resolverFallbackInteligente<T>(
         if (m) {
           return { data: m as T, timestamp: listaMiembros.timestamp };
         }
+      }
+    }
+
+    // Fallback: planilla de asistencia. El período cambia cada sábado, así que la dirección exacta
+    // no está guardada; sirve la última de la sección si empieza antes (si no, faltarían días).
+    if (/^\/asistencia\/unidades\/\d+\/grilla$/.test(url)) {
+      const desde = String(params?.desde ?? '');
+      const hasta = String(params?.hasta ?? '');
+      let mejor: ItemCache<any> | null = null;
+      for (const [clave, item] of memoriaCache) {
+        if (!clave.startsWith(`${PREFIJO_CACHE}${url}?`) || !esDelDuenio(item) || estaExpirado(item)) continue;
+        const guardada = item as ItemCache<any>;
+        if (!(guardada.data?.desde <= desde)) continue;
+        if (!mejor || guardada.timestamp > mejor.timestamp) mejor = guardada;
+      }
+      if (mejor) {
+        const reuniones = (mejor.data.reuniones ?? []).filter(
+          (r: { fecha: string }) => r.fecha >= desde && r.fecha <= hasta,
+        );
+        return { data: { ...mejor.data, desde, hasta, reuniones } as T, timestamp: mejor.timestamp };
       }
     }
 

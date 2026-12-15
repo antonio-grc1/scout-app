@@ -24,6 +24,7 @@ import { DialogoDescartarCambios } from './components/DialogoDescartarCambios';
 import { pedirConfirmacionDescarte, useCambiosSinGuardarStore } from './store/cambiosSinGuardarStore';
 import { ThemeCustomizerModal } from './components/ThemeCustomizerModal';
 import { BannerOffline } from './components/BannerOffline';
+import { useEnviarAsistenciaPendiente } from './hooks/useEnviarAsistenciaPendiente';
 import { useEnviarBorradoresLegajo } from './hooks/useEnviarBorradoresLegajo';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
@@ -249,6 +250,7 @@ const BloqueoCambiosSinGuardar: React.FC = () => {
 /** Árbol de rutas de la app (igual que antes con BrowserRouter), montado bajo el router de datos. */
 const RaizApp: React.FC = () => {
   useEnviarBorradoresLegajo();
+  useEnviarAsistenciaPendiente();
   const autenticado = useAuthStore((s) => s.autenticado);
   const requiereCambioClave = useAuthStore((s) => s.requiereCambioClave);
   const rutaDefault = () =>

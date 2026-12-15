@@ -1,4 +1,6 @@
 import { api } from '../../api/client';
+import { hoyArgentinaIso } from '../../lib/cuotas';
+import { obtenerGrillaAsistencia, obtenerUnidadesAsistencia } from '../../services/asistencia.service';
 import { obtenerCicloAnioActual, plantillasDelCicloMasReciente } from '../../lib/formatters';
 import { DURACION_SIN_CONEXION_MS, guardarEnCache, obtenerGeneracionCache } from '../../lib/offlineCache';
 
@@ -507,6 +509,17 @@ export async function sincronizarParaCampamento(
   if (Array.isArray(resCandidatos.data)) {
     guardarEnCache('/pases/candidatos', undefined, resCandidatos.data, SIN_CONEXION);
   }
+
+  // Planillas de asistencia: se guardan al recibirlas (15 días). Quien no toma asistencia no tiene secciones.
+  onProgreso?.('Descargando asistencia…', 90);
+  const secciones = await obtenerUnidadesAsistencia().catch(() => []);
+  const hoyMs = Date.parse(`${hoyArgentinaIso()}T00:00:00Z`);
+  const isoHace = (dias: number) => new Date(hoyMs - dias * 86_400_000).toISOString().slice(0, 10);
+  await Promise.allSettled(
+    secciones
+      .filter((u) => u.miembros !== 0)
+      .map((u) => obtenerGrillaAsistencia(u.id, isoHace(56), isoHace(0))),
+  );
 
   const resumen: CampamentoSyncResumen = {
     sincronizadoEn: Date.now(),

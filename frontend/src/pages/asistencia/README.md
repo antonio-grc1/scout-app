@@ -22,6 +22,8 @@ Attendance tracking page (`AsistenciaPage.tsx`) allowing educators to mark and e
 - `[AsistenciaPage.tsx:columnas]` — Rendered columns are the sorted unique union of `sabadosEntre(desde, hasta)`, `Object.keys(base)`, and `extras` within `[desde, hasta]`.
 - `[AsistenciaPage.tsx:grupos]` — Members are grouped into `'Protagonistas'` (`tipo === 'PROTAGONISTA'`) and `'Educadores'` (`tipo === 'EDUCADOR'`), omitting empty groups.
 
+- `[AsistenciaPage.tsx:guardarM]` — Without signal (or if the request never got a response) the modified days go to `asistenciaPendiente` instead of failing. `base` is the server data with those pending days merged on top, and a card lists them with the differences to review. Attendance queries use `networkMode: 'always'` (`SIN_PAUSA`), otherwise React Query pauses them offline and the page never leaves the skeleton.
+
 ## Side Effects
 - `[AsistenciaPage.tsx:AsistenciaPage]` — Resets edits, extra dates, and `[desde, hasta]` on `[cicloAnio, esHistorico, ultimoSabado]` changes, and synchronizes `useCambiosSinGuardarStore.setPendiente(hayCambios)` (clearing on unmount).
 - `[AsistenciaPage.tsx:tablaRef]` — Auto-scrolls `tablaRef.current.scrollLeft` to `scrollWidth` when `[grillaQ.data?.unidad.id, desde, hasta]` changes.

@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  CloudUpload,
   ListChecks,
   Minus,
   Pencil,
@@ -17,10 +18,24 @@ import {
   X,
 } from 'lucide-react';
 import { useActiveUnitStore, useCapabilities } from '../../core/capabilities';
+import {
+  combinarDia,
+  descartarAsistenciaPendiente,
+  enviarAsistenciaPendiente,
+  fallaPorConexion,
+  guardarAsistenciaPendiente,
+  olvidarAsistenciaEnviada,
+  useAsistenciaPendienteStore,
+  type AsistenciaPendiente,
+} from '../../core/offline/asistenciaPendiente';
+import { actualizarConsultasAsistencia } from '../../hooks/useEnviarAsistenciaPendiente';
+import { useConfirmar } from '../../hooks/useConfirmar';
 import { hoyArgentinaIso } from '../../lib/cuotas';
 import { traducirErrorAmigable } from '../../lib/formatters';
 import { pedirConfirmacionDescarte, useCambiosSinGuardarStore } from '../../store/cambiosSinGuardarStore';
+import { useAuthStore } from '../../store/authStore';
 import { useCicloActivo } from '../../store/cicloStore';
+import { useOfflineStore } from '../../store/offlineStore';
 import { useToastStore } from '../../store/toastStore';
 import {
   guardarGrillaAsistencia,
@@ -69,6 +84,10 @@ const columnasIguales = (a: Columna, b: Columna) => {
   for (const k of claves) if ((a[Number(k)] ?? null) !== (b[Number(k)] ?? null)) return false;
   return true;
 };
+
+// El cliente HTTP ya resuelve la falta de señal (copia guardada o error): sin esto, React Query deja
+// la consulta en pausa y la pantalla queda cargando hasta que vuelve la conexión.
+const SIN_PAUSA = { networkMode: 'always', refetchOnReconnect: true } as const;
 
 const normalizarTitulo = (t?: string | null) => {
   const limpio = (t ?? '').trim();
@@ -141,7 +160,11 @@ export const AsistenciaPage: React.FC = () => {
     }
   }, [cicloAnio, esHistorico, ultimoSabado]);
 
-  const unidadesQ = useQuery({ queryKey: ['asistencia-unidades'], queryFn: obtenerUnidadesAsistencia });
+  const unidadesQ = useQuery({
+    ...SIN_PAUSA,
+    queryKey: ['asistencia-unidades'],
+    queryFn: obtenerUnidadesAsistencia,
+  });
   const tablaRef = useRef<HTMLDivElement>(null);
   const hayCambiosRef = useRef(false);
   const unidadGlobalAplicadaRef = useRef<typeof activeUnitId | null>(null);
@@ -162,14 +185,27 @@ export const AsistenciaPage: React.FC = () => {
   }, [unidadesQ.data, activeUnitId, unidadId]);
 
   const grillaQ = useQuery({
+    ...SIN_PAUSA,
     queryKey: ['asistencia-grilla', unidadId, desde, hasta],
     enabled: unidadId !== null && desde <= hasta,
     placeholderData: keepPreviousData,
     queryFn: () => obtenerGrillaAsistencia(unidadId!, desde, hasta),
   });
 
-  // Base guardada: fecha -> (usuarioId -> presente) y fecha -> título.
-  const base = useMemo(() => {
+  // Lo tomado sin señal en este dispositivo, que todavía no llegó al servidor.
+  const usuarioId = useAuthStore((s) => s.usuario?.id ?? null);
+  const isOnline = useOfflineStore((s) => s.isOnline);
+  const itemsPendientes = useAsistenciaPendienteStore((s) => s.items);
+  const pendientes = useMemo(
+    () =>
+      itemsPendientes
+        .filter((p) => p.ownerUserId === usuarioId)
+        .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.unidadId - b.unidadId),
+    [itemsPendientes, usuarioId],
+  );
+
+  // Lo último que se sabe del servidor: fecha -> (usuarioId -> presente) y fecha -> título.
+  const baseServidor = useMemo(() => {
     const m: Record<string, Columna> = {};
     for (const r of grillaQ.data?.reuniones ?? []) {
       m[r.fecha] = Object.fromEntries(Object.entries(r.registros).map(([id, v]) => [Number(id), v]));
@@ -177,13 +213,31 @@ export const AsistenciaPage: React.FC = () => {
     return m;
   }, [grillaQ.data]);
 
-  const baseTitulos = useMemo(() => {
+  const titulosServidor = useMemo(() => {
     const m: Record<string, string> = {};
     for (const r of grillaQ.data?.reuniones ?? []) {
       if (r.titulo) m[r.fecha] = r.titulo;
     }
     return m;
   }, [grillaQ.data]);
+
+  // La planilla muestra lo guardado en este dispositivo como guardado, encima de lo del servidor.
+  const unidadGrillaId = grillaQ.data?.unidad.id;
+  const { base, baseTitulos } = useMemo(() => {
+    const marcas = { ...baseServidor };
+    const titulos = { ...titulosServidor };
+    for (const p of pendientes) {
+      if (p.unidadId !== unidadGrillaId) continue;
+      const dia = combinarDia(p.base, p.local, {
+        marcas: baseServidor[p.fecha] ?? {},
+        titulo: titulosServidor[p.fecha] ?? null,
+      });
+      marcas[p.fecha] = dia.marcas;
+      if (dia.titulo) titulos[p.fecha] = dia.titulo;
+      else delete titulos[p.fecha];
+    }
+    return { base: marcas, baseTitulos: titulos };
+  }, [baseServidor, titulosServidor, pendientes, unidadGrillaId]);
 
   const columnas = useMemo(() => {
     const set = new Set([...sabadosEntre(desde, hasta), ...Object.keys(base), ...extras]);
@@ -275,30 +329,71 @@ export const AsistenciaPage: React.FC = () => {
     accion();
   };
 
+  /** Sin señal, los días quedan en este dispositivo y salen solos cuando vuelve. */
+  const guardarSinSenal = async () => {
+    const grabado = await guardarAsistenciaPendiente(
+      fechasModificadas.map((fecha) => ({
+        unidadId: unidadId!,
+        unidadNombre: grillaQ.data?.unidad.nombre ?? '',
+        fecha,
+        base: { marcas: baseServidor[fecha] ?? {}, titulo: normalizarTitulo(titulosServidor[fecha]) },
+        local: { marcas: columnaDe(fecha), titulo: normalizarTitulo(tituloDe(fecha)) },
+      })),
+    );
+    descartar();
+    if (grabado) {
+      mostrarToast('Sin señal: guardada en el dispositivo. Se envía sola.', 'exito');
+    } else {
+      mostrarToast('Sin señal y sin lugar para guardar: no cierres la app.', 'advertencia');
+    }
+  };
+
   const guardarM = useMutation({
-    mutationFn: () =>
-      guardarGrillaAsistencia(
-        unidadId!,
-        fechasModificadas.map((fecha) => ({
-          fecha,
-          titulo: normalizarTitulo(tituloDe(fecha)),
-          registros: Object.entries(columnaDe(fecha))
-            .filter(([, v]) => v !== null && v !== undefined)
-            .map(([id, v]) => ({ usuarioId: Number(id), presente: v as boolean })),
-        })),
-      ),
+    networkMode: 'always',
+    mutationFn: async () => {
+      if (!isOnline) {
+        await guardarSinSenal();
+        return null;
+      }
+      try {
+        return await guardarGrillaAsistencia(
+          unidadId!,
+          fechasModificadas.map((fecha) => ({
+            fecha,
+            titulo: normalizarTitulo(tituloDe(fecha)),
+            registros: Object.entries(columnaDe(fecha))
+              .filter(([, v]) => v !== null && v !== undefined)
+              .map(([id, v]) => ({ usuarioId: Number(id), presente: v as boolean })),
+          })),
+        );
+      } catch (e) {
+        if (!fallaPorConexion(e)) throw e;
+        await guardarSinSenal();
+        return null;
+      }
+    },
     onSuccess: async (r) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['asistencia-grilla', unidadId] }),
-        queryClient.invalidateQueries({ queryKey: ['asistencia-miembro'] }),
-        queryClient.invalidateQueries({ queryKey: ['asistencia-mia'] }),
-      ]);
+      if (!r) return;
+      await actualizarConsultasAsistencia(queryClient);
+      await olvidarAsistenciaEnviada(unidadId!, fechasModificadas);
       descartar();
       const partes = [`${r.guardados} día(s) guardado(s)`];
       if (r.borrados) partes.push(`${r.borrados} día(s) vaciado(s)`);
       mostrarToast(`Asistencia actualizada: ${partes.join(', ')}.`, 'exito');
     },
     onError: (e) => mostrarToast(traducirErrorAmigable(e, 'No se pudo guardar la asistencia.'), 'error'),
+  });
+
+  const { pedir: pedirConfirmacion, dialogo: dialogoConfirmacion } = useConfirmar();
+  const enviarPendienteM = useMutation({
+    networkMode: 'always',
+    mutationFn: (p: AsistenciaPendiente) =>
+      enviarAsistenciaPendiente({ soloClave: p.clave, alEnviar: () => actualizarConsultasAsistencia(queryClient) }),
+    onSuccess: (r) => {
+      if (r.enviados > 0) mostrarToast('Asistencia enviada.', 'exito');
+      else if (r.conProblema > 0) mostrarToast('El servidor no aceptó esta asistencia.', 'error');
+    },
+    onError: (e) => mostrarToast(traducirErrorAmigable(e, 'No se pudo enviar. Sigue guardada acá.'), 'error'),
   });
 
   const agregarExtra = () => {
@@ -575,6 +670,92 @@ export const AsistenciaPage: React.FC = () => {
           />
         </form>
       </Drawer>
+
+      {pendientes.length > 0 && (
+        <section aria-label="Asistencia por enviar" className="s-card rounded-2xl p-3 sm:p-4 space-y-3">
+          <div className="flex items-start gap-2.5">
+            <CloudUpload className="w-5 h-5 text-brand shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="min-w-0">
+              <h2 className="text-[15px] font-bold text-ink">Asistencia guardada en este dispositivo</h2>
+              <p className="text-[13px] text-ink-muted">
+                {isOnline
+                  ? 'Todavía no llegó al servidor.'
+                  : 'Se envía sola cuando vuelva la señal, con la app abierta.'}
+              </p>
+            </div>
+          </div>
+          <ul className="space-y-2">
+            {pendientes.map((p) => {
+              const botonDescartar = (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={enviarPendienteM.isPending}
+                  onClick={() =>
+                    pedirConfirmacion(
+                      {
+                        titulo: 'Descartar asistencia sin enviar',
+                        mensaje: `Se borra de este dispositivo lo que marcaste el ${etiquetaLarga(p.fecha)} y queda lo que figure en el servidor.`,
+                        textoConfirmar: 'Descartar',
+                      },
+                      () => descartarAsistenciaPendiente(p.clave),
+                    )
+                  }
+                >
+                  {p.problema?.tipo === 'CONFLICTO' ? 'Quedarme con la del servidor' : 'Descartar'}
+                </Button>
+              );
+              return (
+              <li key={p.clave} className="rounded-xl border border-rule px-3 py-2 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-ink min-w-0">
+                    {etiquetaLarga(p.fecha)}
+                    <span className="font-semibold text-ink-muted"> · {p.unidadNombre}</span>
+                  </span>
+                  {p.problema ? (
+                    <Badge variant="warning" size="sm">
+                      Para revisar
+                    </Badge>
+                  ) : (
+                    botonDescartar
+                  )}
+                </div>
+                {p.problema?.tipo === 'CONFLICTO' && (
+                  <div className="text-[13px] text-ink-2 space-y-1">
+                    <p>Otra persona cargó este día con diferencias:</p>
+                    <ul className="list-disc pl-5">
+                      {p.problema.diferencias.map((d, i) => (
+                        <li key={i}>
+                          <strong>{d.nombre ?? 'Título'}</strong>: acá {d.local}, en el servidor {d.servidor}.
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {p.problema?.tipo === 'RECHAZADA' && (
+                  <p className="text-[13px] text-ink-2">El servidor no la aceptó: {p.problema.mensaje}</p>
+                )}
+                {p.problema && (
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={!isOnline || enviarPendienteM.isPending}
+                      onClick={() => enviarPendienteM.mutate(p)}
+                    >
+                      {p.problema.tipo === 'CONFLICTO' ? 'Enviar lo de acá' : 'Reintentar'}
+                    </Button>
+                    {botonDescartar}
+                  </div>
+                )}
+              </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+      {dialogoConfirmacion}
 
       <section className="s-card rounded-2xl p-2 sm:p-4">
         {grillaQ.isError ? (

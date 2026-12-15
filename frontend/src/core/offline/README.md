@@ -23,6 +23,7 @@ Provides offline-first camp synchronization and local legajo draft persistence (
 - `[campamentoSync.ts:limpiarSyncCampamento]` — `(usuarioId?: number | null) => void` removing one or all `scout_campamento_sync_` entries from `localStorage`.
 - `[campamentoSync.ts:purgarCampamentoOffline]` — `() => Promise<void>` clearing both sync metadata and local legajo drafts.
 - `[campamentoSync.ts:sincronizarParaCampamento]` — `(opciones?: SincronizarCampamentoOpciones) => Promise<CampamentoSyncResumen>` fetching paginated `/miembros`, `/legajos/entregas`, `/legajos/plantillas`, `/organizacion/unidades`, `/organizacion/ramas`, and `/pases/candidatos` and storing them in offline cache with `DURACION_SIN_CONEXION_MS` and the cache generation captured at start (nothing is stored if the session ends mid-download).
+- `[asistenciaPendiente.ts]` — Attendance taken without signal, one record per account, section and date (`scout_asistencia_db` + `useAsistenciaPendienteStore`). `guardarAsistenciaPendiente` returns `false` when it could not be written to disk; `enviarAsistenciaPendiente` re-reads the day from the server (never from cache), merges mark by mark with `combinarDia` and sends it. If someone else changed the same mark differently, or the server rejects the day, the record gets a `problema` and waits for the user (`soloClave` sends it anyway). Records survive logout, are only sent by their owner, and other accounts' records expire after `DURACION_SIN_CONEXION_MS`.
 
 ## Invariants
 
