@@ -183,6 +183,7 @@ export function construirPlantillaParaCiclo(
     const valor = esquema[clave];
     if (typeof valor === 'string') esquema[clave] = cambiar(valor);
   }
+  const mapeo = plantilla.mapeoPdfJson as Record<string, unknown>;
   return {
     codigo: cambiar(plantilla.codigo),
     titulo: cambiar(plantilla.titulo),
@@ -191,7 +192,9 @@ export function construirPlantillaParaCiclo(
     cicloAnio: cicloDestino,
     esquemaCamposJson: esquema as Prisma.InputJsonObject,
     mapeoPdfJson: {
-      ...(plantilla.mapeoPdfJson as Record<string, unknown>),
+      ...mapeo,
+      // Los documentos editables guardan acá una copia del esquema: tiene que ser la del ciclo nuevo.
+      ...(mapeo?.esquemaDocumento ? { esquemaDocumento: esquema } : {}),
       anioImpreso: cicloDestino,
     } as Prisma.InputJsonObject,
     activa: true,

@@ -17,6 +17,8 @@ interface Props {
   abierto: boolean;
   conceptoAEditar?: any | null;
   unidades: Array<{ id: number; nombre: string; tipo?: string }>;
+  /** Ciclo propuesto al crear (por defecto, el año actual). */
+  cicloInicial?: number;
   onCerrar: () => void;
   onGenerado: (mensaje: string) => void;
 }
@@ -25,6 +27,7 @@ export const ModalCobroCampamento: React.FC<Props> = ({
   abierto,
   conceptoAEditar = null,
   unidades,
+  cicloInicial = new Date().getFullYear(),
   onCerrar,
   onGenerado,
 }) => {
@@ -113,7 +116,7 @@ export const ModalCobroCampamento: React.FC<Props> = ({
         setNombre('');
         setTipo('CAMPAMENTO');
         setMontoBase('');
-        setCicloAnio(anioActual);
+        setCicloAnio(cicloInicial);
         setFechaVencimiento('');
         setDestinatarioTipo('PROTAGONISTAS');
         setUnidadId(esGlobal ? null : (unidadesPermitidas[0]?.id ?? null));
@@ -125,7 +128,7 @@ export const ModalCobroCampamento: React.FC<Props> = ({
       }
       setError(null);
     }
-  }, [abierto, conceptoAEditar, anioActual]);
+  }, [abierto, conceptoAEditar, anioActual, cicloInicial]);
 
   if (!abierto) return null;
 

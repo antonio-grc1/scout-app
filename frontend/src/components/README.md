@@ -35,6 +35,7 @@ Provides the unified navigation shell (`layout/`), push notification prompts (`a
 - `[ModalHistorialSeccion.tsx:ModalHistorialSeccion]` — Historical unit assignments modal (`ModalHistorialSeccionProps`).
 - `[ModalImportarMiembros.tsx:ModalImportarMiembros]` — Excel/CSV member importer (`FilaImportada`, `ModalImportarMiembrosProps`, `construirPayloadActualizacionMiembro`).
 - `[ModalPlanCuotaMensual.tsx:ModalPlanCuotaMensual]` — Monthly fee plan configurator (`PlanCuotaMensualData`).
+- `[ModalPrepararPlanesCiclo.tsx:ModalPrepararPlanesCiclo]` — Copies last year's monthly fee plans to the given cycle with new amounts (`POST /tesoreria/planes-mensuales/preparar-ciclo`).
 - `[ModalRegistrarGasto.tsx:ModalRegistrarGasto]` — Treasury expense (`GastoAEditarItem`, `ModalRegistrarGastoProps`, `RubroItem`, `CuentaItem`) creator/editor.
 - `[ModalRegistrarIngreso.tsx:ModalRegistrarIngreso]` — Treasury income (`IngresoAEditarItem`, `ModalRegistrarIngresoProps`, `RubroItem`, `CuentaItem`) creator/editor.
 - `[ModalTicketQR.tsx:ModalTicketQR]` — QR voucher viewer (`TicketData`, `ModalTicketQRProps`), PNG generator, clipboard copy, and fullscreen display.

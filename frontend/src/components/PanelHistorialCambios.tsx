@@ -37,6 +37,7 @@ const NOMBRE_ENTIDAD: Record<string, string> = {
   PedidoEvento: 'Pedido de evento',
   ConceptoCuota: 'Concepto de cobro',
   PlanCuotaMensual: 'Plan de cuotas',
+  PlantillaFormulario: 'Documento',
   GrupoFamiliar: 'Grupo familiar',
   RubroContable: 'Rubro',
   Rol: 'Rol',
@@ -61,6 +62,7 @@ const ACCION: Record<string, { texto: string; variante: 'success' | 'warning' | 
   VINCULAR_HERMANO: { texto: 'Vinculó hermano', variante: 'brand' },
   DESVINCULAR_HERMANO: { texto: 'Desvinculó hermano', variante: 'warning' },
   ENVIAR_RECIBO: { texto: 'Envió recibo', variante: 'neutral' },
+  COPIAR_CICLO: { texto: 'Copió al ciclo siguiente', variante: 'success' },
   SINCRONIZAR_MESES: { texto: 'Sincronizó meses', variante: 'brand' },
 };
 

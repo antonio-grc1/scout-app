@@ -5,6 +5,7 @@ Medical record and official form management module covering group-wide complianc
 
 ## Interface
 - `[LegajosPage.tsx:LegajosPage]` — Exported `React.FC` coordinating URL-synced tabs (`'cumplimiento' | 'salud' | 'colaboradores' | 'plantillas'`), Excel/CSV exports, QR/physical validation, PDF previews, and `VisualPdfEditorDrawer`.
+- `[ModalPrepararDocumentosCiclo.tsx:ModalPrepararDocumentosCiclo]` — Copies last year's active documents to the given cycle (`POST /legajos/plantillas/preparar-ciclo`) and flags the ones that need a manual check.
 - `[LegajosPage.tsx:FiltroEstadoEntrega]` / `[LegajosPage.tsx:FiltroSaludCategoria]` / `[LegajosPage.tsx:FiltroDisciplina]` / `[LegajosPage.tsx:FiltroMaterial]` / `[LegajosPage.tsx:normalizarEstadoFiltro]` — Filter union types and delivery status normalizer.
 - `[VisualPdfEditorDrawer.tsx:VisualPdfEditorDrawer]` — Exported `React.FC<VisualPdfEditorDrawerProps>` supporting `'DISENO_SECCIONES'` (editable legal text + dynamic fields) and `'PDF_ACROFORM'` (external PDF upload + AcroForm auto-import) with live `pdfjsLib` canvas preview.
 - `[CompletarLegajoPage.tsx:CompletarLegajoPage]` — Exported `React.FC` rendering the form wizard (`/legajos/completar` with `?usuarioId=` and `?plantillaId=`) via `DynamicFormRenderer`, offline local draft sync, and PDF preview/download.

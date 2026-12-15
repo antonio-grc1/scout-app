@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   Calendar,
+  CalendarPlus,
   Check,
   CreditCard,
   Landmark,
@@ -25,7 +26,7 @@ import {
 import { api } from '../../api/client';
 import { useActiveUnitStore, useCapabilities } from '../../core/capabilities';
 import { useAuthStore } from '../../store/authStore';
-import { useCicloActivo } from '../../store/cicloStore';
+import { obtenerCicloAPreparar, useCicloActivo } from '../../store/cicloStore';
 import { mostrarToastConDeshacer, useToastStore } from '../../store/toastStore';
 import { avisarCobroConRecibo } from '../../lib/reciboPago';
 import {
@@ -47,6 +48,7 @@ import {
 import { ModalCobrarDeuda } from '../../components/ModalCobrarDeuda';
 import { ModalEditarFamilia } from '../../components/ModalEditarFamilia';
 import { ModalPlanCuotaMensual } from '../../components/ModalPlanCuotaMensual';
+import { ModalPrepararPlanesCiclo } from '../../components/ModalPrepararPlanesCiclo';
 import { ModalCobroCampamento } from '../../components/ModalCobroCampamento';
 import { ModalGestionRubros } from '../../components/ModalGestionRubros';
 import { PanelTesoreriaCajaBanco } from '../../components/PanelTesoreriaCajaBanco';
@@ -83,7 +85,7 @@ export const TesoreriaPage: React.FC = () => {
   const asignaciones = useAuthStore((s) => s.asignaciones);
   const tienePermisoGlobal = useAuthStore((s) => s.tienePermisoGlobal);
   const activeUnitId = useActiveUnitStore((s) => s.activeUnitId);
-  const { cicloAnio, esHistorico } = useCicloActivo();
+  const { cicloAnio, cicloActual, esHistorico } = useCicloActivo();
   const mostrarToast = useToastStore((s) => s.mostrarToast);
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -225,18 +227,25 @@ export const TesoreriaPage: React.FC = () => {
   const listaDe = (res: { data: unknown }) => (Array.isArray(res.data) ? (res.data as any[]) : []);
   const opcionesTesoreria = { refetchOnMount: 'always' as const };
 
+  // Desde octubre, "Planes y conceptos" deja ver y preparar también el ciclo que viene.
+  const proximoCiclo =
+    !esHistorico && obtenerCicloAPreparar(false) !== null ? cicloActual + 1 : null;
+  const [verProximoCiclo, setVerProximoCiclo] = useState(false);
+  const cicloPlanes =
+    verProximoCiclo && proximoCiclo !== null && subTab === 'planes' ? proximoCiclo : cicloAnio;
+
   const planesQuery = useQuery({
-    queryKey: ['tesoreria-planes', usuarioId, cicloAnio],
+    queryKey: ['tesoreria-planes', usuarioId, cicloPlanes],
     enabled: hayTabs && puedeVerPlanesYConceptos,
     ...opcionesTesoreria,
     queryFn: async () =>
-      listaDe(await api.get(`/tesoreria/planes-mensuales?cicloAnio=${cicloAnio}`)),
+      listaDe(await api.get(`/tesoreria/planes-mensuales?cicloAnio=${cicloPlanes}`)),
   });
   const conceptosQuery = useQuery({
-    queryKey: ['tesoreria-conceptos', usuarioId, cicloAnio],
+    queryKey: ['tesoreria-conceptos', usuarioId, cicloPlanes],
     enabled: hayTabs && puedeVerPlanesYConceptos,
     ...opcionesTesoreria,
-    queryFn: async () => listaDe(await api.get(`/tesoreria/conceptos?cicloAnio=${cicloAnio}`)),
+    queryFn: async () => listaDe(await api.get(`/tesoreria/conceptos?cicloAnio=${cicloPlanes}`)),
   });
   const familiasQuery = useQuery({
     queryKey: ['tesoreria-familias', usuarioId],
@@ -259,6 +268,9 @@ export const TesoreriaPage: React.FC = () => {
 
   const planesMensuales = useMemo(() => planesQuery.data ?? [], [planesQuery.data]);
   const conceptos = useMemo(() => conceptosQuery.data ?? [], [conceptosQuery.data]);
+  const cicloAPreparar = esHistorico
+    ? null
+    : obtenerCicloAPreparar(cicloPlanes === cicloActual && planesQuery.data?.length === 0);
   const familias = useMemo(() => familiasQuery.data ?? [], [familiasQuery.data]);
   const unidades = useMemo(() => unidadesQuery.data ?? [], [unidadesQuery.data]);
 
@@ -324,6 +336,7 @@ export const TesoreriaPage: React.FC = () => {
 
   // Modales de Planes, Campamentos y Rubros
   const [modalPlanAbierto, setModalPlanAbierto] = useState(false);
+  const [modalPrepararAbierto, setModalPrepararAbierto] = useState(false);
   const [planAEditar, setPlanAEditar] = useState<any | null>(null);
   const [modalCampamentoAbierto, setModalCampamentoAbierto] = useState(false);
   const [conceptoAEditar, setConceptoAEditar] = useState<any | null>(null);
@@ -1069,6 +1082,35 @@ export const TesoreriaPage: React.FC = () => {
       {/* SUB-TAB 2: PLANES Y CONCEPTOS */}
       {subTab === 'planes' && puedeVerPlanesYConceptos && (
         <div key="planes" className="space-y-6 s-anim-tab">
+          {(proximoCiclo !== null || cicloAPreparar !== null) && (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {proximoCiclo !== null ? (
+                <SegmentedTabs
+                  items={[
+                    { id: 'actual', label: `Ciclo ${cicloActual}` },
+                    { id: 'proximo', label: `Ciclo ${proximoCiclo}` },
+                  ]}
+                  activeId={cicloPlanes === proximoCiclo ? 'proximo' : 'actual'}
+                  onChange={(id) => setVerProximoCiclo(id === 'proximo')}
+                  ariaLabel="Ciclo de los cobros"
+                />
+              ) : (
+                <span />
+              )}
+              {puedeCrearConceptosYPlanes && cicloAPreparar !== null && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setModalPrepararAbierto(true)}
+                >
+                  <CalendarPlus className="w-4 h-4" />
+                  <span>Preparar {cicloAPreparar}</span>
+                </Button>
+              )}
+            </div>
+          )}
+
           {/* Bloque A: Cobros Mensuales */}
           <section className="s-card rounded-2xl p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1250,7 +1292,7 @@ export const TesoreriaPage: React.FC = () => {
 
               {planesFiltrados.length === 0 && !cargando && (
                 <div className="col-span-full py-8 text-center text-sm text-ink-muted">
-                  No hay cobros mensuales creados.
+                  No hay cobros mensuales creados en el ciclo {cicloPlanes}.
                 </div>
               )}
             </div>
@@ -1415,7 +1457,7 @@ export const TesoreriaPage: React.FC = () => {
 
               {conceptosPuntuales.length === 0 && !cargando && (
                 <div className="col-span-full py-8 text-center text-sm text-ink-muted">
-                  No hay cobros puntuales creados.
+                  No hay cobros puntuales creados en el ciclo {cicloPlanes}.
                 </div>
               )}
             </div>
@@ -1559,6 +1601,7 @@ export const TesoreriaPage: React.FC = () => {
       <ModalPlanCuotaMensual
         abierto={modalPlanAbierto}
         planAEditar={planAEditar}
+        cicloInicial={cicloPlanes}
         unidades={unidadesEnAlcance}
         onCerrar={() => {
           setModalPlanAbierto(false);
@@ -1570,9 +1613,23 @@ export const TesoreriaPage: React.FC = () => {
         }}
       />
 
+      {cicloAPreparar !== null && (
+        <ModalPrepararPlanesCiclo
+          abierto={modalPrepararAbierto}
+          ciclo={cicloAPreparar}
+          onCerrar={() => setModalPrepararAbierto(false)}
+          onPreparado={(mensaje) => {
+            mostrarToast(mensaje);
+            setVerProximoCiclo(cicloAPreparar > cicloActual);
+            void cargarDatos();
+          }}
+        />
+      )}
+
       <ModalCobroCampamento
         abierto={modalCampamentoAbierto}
         conceptoAEditar={conceptoAEditar}
+        cicloInicial={cicloPlanes}
         unidades={unidadesEnAlcance}
         onCerrar={() => {
           setModalCampamentoAbierto(false);

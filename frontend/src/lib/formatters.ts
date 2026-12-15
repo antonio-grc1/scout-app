@@ -166,15 +166,19 @@ export function obtenerCicloAnioActual(fecha: Date = new Date()): number {
 /**
  * Cuando no hay plantillas creadas para el ciclo actual y se cae al catálogo general,
  * devuelve únicamente las del ciclo más reciente para no mezclar documentos de años distintos.
+ * Ignora las de ciclos posteriores a `cicloTope`: pueden estar ya preparadas para el año que viene.
  */
 export function plantillasDelCicloMasReciente<T extends { cicloAnio?: number | null }>(
   plantillas: T[],
+  cicloTope: number = obtenerCicloAnioActual(),
 ): T[] {
   if (!Array.isArray(plantillas) || plantillas.length === 0) return [];
-  const ciclosValidos = plantillas
+  const ciclos = plantillas
     .map((p) => Number(p?.cicloAnio))
     .filter((n) => Number.isFinite(n) && n > 0);
-  if (ciclosValidos.length === 0) return plantillas;
+  if (ciclos.length === 0) return plantillas;
+  const ciclosValidos = ciclos.filter((n) => n <= cicloTope);
+  if (ciclosValidos.length === 0) return [];
   const maxCiclo = Math.max(...ciclosValidos);
   return plantillas.filter((p) => Number(p?.cicloAnio) === maxCiclo);
 }

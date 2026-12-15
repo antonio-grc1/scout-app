@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   AlertTriangle,
+  CalendarPlus,
   Camera,
   CheckCircle2,
   ChevronDown,
@@ -42,7 +43,7 @@ import {
 } from '../../core/capabilities';
 import { useQrModalStore } from '../../core/qrModalStore';
 import { useAuthStore } from '../../store/authStore';
-import { useCicloActivo } from '../../store/cicloStore';
+import { obtenerCicloAPreparar, useCicloActivo } from '../../store/cicloStore';
 import { tienePermisoConAlcance, tienePermisoSobreMiembro } from '../../lib/permisos';
 import { useConfirmar } from '../../hooks/useConfirmar';
 import { useToastStore } from '../../store/toastStore';
@@ -79,6 +80,7 @@ import {
   SegmentedTabs,
   Select,
 } from '../../components/ui';
+import { ModalPrepararDocumentosCiclo } from './ModalPrepararDocumentosCiclo';
 import { VisualPdfEditorDrawer } from './VisualPdfEditorDrawer';
 import { useTextoFiltroUrl } from '../../hooks/useTextoFiltroUrl';
 import {
@@ -418,7 +420,14 @@ export const LegajosPage: React.FC = () => {
     plantillaBaseDuplicar: null,
   });
 
-  const { cicloAnio, esHistorico } = useCicloActivo();
+  const { cicloAnio, cicloActual, esHistorico } = useCicloActivo();
+  const [modalPrepararAbierto, setModalPrepararAbierto] = useState(false);
+  const cicloAPreparar =
+    esHistorico || !caps.canManagePlantillas || !esGlobalPlantillas
+      ? null
+      : obtenerCicloAPreparar(
+          plantillasAdmin.length > 0 && !plantillasAdmin.some((p) => p.cicloAnio === cicloActual),
+        );
 
   const cargarCumplimiento = useCallback(async () => {
     setCargandoCumplimiento(true);
@@ -2004,6 +2013,18 @@ export const LegajosPage: React.FC = () => {
         </div>
       )}
 
+      {cicloAPreparar !== null && (
+        <ModalPrepararDocumentosCiclo
+          abierto={modalPrepararAbierto}
+          ciclo={cicloAPreparar}
+          onCerrar={() => setModalPrepararAbierto(false)}
+          onPreparado={(mensaje) => {
+            mostrarToast(mensaje);
+            void cargarPlantillasAdmin();
+          }}
+        />
+      )}
+
       {/* TAB 3: DOCUMENTOS Y PLANTILLAS */}
       {tab === 'plantillas' && (
         <div className="space-y-4 s-anim-tab">
@@ -2019,7 +2040,18 @@ export const LegajosPage: React.FC = () => {
             </div>
 
             {caps.canManagePlantillas && !esHistorico && (
-              <div className="shrink-0">
+              <div className="shrink-0 flex flex-wrap gap-2">
+                {cicloAPreparar !== null && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setModalPrepararAbierto(true)}
+                    leftIcon={<CalendarPlus className="w-4 h-4" />}
+                  >
+                    Preparar {cicloAPreparar}
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="primary"

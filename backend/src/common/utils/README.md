@@ -4,6 +4,7 @@
 Pure utility modules providing Argentina (GMT-3) / UTC calendar date and scout cohort (`camada` with June 30 cutoff) helpers (`fechas.util.ts`), CSPRNG temporary password generation (`password.util.ts`), the single list of health keys in `datosFijosJson` (`datos-salud.util.ts`), Zod schema validation, prototype-pollution sanitization, and sibling-copyable field filtering for form templates (`plantillas.util.ts`), and HMAC-SHA256 signed QR token generation and timing-safe verification (`qr-token.util.ts`).
 
 ## Interface
+- `[ciclo.util.ts:reemplazarAnio] (texto, desde, hacia): string` / `[ciclo.util.ts:mencionaAnio] (texto, anio): boolean` / `[ciclo.util.ts:cicloOrigenDePreparacion] (cicloDestino): number` — year text helpers and the guard that only allows preparing the current or next cycle.
 - `[fechas.util.ts:fechaIsoArgentinaHoy] (ahora?: Date): string`
 - `[fechas.util.ts:validarFechaCalendarioIso] (fechaStr: string): { anio: number; mes: number; dia: number }`
 - `[fechas.util.ts:finDelDiaArgentina] (fechaIso: string): Date`

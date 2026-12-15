@@ -51,6 +51,26 @@ describe('copia de documentos al ciclo siguiente', () => {
     expect((oficial.esquemaCamposJson as any).tituloDocumento).toContain('2026');
   });
 
+  it('los documentos editables llevan el esquema del ciclo nuevo también en el mapeo', () => {
+    const esquema = { tituloDocumento: 'Ficha 2026', subtituloDocumento: 'Ciclo Scout 2026', secciones: [] };
+    const copia = construirPlantillaParaCiclo(
+      {
+        codigo: 'DOC_ficha_2026_a',
+        titulo: 'Ficha 2026',
+        version: '1.0',
+        cicloAnio: 2026,
+        esquemaCamposJson: esquema,
+        mapeoPdfJson: { pdfBaseUrl: '__DISENO_SECCIONES__', esquemaDocumento: esquema, campos: {} },
+      },
+      2027,
+    );
+    expect(copia.version).toBe('1.0');
+    expect((copia.mapeoPdfJson as any).esquemaDocumento).toMatchObject({
+      tituloDocumento: 'Ficha 2027',
+      subtituloDocumento: 'Ciclo Scout 2027',
+    });
+  });
+
   const armar = (codigosDestino: string[] = []) => {
     const origen = [
       { id: 1, ...PLANTILLAS_OFICIALES_2026[0], activa: true },

@@ -35,6 +35,8 @@ interface Props {
   abierto: boolean;
   planAEditar?: any | null;
   unidades: Array<{ id: number; nombre: string; tipo?: string }>;
+  /** Ciclo propuesto al crear (por defecto, el año actual). */
+  cicloInicial?: number;
   onCerrar: () => void;
   onGuardado: () => void;
 }
@@ -58,6 +60,7 @@ export const ModalPlanCuotaMensual: React.FC<Props> = ({
   abierto,
   planAEditar,
   unidades,
+  cicloInicial = new Date().getFullYear(),
   onCerrar,
   onGuardado,
 }) => {
@@ -148,8 +151,8 @@ export const ModalPlanCuotaMensual: React.FC<Props> = ({
       }
       setExcepcionesIds(Array.isArray(planAEditar.excepcionesJson) ? planAEditar.excepcionesJson : []);
     } else {
-      setNombre('Cuota ' + anioActual);
-      setCicloAnio(anioActual);
+      setNombre('Cuota ' + cicloInicial);
+      setCicloAnio(cicloInicial);
       setMontoMensual('');
       setDiaVencimiento(10);
       setMesesHabilitados([3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
@@ -162,7 +165,7 @@ export const ModalPlanCuotaMensual: React.FC<Props> = ({
       setExcepcionesIds([]);
     }
     setError(null);
-  }, [planAEditar, abierto, anioActual]);
+  }, [planAEditar, abierto, anioActual, cicloInicial]);
 
   if (!abierto) return null;
 

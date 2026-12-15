@@ -17,6 +17,7 @@ Global client-side state management built on Zustand (`zustand`), managing authe
 - `[cambiosSinGuardarStore.ts:confirmarSalidaSiHayCambios]` — `() => Promise<boolean>` prompts only when `pendiente` is true and clears `pendiente` on confirmation.
 - `[cambiosSinGuardarStore.ts:hayCambiosSinGuardar]` — `() => boolean` synchronous check of `pendiente`.
 - `[cicloStore.ts:obtenerCiclosDisponibles]` — `(cicloActual?: number) => number[]` descending list of queryable cycles from `cicloActual` down to `Math.min(2024, cicloActual - 2)`.
+- `[cicloStore.ts:obtenerCicloAPreparar]` — `(cicloActualVacio: boolean, fecha?: Date) => number | null` cycle worth preparing: the current one while it is empty, otherwise the next one from October on. The global selector never offers future cycles.
 - `[cicloStore.ts:useCicloStore]` — Zustand store hook managing `cicloAnio`, `setCicloAnio`, `resetCicloAnio`.
 - `[cicloStore.ts:useCicloActivo]` — Hook returning `{ cicloAnio, cicloActual, esHistorico, setCicloAnio, resetCicloAnio }`.
 - `[offlineStore.ts:useOfflineStore]` — Zustand store hook managing `OfflineState` (`isOnline`, `isUsingCache`, `lastCachedAt`, `mostrarBanner`, `conexionRestablecida`, `marcarUsoCache`, `actualizarEstadoRed`, `descartarBanner`).

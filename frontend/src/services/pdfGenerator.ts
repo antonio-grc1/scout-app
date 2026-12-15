@@ -157,6 +157,8 @@ export interface MapeoPdf {
   qrVerificacion?: QrUbicacionPdf;
   qrPaginas?: QrUbicacionPdf[];
   paginasCondicionales?: PaginaCondicionalPdf[];
+  /** Ciclo que debe leerse en los títulos de los moldes oficiales, que traen impreso "2026". */
+  anioImpreso?: number;
 }
 
 export interface CampoAcroFormDetectado {
@@ -1404,6 +1406,43 @@ function resolverPaginasAOmitir(
   return omitir;
 }
 
+const ANIO_MOLDES_OFICIALES = 2026;
+/** Dónde termina el "2026" impreso en los títulos de cada molde oficial (página desde 0, puntos PDF). */
+const ANIO_IMPRESO_EN_MOLDES: Record<string, { pagina: number; xFin: number; y: number; cuerpo: number }[]> = {
+  '/pdf-templates/legajo_menores_2026_acroform.pdf': [
+    { pagina: 0, xFin: 572.9, y: 674.4, cuerpo: 18 },
+    { pagina: 4, xFin: 441.4, y: 666.2, cuerpo: 16 },
+    { pagina: 5, xFin: 339.1, y: 679.8, cuerpo: 16 },
+    { pagina: 6, xFin: 221.4, y: 666.2, cuerpo: 16 },
+  ],
+  '/pdf-templates/legajo_mayores_2026_acroform.pdf': [
+    { pagina: 0, xFin: 572.9, y: 674.4, cuerpo: 18 },
+    { pagina: 2, xFin: 441.4, y: 666.2, cuerpo: 16 },
+    { pagina: 3, xFin: 547.4, y: 664.9, cuerpo: 16 },
+  ],
+};
+
+/** Tapa el "2026" impreso en los títulos del molde oficial y escribe el ciclo de la plantilla. */
+function corregirAnioImpreso(pages: PDFPage[], mapeo: MapeoPdf, font: PDFFont): void {
+  const anio = mapeo?.anioImpreso;
+  if (!Number.isInteger(anio) || anio === ANIO_MOLDES_OFICIALES || mapeo.pdfBaseDataUrl) return;
+  const texto = String(anio);
+  for (const { pagina, xFin, y, cuerpo } of ANIO_IMPRESO_EN_MOLDES[mapeo.pdfBaseUrl] ?? []) {
+    const page = pages[pagina];
+    if (!page) continue;
+    const ancho = cuerpo * 0.507 * 4; // cuatro dígitos en la tipografía del molde
+    const x = xFin - ancho;
+    page.drawRectangle({ x: x - 0.4, y: y - 2, width: ancho + 1.4, height: cuerpo * 0.8 + 2, color: rgb(1, 1, 1) });
+    page.drawText(texto, {
+      x,
+      y,
+      size: (cuerpo * ancho) / font.widthOfTextAtSize(texto, cuerpo),
+      font,
+      color: rgb(0, 0, 0),
+    });
+  }
+}
+
 /**
  * Carga el PDF base configurado en `mapeo` (Base64 subido, URL o molde en blanco),
  * rellena campos AcroForm si existen (con control de desborde, páginas condicionales
@@ -1478,6 +1517,7 @@ export async function estampadoDinamicoPdf(
   }
 
   const pages = pdfDoc.getPages();
+  corregirAnioImpreso(pages, mapeo, fontBold);
   const coordsEntries = Object.entries(mapeo?.campos || {});
   const tienePaginaCero =
     coordsEntries.some(
