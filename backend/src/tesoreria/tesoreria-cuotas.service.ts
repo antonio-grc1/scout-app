@@ -62,6 +62,7 @@ import {
   assertSaldoCuentaDisponibleEnTx,
   calcularEstadoCargo,
   calcularMontosCargo,
+  difiereDelMontoGeneral,
   calcularResumenRecaudacion,
   centavosADecimal,
   construirFiltroRol,
@@ -374,6 +375,9 @@ export class TesoreriaCuotasService {
 
       candidatosMap.delete(cargo.usuarioId);
 
+      // El monto que alguien fijó a mano (p. ej. una beca) se respeta
+      if (cargo.montoManual) continue;
+
       // Recalcular cargo PENDIENTE o PARCIAL
       const { montoOriginal, montoDescuento, montoFinal } = calcularMontosCargo(
         montoBaseNum,
@@ -508,7 +512,7 @@ export class TesoreriaCuotasService {
 
     for (const u of usuarios) {
       for (const cargo of u.cargos) {
-        if (!cargo.concepto || cargo.concepto.destinatarioTipo === 'INDIVIDUAL') continue;
+        if (!cargo.concepto || cargo.concepto.destinatarioTipo === 'INDIVIDUAL' || cargo.montoManual) continue;
 
         const montoBaseNum = Number(cargo.concepto.montoBase);
         const { montoOriginal, montoDescuento, montoFinal } = calcularMontosCargo(
@@ -687,16 +691,23 @@ export class TesoreriaCuotasService {
       const excepciones = extraerExcepcionIds(concepto);
       if (excepciones.includes(usuario.id)) continue;
 
-      const cargoExistente = usuario.cargos.find((c) => c.conceptoId === concepto.id);
-      const { montoOriginal, montoDescuento, montoFinal } = calcularMontosCargo(
-        Number(concepto.montoBase),
-        concepto.permiteDescuentoHermanos ?? true,
-        concepto.porcentajeDescuentoHermanos,
-        usuario.grupoFamiliar,
-      );
+      const cargosDelConcepto = usuario.cargos.filter((c) => c.conceptoId === concepto.id);
+      const cargoExistente =
+        cargosDelConcepto.find((c) => c.estado !== EstadoCargo.ANULADO) ??
+        cargosDelConcepto.find((c) => c.anuladoManual) ??
+        cargosDelConcepto[0];
+      const { montoOriginal, montoDescuento, montoFinal } = cargoExistente?.montoManual
+        ? cargoExistente
+        : calcularMontosCargo(
+            Number(concepto.montoBase),
+            concepto.permiteDescuentoHermanos ?? true,
+            concepto.porcentajeDescuentoHermanos,
+            usuario.grupoFamiliar,
+          );
 
       if (cargoExistente) {
-        if (cargoExistente.estado === EstadoCargo.ANULADO) {
+        // Lo que se anuló solo (baja, cambio de rama) vuelve; lo que anuló Tesorería a mano, no
+        if (cargoExistente.estado === EstadoCargo.ANULADO && !cargoExistente.anuladoManual) {
           const nuevoFinalNum = Number(montoFinal);
           const estadoReactivado = nuevoFinalNum <= 0 ? EstadoCargo.PAGADO : EstadoCargo.PENDIENTE;
           await tx.cargoMiembro.update({
@@ -725,6 +736,60 @@ export class TesoreriaCuotasService {
           },
         });
       }
+    }
+
+    await this.reactivarCargosDeCampamentosConfirmadosEnTx(tx, usuario);
+  }
+
+  /**
+   * La baja anula el cargo del campamento pero la inscripción sigue confirmada: al volver, se le
+   * cobra de nuevo si el campamento todavía no terminó ni se canceló.
+   */
+  private async reactivarCargosDeCampamentosConfirmadosEnTx(
+    tx: Prisma.TransactionClient,
+    usuario: { id: number; grupoFamiliar: { porcentajeDescuentoHermanos: Prisma.Decimal } | null },
+  ) {
+    if (!tx.campamentoInscripcion?.findMany) return;
+    const inscripciones = await tx.campamentoInscripcion.findMany({
+      where: {
+        usuarioId: usuario.id,
+        estado: 'CONFIRMADO',
+        cargo: { estado: EstadoCargo.ANULADO, anuladoManual: false },
+        campamento: { estado: { not: 'CANCELADO' }, fechaFin: { gte: hoyUtc() }, costoBase: { gt: 0 } },
+      },
+      include: { cargo: true, campamento: true },
+    });
+    for (const { cargo, campamento } of inscripciones) {
+      if (!cargo) continue;
+      const { montoOriginal, montoDescuento, montoFinal } = cargo.montoManual
+        ? cargo
+        : calcularMontosCargo(
+            campamento.costoBase,
+            campamento.permiteDescuentoHermanos,
+            campamento.porcentajeDescuentoHermanos,
+            usuario.grupoFamiliar,
+          );
+      await tx.cargoMiembro.update({
+        where: { id: cargo.id },
+        data: {
+          montoOriginal,
+          montoDescuento,
+          montoFinal,
+          montoPagado: new Prisma.Decimal(0),
+          estado: Number(montoFinal) <= 0 ? EstadoCargo.PAGADO : EstadoCargo.PENDIENTE,
+        },
+      });
+    }
+  }
+
+  /** Un confirmado en un campamento vigente no puede quedar sin cobro: se gestiona desde Campamentos. */
+  private assertNoDejaConfirmadoSinCobro(
+    inscripcion: { estado: string; campamento: { estado: string } } | null | undefined,
+  ) {
+    if (inscripcion?.estado === 'CONFIRMADO' && inscripcion.campamento.estado !== 'CANCELADO') {
+      throw new ConflictException(
+        'Está confirmado en el campamento. Si no va, cambiá su asistencia en Campamentos; si no paga, editá la cuota y poné un descuento por el total.',
+      );
     }
   }
 
@@ -2114,7 +2179,7 @@ export class TesoreriaCuotasService {
 
     const usuario = await this.prisma.usuario.findUnique({
       where: { id: dto.usuarioId },
-      include: { asignaciones: { where: { activo: true }, select: { unidadId: true } } },
+      include: { grupoFamiliar: true, asignaciones: { where: { activo: true }, select: { unidadId: true } } },
     });
     if (!usuario) throw new NotFoundException('Miembro no encontrado');
     if (usuario.activo === false) {
@@ -2144,6 +2209,7 @@ export class TesoreriaCuotasService {
       }
     }
 
+    let montoManual = false;
     if (dto.conceptoId) {
       const conceptoExistente = await this.prisma.conceptoCuota.findUnique({
         where: { id: dto.conceptoId },
@@ -2160,6 +2226,7 @@ export class TesoreriaCuotasService {
           'Solo usuarios con alcance global pueden generar cargos individuales sobre conceptos generales',
         );
       }
+      montoManual = difiereDelMontoGeneral(conceptoExistente, usuario.grupoFamiliar, dto.monto, dto.montoDescuento ?? 0);
     }
 
     const originalCts = aCentavos(dto.monto);
@@ -2202,6 +2269,7 @@ export class TesoreriaCuotasService {
           montoOriginal,
           montoDescuento,
           montoFinal,
+          montoManual,
           montoPagado: new Prisma.Decimal(0),
           estado: estadoInicial,
         },
@@ -2233,7 +2301,13 @@ export class TesoreriaCuotasService {
         where: { id },
         include: {
           concepto: true,
-          usuario: { select: { id: true, asignaciones: { where: { activo: true }, select: { unidadId: true } } } },
+          usuario: {
+            select: {
+              id: true,
+              grupoFamiliar: { select: { porcentajeDescuentoHermanos: true } },
+              asignaciones: { where: { activo: true }, select: { unidadId: true } },
+            },
+          },
         },
       });
       if (!cargo) throw new NotFoundException('Cargo no encontrado');
@@ -2294,6 +2368,11 @@ export class TesoreriaCuotasService {
           montoOriginal,
           montoDescuento,
           montoFinal,
+          // Volver a poner el monto general lo deja otra vez sujeto a los recálculos automáticos
+          montoManual:
+            cargo.concepto != null &&
+            cargo.concepto.destinatarioTipo !== 'INDIVIDUAL' &&
+            difiereDelMontoGeneral(cargo.concepto, cargo.usuario.grupoFamiliar, dto.montoOriginal, dto.montoDescuento),
           montoPagado: montoPagadoFinal,
           estado: nuevoEstado,
         },
@@ -2320,6 +2399,7 @@ export class TesoreriaCuotasService {
         include: {
           imputaciones: true,
           usuario: { select: { id: true, asignaciones: { where: { activo: true }, select: { unidadId: true } } } },
+          inscripcionCampamento: { select: { estado: true, campamento: { select: { estado: true } } } },
         },
       });
       if (!cargo) throw new NotFoundException('Cargo no encontrado');
@@ -2329,6 +2409,8 @@ export class TesoreriaCuotasService {
         const enAlcance = uIds.some((uId) => alcance.unidadIds.includes(uId));
         if (!enAlcance) throw new ForbiddenException('El cargo pertenece a un miembro fuera de su unidad');
       }
+
+      if (cargo.estado !== EstadoCargo.ANULADO) this.assertNoDejaConfirmadoSinCobro(cargo.inscripcionCampamento);
 
       if (cargo.estado === EstadoCargo.ANULADO) {
         throw new ConflictException('El cargo ya se encuentra anulado');
@@ -2344,6 +2426,7 @@ export class TesoreriaCuotasService {
         data: {
           montoPagado: new Prisma.Decimal(0),
           estado: EstadoCargo.ANULADO,
+          anuladoManual: true,
         },
         include: {
           concepto: true,
@@ -2397,7 +2480,7 @@ export class TesoreriaCuotasService {
       let montoDescuento = cargo.montoDescuento;
       let montoFinal = cargo.montoFinal;
 
-      if (cargo.concepto && cargo.concepto.destinatarioTipo !== 'INDIVIDUAL') {
+      if (cargo.concepto && cargo.concepto.destinatarioTipo !== 'INDIVIDUAL' && !cargo.montoManual) {
         const calc = calcularMontosCargo(
           Number(cargo.concepto.montoBase),
           cargo.concepto.permiteDescuentoHermanos ?? true,
@@ -2419,6 +2502,7 @@ export class TesoreriaCuotasService {
           montoFinal,
           montoPagado: new Prisma.Decimal(0),
           estado: nuevoEstado,
+          anuladoManual: false,
         },
         include: {
           concepto: true,
@@ -2444,6 +2528,7 @@ export class TesoreriaCuotasService {
         include: {
           concepto: true,
           usuario: { select: { id: true, asignaciones: { where: { activo: true }, select: { unidadId: true } } } },
+          inscripcionCampamento: { select: { estado: true, campamento: { select: { estado: true } } } },
         },
       });
       if (!cargo) throw new NotFoundException('Cargo no encontrado');
@@ -2453,6 +2538,8 @@ export class TesoreriaCuotasService {
         const enAlcance = uIds.some((uId) => alcance.unidadIds.includes(uId));
         if (!enAlcance) throw new ForbiddenException('El cargo pertenece a un miembro fuera de su unidad');
       }
+
+      if (cargo.estado !== EstadoCargo.ANULADO) this.assertNoDejaConfirmadoSinCobro(cargo.inscripcionCampamento);
 
       const pagado = Number(cargo.montoPagado);
       if (pagado > 0) {

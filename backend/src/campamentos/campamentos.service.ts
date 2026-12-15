@@ -1394,6 +1394,8 @@ export class CampamentosService {
           // Quien ya pagó todo no paga la diferencia. PAGADO sin pagos es un cargo de $0
           // (campamento gratis o 100% de descuento) y sí se recalcula.
           if (cargo.estado === EstadoCargo.PAGADO && pagadoCts > 0) continue;
+          // Una beca puesta a mano se mantiene, salvo que el campamento pase a ser gratis.
+          if (cargo.montoManual && nuevoCostoBase > 0) continue;
           const { montoOriginal, montoDescuento, montoFinal } = calcularMontosCargo(
             nuevoCostoBase,
             nuevoPermiteDto,

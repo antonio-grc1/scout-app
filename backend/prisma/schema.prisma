@@ -369,6 +369,10 @@ model CargoMiembro {
   montoFinal     Decimal          @map("monto_final") @db.Decimal(12, 2)
   montoPagado    Decimal          @default(0.00) @map("monto_pagado") @db.Decimal(12, 2)
   estado         EstadoCargo      @default(PENDIENTE)
+  /// Alguien fijó este monto a mano (p. ej. una beca): los recálculos automáticos no lo tocan.
+  montoManual    Boolean          @default(false) @map("monto_manual")
+  /// Tesorería lo anuló a mano: no se reactiva solo al cambiar de rama, de rol o de fecha de ingreso.
+  anuladoManual  Boolean          @default(false) @map("anulado_manual")
 
   usuario        Usuario          @relation(fields: [usuarioId], references: [id])
   concepto       ConceptoCuota    @relation(fields: [conceptoId], references: [id])

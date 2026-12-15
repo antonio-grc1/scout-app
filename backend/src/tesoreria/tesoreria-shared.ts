@@ -340,6 +340,29 @@ export function calcularMontosCargo(
   return { montoOriginal, montoDescuento, montoFinal };
 }
 
+/** `true` si el monto o el descuento de un cargo no son los que le tocan por el concepto y su familia. */
+export function difiereDelMontoGeneral(
+  concepto: {
+    montoBase: MontoDecimal;
+    permiteDescuentoHermanos: boolean | null;
+    porcentajeDescuentoHermanos: Prisma.Decimal | number | null;
+  },
+  grupoFamiliar: { porcentajeDescuentoHermanos: Prisma.Decimal | number } | null | undefined,
+  montoOriginal: MontoDecimal,
+  montoDescuento: MontoDecimal,
+): boolean {
+  const general = calcularMontosCargo(
+    concepto.montoBase,
+    concepto.permiteDescuentoHermanos ?? true,
+    concepto.porcentajeDescuentoHermanos,
+    grupoFamiliar,
+  );
+  return (
+    aCentavos(montoOriginal) !== aCentavos(general.montoOriginal) ||
+    aCentavos(montoDescuento) !== aCentavos(general.montoDescuento)
+  );
+}
+
 export function calcularResumenRecaudacion(
   cargos: Array<{ montoFinal: Prisma.Decimal | number | string; montoPagado: Prisma.Decimal | number | string; estado: EstadoCargo }>,
 ) {
