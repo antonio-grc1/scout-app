@@ -1368,8 +1368,10 @@ export const VisualPdfEditorDrawer: React.FC<VisualPdfEditorDrawerProps> = ({
                 type="button"
                 aria-pressed={vistaMovil === op.id}
                 onClick={() => setVistaMovil(op.id)}
-                className={`min-h-[44px] rounded-xl text-sm font-bold cursor-pointer transition ${
-                  vistaMovil === op.id ? 's-btn-brand' : 'text-ink-2 hover:bg-surface'
+                className={`min-h-[44px] rounded-[9px] text-sm cursor-pointer transition-colors ${
+                  vistaMovil === op.id
+                    ? 'bg-surface text-ink font-bold shadow-[var(--shadow-tab-active)]'
+                    : 'text-ink-muted hover:text-ink font-semibold'
                 }`}
               >
                 {op.label}
@@ -1380,23 +1382,21 @@ export const VisualPdfEditorDrawer: React.FC<VisualPdfEditorDrawerProps> = ({
           {/* Columna Izquierda: Pestañas adaptadas al tipo de documento */}
           <div className={`lg:col-span-6 space-y-4 ${vistaMovil === 'preview' ? 'hidden lg:block' : ''}`}>
             <div
-              className={`grid gap-1.5 p-1 rounded-2xl bg-paper-2 border border-rule ${
-                esPdfAcroForm ? 'grid-cols-2' : 'grid-cols-3'
-              }`}
+              className="flex overflow-x-auto no-scrollbar max-w-full p-1 gap-1 rounded-[13px] bg-paper-2 border border-rule"
             >
               {tabsDisponibles.map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => setTabBuilder(t.id)}
-                  className={`min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs font-black inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                  className={`whitespace-nowrap shrink-0 min-h-[36px] [@media(pointer:coarse)]:min-h-[44px] px-3.5 py-1.5 rounded-[9px] text-[13px] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                     tabBuilder === t.id
-                      ? 'bg-brand text-brand-contrast shadow-xs'
-                      : 'text-ink-2 hover:bg-surface'
+                      ? 'bg-surface text-ink font-bold shadow-[var(--shadow-tab-active)]'
+                      : 'text-ink-muted hover:text-ink font-semibold'
                   }`}
                 >
                   {t.icon}
-                  <span className="truncate">{t.label}</span>
+                  <span>{t.label}</span>
                 </button>
               ))}
             </div>
