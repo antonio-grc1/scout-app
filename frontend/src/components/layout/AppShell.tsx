@@ -64,6 +64,7 @@ import {
   useSolicitudesPasePendientesCount,
 } from '../../hooks/usePendientesGestion';
 import { confirmarSalidaSiHayCambios } from '../../store/cambiosSinGuardarStore';
+import { useConfirmar } from '../../hooks/useConfirmar';
 import { traducirErrorAmigable } from '../../lib/formatters';
 import { leerEstadoRetornoLista } from '../../lib/navegacionLista';
 
@@ -110,6 +111,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   const {
     usuario,
     logout,
+    cerrarSesionEnTodosLosDispositivos,
     cuentasGuardadas,
     cargarCuentasGuardadas,
     cambiarCuenta,
@@ -119,6 +121,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   const isOnline = useOfflineStore((s) => s.isOnline);
   const openCustomizer = useThemeStore((s) => s.openCustomizer);
   const mostrarToast = useToastStore((s) => s.mostrarToast);
+  const { pedir: pedirConfirmacion, dialogo: dialogoConfirmacion } = useConfirmar();
   const caps = useCapabilities();
   const { activeUnitId, setActiveUnitId } = useActiveUnitStore();
   const { data: avisosNoLeidos = 0 } = useAvisosNoLeidosCount();
@@ -433,6 +436,46 @@ export const AppShell: React.FC<AppShellProps> = ({
     if (!(await confirmarSalidaSiHayCambios())) return;
     await logout();
     navigate('/login', { replace: true });
+  };
+
+  const handleLogoutTodosLosDispositivos = async () => {
+    if (!isOnline) {
+      mostrarToast(
+        'Necesitás conexión a internet para cerrar la sesión en todos los dispositivos.',
+        'advertencia',
+      );
+      return;
+    }
+    if (!(await confirmarSalidaSiHayCambios())) return;
+    setMobileMoreOpen(false);
+    const mensaje = tieneMultiCuentas
+      ? `Se cerrará la sesión de ${usuario.nombre} ${usuario.apellido} en todos los celulares y navegadores donde esté abierta, y saldrás de este navegador.`
+      : 'Se cerrará tu sesión en este navegador y en todos los demás celulares o computadoras donde hayas ingresado.';
+    pedirConfirmacion(
+      {
+        titulo: 'Cerrar sesión en todos los dispositivos',
+        mensaje,
+        impacto:
+          'Tendrás que volver a ingresar tu DNI y contraseña en cada dispositivo para volver a entrar.',
+        tipoImpacto: 'warn',
+        textoConfirmar: 'Cerrar en todos',
+        peligroso: true,
+      },
+      async () => {
+        try {
+          await cerrarSesionEnTodosLosDispositivos();
+          navigate('/login', { replace: true });
+        } catch (err) {
+          mostrarToast(
+            traducirErrorAmigable(
+              err,
+              'No se pudo cerrar la sesión en los demás dispositivos. Verificá tu conexión e intentá de nuevo.',
+            ),
+            'error',
+          );
+        }
+      },
+    );
   };
 
   const handleSalirDeEstaCuenta = async () => {
@@ -937,22 +980,43 @@ export const AppShell: React.FC<AppShellProps> = ({
               >
                 Cerrar todas las cuentas ({cuentasGuardadas.length})
               </button>
+              <button
+                type="button"
+                disabled={!isOnline}
+                onClick={() => void handleLogoutTodosLosDispositivos()}
+                className="w-full min-h-[30px] px-3 py-1 rounded-xl text-[11px] font-semibold text-ink-muted hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Cerrar en todos los dispositivos
+              </button>
+            </div>
+          ) : !sidebarCompacta ? (
+            <div className="space-y-1">
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="w-full min-h-[42px] px-3 py-2 rounded-xl text-sm font-semibold text-ink-muted hover:text-rose-600 dark:hover:text-rose-400 hover:bg-surface border border-transparent hover:border-rule flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <LogOut className="w-4 h-4 shrink-0" />
+                <span>Cerrar sesión</span>
+              </button>
+              <button
+                type="button"
+                disabled={!isOnline}
+                onClick={() => void handleLogoutTodosLosDispositivos()}
+                className="w-full min-h-[30px] px-3 py-1 rounded-xl text-[11px] font-semibold text-ink-muted hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Cerrar en todos los dispositivos
+              </button>
             </div>
           ) : (
             <button
               type="button"
               onClick={handleLogout}
-              title={sidebarCompacta ? 'Cerrar sesión' : undefined}
-              className={
-                sidebarCompacta
-                  ? 'w-full py-2 px-1 rounded-xl text-ink-muted hover:text-rose-600 dark:hover:text-rose-400 hover:bg-surface border border-transparent hover:border-rule flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer'
-                  : 'w-full min-h-[42px] px-3 py-2 rounded-xl text-sm font-semibold text-ink-muted hover:text-rose-600 dark:hover:text-rose-400 hover:bg-surface border border-transparent hover:border-rule flex items-center justify-center gap-2 transition-colors cursor-pointer'
-              }
+              title="Cerrar sesión"
+              className="w-full py-2 px-1 rounded-xl text-ink-muted hover:text-rose-600 dark:hover:text-rose-400 hover:bg-surface border border-transparent hover:border-rule flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer"
             >
               <LogOut className="w-4 h-4 shrink-0" />
-              <span className={sidebarCompacta ? 'text-[10.5px] font-bold leading-tight' : ''}>
-                {sidebarCompacta ? 'Salir' : 'Cerrar sesión'}
-              </span>
+              <span className="text-[10.5px] font-bold leading-tight">Salir</span>
             </button>
           )}
         </div>
@@ -1423,16 +1487,34 @@ export const AppShell: React.FC<AppShellProps> = ({
               >
                 Cerrar todas las cuentas ({cuentasGuardadas.length})
               </button>
+              <button
+                type="button"
+                disabled={!isOnline}
+                onClick={() => void handleLogoutTodosLosDispositivos()}
+                className="w-full s-btn-sec min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold text-ink-muted hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Cerrar sesión en todos los dispositivos
+              </button>
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="w-full s-btn-danger s-touch px-4 py-3 rounded-xl text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <LogOut className="w-[18px] h-[18px]" />
-              <span>Cerrar sesión</span>
-            </button>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="w-full s-btn-danger s-touch px-4 py-3 rounded-xl text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <LogOut className="w-[18px] h-[18px]" />
+                <span>Cerrar sesión</span>
+              </button>
+              <button
+                type="button"
+                disabled={!isOnline}
+                onClick={() => void handleLogoutTodosLosDispositivos()}
+                className="w-full s-btn-sec min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold text-ink-muted hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Cerrar sesión en todos los dispositivos
+              </button>
+            </div>
           )}
         </div>
       </Drawer>
@@ -1456,6 +1538,8 @@ export const AppShell: React.FC<AppShellProps> = ({
         onCerrar={() => setCmdkOpen(false)}
         onAbrirQr={caps.canUseQrScanner && !esHistorico ? handleOpenQr : undefined}
       />
+
+      {dialogoConfirmacion}
       </div>
     </InsideAppShellContext.Provider>
   );

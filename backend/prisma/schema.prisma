@@ -192,9 +192,23 @@ model Usuario {
   experienciasRamaValidadas          ExperienciaRamaMiembro[]   @relation("ExperienciasRamaValidadas")
   insigniasRecibidas                 InsigniaMiembro[]          @relation("InsigniasDelMiembro")
   insigniasRegistradas               InsigniaMiembro[]          @relation("InsigniasRegistradas")
+  sesiones                           SesionUsuario[]
 
   @@index([grupoFamiliarId])
   @@map("usuarios")
+}
+
+model SesionUsuario {
+  id        String   @id @db.VarChar(64)
+  usuarioId Int      @map("usuario_id")
+  creadaEn  DateTime @default(now()) @map("creada_en")
+  expiraEn  DateTime @map("expira_en")
+
+  usuario   Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId])
+  @@index([expiraEn])
+  @@map("sesiones_usuario")
 }
 
 model Rol {

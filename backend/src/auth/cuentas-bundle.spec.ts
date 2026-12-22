@@ -163,7 +163,10 @@ describe('Multi-cuenta (cuentas-bundle.util + AuthService) y caché de JwtAuthGu
       UnauthorizedException,
     );
 
-    // Límite de 5 cuentas al agregar
+    // Límite de 5 cuentas al agregar: revoca el sid recién creado para no dejar sesiones huérfanas.
+    const sesionCreate = vi.fn().mockResolvedValue({});
+    const sesionDeleteMany = vi.fn().mockResolvedValue({ count: 1 });
+    prisma.sesionUsuario = { create: sesionCreate, deleteMany: sesionDeleteMany };
     const bundle5 = await service.firmarBundle(
       [1, 2, 3, 4, 5].map((id) => ({
         sub: id,
@@ -176,6 +179,9 @@ describe('Multi-cuenta (cuentas-bundle.util + AuthService) y caché de JwtAuthGu
     await expect(
       service.agregarCuentaAlBundle(actor1, { dni: '66666666', password: 'scout1234' }, bundle5),
     ).rejects.toThrow(BadRequestException);
+    const sidCreado = sesionCreate.mock.calls[0]?.[0]?.data?.id;
+    expect(typeof sidCreado).toBe('string');
+    expect(sesionDeleteMany).toHaveBeenCalledWith({ where: { id: sidCreado, usuarioId: 6 } });
   });
 
   it('JwtAuthGuard cachea el usuario por 20 s y se invalida al llamar invalidarCacheUsuarioAuth', async () => {
@@ -270,5 +276,149 @@ describe('Multi-cuenta (cuentas-bundle.util + AuthService) y caché de JwtAuthGu
     );
     const bundlePayload = firmadoPayloads.find((p) => p?.tipo === 'cuentas_bundle');
     expect(bundlePayload.cuentas.map((c: any) => c.sub)).toEqual([9]);
+  });
+
+  it('normalizarCuentasBundle preserva sid y multi-cuenta filtra/revoca sid sin tocar tokenVersion', async () => {
+    const ahoraS = Math.floor(Date.now() / 1000);
+    const norm = normalizarCuentasBundle([
+      { sub: 1, dni: '1', tokenVersion: 1, sesionDesde: ahoraS, sid: 'sid-1' },
+      { sub: 2, dni: '2', tokenVersion: 1, sesionDesde: ahoraS, sid: 'sid-2' },
+    ]);
+    expect(norm.map((c) => c.sid)).toEqual(['sid-1', 'sid-2']);
+
+    const sesionesDb = new Map<string, number>([
+      ['sid-1', 1],
+      ['sid-2', 2],
+    ]);
+    const mkUser = (id: number, dni: string, nombre: string) => ({
+      id,
+      dni,
+      nombre,
+      apellido: 'Scout',
+      activo: true,
+      requiereCambioClave: false,
+      tokenVersion: 1,
+      asignaciones: [],
+    });
+    const usuarios = new Map([
+      [1, mkUser(1, '1', 'Ana')],
+      [2, mkUser(2, '2', 'Luis')],
+    ]);
+    const sesionDeleteMany = vi.fn().mockImplementation(async ({ where }: any) => {
+      if (where?.id && sesionesDb.get(where.id) === where.usuarioId) sesionesDb.delete(where.id);
+      return { count: 1 };
+    });
+    const prisma: any = {
+      usuario: {
+        findUnique: vi.fn().mockImplementation(({ where }: any) => Promise.resolve(usuarios.get(where.id) ?? null)),
+        findMany: vi.fn().mockImplementation(({ where }: any) =>
+          Promise.resolve((where?.id?.in ?? []).map((id: number) => usuarios.get(id)).filter(Boolean)),
+        ),
+        updateMany: vi.fn(),
+      },
+      sesionUsuario: {
+        findMany: vi.fn().mockImplementation(({ where }: any) =>
+          Promise.resolve(
+            (where?.id?.in ?? [])
+              .filter((sid: string) => sesionesDb.has(sid))
+              .map((sid: string) => ({ id: sid, usuarioId: sesionesDb.get(sid) })),
+          ),
+        ),
+        findFirst: vi.fn().mockImplementation(({ where }: any) =>
+          Promise.resolve(
+            sesionesDb.get(where.id) === where.usuarioId ? { id: where.id } : null,
+          ),
+        ),
+        deleteMany: sesionDeleteMany,
+      },
+    };
+    const bundles = new Map<string, any>();
+    const jwt: any = {
+      signAsync: vi.fn().mockImplementation(async (payload: any) => {
+        if (payload?.tipo === 'cuentas_bundle') {
+          const k = `b-${bundles.size + 1}`;
+          bundles.set(k, payload);
+          return k;
+        }
+        return `tok-${payload.sub}-${payload.sid}`;
+      }),
+      verifyAsync: vi.fn().mockImplementation(async (tok: string) => bundles.get(tok)),
+    };
+    const service = new AuthService(prisma, jwt);
+    const tokenBundle = await service.firmarBundle(norm);
+    const actor1: AuthUser = {
+      sub: 1,
+      dni: '1',
+      requiereCambioClave: false,
+      tokenVersion: 1,
+      sesionDesde: ahoraS,
+      sid: 'sid-1',
+      asignaciones: [],
+    };
+
+    // Revocar sid-2 desde fuera: listarCuentasBundle la filtra y cambiarCuenta la rechaza.
+    sesionesDb.delete('sid-2');
+    const listado = await service.listarCuentasBundle(actor1, tokenBundle);
+    expect(listado.cuentas.map((c) => c.id)).toEqual([1]);
+    expect(listado.cambioBundle).toBe(true);
+    await expect(service.cambiarCuenta(actor1, 2, tokenBundle)).rejects.toThrow(
+      UnauthorizedException,
+    );
+
+    // Restaurar sid-2 y quitar cuenta desde el bundle: revoca solo sid-2, sin tocar tokenVersion.
+    sesionesDb.set('sid-2', 2);
+    await service.quitarCuentaDelBundle(actor1, 2, tokenBundle);
+    expect(sesionDeleteMany).toHaveBeenCalledWith({ where: { id: 'sid-2', usuarioId: 2 } });
+    expect(prisma.usuario.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('JwtAuthGuard recarga desde BD cuando llega un sid nuevo aunque el usuario esté en caché', async () => {
+    setCacheAuthHabilitadoEnTest(true);
+    const findUnique = vi
+      .fn()
+      .mockResolvedValueOnce({
+        id: 77,
+        dni: '40777777',
+        tipoMiembro: 'EDUCADOR',
+        activo: true,
+        requiereCambioClave: false,
+        tokenVersion: 1,
+        sesiones: [{ id: 'sid-a' }],
+        asignaciones: [],
+      })
+      .mockResolvedValueOnce({
+        id: 77,
+        dni: '40777777',
+        tipoMiembro: 'EDUCADOR',
+        activo: true,
+        requiereCambioClave: false,
+        tokenVersion: 1,
+        sesiones: [{ id: 'sid-a' }, { id: 'sid-b' }],
+        asignaciones: [],
+      });
+    const prisma: any = { usuario: { findUnique } };
+    const jwt: any = {
+      verifyAsync: vi
+        .fn()
+        .mockResolvedValueOnce({ sub: 77, dni: '40777777', tokenVersion: 1, sid: 'sid-a' })
+        .mockResolvedValueOnce({ sub: 77, dni: '40777777', tokenVersion: 1, sid: 'sid-a' })
+        .mockResolvedValueOnce({ sub: 77, dni: '40777777', tokenVersion: 1, sid: 'sid-b' }),
+    };
+    const reflector: any = { getAllAndOverride: vi.fn().mockReturnValue(false) };
+    const guard = new JwtAuthGuard(reflector, jwt, prisma);
+    const mkCtx = () => ({
+      getHandler: () => ({}),
+      getClass: () => ({}),
+      switchToHttp: () => ({
+        getRequest: () => ({ headers: { cookie: 'scout_access_token=abc' } }),
+      }),
+    });
+
+    await expect(guard.canActivate(mkCtx() as any)).resolves.toBe(true);
+    await expect(guard.canActivate(mkCtx() as any)).resolves.toBe(true);
+    expect(findUnique).toHaveBeenCalledTimes(1);
+
+    await expect(guard.canActivate(mkCtx() as any)).resolves.toBe(true);
+    expect(findUnique).toHaveBeenCalledTimes(2);
   });
 });

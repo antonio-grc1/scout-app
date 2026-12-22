@@ -27,6 +27,8 @@ export interface JwtTokenClaims {
    * token en `/auth/me` lo conserva, así una sesión no se extiende para siempre.
    */
   sesionDesde?: number;
+  /** Identificador de la sesión de este dispositivo/navegador en `sesiones_usuario`. */
+  sid?: string;
 }
 
 /** Duración máxima de una sesión desde que se ingresó la clave, aunque se renueve el token. */

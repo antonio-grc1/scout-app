@@ -159,15 +159,20 @@ export class AuthController {
     const token = extraerTokenDeRequest(req);
     const bundleTokenActual = extraerBundleDeRequest(req);
     const sub = await this.auth.logout(token, {
+      todosLosDispositivos: dto?.todosLosDispositivos,
       soloEsteDispositivo: dto?.soloEsteDispositivo,
     });
 
-    if (dto?.cambiarASiguiente && !dto?.todasLasCuentas && sub) {
+    if (dto?.cambiarASiguiente && !dto?.todasLasCuentas && !dto?.todosLosDispositivos && sub) {
       const siguiente = await this.auth.cambiarASiguienteCuentaValida(sub, bundleTokenActual);
       if (siguiente) {
         setBundleCookie(res, siguiente.bundleToken);
         return { ok: true, sesion: responderConCookie(res, siguiente.sesion) };
       }
+    }
+
+    if (bundleTokenActual && typeof this.auth.revocarSesionesDeBundle === 'function') {
+      await this.auth.revocarSesionesDeBundle(bundleTokenActual);
     }
 
     clearAuthCookie(res);
@@ -289,9 +294,13 @@ export class AuthController {
   @Get('me')
   async me(
     @CurrentUser() user: AuthUser,
+    @Req() req?: Request,
     @Res({ passthrough: true }) res?: Response,
   ) {
     const sesion = await this.auth.perfil(user);
+    if (!user.sid && sesion.cuentaBundle?.sid && extraerBundleDeRequest(req)) {
+      await this.actualizarEntradaEnBundle(req, res, sesion);
+    }
     return responderConCookie(res, sesion);
   }
 
@@ -299,9 +308,13 @@ export class AuthController {
   @Get('perfil')
   async perfil(
     @CurrentUser() user: AuthUser,
+    @Req() req?: Request,
     @Res({ passthrough: true }) res?: Response,
   ) {
     const sesion = await this.auth.perfil(user);
+    if (!user.sid && sesion.cuentaBundle?.sid && extraerBundleDeRequest(req)) {
+      await this.actualizarEntradaEnBundle(req, res, sesion);
+    }
     return responderConCookie(res, sesion);
   }
 

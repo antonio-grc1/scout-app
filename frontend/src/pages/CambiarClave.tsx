@@ -306,7 +306,7 @@ export const CambiarClave: React.FC = () => {
                 }}
                 className="w-full min-h-[40px] text-sm font-semibold text-ink-muted hover:text-ink underline underline-offset-2 cursor-pointer"
               >
-                {cuentasGuardadas.length > 1 ? 'Cerrar todas las sesiones' : 'Cerrar sesión'}
+                {cuentasGuardadas.length > 1 ? 'Cerrar todas las cuentas' : 'Cerrar sesión'}
               </button>
             </div>
           )}

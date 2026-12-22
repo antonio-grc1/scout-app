@@ -337,4 +337,44 @@ describe('JwtAuthGuard (P2 & Etapa 3 Cookie-Only)', () => {
     await expect(guard.canActivate(ctx)).resolves.toBe(true);
     expect(req.user.sub).toBe(10);
   });
+
+  it('valida sid cuando viene en el JWT y mantiene compatibilidad con tokens legacy sin sid', async () => {
+    const findUnique = vi.fn().mockResolvedValue({
+      id: 10,
+      dni: '12345678',
+      activo: true,
+      requiereCambioClave: false,
+      tokenVersion: 1,
+      sesiones: [{ id: 'sid-activo' }],
+      asignaciones: [],
+    });
+    const armar = (claims: Record<string, unknown>) => {
+      const guard = new JwtAuthGuard(
+        new Reflector(),
+        { verifyAsync: vi.fn().mockResolvedValue(claims) } as any,
+        { usuario: { findUnique } } as any,
+      );
+      const req: any = { headers: { cookie: 'scout_access_token=tok' } };
+      const ctx = {
+        getHandler: () => () => undefined,
+        getClass: () => class {},
+        switchToHttp: () => ({ getRequest: () => req }),
+      } as any;
+      return { guard, ctx, req };
+    };
+
+    // sid vigente: pasa y se propaga en req.user.sid
+    const valido = armar({ sub: 10, dni: '12345678', tokenVersion: 1, sid: 'sid-activo' });
+    await expect(valido.guard.canActivate(valido.ctx)).resolves.toBe(true);
+    expect(valido.req.user.sid).toBe('sid-activo');
+
+    // sid revocado/ausente en sesiones: rechazado aunque tokenVersion coincida
+    const revocado = armar({ sub: 10, dni: '12345678', tokenVersion: 1, sid: 'sid-revocado' });
+    await expect(revocado.guard.canActivate(revocado.ctx)).rejects.toThrow(UnauthorizedException);
+
+    // Token legacy sin sid: sigue siendo aceptado
+    const legacy = armar({ sub: 10, dni: '12345678', tokenVersion: 1 });
+    await expect(legacy.guard.canActivate(legacy.ctx)).resolves.toBe(true);
+    expect(legacy.req.user.sid).toBeUndefined();
+  });
 });

@@ -784,6 +784,75 @@ describe('Fase 4: campamentoSync.ts y bloqueo de mutaciones offline en api/clien
     }
   });
 
+  it('cerrarSesionEnTodosLosDispositivos() envía todosLosDispositivos y solo limpia sesión local si el servidor confirma', async () => {
+    const g = globalThis as any;
+    const { api } = await vite.ssrLoadModule('/src/api/client.ts');
+    const { useAuthStore } = await vite.ssrLoadModule('/src/store/authStore.ts');
+
+    const prevAdapter = api.defaults.adapter;
+    const navDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    const prevWindow = g.window;
+    const llamadas: Array<{ url: string; data: unknown }> = [];
+    let responderError = false;
+    const sub = { endpoint: 'https://push.example/todos', toJSON: () => ({}) };
+
+    api.defaults.adapter = async (config: any) => {
+      llamadas.push({ url: config.url, data: config.data ? JSON.parse(config.data) : null });
+      if (responderError && config.url === '/auth/logout') {
+        throw new Error('fallo de red');
+      }
+      return { data: { ok: true }, status: 200, statusText: 'OK', headers: {}, config };
+    };
+
+    try {
+      const reg = { pushManager: { getSubscription: async () => sub } };
+      g.window = { ...(prevWindow ?? {}), PushManager: class {}, Notification: { permission: 'granted' } };
+
+      // Offline: rechaza y conserva sesión local
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: { onLine: false, serviceWorker: { getRegistration: async () => reg } },
+      });
+      useAuthStore.setState({
+        autenticado: true,
+        usuario: { id: 601, dni: '601', nombre: 'Ana', apellido: 'Scout' },
+        asignaciones: [],
+      });
+      await assert.rejects(
+        () => useAuthStore.getState().cerrarSesionEnTodosLosDispositivos(),
+        /conexión a internet/i,
+      );
+      assert.equal(useAuthStore.getState().autenticado, true);
+      assert.deepEqual(llamadas, []);
+
+      // Online pero falla el servidor: rechaza y conserva sesión local
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: { onLine: true, serviceWorker: { getRegistration: async () => reg } },
+      });
+      responderError = true;
+      await assert.rejects(() => useAuthStore.getState().cerrarSesionEnTodosLosDispositivos());
+      assert.equal(useAuthStore.getState().autenticado, true);
+
+      // Online y OK: desuscribe push, envía todosLosDispositivos: true y limpia sesión local
+      llamadas.length = 0;
+      responderError = false;
+      await useAuthStore.getState().cerrarSesionEnTodosLosDispositivos();
+      assert.deepEqual(llamadas, [
+        { url: '/avisos/push/desuscribir', data: { endpoint: 'https://push.example/todos' } },
+        { url: '/auth/logout', data: { todosLosDispositivos: true } },
+      ]);
+      assert.equal(useAuthStore.getState().autenticado, false);
+      assert.deepEqual(useAuthStore.getState().ultimoLogout, { usuarioId: 601 });
+    } finally {
+      api.defaults.adapter = prevAdapter;
+      if (navDesc) Object.defineProperty(globalThis, 'navigator', navDesc);
+      else delete g.navigator;
+      if (prevWindow === undefined) delete g.window;
+      else g.window = prevWindow;
+    }
+  });
+
   it('api bloquea mutaciones de servidor cuando !isOnline y muestra aviso claro sin disparar red', async () => {
     const { api } = await vite.ssrLoadModule('/src/api/client.ts');
     const { useOfflineStore } = await vite.ssrLoadModule('/src/store/offlineStore.ts');

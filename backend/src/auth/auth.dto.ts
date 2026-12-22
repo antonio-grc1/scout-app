@@ -61,13 +61,14 @@ export type QuitarCuentaDto = z.infer<typeof QuitarCuentaSchema>;
 export const LogoutSchema = z
   .object({
     todasLasCuentas: z.boolean().optional().default(false),
-    soloEsteDispositivo: z.boolean().optional().default(false),
+    todosLosDispositivos: z.boolean().optional().default(false),
+    soloEsteDispositivo: z.boolean().optional(),
     cambiarASiguiente: z.boolean().optional().default(false),
   })
   .optional()
   .default({
     todasLasCuentas: false,
-    soloEsteDispositivo: false,
+    todosLosDispositivos: false,
     cambiarASiguiente: false,
   });
 export type LogoutDto = z.infer<typeof LogoutSchema>;

@@ -832,29 +832,172 @@ describe('Etapa 3: JWT liviano, Cookie-Only y Revocación Real en Logout', () =>
     expect(signAsync).toHaveBeenLastCalledWith(expect.objectContaining({ sesionDesde: 1_700_000_000 }));
   });
 
-  it('A7 & COD-05: AuthService.logout revoca tokenVersion si cookie es válida e ignora tokens inválidos', async () => {
+  it('A7 & COD-05: logout revoca solo el sid actual por defecto y todosLosDispositivos revoca tokenVersion, sesiones y push', async () => {
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const sesionFindFirst = vi.fn().mockResolvedValue({ id: 'sid-activo' });
+    const sesionDeleteMany = vi.fn().mockResolvedValue({ count: 1 });
+    const pushDeleteMany = vi.fn().mockResolvedValue({ count: 2 });
     const verifyAsync = vi
       .fn()
-      .mockResolvedValueOnce({ sub: 5, dni: '40111222', tokenVersion: 4 })
+      .mockResolvedValueOnce({ sub: 5, dni: '40111222', tokenVersion: 4, sid: 'sid-activo' })
+      .mockResolvedValueOnce({ sub: 5, dni: '40111222', tokenVersion: 4, sid: 'sid-activo' })
+      .mockResolvedValueOnce({ sub: 5, dni: '40111222', tokenVersion: 4, sid: 'sid-revocado' })
+      .mockResolvedValueOnce({ sub: 5, dni: '40111222', tokenVersion: 3 })
       .mockRejectedValueOnce(new Error('expired'));
-    const prisma: any = { usuario: { updateMany } };
+    const prisma: any = {
+      usuario: { updateMany },
+      sesionUsuario: { findFirst: sesionFindFirst, deleteMany: sesionDeleteMany },
+      suscripcionPush: { deleteMany: pushDeleteMany },
+    };
     const service = new AuthService(prisma, { verifyAsync } as any);
 
-    await service.logout('token-valido');
+    // Logout normal: solo cierra la sesión de este dispositivo, no incrementa tokenVersion.
+    await expect(service.logout('token-valido')).resolves.toBe(5);
+    expect(updateMany).not.toHaveBeenCalled();
+    expect(sesionDeleteMany).toHaveBeenCalledWith({ where: { id: 'sid-activo', usuarioId: 5 } });
+    expect(pushDeleteMany).not.toHaveBeenCalled();
+
+    // Logout global: valida sid activo, incrementa tokenVersion y borra todas las sesiones y push.
+    await expect(
+      service.logout('token-valido', { todosLosDispositivos: true }),
+    ).resolves.toBe(5);
+    expect(sesionFindFirst).toHaveBeenCalledWith({
+      where: { id: 'sid-activo', usuarioId: 5, expiraEn: { gt: expect.any(Date) } },
+      select: { id: true },
+    });
     expect(updateMany).toHaveBeenCalledWith({
       where: { id: 5, tokenVersion: 4 },
       data: { tokenVersion: { increment: 1 } },
     });
+    expect(sesionDeleteMany).toHaveBeenCalledWith({ where: { usuarioId: 5 } });
+    expect(pushDeleteMany).toHaveBeenCalledWith({ where: { usuarioId: 5 } });
+
+    // Logout global con sid ya revocado: no toca tokenVersion ni otras sesiones.
+    sesionFindFirst.mockResolvedValueOnce(null);
+    await expect(
+      service.logout('token-revocado', { todosLosDispositivos: true }),
+    ).resolves.toBeNull();
+    expect(updateMany).toHaveBeenCalledTimes(1);
+
+    // Logout global con token legacy (sin sid) y tokenVersion desactualizado (count: 0):
+    // no borra sesiones nuevas ni suscripciones push.
+    updateMany.mockResolvedValueOnce({ count: 0 });
+    sesionDeleteMany.mockClear();
+    pushDeleteMany.mockClear();
+    await expect(
+      service.logout('token-legacy-revocado', { todosLosDispositivos: true }),
+    ).resolves.toBeNull();
+    expect(sesionDeleteMany).not.toHaveBeenCalled();
+    expect(pushDeleteMany).not.toHaveBeenCalled();
 
     await expect(service.logout('token-vencido')).resolves.toBeNull();
     await expect(service.logout(null)).resolves.toBeNull();
-    expect(updateMany).toHaveBeenCalledTimes(1);
+    expect(updateMany).toHaveBeenCalledTimes(2);
   });
 
-  it('A7: AuthController responde solo cookie HttpOnly (sin accessToken en JSON) y logout revoca y limpia cookie', async () => {
+  it('login crea un sid en sesionUsuario y lo incluye en JWT y cuentaBundle', async () => {
+    const hash = await bcrypt.hash('scout2026', 6);
+    const sesionCreate = vi.fn().mockResolvedValue({});
+    const sesionDeleteMany = vi.fn().mockResolvedValue({ count: 0 });
+    const prisma: any = {
+      usuario: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 5,
+          dni: '40111222',
+          nombre: 'Juan',
+          apellido: 'Pérez',
+          passwordHash: hash,
+          activo: true,
+          requiereCambioClave: false,
+          tokenVersion: 2,
+          asignaciones: [],
+        }),
+      },
+      sesionUsuario: { create: sesionCreate, deleteMany: sesionDeleteMany },
+    };
+    const jwt: any = { signAsync: vi.fn().mockResolvedValue('jwt-con-sid') };
+    const service = new AuthService(prisma, jwt);
+
+    const sesion = await service.login({ dni: '40111222', password: 'scout2026' });
+    expect(sesionCreate).toHaveBeenCalledTimes(1);
+    const sid = sesionCreate.mock.calls[0][0].data.id;
+    expect(typeof sid).toBe('string');
+    expect(sid.length).toBeGreaterThanOrEqual(20);
+    expect(jwt.signAsync).toHaveBeenCalledWith(expect.objectContaining({ sub: 5, sid }));
+    expect(sesion.cuentaBundle?.sid).toBe(sid);
+  });
+
+  it('cambiarClave, restablecerClave y resetearClave eliminan sesiones previas en sesionUsuario', async () => {
+    const hash = await bcrypt.hash('ClaveVieja123', 4);
+    const tokenRecupero = 'token-recupero-sesiones-123456';
+    const hashRecupero = createHash('sha256').update(tokenRecupero).digest('hex');
+    const sesionCreate = vi.fn().mockResolvedValue({});
+    const sesionDeleteMany = vi.fn().mockResolvedValue({ count: 2 });
+    const usuarioActualizado = {
+      id: 7,
+      dni: '40111222',
+      nombre: 'Ana',
+      apellido: 'Scout',
+      passwordHash: hash,
+      activo: true,
+      requiereCambioClave: false,
+      tokenVersion: 2,
+      recuperoTokenHash: hashRecupero,
+      recuperoExpiraEn: new Date(Date.now() + 60_000),
+      asignaciones: [],
+    };
+    const prisma: any = {
+      usuario: {
+        findUnique: vi.fn().mockResolvedValue(usuarioActualizado),
+        findUniqueOrThrow: vi.fn().mockResolvedValue(usuarioActualizado),
+        findFirst: vi.fn().mockResolvedValue(usuarioActualizado),
+        update: vi.fn().mockResolvedValue(usuarioActualizado),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      sesionUsuario: { create: sesionCreate, deleteMany: sesionDeleteMany },
+    };
+    const jwt: any = { signAsync: vi.fn().mockResolvedValue('jwt-v2') };
+    const service = new AuthService(prisma, jwt);
+
+    await service.cambiarClave(
+      { sub: 7, dni: '40111222', requiereCambioClave: true, asignaciones: [] },
+      { claveActual: 'ClaveVieja123', claveNueva: 'NuevaClaveSegura1' },
+    );
+    expect(sesionDeleteMany).toHaveBeenCalledWith({ where: { usuarioId: 7 } });
+
+    sesionDeleteMany.mockClear();
+    await service.restablecerClave({ token: tokenRecupero, claveNueva: 'OtraClaveSegura1' });
+    expect(sesionDeleteMany).toHaveBeenCalledWith({ where: { usuarioId: 7 } });
+
+    sesionDeleteMany.mockClear();
+    await service.resetearClave(
+      {
+        sub: 1,
+        dni: '11111111',
+        requiereCambioClave: false,
+        asignaciones: [
+          {
+            unidadId: 1,
+            unidadNombre: 'Jefatura',
+            rol: 'Admin',
+            alcance: AlcanceRol.GLOBAL,
+            permisos: ['padron.editar'],
+          },
+        ],
+      },
+      { tipo: 'GLOBAL' },
+      7,
+    );
+    expect(sesionDeleteMany).toHaveBeenCalledWith({ where: { usuarioId: 7 } });
+  });
+
+  it('A7: AuthController responde solo cookie HttpOnly (sin accessToken en JSON), logout normal revoca solo el dispositivo/bundle y todosLosDispositivos revoca todo', async () => {
     const hash = await bcrypt.hash('scout2026', 6);
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const sesionCreate = vi.fn().mockResolvedValue({});
+    const sesionDeleteMany = vi.fn().mockResolvedValue({ count: 1 });
+    const sesionFindFirst = vi.fn().mockResolvedValue({ id: 'sid-1' });
+    const pushDeleteMany = vi.fn().mockResolvedValue({ count: 1 });
     const prisma: any = {
       usuario: {
         findUnique: vi.fn().mockResolvedValue({
@@ -870,10 +1013,28 @@ describe('Etapa 3: JWT liviano, Cookie-Only y Revocación Real en Logout', () =>
         }),
         updateMany,
       },
+      sesionUsuario: {
+        create: sesionCreate,
+        deleteMany: sesionDeleteMany,
+        findFirst: sesionFindFirst,
+      },
+      suscripcionPush: { deleteMany: pushDeleteMany },
     };
+    const nowS = Math.floor(Date.now() / 1000);
     const jwt: any = {
       signAsync: vi.fn().mockResolvedValue('cookie-jwt-secret'),
-      verifyAsync: vi.fn().mockResolvedValue({ sub: 5, dni: '40111222', tokenVersion: 2 }),
+      verifyAsync: vi.fn().mockImplementation(async (tok: string) => {
+        if (tok === 'bundle-jwt') {
+          return {
+            tipo: 'cuentas_bundle',
+            cuentas: [
+              { sub: 5, dni: '40111222', tokenVersion: 2, sesionDesde: nowS, sid: 'sid-1' },
+              { sub: 8, dni: '40999888', tokenVersion: 1, sesionDesde: nowS, sid: 'sid-2' },
+            ],
+          };
+        }
+        return { sub: 5, dni: '40111222', tokenVersion: 2, sesionDesde: nowS, sid: 'sid-1' };
+      }),
     };
     const authService = new AuthService(prisma, jwt);
     const controller = new AuthController(authService);
@@ -899,23 +1060,45 @@ describe('Etapa 3: JWT liviano, Cookie-Only y Revocación Real en Logout', () =>
     expect(loginBody.usuario).toEqual({ id: 5, dni: '40111222', nombre: 'Juan', apellido: 'Pérez' });
 
     const meBody: any = await controller.me(
-      { sub: 5, dni: '40111222', requiereCambioClave: false, asignaciones: [] },
+      { sub: 5, dni: '40111222', requiereCambioClave: false, asignaciones: [], sid: 'sid-1' },
+      { headers: {} } as any,
       resMock,
     );
     expect(meBody.accessToken).toBeUndefined();
 
+    // Logout por defecto: solo revoca los sid de este navegador/bundle, no incrementa tokenVersion.
     const logoutRes = await controller.logout(
-      { headers: { cookie: 'scout_access_token=cookie-jwt-secret' } } as any,
+      { headers: { cookie: 'scout_access_token=cookie-jwt-secret; scout_cuentas_bundle=bundle-jwt' } } as any,
       resMock,
     );
-    expect(updateMany).toHaveBeenCalledWith({
-      where: { id: 5, tokenVersion: 2 },
-      data: { tokenVersion: { increment: 1 } },
+    expect(updateMany).not.toHaveBeenCalled();
+    expect(sesionDeleteMany).toHaveBeenCalledWith({ where: { id: 'sid-1', usuarioId: 5 } });
+    expect(sesionDeleteMany).toHaveBeenCalledWith({
+      where: {
+        OR: [
+          { id: 'sid-1', usuarioId: 5 },
+          { id: 'sid-2', usuarioId: 8 },
+        ],
+      },
     });
     expect(resMock.clearCookie).toHaveBeenCalledWith(
       'scout_access_token',
       expect.objectContaining({ httpOnly: true, sameSite: 'lax', path: '/' }),
     );
     expect(logoutRes).toEqual({ ok: true });
+
+    // Logout en todos los dispositivos: incrementa tokenVersion y borra todas las sesiones + push.
+    const logoutTodosRes = await controller.logout(
+      { headers: { cookie: 'scout_access_token=cookie-jwt-secret' } } as any,
+      resMock,
+      { todasLasCuentas: false, todosLosDispositivos: true, cambiarASiguiente: false },
+    );
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: 5, tokenVersion: 2 },
+      data: { tokenVersion: { increment: 1 } },
+    });
+    expect(sesionDeleteMany).toHaveBeenCalledWith({ where: { usuarioId: 5 } });
+    expect(pushDeleteMany).toHaveBeenCalledWith({ where: { usuarioId: 5 } });
+    expect(logoutTodosRes).toEqual({ ok: true });
   });
 });
