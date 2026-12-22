@@ -12,7 +12,8 @@ Provides client-side file and export utilities: RFC 5545 `.ics` calendar generat
 - `[exportadorIcs.ts:construirUrlGoogleCalendar]` — `(evento: EventoIcs) => string` builds a `https://calendar.google.com/calendar/render?action=TEMPLATE...` URL.
 - `[exportadorPlanillas.ts:ColumnaExportacion]` — Generic interface `{ header: string; clave?: keyof T | string; ancho?: number; formatear?: (fila: T) => string | number }`.
 - `[exportadorPlanillas.ts:FilaResumen]` — Interface `{ etiqueta: string; valor: string | number }`.
-- `[exportadorPlanillas.ts:OpcionesExportacion]` — Generic interface `{ nombreArchivo: string; nombreHoja?: string; columnas: ColumnaExportacion<T>[]; filas: T[]; resumenSuperior?: FilaResumen[]; resumenInferior?: FilaResumen[] }`.
+- `[exportadorPlanillas.ts:HojaExtraExportacion]` — Interface `{ nombreHoja: string; columnas: ColumnaExportacion<Record<string, unknown>>[]; filas: Record<string, unknown>[] }`.
+- `[exportadorPlanillas.ts:OpcionesExportacion]` — Generic interface `{ nombreArchivo: string; nombreHoja?: string; columnas: ColumnaExportacion<T>[]; filas: T[]; resumenSuperior?: FilaResumen[]; resumenInferior?: FilaResumen[]; hojasExtra?: HojaExtraExportacion[] }`.
 - `[exportadorPlanillas.ts:sanitizarCeldaPlanilla]` — `(valor: unknown) => string | number` prefixes with `'` strings starting with tab/CR/LF or with `= + - @ |` (also fullwidth), even after leading whitespace.
 - `[exportadorPlanillas.ts:exportarACSV]` — `<T>(opciones: OpcionesExportacion<T>) => void` exports semicolon-delimited UTF-8 with BOM `.csv`.
 - `[exportadorPlanillas.ts:exportarAExcel]` — `<T>(opciones: OpcionesExportacion<T>) => Promise<void>` dynamically imports `xlsx` and writes `.xlsx`.

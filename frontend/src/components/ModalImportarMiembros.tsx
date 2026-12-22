@@ -1,5 +1,4 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { traducirErrorAmigable } from '../lib/formatters';
 import {
   X,
   Upload,
@@ -11,54 +10,28 @@ import {
   FileText,
   UserCheck,
   RefreshCw,
+  ShieldAlert,
+  Info,
 } from 'lucide-react';
 import { api } from '../api/client';
 import { useModalOverlay } from '../hooks/useModalOverlay';
 import { useAuthStore } from '../store/authStore';
-import {
-  esFechaCalendarioValida,
-  formatearFecha,
-} from '../lib/formatters';
-import { esDniValido, normalizarDni } from '../lib/formValidation';
+import { formatearFecha, traducirErrorAmigable } from '../lib/formatters';
 import { filtrarRolesAsignablesPorAlcance } from '../lib/permisos';
+import {
+  construirPayloadActualizacionMiembro,
+  construirPayloadAltaMiembro,
+  construirPlantillaImportacion,
+  ordenarFilasParaImportacion,
+  parsearFilasImportacion,
+  resumirGruposDetectados,
+  tieneAlgunDatoFijoParaImportar,
+  type FilaImportada,
+  type ModoPlantillaImportacion,
+} from '../lib/importacionMiembros';
 import { exportarAExcel, exportarACSV } from '../utils/exportadorPlanillas';
 
-export interface FilaImportada {
-  idTemporal: string;
-  dni: string;
-  nombre: string;
-  apellido: string;
-  fechaNacimiento: string; // YYYY-MM-DD
-  telefonoContacto: string;
-  emailContacto: string;
-  domicilio: string;
-  estado: 'VALIDO_NUEVO' | 'VALIDO_EXISTENTE' | 'ERROR';
-  motivoError?: string;
-  miembroExistenteId?: number;
-  nombreExistente?: string;
-  datosFijosExistentes?: Record<string, any> | null;
-}
-
-export function construirPayloadActualizacionMiembro(
-  fila: Pick<FilaImportada, 'telefonoContacto' | 'emailContacto' | 'domicilio'>,
-  datosFijosExistentes?: Record<string, any> | null,
-) {
-  const tieneDatosFijosPrevios =
-    datosFijosExistentes &&
-    typeof datosFijosExistentes === 'object' &&
-    !Array.isArray(datosFijosExistentes);
-
-  return {
-    telefonoContacto: fila.telefonoContacto || undefined,
-    emailContacto: fila.emailContacto || undefined,
-    datosFijosJson: fila.domicilio
-      ? {
-          ...(tieneDatosFijosPrevios ? datosFijosExistentes : {}),
-          domicilio: fila.domicilio,
-        }
-      : undefined,
-  };
-}
+export { construirPayloadActualizacionMiembro, type FilaImportada };
 
 export interface ModalImportarMiembrosProps {
   abierto: boolean;
@@ -70,80 +43,6 @@ export interface ModalImportarMiembrosProps {
   unidadesDisponibles: any[];
   rolesDisponibles: any[];
   miembrosExistentes: any[];
-}
-
-function normalizarFechaNacimiento(valor: unknown): string | null {
-  if (valor === null || valor === undefined || valor === '') return null;
-
-  // Si es número (serial de fecha de Excel)
-  if (typeof valor === 'number') {
-    if (valor > 0 && valor < 100000) {
-      const fechaUtc = new Date(Math.round((valor - 25569) * 86400 * 1000));
-      if (!isNaN(fechaUtc.getTime())) {
-        return fechaUtc.toISOString().slice(0, 10);
-      }
-    }
-  }
-
-  if (valor instanceof Date && !isNaN(valor.getTime())) {
-    return valor.toISOString().slice(0, 10);
-  }
-
-  const str = String(valor).trim();
-  if (!str) return null;
-
-  // ISO YYYY-MM-DD
-  const matchIso = str.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
-  if (matchIso) {
-    const y = Number(matchIso[1]);
-    const m = Number(matchIso[2]);
-    const d = Number(matchIso[3]);
-    if (!esFechaCalendarioValida(y, m, d)) return null;
-    return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-  }
-
-  // DD/MM/YYYY o DD-MM-YYYY
-  const matchHisp = str.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
-  if (matchHisp) {
-    const d = Number(matchHisp[1]);
-    const m = Number(matchHisp[2]);
-    const y = Number(matchHisp[3]);
-    if (!esFechaCalendarioValida(y, m, d)) return null;
-    return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-  }
-
-  return null;
-}
-
-const normalizarColumna = (texto: string) =>
-  texto
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]/g, '');
-
-// Columnas de otra persona ("DNI Madre", "Teléfono Padre"): no deben tomarse como datos del miembro.
-const PALABRAS_OTRA_PERSONA = ['madre', 'padre', 'tutor', 'responsable', 'hermano', 'emergencia'];
-
-function encontrarValorPorColumna(fila: Record<string, any>, clavesPosibles: string[]): any {
-  const columnas = Object.entries(fila).map(([key, value]) => ({ keyNorm: normalizarColumna(key), value }));
-  const claves = clavesPosibles.map(normalizarColumna);
-
-  // 1) Coincidencia exacta, en cualquier columna.
-  for (const claveNorm of claves) {
-    const exacta = columnas.find((c) => c.keyNorm === claveNorm);
-    if (exacta) return exacta.value;
-  }
-  // 2) Coincidencia parcial, salvo columnas que hablan de otra persona.
-  for (const claveNorm of claves) {
-    const parcial = columnas.find(
-      (c) =>
-        c.keyNorm.includes(claveNorm) &&
-        !PALABRAS_OTRA_PERSONA.some((p) => c.keyNorm.includes(p) && !claveNorm.includes(p)),
-    );
-    if (parcial) return parcial.value;
-  }
-  return '';
 }
 
 export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
@@ -162,14 +61,20 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
     () => obtenerUnidadesConPermiso('padron.editar'),
     [obtenerUnidadesConPermiso, asignaciones],
   );
+  const esGlobalLegajos = tienePermisoGlobal('legajos.editar');
+  const unidadesLegajosIds = useMemo(
+    () => obtenerUnidadesConPermiso('legajos.editar'),
+    [obtenerUnidadesConPermiso, asignaciones],
+  );
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const [modoPlantilla, setModoPlantilla] = useState<ModoPlantillaImportacion>('completa');
   const [archivoNombre, setArchivoNombre] = useState<string | null>(null);
   const [filasParseadas, setFilasParseadas] = useState<FilaImportada[]>([]);
   const [procesandoArchivo, setProcesandoArchivo] = useState(false);
   const [errorGlobal, setErrorGlobal] = useState<string | null>(null);
 
-  // Asignación de Rama y Rol único para el lote en pantalla
+  // Asignación por defecto para filas que no especifiquen Categoría, Rama o Rol en la planilla
   const [unidadId, setUnidadId] = useState<number | ''>('');
   const [rolId, setRolId] = useState<number | ''>('');
   const [tipoMiembro, setTipoMiembro] = useState<'PROTAGONISTA' | 'EDUCADOR'>('PROTAGONISTA');
@@ -233,6 +138,12 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
 
   const rolesFiltrados = rolesPermitidos;
 
+  const puedeCargarSaludEnUnidad = (uId?: number): boolean => {
+    if (esGlobalLegajos) return true;
+    if (uId == null) return false;
+    return unidadesLegajosIds.includes(uId);
+  };
+
   const handleCambioUnidad = (nuevaUnidadId: number | '') => {
     setUnidadId(nuevaUnidadId);
   };
@@ -244,7 +155,10 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
     } else if (unidadId && !unidadesPermitidas.some((u) => u.id === Number(unidadId))) {
       setUnidadId('');
     }
-  }, [abierto, esGlobal, unidadesPermitidas, unidadId]);
+    if (!esGlobal && tipoMiembro === 'EDUCADOR') {
+      setTipoMiembro('PROTAGONISTA');
+    }
+  }, [abierto, esGlobal, unidadesPermitidas, unidadId, tipoMiembro]);
 
   // Procesamiento del archivo cargado
   const handleSeleccionarArchivo = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -274,153 +188,15 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
         throw new Error('La hoja seleccionada está vacía.');
       }
 
-      const dnisEnArchivo = new Set<string>();
-      const resultado: FilaImportada[] = [];
+      const resultado = parsearFilasImportacion(filasCrudas, {
+        miembrosExistentes,
+        unidadesPermitidas,
+        rolesPermitidos,
+        esGlobal,
+      });
 
-      for (let i = 0; i < filasCrudas.length; i++) {
-        const fila = filasCrudas[i];
-        const idTemporal = `fila-${i + 1}`;
-
-        const rawDni = String(
-          encontrarValorPorColumna(fila, ['dni', 'documento', 'nrodocumento', 'cedula']),
-        ).trim();
-        const dniLimpio = normalizarDni(rawDni);
-
-        const nombre = String(
-          encontrarValorPorColumna(fila, ['nombre', 'nombres', 'primernombre']),
-        ).trim();
-        const apellido = String(
-          encontrarValorPorColumna(fila, ['apellido', 'apellidos']),
-        ).trim();
-
-        const rawFecha = encontrarValorPorColumna(fila, [
-          'fechanacimiento',
-          'nacimiento',
-          'fecnac',
-          'fecha de nacimiento',
-          'cumpleanos',
-          'cumpleaños',
-        ]);
-        const fechaNacimiento = normalizarFechaNacimiento(rawFecha) || '';
-
-        const rawTel = encontrarValorPorColumna(fila, [
-          'telefono',
-          'celular',
-          'tel',
-          'telefonocontacto',
-        ]);
-        const telefonoContacto = String(rawTel).trim();
-
-        const rawEmail = encontrarValorPorColumna(fila, [
-          'email',
-          'correo',
-          'mail',
-          'correoelectronico',
-        ]);
-        const emailContacto = String(rawEmail).trim();
-
-        const rawDom = encontrarValorPorColumna(fila, ['domicilio', 'direccion', 'calle']);
-        const domicilio = String(rawDom).trim();
-
-        // Validaciones de consistencia
-        // Hasta 9 dígitos se tolera cualquier separador; los más largos (documentos extranjeros)
-        // se validan como están escritos para no tomar un CUIL como documento.
-        if (!esDniValido(dniLimpio.length <= 9 ? dniLimpio : rawDni.replace(/[.\s]/g, ''))) {
-          resultado.push({
-            idTemporal,
-            dni: rawDni || '(vacío)',
-            nombre,
-            apellido,
-            fechaNacimiento,
-            telefonoContacto,
-            emailContacto,
-            domicilio,
-            estado: 'ERROR',
-            motivoError: 'DNI inválido o vacío (debe tener entre 7 y 11 dígitos, y no ser el CUIL).',
-          });
-          continue;
-        }
-
-        if (dnisEnArchivo.has(dniLimpio)) {
-          resultado.push({
-            idTemporal,
-            dni: dniLimpio,
-            nombre,
-            apellido,
-            fechaNacimiento,
-            telefonoContacto,
-            emailContacto,
-            domicilio,
-            estado: 'ERROR',
-            motivoError: 'DNI repetido dentro de la misma planilla.',
-          });
-          continue;
-        }
-        dnisEnArchivo.add(dniLimpio);
-
-        if (!nombre || !apellido) {
-          resultado.push({
-            idTemporal,
-            dni: dniLimpio,
-            nombre,
-            apellido,
-            fechaNacimiento,
-            telefonoContacto,
-            emailContacto,
-            domicilio,
-            estado: 'ERROR',
-            motivoError: 'Nombre y apellido son obligatorios.',
-          });
-          continue;
-        }
-
-        if (!fechaNacimiento) {
-          resultado.push({
-            idTemporal,
-            dni: dniLimpio,
-            nombre,
-            apellido,
-            fechaNacimiento,
-            telefonoContacto,
-            emailContacto,
-            domicilio,
-            estado: 'ERROR',
-            motivoError: 'Fecha de nacimiento requerida (ej: YYYY-MM-DD o DD/MM/AAAA).',
-          });
-          continue;
-        }
-
-        // Cotejar si ya existe en el padrón
-        const existente = miembrosExistentes.find((m) => String(m.dni).trim() === dniLimpio);
-
-        if (existente) {
-          resultado.push({
-            idTemporal,
-            dni: dniLimpio,
-            nombre,
-            apellido,
-            fechaNacimiento,
-            telefonoContacto,
-            emailContacto,
-            domicilio,
-            estado: 'VALIDO_EXISTENTE',
-            miembroExistenteId: existente.id,
-            nombreExistente: `${existente.apellido}, ${existente.nombre}`,
-            datosFijosExistentes: existente.datosFijosJson,
-          });
-        } else {
-          resultado.push({
-            idTemporal,
-            dni: dniLimpio,
-            nombre,
-            apellido,
-            fechaNacimiento,
-            telefonoContacto,
-            emailContacto,
-            domicilio,
-            estado: 'VALIDO_NUEVO',
-          });
-        }
+      if (resultado.length === 0) {
+        throw new Error('No se encontraron filas con datos en la hoja seleccionada.');
       }
 
       setFilasParseadas(resultado);
@@ -429,6 +205,7 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
       setFilasParseadas([]);
     } finally {
       setProcesandoArchivo(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -445,102 +222,113 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
     () => filasParseadas.filter((f) => f.estado === 'ERROR').length,
     [filasParseadas],
   );
+  const necesitaUnidadDefecto = useMemo(
+    () => filasParseadas.some((f) => f.estado === 'VALIDO_NUEVO' && !f.unidadId),
+    [filasParseadas],
+  );
+  const necesitaRolDefecto = useMemo(
+    () => filasParseadas.some((f) => f.estado === 'VALIDO_NUEVO' && !f.rolId),
+    [filasParseadas],
+  );
+  const gruposDetectados = useMemo(
+    () => resumirGruposDetectados(filasParseadas),
+    [filasParseadas],
+  );
+  const filasConSaludSinPermiso = useMemo(() => {
+    return filasParseadas.filter((f) => {
+      if (!f.tieneDatosSalud) return false;
+      if (f.estado === 'VALIDO_NUEVO') {
+        const uDestino = f.unidadId ?? (unidadId ? Number(unidadId) : undefined);
+        if (uDestino != null) return !puedeCargarSaludEnUnidad(uDestino);
+        return !esGlobalLegajos && unidadesLegajosIds.length === 0;
+      }
+      if (f.estado === 'VALIDO_EXISTENTE' && actualizarExistentes) {
+        if (f.unidadesExistentesIds && f.unidadesExistentesIds.length > 0) {
+          return !f.unidadesExistentesIds.some((id) => puedeCargarSaludEnUnidad(id));
+        }
+        return !esGlobalLegajos;
+      }
+      return false;
+    }).length;
+  }, [filasParseadas, unidadId, actualizarExistentes, esGlobalLegajos, unidadesLegajosIds]);
 
   // Descarga de plantillas de ejemplo
   const handleDescargarPlantilla = async (tipo: 'xlsx' | 'csv') => {
-    const columnasEjemplo = [
-      { header: 'DNI', clave: 'dni' },
-      { header: 'Apellido', clave: 'apellido' },
-      { header: 'Nombre', clave: 'nombre' },
-      { header: 'Fecha de nacimiento', clave: 'fechaNacimiento' },
-      { header: 'Teléfono', clave: 'telefonoContacto' },
-      { header: 'Email', clave: 'emailContacto' },
-      { header: 'Domicilio', clave: 'domicilio' },
-    ];
-
-    const datosEjemplo = [
-      {
-        dni: '45123456',
-        apellido: 'González',
-        nombre: 'Martín',
-        fechaNacimiento: '2012-05-14',
-        telefonoContacto: '1145678901',
-        emailContacto: 'martin.gonzalez@ejemplo.com',
-        domicilio: 'San Martín 1234',
-      },
-      {
-        dni: '47987654',
-        apellido: 'Fernández',
-        nombre: 'Sofía',
-        fechaNacimiento: '2014-09-22',
-        telefonoContacto: '1198765432',
-        emailContacto: 'sofia.fernandez@ejemplo.com',
-        domicilio: 'Av. Belgrano 567',
-      },
-    ];
+    const { columnas, filas, hojaGuia } = construirPlantillaImportacion({
+      modo: modoPlantilla,
+      unidadesPermitidas,
+      rolesPermitidos,
+    });
+    const sufijo = modoPlantilla === 'completa' ? 'Completa' : 'Basica';
+    const nombreArchivo = `Plantilla_Importar_Miembros_Scout_${sufijo}`;
 
     if (tipo === 'xlsx') {
       await exportarAExcel({
-        nombreArchivo: 'Plantilla_Importar_Miembros_Scout',
+        nombreArchivo,
         nombreHoja: 'Miembros',
-        columnas: columnasEjemplo,
-        filas: datosEjemplo,
+        columnas,
+        filas,
+        hojasExtra: hojaGuia ? [hojaGuia] : undefined,
       });
     } else {
       exportarACSV({
-        nombreArchivo: 'Plantilla_Importar_Miembros_Scout',
-        columnas: columnasEjemplo,
-        filas: datosEjemplo,
+        nombreArchivo,
+        columnas,
+        filas,
       });
     }
   };
 
   // Ejecución de la importación
   const handleConfirmarImportacion = async () => {
-    if (!rolId) {
-      setErrorGlobal('Debes seleccionar un Rol para asignar al lote.');
+    if (necesitaRolDefecto && !rolId) {
+      setErrorGlobal(
+        'Debes seleccionar un Rol por defecto para las filas que no lo incluyan en la planilla.',
+      );
       return;
     }
-    if (!unidadId) {
-      setErrorGlobal('Debes seleccionar una Rama / Sección de destino para el lote.');
+    if (necesitaUnidadDefecto && !unidadId) {
+      setErrorGlobal(
+        'Debes seleccionar una Rama / Sección por defecto para las filas que no la incluyan en la planilla.',
+      );
       return;
     }
 
     setEjecutando(true);
     setErrorGlobal(null);
 
-    const aProcesar = filasParseadas.filter(
+    const aProcesarRaw = filasParseadas.filter(
       (f) => f.estado === 'VALIDO_NUEVO' || (f.estado === 'VALIDO_EXISTENTE' && actualizarExistentes),
     );
+    const aProcesar = ordenarFilasParaImportacion(aProcesarRaw);
 
     setProgreso({ actual: 0, total: aProcesar.length });
 
     let creados = 0;
     let actualizados = 0;
-    let omitidos = filasParseadas.filter(
+    const omitidos = filasParseadas.filter(
       (f) => f.estado === 'VALIDO_EXISTENTE' && !actualizarExistentes,
     ).length;
     const errores: { fila: FilaImportada; mensaje: string }[] = [];
     const clavesGeneradas: { dni: string; nombre: string; apellido: string; claveTemporal: string }[] = [];
 
     for (let i = 0; i < aProcesar.length; i++) {
-      const f = aProcesar[i];
+      const { fila: f, hermanoDniEfectivo } = aProcesar[i];
       setProgreso({ actual: i + 1, total: aProcesar.length });
 
       try {
         if (f.estado === 'VALIDO_NUEVO') {
-          const resAlta = await api.post('/miembros', {
-            dni: f.dni,
-            nombre: f.nombre,
-            apellido: f.apellido,
-            fechaNacimiento: f.fechaNacimiento,
-            tipoMiembro,
-            unidadId: unidadId ? Number(unidadId) : undefined,
-            rolId: Number(rolId),
-            telefonoContacto: f.telefonoContacto || undefined,
-            emailContacto: f.emailContacto || undefined,
-            datosFijosJson: f.domicilio ? { domicilio: f.domicilio } : undefined,
+          const uDestino = f.unidadId ?? (unidadId ? Number(unidadId) : undefined);
+          const incluirSalud = puedeCargarSaludEnUnidad(uDestino);
+          const payloadAlta = construirPayloadAltaMiembro(f, {
+            tipoMiembroDefecto: tipoMiembro,
+            unidadIdDefecto: unidadId,
+            rolIdDefecto: rolId,
+            incluirSalud,
+            hermanoDniEfectivo,
           });
+
+          const resAlta = await api.post('/miembros', payloadAlta);
           creados++;
           if (resAlta.data?.claveTemporal) {
             clavesGeneradas.push({
@@ -550,15 +338,32 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
               claveTemporal: resAlta.data.claveTemporal,
             });
           }
+
+          if (f.notaInterna && resAlta.data?.id) {
+            try {
+              await api.post(`/miembros/${resAlta.data.id}/notas`, {
+                contenido: f.notaInterna,
+              });
+            } catch (errNota: any) {
+              errores.push({
+                fila: f,
+                mensaje: `El miembro fue creado, pero no se pudo guardar la nota interna: ${traducirErrorAmigable(errNota, 'Error al guardar la nota.')}`,
+              });
+            }
+          }
         } else if (f.estado === 'VALIDO_EXISTENTE' && actualizarExistentes && f.miembroExistenteId) {
+          const incluirSalud =
+            f.unidadesExistentesIds && f.unidadesExistentesIds.length > 0
+              ? f.unidadesExistentesIds.some((id) => puedeCargarSaludEnUnidad(id))
+              : esGlobalLegajos;
           let datosFijosBase = f.datosFijosExistentes;
-          if (f.domicilio && datosFijosBase === undefined) {
+          if (tieneAlgunDatoFijoParaImportar(f, incluirSalud) && datosFijosBase === undefined) {
             const resMiembro = await api.get(`/miembros/${f.miembroExistenteId}`);
             datosFijosBase = resMiembro.data?.datosFijosJson ?? null;
           }
           await api.patch(
             `/miembros/${f.miembroExistenteId}`,
-            construirPayloadActualizacionMiembro(f, datosFijosBase),
+            construirPayloadActualizacionMiembro(f, datosFijosBase, { incluirSalud }),
           );
           actualizados++;
         }
@@ -594,7 +399,7 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
       >
         <div
           {...contentProps}
-          className="relative w-full max-w-3xl bg-surface border border-rule rounded-2xl shadow-xl flex flex-col max-h-[92vh] overflow-hidden my-auto"
+          className="relative w-full max-w-4xl bg-surface border border-rule rounded-2xl shadow-xl flex flex-col max-h-[92vh] overflow-hidden my-auto"
         >
           {/* Header */}
           <div className="px-5 py-4 border-b border-rule flex items-center justify-between gap-3 bg-paper-2 shrink-0">
@@ -607,7 +412,7 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
                   Importar miembros desde hoja de cálculo
                 </h2>
                 <p className="text-[13px] text-ink-muted">
-                  Carga un archivo Excel (.xlsx) o CSV con el listado de personas
+                  Carga un archivo Excel (.xlsx) o CSV con todos los datos del miembro
                 </p>
               </div>
             </div>
@@ -630,6 +435,13 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
       </div>
     );
   };
+
+  const puedeImportar =
+    !ejecutando &&
+    filasParseadas.length > 0 &&
+    (!necesitaRolDefecto || Boolean(rolId)) &&
+    (!necesitaUnidadDefecto || Boolean(unidadId)) &&
+    (totalValidosNuevos > 0 || (actualizarExistentes && totalExistentes > 0));
 
   return renderWrapper(
     <>
@@ -729,7 +541,7 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
               {resumenFin.errores.length > 0 && (
                 <div className="p-3.5 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-2xl space-y-2">
                   <span className="font-bold text-rose-700 dark:text-rose-300 block">
-                    Observaciones ({resumenFin.errores.length} registros no pudieron guardarse):
+                    Observaciones ({resumenFin.errores.length}):
                   </span>
                   <ul className="space-y-1 max-h-36 overflow-y-auto text-ink-2 pl-2">
                     {resumenFin.errores.map((err, i) => (
@@ -745,31 +557,65 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
           ) : (
             <>
               {/* Sección 1: Carga del Archivo y Descarga de Plantilla */}
-              <div className="space-y-2">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="space-y-2.5">
+                <div className="flex flex-col gap-2">
                   <label className="font-bold text-ink">
                     1. Seleccioná o arrastrá el archivo de la planilla:
                   </label>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs text-ink-muted font-medium">
-                      Descargar modelo:
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleDescargarPlantilla('xlsx')}
-                      className="min-h-[36px] px-2.5 py-1 rounded-lg border border-rule hover:bg-paper-2 text-ink text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
-                    >
-                      <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Excel (.xlsx)</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDescargarPlantilla('csv')}
-                      className="min-h-[36px] px-2.5 py-1 rounded-lg border border-rule hover:bg-paper-2 text-ink text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
-                    >
-                      <FileText className="w-3.5 h-3.5 text-blue-600" />
-                      <span>CSV (.csv)</span>
-                    </button>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl bg-paper-2 border border-rule">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-xs text-ink-muted font-semibold mr-1">
+                        Plantilla modelo:
+                      </span>
+                      <div
+                        role="group"
+                        aria-label="Tipo de plantilla"
+                        className="inline-flex rounded-lg bg-surface border border-rule p-0.5"
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={modoPlantilla === 'completa'}
+                          onClick={() => setModoPlantilla('completa')}
+                          className={`px-2.5 py-1 rounded-md text-xs font-bold transition cursor-pointer ${
+                            modoPlantilla === 'completa'
+                              ? 'bg-brand text-brand-contrast'
+                              : 'text-ink-muted hover:text-ink'
+                          }`}
+                        >
+                          Completa (todos los datos)
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={modoPlantilla === 'basica'}
+                          onClick={() => setModoPlantilla('basica')}
+                          className={`px-2.5 py-1 rounded-md text-xs font-bold transition cursor-pointer ${
+                            modoPlantilla === 'basica'
+                              ? 'bg-brand text-brand-contrast'
+                              : 'text-ink-muted hover:text-ink'
+                          }`}
+                        >
+                          Básica (esenciales)
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => handleDescargarPlantilla('xlsx')}
+                        className="min-h-[36px] px-2.5 py-1 rounded-lg border border-rule bg-surface hover:bg-paper-3 text-ink text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Excel (.xlsx)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDescargarPlantilla('csv')}
+                        className="min-h-[36px] px-2.5 py-1 rounded-lg border border-rule bg-surface hover:bg-paper-3 text-ink text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
+                      >
+                        <FileText className="w-3.5 h-3.5 text-blue-600" />
+                        <span>CSV (.csv)</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -815,7 +661,7 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
                           Tocá acá o arrastrá tu archivo Excel o CSV
                         </span>
                         <span className="text-ink-muted text-xs block mt-1">
-                          Formatos aceptados: .xlsx, .xls, .csv (columnas: DNI, Nombre, Apellido, Fecha de Nacimiento)
+                          Solo <strong>DNI, Apellido, Nombre y Fecha de nacimiento</strong> son obligatorias. Todas las demás (rama, rol, familia, hermanos, escolaridad, obra social, salud y notas) son opcionales.
                         </span>
                       </div>
                     </>
@@ -823,15 +669,20 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
                 </label>
               </div>
 
-              {/* Sección 2: Asignación Masiva de Rama y Rol (para todos en el lote) */}
+              {/* Sección 2: Asignación por defecto (para filas que no lo incluyan en la planilla) */}
               <div className="p-4 rounded-2xl bg-paper-2 border border-rule space-y-3">
-                <label className="font-bold text-ink block">
-                  2. Categoría, Sección y Rol para este lote:
-                </label>
+                <div>
+                  <label className="font-bold text-ink block">
+                    2. Valores por defecto del lote:
+                  </label>
+                  <p className="text-xs text-ink-muted mt-0.5">
+                    Se aplican a las filas que no traigan las columnas Categoría, Rama / sección o Rol en la planilla.
+                  </p>
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="text-[13px] font-bold text-ink-muted block mb-1.5">
-                      Categoría del lote:
+                      Categoría por defecto:
                     </label>
                     <select
                       value={tipoMiembro}
@@ -841,13 +692,13 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
                       className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-rule bg-surface text-ink text-sm font-semibold focus:border-brand outline-none cursor-pointer"
                     >
                       <option value="PROTAGONISTA">Protagonista / beneficiario</option>
-                      <option value="EDUCADOR">Educador / adulto</option>
+                      {esGlobal && <option value="EDUCADOR">Educador / adulto</option>}
                     </select>
                   </div>
 
                   <div>
                     <label className="text-[13px] font-bold text-ink-muted block mb-1.5">
-                      Rama / sección de destino:
+                      Rama / sección por defecto:
                     </label>
                     <select
                       value={unidadId}
@@ -855,7 +706,11 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
                       className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-rule bg-surface text-ink text-sm font-semibold focus:border-brand outline-none cursor-pointer"
                     >
                       {(esGlobal || unidadesPermitidas.length !== 1) && (
-                        <option value="">-- Seleccionar rama / sección --</option>
+                        <option value="">
+                          {filasParseadas.length === 0 || necesitaUnidadDefecto
+                            ? '-- Seleccionar rama / sección --'
+                            : '-- Opcional (ya viene en la planilla) --'}
+                        </option>
                       )}
                       {unidadesPermitidas.map((u) => (
                         <option key={u.id} value={u.id}>
@@ -867,14 +722,18 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
 
                   <div>
                     <label className="text-[13px] font-bold text-ink-muted block mb-1.5">
-                      Rol / permisos asignados:
+                      Rol / permisos por defecto:
                     </label>
                     <select
                       value={rolId}
                       onChange={(e) => setRolId(Number(e.target.value) || '')}
                       className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-rule bg-surface text-ink text-sm font-semibold focus:border-brand outline-none cursor-pointer"
                     >
-                      <option value="">-- Seleccionar rol --</option>
+                      <option value="">
+                        {filasParseadas.length === 0 || necesitaRolDefecto
+                          ? '-- Seleccionar rol --'
+                          : '-- Opcional (ya viene en la planilla) --'}
+                      </option>
                       {rolesFiltrados.map((r) => (
                         <option key={r.id} value={r.id}>
                           {r.nombre}
@@ -909,6 +768,36 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
                     </div>
                   </div>
 
+                  {/* Resumen de grupos de datos adicionales detectados */}
+                  {gruposDetectados.length > 0 && (
+                    <div className="p-2.5 bg-paper-2 border border-rule rounded-xl flex items-center gap-2 flex-wrap text-xs">
+                      <span className="inline-flex items-center gap-1 font-bold text-ink-muted shrink-0">
+                        <Info className="w-3.5 h-3.5 text-brand" />
+                        Datos detectados:
+                      </span>
+                      {gruposDetectados.map((grupo) => (
+                        <span
+                          key={grupo}
+                          className="px-2 py-0.5 rounded-md bg-surface border border-rule font-semibold text-ink-2"
+                        >
+                          {grupo}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Aviso de permisos de salud */}
+                  {filasConSaludSinPermiso > 0 && (
+                    <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/80 rounded-xl flex items-start gap-2.5 text-xs">
+                      <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                      <span className="text-amber-900 dark:text-amber-200">
+                        <strong>{filasConSaludSinPermiso} fila(s)</strong> incluyen datos de salud
+                        (grupo sanguíneo, dieta, alergias, medicación, enfermedades u observaciones médicas).
+                        Como no tenés permiso para editar legajos en esas secciones, esos campos se omitirán y se importará el resto normalmente.
+                      </span>
+                    </div>
+                  )}
+
                   {/* Banner interactivo si hay DNIs existentes */}
                   {totalExistentes > 0 && (
                     <div className="p-3.5 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/80 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -919,7 +808,7 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
                             Se encontraron {totalExistentes} personas cuyo DNI ya existe en el grupo.
                           </span>
                           <span className="text-xs text-amber-800/80 dark:text-amber-300/80 block mt-0.5">
-                            Podés actualizar sus datos de contacto (teléfono, email, domicilio) o dejarlos intactos.
+                            Podés actualizar los campos completos de la planilla (contacto, domicilio, familia, escolaridad, cobertura y salud si tenés permiso). Las celdas vacías nunca borran datos existentes.
                           </span>
                         </div>
                       </div>
@@ -939,72 +828,125 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
                   )}
 
                   {/* Tabla de previsualización */}
-                  <div className="max-h-60 overflow-y-auto rounded-xl border border-rule bg-surface">
-                    <table className="w-full text-left text-[13px]">
+                  <div className="max-h-64 overflow-auto rounded-xl border border-rule bg-surface">
+                    <table className="w-full text-left text-[13px] min-w-[680px]">
                       <thead className="bg-paper-2 text-ink-muted border-b border-rule sticky top-0 text-xs font-bold">
                         <tr>
                           <th className="py-2.5 px-3">Estado</th>
                           <th className="py-2.5 px-3">DNI</th>
                           <th className="py-2.5 px-3">Nombre y apellido</th>
                           <th className="py-2.5 px-3">Fecha nac.</th>
-                          <th className="py-2.5 px-3">Teléfono</th>
-                          <th className="py-2.5 px-3">Email</th>
+                          <th className="py-2.5 px-3">Destino</th>
+                          <th className="py-2.5 px-3">Datos cargados</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-rule">
-                        {filasParseadas.map((f) => (
-                          <tr
-                            key={f.idTemporal}
-                            className={
-                              f.estado === 'ERROR'
-                                ? 'bg-rose-50/50 dark:bg-rose-950/20'
-                                : f.estado === 'VALIDO_EXISTENTE'
-                                ? 'bg-amber-50/50 dark:bg-amber-950/20'
-                                : 'hover:bg-paper-2 transition-colors'
-                            }
-                          >
-                            <td className="py-2.5 px-3 whitespace-nowrap">
-                              {f.estado === 'VALIDO_NUEVO' && (
-                                <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600">
-                                  <CheckCircle2 className="w-3.5 h-3.5" />
-                                  <span>Nuevo</span>
-                                </span>
-                              )}
-                              {f.estado === 'VALIDO_EXISTENTE' && (
-                                <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-600" title={`Ya registrado: ${f.nombreExistente}`}>
-                                  <UserCheck className="w-3.5 h-3.5" />
-                                  <span>{actualizarExistentes ? 'Se actualizará' : 'Se omitirá'}</span>
-                                </span>
-                              )}
-                              {f.estado === 'ERROR' && (
-                                <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-600" title={f.motivoError}>
-                                  <AlertCircle className="w-3.5 h-3.5" />
-                                  <span>Error</span>
-                                </span>
-                              )}
-                            </td>
-                            <td className="py-2.5 px-3 font-semibold text-ink whitespace-nowrap">
-                              {f.dni}
-                            </td>
-                            <td className="py-2.5 px-3 text-ink">
-                              {f.apellido ? `${f.apellido}, ${f.nombre}` : '-'}
-                              {f.motivoError && (
-                                <span className="block text-xs text-rose-600 font-medium mt-0.5">
-                                  {f.motivoError}
-                                </span>
-                              )}
-                            </td>
-                            <td className="py-2.5 px-3 text-ink-2 whitespace-nowrap">
-                              {f.fechaNacimiento ? formatearFecha(f.fechaNacimiento) : '-'}
-                            </td>
-                            <td className="py-2.5 px-3 text-ink-2 whitespace-nowrap">
-                              {f.telefonoContacto || '-'}
-                            </td>
-                            <td className="py-2.5 px-3 text-ink-2 truncate max-w-[140px]">
-                              {f.emailContacto || '-'}
-                            </td>
-                          </tr>
-                        ))}
+                        {filasParseadas.map((f) => {
+                          const extras = f.resumenExtras ?? [];
+                          const extrasVisibles = extras.slice(0, 3);
+                          const extrasRestantes = extras.length - extrasVisibles.length;
+                          const tieneDestinoEnFila = Boolean(
+                            f.unidadNombre || f.rolNombre || f.tipoMiembro,
+                          );
+                          const textoDestino = [
+                            f.unidadNombre,
+                            f.rolNombre,
+                            f.tipoMiembro === 'EDUCADOR'
+                              ? 'Educador'
+                              : f.tipoMiembro === 'PROTAGONISTA'
+                              ? 'Protagonista'
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ');
+
+                          return (
+                            <tr
+                              key={f.idTemporal}
+                              className={
+                                f.estado === 'ERROR'
+                                  ? 'bg-rose-50/50 dark:bg-rose-950/20'
+                                  : f.estado === 'VALIDO_EXISTENTE'
+                                  ? 'bg-amber-50/50 dark:bg-amber-950/20'
+                                  : 'hover:bg-paper-2 transition-colors'
+                              }
+                            >
+                              <td className="py-2.5 px-3 whitespace-nowrap">
+                                {f.estado === 'VALIDO_NUEVO' && (
+                                  <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600">
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    <span>Nuevo</span>
+                                  </span>
+                                )}
+                                {f.estado === 'VALIDO_EXISTENTE' && (
+                                  <span
+                                    className="inline-flex items-center gap-1 text-xs font-bold text-amber-600"
+                                    title={`Ya registrado: ${f.nombreExistente}`}
+                                  >
+                                    <UserCheck className="w-3.5 h-3.5" />
+                                    <span>{actualizarExistentes ? 'Se actualizará' : 'Se omitirá'}</span>
+                                  </span>
+                                )}
+                                {f.estado === 'ERROR' && (
+                                  <span
+                                    className="inline-flex items-center gap-1 text-xs font-bold text-rose-600"
+                                    title={f.motivoError}
+                                  >
+                                    <AlertCircle className="w-3.5 h-3.5" />
+                                    <span>Error</span>
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 font-semibold text-ink whitespace-nowrap">
+                                {f.dni}
+                              </td>
+                              <td className="py-2.5 px-3 text-ink">
+                                {f.apellido || f.nombre ? `${f.apellido}, ${f.nombre}` : '-'}
+                                {f.motivoError && (
+                                  <span className="block text-xs text-rose-600 font-medium mt-0.5">
+                                    {f.motivoError}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 text-ink-2 whitespace-nowrap">
+                                {f.fechaNacimiento ? formatearFecha(f.fechaNacimiento) : '-'}
+                              </td>
+                              <td className="py-2.5 px-3 whitespace-nowrap">
+                                {tieneDestinoEnFila ? (
+                                  <span
+                                    title={textoDestino}
+                                    className="inline-block px-2 py-0.5 rounded-md bg-brand/10 text-brand text-xs font-semibold max-w-[170px] truncate"
+                                  >
+                                    {textoDestino}
+                                  </span>
+                                ) : (
+                                  <span className="text-xs text-ink-muted font-medium">Lote</span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                {extras.length > 0 ? (
+                                  <div className="flex items-center gap-1 flex-wrap" title={extras.join(', ')}>
+                                    {extrasVisibles.map((tag) => (
+                                      <span
+                                        key={tag}
+                                        className="px-1.5 py-0.5 rounded bg-paper-2 border border-rule text-[11px] font-semibold text-ink-2 whitespace-nowrap"
+                                      >
+                                        {tag}
+                                      </span>
+                                    ))}
+                                    {extrasRestantes > 0 && (
+                                      <span className="px-1.5 py-0.5 rounded bg-paper-3 text-[11px] font-bold text-ink-muted whitespace-nowrap">
+                                        +{extrasRestantes}
+                                      </span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-xs text-ink-muted">Solo básicos</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -1078,12 +1020,7 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
               </button>
               <button
                 type="button"
-                disabled={
-                  ejecutando ||
-                  filasParseadas.length === 0 ||
-                  !rolId ||
-                  (totalValidosNuevos === 0 && (!actualizarExistentes || totalExistentes === 0))
-                }
+                disabled={!puedeImportar}
                 onClick={handleConfirmarImportacion}
                 className="min-h-[44px] px-5 py-2.5 rounded-xl bg-brand text-brand-contrast font-bold text-sm hover:opacity-95 transition cursor-pointer disabled:opacity-50 disabled:pointer-events-none flex items-center gap-2"
               >

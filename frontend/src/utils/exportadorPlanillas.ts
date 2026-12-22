@@ -10,6 +10,12 @@ export interface FilaResumen {
   valor: string | number;
 }
 
+export interface HojaExtraExportacion {
+  nombreHoja: string;
+  columnas: ColumnaExportacion<Record<string, unknown>>[];
+  filas: Record<string, unknown>[];
+}
+
 export interface OpcionesExportacion<T> {
   nombreArchivo: string; // Sin extensión
   nombreHoja?: string;
@@ -17,6 +23,7 @@ export interface OpcionesExportacion<T> {
   filas: T[];
   resumenSuperior?: FilaResumen[];
   resumenInferior?: FilaResumen[];
+  hojasExtra?: HojaExtraExportacion[];
 }
 
 /**
@@ -162,6 +169,21 @@ export async function exportarAExcel<T>(opciones: OpcionesExportacion<T>): Promi
   const wb = XLSX.utils.book_new();
   const nombreHoja = (opciones.nombreHoja || 'Datos').substring(0, 31);
   XLSX.utils.book_append_sheet(wb, ws, nombreHoja);
+
+  for (const hoja of opciones.hojasExtra ?? []) {
+    const matrizExtra: (string | number)[][] = [];
+    matrizExtra.push(hoja.columnas.map((c) => sanitizarCeldaPlanilla(c.header)));
+    for (const fila of hoja.filas) {
+      matrizExtra.push(hoja.columnas.map((col) => obtenerValorCelda(col, fila)));
+    }
+    const wsExtra = XLSX.utils.aoa_to_sheet(matrizExtra);
+    wsExtra['!cols'] = hoja.columnas.map((col) => {
+      if (col.ancho) return { wch: col.ancho };
+      return { wch: Math.max(col.header.length + 4, 12) };
+    });
+    const nombreHojaExtra = (hoja.nombreHoja || 'Hoja').substring(0, 31);
+    XLSX.utils.book_append_sheet(wb, wsExtra, nombreHojaExtra);
+  }
 
   XLSX.writeFile(wb, `${opciones.nombreArchivo}.xlsx`);
 }

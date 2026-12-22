@@ -33,7 +33,7 @@ Provides the unified navigation shell (`layout/`), push notification prompts (`a
 - `[ModalGenerarDeudaManual.tsx:ModalGenerarDeudaManual]` — Individual manual charge generator.
 - `[ModalGestionRubros.tsx:ModalGestionRubros]` — Accounting categories (`RubroContableCompleto`, `ModalGestionRubrosProps`) management modal.
 - `[ModalHistorialSeccion.tsx:ModalHistorialSeccion]` — Historical unit assignments modal (`ModalHistorialSeccionProps`).
-- `[ModalImportarMiembros.tsx:ModalImportarMiembros]` — Excel/CSV member importer (`FilaImportada`, `ModalImportarMiembrosProps`, `construirPayloadActualizacionMiembro`).
+- `[ModalImportarMiembros.tsx:ModalImportarMiembros]` — Excel/CSV member importer supporting complete (46-column + guide sheet) and basic (7-column) templates, per-row branch/role/category overrides, sibling ordering, health-permission-aware payloads, and internal notes (`FilaImportada`, `ModalImportarMiembrosProps`, `construirPayloadActualizacionMiembro` re-exported from `../lib/importacionMiembros`).
 - `[ModalPlanCuotaMensual.tsx:ModalPlanCuotaMensual]` — Monthly fee plan configurator (`PlanCuotaMensualData`).
 - `[ModalPrepararPlanesCiclo.tsx:ModalPrepararPlanesCiclo]` — Copies last year's monthly fee plans to the given cycle with new amounts (`POST /tesoreria/planes-mensuales/preparar-ciclo`).
 - `[ModalRegistrarGasto.tsx:ModalRegistrarGasto]` — Treasury expense (`GastoAEditarItem`, `ModalRegistrarGastoProps`, `RubroItem`, `CuentaItem`) creator/editor.
