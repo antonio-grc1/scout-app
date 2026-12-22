@@ -144,6 +144,7 @@ export class AuthService {
       },
       include: INCLUDE_ASIGNACIONES,
     });
+    await this.revocarTodasLasSesionesDeUsuario(usuario.id);
     invalidarCacheUsuarioAuth(usuario.id);
     return this.emitirSesion(actualizado);
   }
@@ -236,6 +237,7 @@ export class AuthService {
       },
     });
     if (count === 0) throw invalido;
+    await this.revocarTodasLasSesionesDeUsuario(usuario.id);
     invalidarCacheUsuarioAuth(usuario.id);
 
     const actualizado = await this.prisma.usuario.findUniqueOrThrow({
@@ -351,6 +353,7 @@ export class AuthService {
           ...SIN_ENLACE_RECUPERO,
         },
       });
+      await this.revocarTodasLasSesionesDeUsuario(objetivo.id);
       invalidarCacheUsuarioAuth(objetivo.id);
 
       return {
@@ -369,6 +372,7 @@ export class AuthService {
         ...SIN_ENLACE_RECUPERO,
       },
     });
+    await this.revocarTodasLasSesionesDeUsuario(objetivo.id);
     invalidarCacheUsuarioAuth(objetivo.id);
 
     const emailEnviado =
@@ -390,10 +394,14 @@ export class AuthService {
     };
   }
 
-  /** Revoca el token actual incrementando `tokenVersion` del usuario cuando la cookie es válida. */
+  /**
+   * Cierra la sesión actual de este dispositivo (por defecto, solo borra su `sid` sin tocar
+   * `tokenVersion` ni los demás navegadores). Si `todosLosDispositivos` es `true`, valida la
+   * sesión, incrementa `tokenVersion` y borra todas las sesiones y suscripciones push del usuario.
+   */
   async logout(
     token: string | null,
-    opciones?: { soloEsteDispositivo?: boolean },
+    opciones?: { todosLosDispositivos?: boolean; soloEsteDispositivo?: boolean },
   ): Promise<number | null> {
     if (!token) return null;
     try {
@@ -401,27 +409,123 @@ export class AuthService {
       if (!claims || typeof claims.sub !== 'number' || !Number.isInteger(claims.sub) || claims.sub <= 0) {
         return null;
       }
-      if (!opciones?.soloEsteDispositivo) {
+      if (
+        typeof claims.sesionDesde === 'number' &&
+        Date.now() / 1000 - claims.sesionDesde > MAX_DURACION_SESION_S
+      ) {
+        return null;
+      }
+
+      const cerrarTodos = Boolean(opciones?.todosLosDispositivos) && !opciones?.soloEsteDispositivo;
+      if (cerrarTodos) {
+        // Evita que un JWT con `sid` ya revocado pueda cerrar los demás dispositivos.
+        if (
+          typeof claims.sid === 'string' &&
+          claims.sid.length > 0 &&
+          this.prisma.sesionUsuario?.findFirst
+        ) {
+          const sesionActiva = await this.prisma.sesionUsuario.findFirst({
+            where: {
+              id: claims.sid,
+              usuarioId: claims.sub,
+              expiraEn: { gt: new Date() },
+            },
+            select: { id: true },
+          });
+          if (!sesionActiva) return null;
+        }
         if (this.prisma.usuario?.updateMany) {
-          await this.prisma.usuario.updateMany({
+          const res = await this.prisma.usuario.updateMany({
             where: {
               id: claims.sub,
               ...(typeof claims.tokenVersion === 'number' ? { tokenVersion: claims.tokenVersion } : {}),
             },
             data: { tokenVersion: { increment: 1 } },
           });
+          if (res && typeof res.count === 'number' && res.count === 0) {
+            return null;
+          }
         } else if (this.prisma.usuario?.update) {
           await this.prisma.usuario.update({
             where: { id: claims.sub },
             data: { tokenVersion: { increment: 1 } },
           });
         }
+        await this.revocarTodasLasSesionesDeUsuario(claims.sub, { incluirPush: true });
         invalidarCacheUsuarioAuth(claims.sub);
+        return claims.sub;
       }
+
+      await this.revocarSesionDispositivo(claims.sub, claims.sid);
       return claims.sub;
     } catch {
       // Token inválido o expirado: la cookie se limpia igualmente sin bloquear el cierre de sesión
       return null;
+    }
+  }
+
+  /** Revoca los `sid` de las cuentas guardadas en el bundle de este navegador sin tocar `tokenVersion`. */
+  async revocarSesionesDeBundle(
+    tokenBundle: string | null,
+    excluir?: { sub: number; sid?: string },
+  ): Promise<void> {
+    if (!tokenBundle || !this.prisma.sesionUsuario?.deleteMany) return;
+    const cuentas = await this.leerBundle(tokenBundle);
+    const aRevocar = cuentas.filter(
+      (c) =>
+        typeof c.sid === 'string' &&
+        c.sid.length > 0 &&
+        !(excluir && c.sub === excluir.sub && (!excluir.sid || c.sid === excluir.sid)),
+    );
+    if (aRevocar.length === 0) return;
+
+    await this.prisma.sesionUsuario.deleteMany({
+      where: {
+        OR: aRevocar.map((e) => ({ id: e.sid!, usuarioId: e.sub })),
+      },
+    });
+    for (const sub of new Set(aRevocar.map((e) => e.sub))) {
+      invalidarCacheUsuarioAuth(sub);
+    }
+  }
+
+  private async crearSesionDispositivo(
+    usuarioId: number,
+    sesionDesdeS: number,
+  ): Promise<string | undefined> {
+    if (!this.prisma.sesionUsuario?.create) return undefined;
+    const sid = randomBytes(24).toString('base64url');
+    const expiraEn = new Date((sesionDesdeS + MAX_DURACION_SESION_S) * 1000);
+    await this.prisma.sesionUsuario.create({
+      data: {
+        id: sid,
+        usuarioId,
+        creadaEn: new Date(sesionDesdeS * 1000),
+        expiraEn,
+      },
+    });
+    void this.prisma.sesionUsuario
+      .deleteMany?.({ where: { usuarioId, expiraEn: { lt: new Date() } } })
+      .catch(() => undefined);
+    invalidarCacheUsuarioAuth(usuarioId);
+    return sid;
+  }
+
+  private async revocarSesionDispositivo(usuarioId: number, sid?: string): Promise<void> {
+    if (!sid || !this.prisma.sesionUsuario?.deleteMany) return;
+    await this.prisma.sesionUsuario.deleteMany({ where: { id: sid, usuarioId } });
+    invalidarCacheUsuarioAuth(usuarioId);
+  }
+
+  private async revocarTodasLasSesionesDeUsuario(
+    usuarioId: number,
+    opciones?: { incluirPush?: boolean },
+  ): Promise<void> {
+    if (this.prisma.sesionUsuario?.deleteMany) {
+      await this.prisma.sesionUsuario.deleteMany({ where: { usuarioId } });
+    }
+    if (opciones?.incluirPush && this.prisma.suscripcionPush?.deleteMany) {
+      await this.prisma.suscripcionPush.deleteMany({ where: { usuarioId } });
     }
   }
 
@@ -453,6 +557,7 @@ export class AuthService {
       dni: user.dni,
       tokenVersion: user.tokenVersion ?? 1,
       sesionDesde: user.sesionDesde ?? Math.floor(Date.now() / 1000),
+      ...(user.sid ? { sid: user.sid } : {}),
     };
   }
 
@@ -473,13 +578,28 @@ export class AuthService {
     );
 
     const ids = conActual.map((c) => c.sub);
-    const filas = this.prisma.usuario?.findMany
-      ? await this.prisma.usuario.findMany({
-          where: { id: { in: ids }, activo: true },
-          include: INCLUDE_ASIGNACIONES,
-        })
-      : [];
+    const sids = conActual
+      .map((c) => c.sid)
+      .filter((sid): sid is string => typeof sid === 'string' && sid.length > 0);
+    const [filas, sesionesActivas] = await Promise.all([
+      this.prisma.usuario?.findMany
+        ? this.prisma.usuario.findMany({
+            where: { id: { in: ids }, activo: true },
+            include: INCLUDE_ASIGNACIONES,
+          })
+        : Promise.resolve([]),
+      sids.length > 0 && this.prisma.sesionUsuario?.findMany
+        ? this.prisma.sesionUsuario.findMany({
+            where: { id: { in: sids }, expiraEn: { gt: new Date() } },
+            select: { id: true, usuarioId: true },
+          })
+        : Promise.resolve(null),
+    ]);
     const mapa = new Map<number, UsuarioConAsignaciones>(filas.map((u) => [u.id, u]));
+    const mapaSesiones =
+      sesionesActivas !== null
+        ? new Map<string, number>(sesionesActivas.map((s) => [s.id, s.usuarioId]))
+        : null;
 
     const bundleActualizado: CuentaEnBundle[] = [];
     const cuentas: CuentaGuardadaResumen[] = [];
@@ -487,6 +607,7 @@ export class AuthService {
       const u = mapa.get(entry.sub);
       if (!u || !u.activo) continue;
       if (typeof u.tokenVersion === 'number' && u.tokenVersion !== entry.tokenVersion) continue;
+      if (entry.sid && mapaSesiones !== null && mapaSesiones.get(entry.sid) !== entry.sub) continue;
       bundleActualizado.push(entry);
       const asigsActivas = u.asignaciones.filter((a) => a.unidad.activa && a.rol.activo !== false);
       const principal = asigsActivas.find((a) => a.esPrincipal) ?? asigsActivas[0];
@@ -508,7 +629,8 @@ export class AuthService {
         (c, i) =>
           c.sub !== originales[i]?.sub ||
           c.tokenVersion !== originales[i]?.tokenVersion ||
-          c.sesionDesde !== originales[i]?.sesionDesde,
+          c.sesionDesde !== originales[i]?.sesionDesde ||
+          c.sid !== originales[i]?.sid,
       );
 
     return { cuentas, bundleActualizado, cambioBundle };
@@ -546,9 +668,14 @@ export class AuthService {
     };
     const { cuentas, excedeLimite } = upsertCuentaEnBundle(base, nuevaEntrada, false);
     if (excedeLimite) {
+      await this.revocarSesionDispositivo(sesion.usuario.id, sesion.cuentaBundle?.sid);
       throw new BadRequestException(
         'Ya tenés el máximo de 5 cuentas abiertas en este navegador. Quitá una para agregar otra.',
       );
+    }
+    const previa = base.find((c) => c.sub === nuevaEntrada.sub);
+    if (previa?.sid && previa.sid !== nuevaEntrada.sid) {
+      await this.revocarSesionDispositivo(previa.sub, previa.sid);
     }
     const bundleToken = await this.firmarBundle(cuentas);
     return { sesion, bundleToken };
@@ -581,6 +708,19 @@ export class AuthService {
       });
     }
 
+    if (entry.sid && this.prisma.sesionUsuario?.findFirst) {
+      const sesionActiva = await this.prisma.sesionUsuario.findFirst({
+        where: { id: entry.sid, usuarioId: entry.sub, expiraEn: { gt: new Date() } },
+        select: { id: true },
+      });
+      if (!sesionActiva) {
+        throw new UnauthorizedException({
+          code: 'CUENTA_OBJETIVO_INVALIDA',
+          message: 'La sesión de esa cuenta se cerró o venció. Volvé a iniciar sesión.',
+        });
+      }
+    }
+
     const usuario = await this.prisma.usuario.findUnique({
       where: { id: usuarioIdObjetivo },
       include: INCLUDE_ASIGNACIONES,
@@ -596,7 +736,7 @@ export class AuthService {
       });
     }
 
-    const sesion = await this.emitirSesion(usuario, entry.sesionDesde);
+    const sesion = await this.emitirSesion(usuario, entry.sesionDesde, entry.sid);
     const { cuentas } = upsertCuentaEnBundle(base, entry, true);
     const bundleToken = await this.firmarBundle(cuentas);
     return { sesion, bundleToken };
@@ -616,6 +756,13 @@ export class AuthService {
 
     for (const entry of restantes) {
       if (ahoraS - entry.sesionDesde > MAX_DURACION_SESION_S) continue;
+      if (entry.sid && this.prisma.sesionUsuario?.findFirst) {
+        const sesionActiva = await this.prisma.sesionUsuario.findFirst({
+          where: { id: entry.sid, usuarioId: entry.sub, expiraEn: { gt: new Date() } },
+          select: { id: true },
+        });
+        if (!sesionActiva) continue;
+      }
       const usuario = await this.prisma.usuario.findUnique({
         where: { id: entry.sub },
         include: INCLUDE_ASIGNACIONES,
@@ -624,7 +771,7 @@ export class AuthService {
       if (typeof usuario.tokenVersion === 'number' && usuario.tokenVersion !== entry.tokenVersion) {
         continue;
       }
-      const sesion = await this.emitirSesion(usuario, entry.sesionDesde);
+      const sesion = await this.emitirSesion(usuario, entry.sesionDesde, entry.sid);
       const { cuentas } = upsertCuentaEnBundle(restantes, entry, true);
       const bundleToken = await this.firmarBundle(cuentas);
       return { sesion, bundleToken };
@@ -650,6 +797,10 @@ export class AuthService {
       this.entradaBundleDeAuthUser(userActual),
       true,
     );
+    const entradaAQuitar = base.find((c) => c.sub === usuarioIdAQuitar);
+    const sidAQuitar =
+      entradaAQuitar?.sid ?? (usuarioIdAQuitar === userActual.sub ? userActual.sid : undefined);
+    await this.revocarSesionDispositivo(usuarioIdAQuitar, sidAQuitar);
     const restantes = quitarCuentaDeBundle(base, usuarioIdAQuitar);
 
     if (usuarioIdAQuitar !== userActual.sub) {
@@ -684,17 +835,25 @@ export class AuthService {
       include: INCLUDE_ASIGNACIONES,
     });
     if (!usuario || !usuario.activo) throw new UnauthorizedException();
-    // Renovar no reinicia la sesión: se conserva cuándo se ingresó la clave.
-    return this.emitirSesion(usuario, user.sesionDesde);
+    // Renovar no reinicia la sesión: se conserva cuándo se ingresó la clave y el `sid` actual
+    // (si era una sesión previa sin `sid`, se le asigna uno propio ahora).
+    return this.emitirSesion(usuario, user.sesionDesde, user.sid);
   }
 
-  private async emitirSesion(usuario: UsuarioConAsignaciones, sesionDesde?: number): Promise<SesionResponse> {
+  private async emitirSesion(
+    usuario: UsuarioConAsignaciones,
+    sesionDesde?: number,
+    sid?: string,
+  ): Promise<SesionResponse> {
     const asignaciones = this.mapearAsignaciones(usuario);
+    const inicio = sesionDesde ?? Math.floor(Date.now() / 1000);
+    const sessionId = sid ?? (await this.crearSesionDispositivo(usuario.id, inicio));
     const claims: JwtTokenClaims = {
       sub: usuario.id,
       dni: usuario.dni,
       tokenVersion: usuario.tokenVersion ?? 1,
-      sesionDesde: sesionDesde ?? Math.floor(Date.now() / 1000),
+      sesionDesde: inicio,
+      ...(sessionId ? { sid: sessionId } : {}),
     };
     return {
       accessToken: await this.jwt.signAsync(claims),
@@ -705,7 +864,8 @@ export class AuthService {
         sub: claims.sub,
         dni: claims.dni,
         tokenVersion: claims.tokenVersion ?? 1,
-        sesionDesde: claims.sesionDesde ?? Math.floor(Date.now() / 1000),
+        sesionDesde: inicio,
+        ...(sessionId ? { sid: sessionId } : {}),
       },
     };
   }

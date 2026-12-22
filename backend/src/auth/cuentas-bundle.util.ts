@@ -10,6 +10,7 @@ export interface CuentaEnBundle {
   dni: string;
   tokenVersion: number;
   sesionDesde: number;
+  sid?: string;
 }
 
 export interface CuentasBundlePayload {
@@ -70,11 +71,16 @@ export function normalizarCuentasBundle(raw: unknown): CuentaEnBundle[] {
     if (ahoraS - c.sesionDesde > MAX_DURACION_SESION_S) continue;
     if (vistas.has(c.sub)) continue;
     vistas.add(c.sub);
+    const sid =
+      typeof c.sid === 'string' && c.sid.trim().length > 0 && c.sid.trim().length <= 64
+        ? c.sid.trim()
+        : undefined;
     resultado.push({
       sub: c.sub,
       dni: c.dni.trim(),
       tokenVersion: c.tokenVersion,
       sesionDesde: c.sesionDesde,
+      ...(sid ? { sid } : {}),
     });
     if (resultado.length >= MAX_CUENTAS_NAVEGADOR) break;
   }

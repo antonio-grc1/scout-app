@@ -18,8 +18,10 @@ import {
   FileText,
   KeyRound,
   Loader2,
+  LogOut,
   Mail,
   MapPin,
+  MonitorSmartphone,
   Camera,
   Phone,
   PlusCircle,
@@ -128,7 +130,7 @@ function resolverTabDesdeParams(searchParams: URLSearchParams): TabMiEspacio {
 }
 
 export const MiEspacioPage: React.FC = () => {
-  const { usuario, asignaciones, setSesion } = useAuthStore();
+  const { usuario, asignaciones, setSesion, cerrarSesionEnTodosLosDispositivos } = useAuthStore();
   const queryClient = useQueryClient();
   const isOnline = useOfflineStore((s) => s.isOnline);
   const [modalFotoAbierto, setModalFotoAbierto] = useState(false);
@@ -2470,6 +2472,63 @@ export const MiEspacioPage: React.FC = () => {
                   </button>
                 </div>
               </form>
+
+              {/* Sesiones y dispositivos */}
+              <div className="s-card rounded-2xl p-5 sm:p-6 space-y-4">
+                <div className="flex items-center gap-2.5 border-b border-rule pb-3.5">
+                  <MonitorSmartphone className="w-5 h-5 text-brand shrink-0" />
+                  <div>
+                    <h2 className="text-base font-extrabold text-ink">Sesiones y dispositivos</h2>
+                    <p className="text-xs sm:text-[13px] text-ink-muted">
+                      Cerrar sesión desde el menú solo cierra este navegador. Si perdiste un
+                      celular o dejaste la sesión abierta en otro equipo, podés cerrarla en todos
+                      los dispositivos a la vez.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <p className="text-xs sm:text-[13px] text-ink-2">
+                    Tendrás que volver a ingresar tu DNI y contraseña en cada dispositivo.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={!isOnline}
+                    onClick={() =>
+                      pedirConfirmacion(
+                        {
+                          titulo: 'Cerrar sesión en todos los dispositivos',
+                          mensaje:
+                            'Se cerrará tu sesión en este navegador y en todos los demás celulares o computadoras donde hayas ingresado.',
+                          impacto:
+                            'Tendrás que volver a ingresar tu DNI y contraseña en cada dispositivo para volver a entrar.',
+                          tipoImpacto: 'warn',
+                          textoConfirmar: 'Cerrar en todos',
+                          peligroso: true,
+                        },
+                        async () => {
+                          try {
+                            await cerrarSesionEnTodosLosDispositivos();
+                            navigate('/login', { replace: true });
+                          } catch (err) {
+                            mostrarToast(
+                              traducirErrorAmigable(
+                                err,
+                                'No se pudo cerrar la sesión en los demás dispositivos. Verificá tu conexión e intentá de nuevo.',
+                              ),
+                              'error',
+                            );
+                          }
+                        },
+                      )
+                    }
+                    className="s-btn-danger s-touch px-5 py-2.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <LogOut className="w-4 h-4 shrink-0" />
+                    <span>Cerrar sesión en todos los dispositivos</span>
+                  </button>
+                </div>
+              </div>
             </>
           )}
         </div>

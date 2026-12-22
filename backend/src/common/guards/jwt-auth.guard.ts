@@ -23,6 +23,7 @@ interface UsuarioAuthDb {
   activo: boolean;
   requiereCambioClave: boolean;
   tokenVersion: number;
+  sesiones?: Array<{ id: string }>;
   asignaciones: Array<{
     unidadId: number;
     esPrincipal: boolean;
@@ -140,12 +141,16 @@ export class JwtAuthGuard implements CanActivate {
 
     const entrada = mapaCache?.get(claims.sub);
     const invalidadoEn = invalidadoPorUsuario.get(claims.sub) ?? 0;
+    const sidValidoEnCache =
+      !claims.sid ||
+      Boolean(entrada?.usuarioDb.sesiones?.some((s) => s.id === claims.sid));
     const hitCache =
       entrada &&
       ahoraMs < entrada.expiraEn &&
       entrada.generacion === generacionGlobal &&
       entrada.guardadoEn > invalidadoEn &&
-      entrada.usuarioDb.tokenVersion === claims.tokenVersion;
+      entrada.usuarioDb.tokenVersion === claims.tokenVersion &&
+      sidValidoEnCache;
 
     const usuarioDb = hitCache
       ? entrada.usuarioDb
@@ -158,6 +163,10 @@ export class JwtAuthGuard implements CanActivate {
             activo: true,
             requiereCambioClave: true,
             tokenVersion: true,
+            sesiones: {
+              where: { expiraEn: { gt: new Date(ahoraMs) } },
+              select: { id: true },
+            },
             asignaciones: {
               where: { activo: true },
               select: {
@@ -212,6 +221,13 @@ export class JwtAuthGuard implements CanActivate {
     ) {
       throw new UnauthorizedException('La sesión venció; volvé a iniciar sesión');
     }
+    if (
+      typeof claims.sid === 'string' &&
+      claims.sid.length > 0 &&
+      !usuarioDb.sesiones?.some((s) => s.id === claims.sid)
+    ) {
+      throw new UnauthorizedException('Sesión revocada; vuelva a iniciar sesión');
+    }
 
     const usuarioHidratado: AuthUser = {
       sub: usuarioDb.id,
@@ -219,6 +235,7 @@ export class JwtAuthGuard implements CanActivate {
       requiereCambioClave: usuarioDb.requiereCambioClave,
       tokenVersion: usuarioDb.tokenVersion,
       ...(typeof claims.sesionDesde === 'number' ? { sesionDesde: claims.sesionDesde } : {}),
+      ...(typeof claims.sid === 'string' && claims.sid.length > 0 ? { sid: claims.sid } : {}),
       asignaciones: usuarioDb.asignaciones
         .filter((a) => a.unidad?.activa !== false && a.rol?.activo !== false)
         .map((a) => ({

@@ -10,6 +10,7 @@ import type { TipoUnidad } from '../types/miembro';
 const LOGOUT_TIMEOUT_MS = 6000;
 const DESUSCRIBIR_TIMEOUT_MS = 2000;
 let logoutEnCurso: Promise<void> | null = null;
+let logoutTodosEnCurso: Promise<void> | null = null;
 let salirCuentaEnCurso: Promise<{ cambioASiguiente: boolean }> | null = null;
 
 async function desuscribirPushBestEffort(signal?: AbortSignal): Promise<void> {
@@ -232,6 +233,8 @@ interface AuthState {
   ultimoLogout: { usuarioId: number } | null;
   /** Cierra la sesión en el servidor y recién después limpia la local (ver comentario en la implementación). */
   logout: () => Promise<void>;
+  /** Revoca la sesión de esta cuenta en todos los dispositivos y navegadores. */
+  cerrarSesionEnTodosLosDispositivos: () => Promise<void>;
   // Helpers de alcance y capacidades
   tieneGlobal: () => boolean;
   tieneUnidad: () => boolean;
@@ -480,6 +483,28 @@ export const useAuthStore = create<AuthState>((set, get) => {
       logoutEnCurso = cierre;
       const liberar = () => {
         if (logoutEnCurso === cierre) logoutEnCurso = null;
+      };
+      cierre.then(liberar, liberar);
+      return cierre;
+    },
+
+    cerrarSesionEnTodosLosDispositivos: () => {
+      if (logoutTodosEnCurso) return logoutTodosEnCurso;
+      const usuarioId = get().usuario?.id;
+      const cierre = (async () => {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          throw new Error(
+            'Necesitás conexión a internet para cerrar la sesión en todos los dispositivos.',
+          );
+        }
+        await desuscribirPushBestEffort();
+        await api.post('/auth/logout', { todosLosDispositivos: true });
+        get().limpiarSesionLocal();
+        if (usuarioId !== undefined) set({ ultimoLogout: { usuarioId } });
+      })();
+      logoutTodosEnCurso = cierre;
+      const liberar = () => {
+        if (logoutTodosEnCurso === cierre) logoutTodosEnCurso = null;
       };
       cierre.then(liberar, liberar);
       return cierre;
