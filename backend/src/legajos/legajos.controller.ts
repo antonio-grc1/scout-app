@@ -17,6 +17,7 @@ import {
   RequireAnyPermission,
   RequirePermission,
 } from '../common/decorators/auth.decorators.js';
+import { Auditar } from '../auditoria/auditoria.interceptor.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import { anioActual } from '../common/utils/fechas.util.js';
@@ -25,10 +26,12 @@ import {
   EditarPlantillaSchema,
   GuardarEntregaSchema,
   ListarEntregasQuerySchema,
+  PrepararPlantillasCicloSchema,
   type CrearPlantillaDto,
   type EditarPlantillaDto,
   type GuardarEntregaDto,
   type ListarEntregasQueryDto,
+  type PrepararPlantillasCicloDto,
 } from './legajos.dto.js';
 import { LegajosService } from './legajos.service.js';
 
@@ -51,6 +54,26 @@ export class LegajosController {
     @Query('cicloAnio', new ParseIntPipe({ optional: true })) cicloAnio?: number,
   ) {
     return this.legajos.listarPlantillas(alcance, inc ?? false, cicloAnio);
+  }
+
+  /** Qué documentos del año anterior se copiarían a `cicloAnio` y cuáles ya están. */
+  @RequirePermission(PLANTILLAS_GESTIONAR)
+  @Get('plantillas/preparacion')
+  previsualizarPlantillasCiclo(
+    @Alcance() a: AlcanceAcceso,
+    @Query('cicloAnio', ParseIntPipe) cicloAnio: number,
+  ) {
+    return this.legajos.previsualizarPlantillasCiclo(a, cicloAnio);
+  }
+
+  @RequirePermission(PLANTILLAS_GESTIONAR)
+  @Auditar({ entidad: 'PlantillaFormulario', accion: 'COPIAR_CICLO' })
+  @Post('plantillas/preparar-ciclo')
+  prepararPlantillasCiclo(
+    @Alcance() a: AlcanceAcceso,
+    @Body(new ZodValidationPipe(PrepararPlantillasCicloSchema)) dto: PrepararPlantillasCicloDto,
+  ) {
+    return this.legajos.prepararPlantillasCiclo(a, dto);
   }
 
   @RequireAnyPermission(VER, 'plantillas.ver', PLANTILLAS_GESTIONAR)

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BookOpen,
   CheckCircle2,
@@ -20,6 +20,8 @@ import {
   crearRecursoBiblioteca,
   editarRecursoBiblioteca,
   invalidarBibliotecaQueries,
+  obtenerConfigBiblioteca,
+  subirArchivoBiblioteca,
   type CategoriaRecurso,
   type DestinatarioRecurso,
   type RecursoBibliotecaItem,
@@ -29,8 +31,9 @@ import { useAuthStore } from '../../store/authStore';
 import { useToastStore } from '../../store/toastStore';
 import {
   formatearTamanoArchivo,
-  prepararArchivoAdjunto,
-  type ArchivoAdjuntoPreparado,
+  MAX_BYTES_PDF,
+  prepararArchivoBinario,
+  type ArchivoBinarioPreparado,
 } from '../../utils/prepararArchivoAdjunto';
 
 interface ModalRecursoBibliotecaProps {
@@ -78,12 +81,21 @@ export const ModalRecursoBiblioteca: React.FC<ModalRecursoBibliotecaProps> = ({
     [esGlobal, unidadesBase, unidadesBibIds],
   );
 
+  const configQuery = useQuery({
+    queryKey: ['biblioteca-config'],
+    enabled: abierto,
+    staleTime: 1000 * 60 * 5,
+    queryFn: obtenerConfigBiblioteca,
+  });
+  const limitePdfBytes = configQuery.data?.limitePdfBytes ?? MAX_BYTES_PDF;
+  const limitePdfMb = Math.max(1, Math.round(limitePdfBytes / (1024 * 1024)));
+
   const [titulo, setTitulo] = useState('');
   const [descripcion, setDescripcion] = useState('');
   const [categoria, setCategoria] = useState<CategoriaRecurso>('EQUIPO_CAMPAMENTO');
   const [tipo, setTipo] = useState<TipoRecurso>('ARCHIVO');
   const [urlExterna, setUrlExterna] = useState('');
-  const [archivo, setArchivo] = useState<ArchivoAdjuntoPreparado | null>(null);
+  const [archivo, setArchivo] = useState<ArchivoBinarioPreparado | null>(null);
   const [unidadId, setUnidadId] = useState('');
   const [destinatarioTipo, setDestinatarioTipo] = useState<DestinatarioRecurso>('TODOS');
   const [destacadoOffline, setDestacadoOffline] = useState(false);
@@ -123,7 +135,7 @@ export const ModalRecursoBiblioteca: React.FC<ModalRecursoBibliotecaProps> = ({
     if (!file) return;
     setProcesandoArchivo(true);
     try {
-      const preparado = await prepararArchivoAdjunto(file);
+      const preparado = await prepararArchivoBinario(file, { maxBytesPdf: limitePdfBytes });
       setArchivo(preparado);
       if (!titulo.trim()) {
         setTitulo(preparado.nombreOriginal.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '));
@@ -161,6 +173,12 @@ export const ModalRecursoBiblioteca: React.FC<ModalRecursoBibliotecaProps> = ({
 
     setGuardando(true);
     try {
+      let archivoIdSubido: number | undefined;
+      if (tipo === 'ARCHIVO' && archivo) {
+        const subido = await subirArchivoBiblioteca(archivo);
+        archivoIdSubido = subido.id;
+      }
+
       if (esEdicion && recursoAEditar) {
         await editarRecursoBiblioteca(recursoAEditar.id, {
           titulo: tituloLimpio,
@@ -170,15 +188,7 @@ export const ModalRecursoBiblioteca: React.FC<ModalRecursoBibliotecaProps> = ({
           destinatarioTipo,
           destacadoOffline,
           ...(tipo === 'ENLACE' ? { urlExterna: urlExterna.trim() } : {}),
-          ...(tipo === 'ARCHIVO' && archivo
-            ? {
-                archivo: {
-                  nombreOriginal: archivo.nombreOriginal,
-                  mimeType: archivo.mimeType,
-                  contenidoBase64: archivo.contenidoBase64,
-                },
-              }
-            : {}),
+          ...(archivoIdSubido !== undefined ? { archivoId: archivoIdSubido } : {}),
         });
         mostrarToast('Recurso actualizado.');
       } else {
@@ -188,14 +198,7 @@ export const ModalRecursoBiblioteca: React.FC<ModalRecursoBibliotecaProps> = ({
           categoria,
           tipo,
           urlExterna: tipo === 'ENLACE' ? urlExterna.trim() : null,
-          archivo:
-            tipo === 'ARCHIVO' && archivo
-              ? {
-                  nombreOriginal: archivo.nombreOriginal,
-                  mimeType: archivo.mimeType,
-                  contenidoBase64: archivo.contenidoBase64,
-                }
-              : null,
+          archivoId: tipo === 'ARCHIVO' ? (archivoIdSubido ?? null) : null,
           unidadId: unidadId ? Number(unidadId) : null,
           destinatarioTipo,
           destacadoOffline,
@@ -222,7 +225,7 @@ export const ModalRecursoBiblioteca: React.FC<ModalRecursoBibliotecaProps> = ({
           <span>{esEdicion ? 'Editar recurso' : 'Nuevo recurso'}</span>
         </span>
       }
-      subtitulo="Subí un PDF/imagen (hasta 2 MB) o compartí un enlace https:// (Drive, manual oficial, video)."
+      subtitulo={`Subí un PDF/imagen (hasta ${limitePdfMb} MB) o compartí un enlace https:// (Drive, manual oficial, video).`}
       footer={
         <div className="flex items-center justify-end gap-2.5">
           <button
@@ -369,7 +372,7 @@ export const ModalRecursoBiblioteca: React.FC<ModalRecursoBibliotecaProps> = ({
                         : 'Tocá para elegir PDF o imagen'}
                     </span>
                     <span className="text-xs text-ink-muted">
-                      PDF hasta 2 MB · Fotos optimizadas automáticamente. Para archivos más pesados, usá "Enlace externo".
+                      PDF hasta {limitePdfMb} MB · Fotos optimizadas automáticamente. Para archivos más pesados, usá "Enlace externo".
                     </span>
                   </>
                 )}

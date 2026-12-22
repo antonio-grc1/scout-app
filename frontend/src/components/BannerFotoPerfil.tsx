@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Camera, X } from 'lucide-react';
 import { api } from '../api/client';
@@ -35,6 +35,11 @@ export const BannerFotoPerfil: React.FC = () => {
   const queryClient = useQueryClient();
   const [modalAbierto, setModalAbierto] = useState(false);
   const [pospuesto, setPospuesto] = useState(() => (usuarioId ? leerPospuesto(usuarioId) : false));
+
+  useEffect(() => {
+    setPospuesto(usuarioId ? leerPospuesto(usuarioId) : false);
+    setModalAbierto(false);
+  }, [usuarioId]);
 
   const perfilQuery = useQuery({
     queryKey: ['mi-perfil-foto', usuarioId],
@@ -94,11 +99,12 @@ export const BannerFotoPerfil: React.FC = () => {
           onCerrar={() => setModalAbierto(false)}
           miembro={perfil}
           esPropio
-          onCambio={(fotoArchivoId) =>
+          onCambio={(fotoArchivoId) => {
             queryClient.setQueryData<PerfilFoto>(['mi-perfil-foto', usuarioId], (prev) =>
               prev ? { ...prev, fotoArchivoId } : prev,
-            )
-          }
+            );
+            void useAuthStore.getState().refrescarSesionDesdeServidor();
+          }}
         />
       )}
     </>

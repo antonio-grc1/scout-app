@@ -1613,6 +1613,10 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
                     await api.post('/tesoreria/cuentas', {
                       nombre: cuenta.nombre,
                       tipo: cuenta.tipo,
+                      unidadId: cuenta.unidadId ?? null,
+                      alias: cuenta.alias ?? null,
+                      cbu: cuenta.cbu ?? null,
+                      titular: cuenta.titular ?? null,
                     });
                   } else {
                     await api.post(`/tesoreria/cuentas/${cuenta.id}/restaurar`);

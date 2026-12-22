@@ -50,6 +50,7 @@ export const AprobarComprobanteSchema = z
   .object({
     cuentaId: z.number().int().positive('Elegí la cuenta bancaria donde ingresó la transferencia').optional(),
     montoAprobado: montoPositivo.optional(),
+    fechaPago: fechaIso.optional(),
     referenciaComprobante: referenciaComprobanteSchema.optional(),
     observaciones: z.string().trim().max(500).optional(),
     imputaciones: z.array(ImputacionItemSchema).optional(),

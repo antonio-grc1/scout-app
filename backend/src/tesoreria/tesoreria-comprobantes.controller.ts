@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseIntPipe,
@@ -17,6 +18,7 @@ import {
   RequireAnyPermission,
   RequirePermission,
 } from '../common/decorators/auth.decorators.js';
+import { Idempotente } from '../common/idempotencia/idempotencia.interceptor.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { enviarArchivoInline } from '../common/storage/descarga.util.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
@@ -44,9 +46,18 @@ export class TesoreriaComprobantesController {
     return this.comprobantes.listarMios(u.sub);
   }
 
+  /** A dónde transferir y qué cuotas impagas tiene la familia del usuario autenticado. */
+  @RequirePermission('cobranzas.ver')
+  @PermitirAutogestionPropia()
+  @Get('para-pagar')
+  datosParaPagar(@CurrentUser() u: AuthUser) {
+    return this.comprobantes.datosParaPagar(u.sub);
+  }
+
   /** Subir comprobante de transferencia desde Mi Espacio. */
   @RequirePermission('cobranzas.ver')
   @PermitirAutogestionPropia()
+  @Idempotente()
   @Post()
   informar(
     @CurrentUser() u: AuthUser,
@@ -103,5 +114,16 @@ export class TesoreriaComprobantesController {
     @Body(new ZodValidationPipe(RechazarComprobanteSchema)) dto: RechazarComprobanteDto,
   ) {
     return this.comprobantes.rechazar(u, a, id, dto);
+  }
+
+  /** Cancelar un comprobante propio mientras sigue en revisión. */
+  @RequirePermission('cobranzas.ver')
+  @PermitirAutogestionPropia()
+  @Delete(':id')
+  cancelarMio(
+    @CurrentUser() u: AuthUser,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.comprobantes.cancelarMio(u, id);
   }
 }

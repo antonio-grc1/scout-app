@@ -43,7 +43,7 @@ describe('ProgresionService', () => {
     asignacionMiembro: { findMany: vi.fn() },
     etapaProgresion: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
     hitoProgresion: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
-    usuario: { findUnique: vi.fn() },
+    usuario: { findUnique: vi.fn(), findMany: vi.fn() },
     progresoMiembro: { findMany: vi.fn(), findUnique: vi.fn(), upsert: vi.fn(), deleteMany: vi.fn() },
     cartaExploracionMiembro: {
       findMany: vi.fn(),
@@ -1008,5 +1008,77 @@ describe('ProgresionService', () => {
     await expect(
       service.actualizarProgresoMiembro(educadorScout, alcanceEdu, 50, 100, { estado: 'LOGRADO' }),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('obtenerProgresoMiembro conserva ramas anteriores con datos de mazos/rastros aunque no haya hitos en ProgresoMiembro', async () => {
+    const prisma = crearPrisma();
+    prisma.usuario.findUnique.mockResolvedValueOnce({
+      id: 50,
+      nombre: 'Leo',
+      apellido: 'Scout',
+      asignaciones: [
+        {
+          unidadId: 2,
+          unidad: { id: 2, nombre: 'Unidad Scout', rama: { id: 2, nombre: 'Scout', ordenProgresion: 2 } },
+        },
+      ],
+    });
+    prisma.progresoMiembro.findMany.mockResolvedValueOnce([]);
+    prisma.cartaExploracionMiembro.findMany.mockResolvedValueOnce([{ mazo: 'LOBATOS' }]);
+    prisma.rama.findMany
+      .mockResolvedValueOnce([
+        { id: 1, nombre: 'Lobatos' },
+        { id: 2, nombre: 'Scout' },
+      ])
+      .mockResolvedValueOnce([
+        { id: 2, nombre: 'Scout', ordenProgresion: 2, etapasProgresion: [] },
+        { id: 1, nombre: 'Lobatos', ordenProgresion: 1, etapasProgresion: [] },
+      ]);
+
+    const service = new ProgresionService(prisma as any);
+    const res = await service.obtenerProgresoMiembro(
+      protagonista,
+      { tipo: 'PROPIO', usuarioId: 50 },
+      50,
+    );
+
+    expect(res.ramas.map((r: any) => r.ramaId)).toEqual([2, 1]);
+  });
+
+  it('obtenerPendientesDetalle excluye actor.sub y unifica desafíos, acciones propias y experiencias', async () => {
+    const prisma = crearPrisma();
+    const fecha1 = new Date('2026-12-10T10:00:00.000Z');
+    const fecha2 = new Date('2026-12-12T10:00:00.000Z');
+    prisma.usuario.findMany.mockResolvedValueOnce([
+      {
+        id: 50,
+        nombre: 'Leo',
+        apellido: 'Scout',
+        asignaciones: [{ unidad: { id: 2, nombre: 'Unidad Scout', rama: { id: 2, nombre: 'Scout' } } }],
+      },
+    ]);
+    prisma.progresoDesafioCarta.findMany.mockResolvedValueOnce([
+      { id: 1, usuarioId: 50, mazo: 'SCOUT', cartaNumero: 3, desafioCodigo: 'S03-A', updatedAt: fecha1 },
+    ]);
+    prisma.accionPropiaCarta.findMany.mockResolvedValueOnce([
+      { id: 2, usuarioId: 50, mazo: 'CAMINANTES', cartaNumero: 5, texto: 'Mi acción', updatedAt: fecha2 },
+    ]);
+    prisma.experienciaRamaMiembro.findMany.mockResolvedValueOnce([]);
+
+    const service = new ProgresionService(prisma as any);
+    const items = await service.obtenerPendientesDetalle(
+      educadorScout,
+      { tipo: 'UNIDAD', unidadIds: [2], usuarioIdPropio: 20 },
+      2,
+    );
+
+    expect(prisma.usuario.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          AND: expect.arrayContaining([expect.objectContaining({ id: { not: 20 } })]),
+        }),
+      }),
+    );
+    expect(items.map((i) => i.tipo)).toEqual(['ACCION_PROPIA', 'DESAFIO_CARTA']);
   });
 });

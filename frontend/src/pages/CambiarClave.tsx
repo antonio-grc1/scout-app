@@ -28,9 +28,18 @@ export const CambiarClave: React.FC = () => {
     setRequiereCambioClave,
     setSesion,
     logout,
+    cuentasGuardadas,
+    cargarCuentasGuardadas,
+    salirDeEstaCuenta,
   } = useAuthStore();
   const navigate = useNavigate();
   const redirectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (requiereCambioClave) {
+      void cargarCuentasGuardadas();
+    }
+  }, [requiereCambioClave, cargarCuentasGuardadas]);
 
   useEffect(() => {
     return () => {
@@ -276,16 +285,30 @@ export const CambiarClave: React.FC = () => {
             {cargando ? 'Guardando…' : 'Confirmar nueva contraseña'}
           </Button>
           {obligatorio && (
-            <button
-              type="button"
-              onClick={async () => {
-                await logout();
-                navigate('/login', { replace: true });
-              }}
-              className="w-full min-h-[44px] mt-1 text-sm font-semibold text-ink-muted hover:text-ink underline underline-offset-2 cursor-pointer"
-            >
-              Cerrar sesión
-            </button>
+            <div className="space-y-1 pt-1">
+              {cuentasGuardadas.length > 1 && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const { cambioASiguiente } = await salirDeEstaCuenta();
+                    navigate(cambioASiguiente ? '/inicio' : '/login', { replace: true });
+                  }}
+                  className="w-full min-h-[42px] text-sm font-bold text-brand hover:underline cursor-pointer"
+                >
+                  Volver a otra cuenta
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={async () => {
+                  await logout();
+                  navigate('/login', { replace: true });
+                }}
+                className="w-full min-h-[40px] text-sm font-semibold text-ink-muted hover:text-ink underline underline-offset-2 cursor-pointer"
+              >
+                {cuentasGuardadas.length > 1 ? 'Cerrar todas las sesiones' : 'Cerrar sesión'}
+              </button>
+            </div>
           )}
         </form>
       </div>

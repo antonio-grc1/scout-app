@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import {
   AlarmClock,
   Search,
@@ -63,6 +63,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [ignorarFiltroUnidad, setIgnorarFiltroUnidad] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const caps = useCapabilities();
@@ -71,7 +72,20 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   const tienePermisoUnidadOGlobal = useAuthStore((s) => s.tienePermisoUnidadOGlobal);
   const { esHistorico } = useCicloActivo();
   const esProtagonista = usuario?.tipoMiembro !== 'EDUCADOR';
+  const queryClient = useQueryClient();
   const activeUnitId = useActiveUnitStore((s) => s.activeUnitId);
+  const nombreUnidadActiva = useMemo(() => {
+    if (activeUnitId === 'ALL') return null;
+    const unidadesOrg = queryClient.getQueryData<Array<{ id: number; nombre: string }>>([
+      'unidades-org',
+      usuario?.id,
+    ]);
+    return (
+      unidadesOrg?.find((u) => u.id === activeUnitId)?.nombre ??
+      asignaciones.find((a) => a.unidadId === activeUnitId)?.unidadNombre ??
+      `Unidad #${activeUnitId}`
+    );
+  }, [activeUnitId, asignaciones, queryClient, usuario?.id]);
   const openCustomizer = useThemeStore((s) => s.openCustomizer);
   const puedeVerComprobantes = tienePermisoConAlcance(
     asignaciones,
@@ -93,6 +107,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     if (!abierto) {
       setQuery('');
       setDebouncedQuery('');
+      setIgnorarFiltroUnidad(false);
       return;
     }
     const timer = setTimeout(() => {
@@ -102,24 +117,30 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   }, [abierto]);
 
   useEffect(() => {
+    setIgnorarFiltroUnidad(false);
+  }, [activeUnitId]);
+
+  useEffect(() => {
     const t = setTimeout(() => {
       setDebouncedQuery(query.trim());
     }, 180);
     return () => clearTimeout(t);
   }, [query]);
 
+  const unidadFiltroEfectiva = ignorarFiltroUnidad ? 'ALL' : activeUnitId;
+
   const { data: miembrosData, isFetching } = useQuery({
-    queryKey: ['cmdk-miembros', debouncedQuery, activeUnitId, caps.canBajaMiembros],
-    enabled: abierto && caps.canViewMiembros,
+    queryKey: ['cmdk-miembros', debouncedQuery, unidadFiltroEfectiva, caps.canBajaMiembros],
+    enabled: abierto && caps.canViewMiembros && debouncedQuery.length > 0,
     staleTime: 60_000,
     placeholderData: keepPreviousData,
     queryFn: async () => {
       const params: Record<string, unknown> = {
         porPagina: 25,
         incluirInactivos: caps.canBajaMiembros ? true : undefined,
+        q: debouncedQuery,
       };
-      if (debouncedQuery) params.q = debouncedQuery;
-      if (activeUnitId !== 'ALL') params.unidadId = activeUnitId;
+      if (unidadFiltroEfectiva !== 'ALL') params.unidadId = unidadFiltroEfectiva;
       const res = await api.get('/miembros', { params });
       const items = Array.isArray(res.data?.items)
         ? res.data.items
@@ -131,6 +152,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   });
 
   const miembrosFiltrados = useMemo(() => {
+    if (!debouncedQuery) return [];
     const lista = miembrosData ?? [];
     const q = normalizarTextoBusqueda(query);
     const filtrados = q
@@ -139,7 +161,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         )
       : lista;
     return filtrados.slice(0, 7);
-  }, [miembrosData, query]);
+  }, [miembrosData, query, debouncedQuery]);
 
   const acciones = useMemo(() => {
     const items: Array<{
@@ -261,7 +283,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       items.push({
         id: 'miembros',
         label: 'Ir al padrón de miembros',
-        hint: 'Filtros por sección, bajas, Cruz del Sur y expediente',
+        hint: 'Filtros por sección, bajas y expediente',
         icon: <Users className="w-4 h-4 text-brand shrink-0" />,
         onSelect: () => {
           onCerrar();
@@ -548,6 +570,23 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           </button>
         </div>
 
+        {caps.canViewMiembros && activeUnitId !== 'ALL' && (
+          <div className="px-4 py-2 border-b border-rule bg-paper/50 flex items-center justify-between gap-2 text-xs">
+            <span className="text-ink-muted truncate">
+              {ignorarFiltroUnidad
+                ? 'Buscando en todo tu alcance'
+                : `Filtrando por: ${nombreUnidadActiva}`}
+            </span>
+            <button
+              type="button"
+              onClick={() => setIgnorarFiltroUnidad((v) => !v)}
+              className="font-bold text-brand hover:underline cursor-pointer shrink-0"
+            >
+              {ignorarFiltroUnidad ? `Solo ${nombreUnidadActiva}` : 'Buscar en todo el grupo'}
+            </button>
+          </div>
+        )}
+
         <div
           id="cmdk-lista"
           ref={listaRef}
@@ -650,6 +689,10 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                     </div>
                   );
                 })
+              ) : debouncedQuery.length === 0 ? (
+                <div className="px-3 py-2 text-xs text-ink-muted">
+                  Escribí nombre, apellido o DNI para buscar miembros.
+                </div>
               ) : (
                 <div className="px-3 py-2.5 text-sm text-ink-muted">
                   Sin coincidencias para tu búsqueda.

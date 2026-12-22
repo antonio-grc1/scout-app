@@ -166,15 +166,19 @@ export function obtenerCicloAnioActual(fecha: Date = new Date()): number {
 /**
  * Cuando no hay plantillas creadas para el ciclo actual y se cae al catálogo general,
  * devuelve únicamente las del ciclo más reciente para no mezclar documentos de años distintos.
+ * Ignora las de ciclos posteriores a `cicloTope`: pueden estar ya preparadas para el año que viene.
  */
 export function plantillasDelCicloMasReciente<T extends { cicloAnio?: number | null }>(
   plantillas: T[],
+  cicloTope: number = obtenerCicloAnioActual(),
 ): T[] {
   if (!Array.isArray(plantillas) || plantillas.length === 0) return [];
-  const ciclosValidos = plantillas
+  const ciclos = plantillas
     .map((p) => Number(p?.cicloAnio))
     .filter((n) => Number.isFinite(n) && n > 0);
-  if (ciclosValidos.length === 0) return plantillas;
+  if (ciclos.length === 0) return plantillas;
+  const ciclosValidos = ciclos.filter((n) => n <= cicloTope);
+  if (ciclosValidos.length === 0) return [];
   const maxCiclo = Math.max(...ciclosValidos);
   return plantillas.filter((p) => Number(p?.cicloAnio) === maxCiclo);
 }
@@ -404,6 +408,17 @@ export function traducirErrorAmigable(err: any, mensajePorDefecto = 'No pudimos 
     if (lower.includes('dni')) return 'Ya hay una persona registrada con este número de DNI.';
     return 'Este registro ya existe en el sistema.';
   }
+  // Un guardado que se cortó por tiempo pudo haberse hecho igual: no se puede decir que falló.
+  const metodo = String(err?.config?.method ?? '').toLowerCase();
+  const esGuardado = ['post', 'put', 'patch', 'delete'].includes(metodo) && !String(err?.config?.url ?? '').includes('/auth/');
+  if (!err?.response && esGuardado && !err?.__isOfflineFastFail) {
+    if (err?.config?.__operacionUnica) {
+      return 'No llegó la respuesta del servidor y no sabemos si se guardó. Volvé a confirmar sin cambiar nada: si ya estaba guardado, no se repite.';
+    }
+    if (lower.includes('timeout')) {
+      return 'El servidor tardó en responder y puede que se haya guardado. Fijate antes de volver a intentarlo.';
+    }
+  }
   if (!status && (lower.includes('network') || lower.includes('failed to fetch') || lower.includes('timeout'))) {
     return 'Sin conexión a internet. Verificá tu señal e intentá nuevamente.';
   }
@@ -558,6 +573,7 @@ export interface OpcionGrupoHermanos {
 export function agruparCandidatosPorFamilia(
   candidatos: any[],
   excluirUsuarioId?: number,
+  excluirGrupoFamiliarId?: number | null,
 ): OpcionGrupoHermanos[] {
   const gruposMap = new Map<string, OpcionGrupoHermanos>();
 
@@ -565,6 +581,7 @@ export function agruparCandidatosPorFamilia(
     if (excluirUsuarioId && c.id === excluirUsuarioId) continue;
 
     const gf = c.grupoFamiliar;
+    if (excluirGrupoFamiliarId && gf?.id && gf.id === excluirGrupoFamiliarId) continue;
     // Excluir el grupo familiar si el usuario actual ya pertenece a ese grupo
     if (
       excluirUsuarioId &&
@@ -590,7 +607,7 @@ export function agruparCandidatosPorFamilia(
 
     gruposMap.set(key, {
       key,
-      esGrupoExistente: Boolean(gf?.id && integrantes.length > 1),
+      esGrupoExistente: Boolean(gf?.id),
       grupoFamiliarId: gf?.id,
       nombreFamilia: formatearNombreFamilia(gf?.nombreFamilia || `Familia ${c.apellido}`),
       representante: c,

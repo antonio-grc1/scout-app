@@ -847,8 +847,8 @@ describe('Etapa 3: JWT liviano, Cookie-Only y Revocación Real en Logout', () =>
       data: { tokenVersion: { increment: 1 } },
     });
 
-    await expect(service.logout('token-vencido')).resolves.toBeUndefined();
-    await expect(service.logout(null)).resolves.toBeUndefined();
+    await expect(service.logout('token-vencido')).resolves.toBeNull();
+    await expect(service.logout(null)).resolves.toBeNull();
     expect(updateMany).toHaveBeenCalledTimes(1);
   });
 

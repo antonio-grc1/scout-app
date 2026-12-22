@@ -52,6 +52,8 @@ export const CrearRecursoBibliotecaSchema = z
     tipo: z.nativeEnum(TipoRecursoBiblioteca),
     urlExterna: urlHttpsSchema.nullish(),
     archivo: archivoEntradaSchema.nullish(),
+    /** Alternativa a `archivo`: ID de un archivo recién subido vía POST /biblioteca/archivo. */
+    archivoId: z.number().int().positive().nullish(),
     /** null = recurso visible para todo el grupo (solo alcance GLOBAL). */
     unidadId: z.number().int().positive().nullish(),
     destinatarioTipo: z.enum(DESTINATARIOS_BIBLIOTECA).default(DestinatarioAvisoTipo.TODOS),
@@ -66,7 +68,7 @@ export const CrearRecursoBibliotecaSchema = z
         message: 'Indicá el enlace https:// del recurso',
       });
     }
-    if (data.tipo === TipoRecursoBiblioteca.ARCHIVO && !data.archivo) {
+    if (data.tipo === TipoRecursoBiblioteca.ARCHIVO && !data.archivo && !data.archivoId) {
       ctx.addIssue({
         code: 'custom',
         path: ['archivo'],
@@ -83,6 +85,7 @@ export const EditarRecursoBibliotecaSchema = z
     categoria: z.nativeEnum(CategoriaRecursoBiblioteca),
     urlExterna: urlHttpsSchema.nullable(),
     archivo: archivoEntradaSchema,
+    archivoId: z.number().int().positive(),
     unidadId: z.number().int().positive().nullable(),
     destinatarioTipo: z.enum(DESTINATARIOS_BIBLIOTECA),
     destacadoOffline: z.boolean(),

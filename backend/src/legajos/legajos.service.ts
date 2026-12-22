@@ -20,6 +20,7 @@ import {
 } from '../common/scope/alcance.util.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import { CLAVES_SALUD_DATOS_FIJOS } from '../common/utils/datos-salud.util.js';
+import { cicloOrigenDePreparacion, mencionaAnio, reemplazarAnio } from '../common/utils/ciclo.util.js';
 import { anioActual, calcularEdad } from '../common/utils/fechas.util.js';
 import {
   CLAVES_FAMILIARES_CONTACTO_COMPARTIBLES,
@@ -33,6 +34,7 @@ import type {
   EditarPlantillaDto,
   GuardarEntregaDto,
   ListarEntregasQueryDto,
+  PrepararPlantillasCicloDto,
 } from './legajos.dto.js';
 
 /**
@@ -134,6 +136,71 @@ export function calcularHashVerificacion(
   return crypto.createHash('sha256').update(payload).digest('hex');
 }
 
+const CLAVES_TEXTO_VISIBLE = new Set([
+  'titulo',
+  'nombreCorto',
+  'descripcion',
+  'label',
+  'textoLegal',
+  'textoIntroduccion',
+  'textoCierre',
+]);
+
+/** Cantidad de textos visibles del esquema que mencionan ese año. */
+function textosQueMencionanAnio(nodo: unknown, anio: number): number {
+  if (Array.isArray(nodo)) return nodo.reduce<number>((n, v) => n + textosQueMencionanAnio(v, anio), 0);
+  if (!nodo || typeof nodo !== 'object') return 0;
+  let total = 0;
+  for (const [clave, valor] of Object.entries(nodo)) {
+    if (typeof valor === 'string') {
+      if (CLAVES_TEXTO_VISIBLE.has(clave) && mencionaAnio(valor, anio)) total++;
+    } else {
+      total += textosQueMencionanAnio(valor, anio);
+    }
+  }
+  return total;
+}
+
+/**
+ * Arma la copia de un documento para otro ciclo. Cambia el año en el código, el título y el
+ * subtítulo; los textos internos quedan igual porque un año ahí puede ser una ley o una fecha.
+ * `anioImpreso` le avisa al generador de PDF que corrija el año impreso en los moldes oficiales.
+ */
+export function construirPlantillaParaCiclo(
+  plantilla: {
+    codigo: string;
+    titulo: string;
+    version: string;
+    cicloAnio: number;
+    esquemaCamposJson: unknown;
+    mapeoPdfJson: unknown;
+  },
+  cicloDestino: number,
+) {
+  const cambiar = (texto: string) => reemplazarAnio(texto, plantilla.cicloAnio, cicloDestino);
+  const esquema = { ...(plantilla.esquemaCamposJson as Record<string, unknown>) };
+  for (const clave of ['tituloDocumento', 'subtituloDocumento']) {
+    const valor = esquema[clave];
+    if (typeof valor === 'string') esquema[clave] = cambiar(valor);
+  }
+  const mapeo = plantilla.mapeoPdfJson as Record<string, unknown>;
+  return {
+    codigo: cambiar(plantilla.codigo),
+    titulo: cambiar(plantilla.titulo),
+    // Las oficiales usan "AAAA.N": el ciclo nuevo arranca en la revisión 1.
+    version: /^\d{4}\.\d+$/.test(plantilla.version) ? `${cicloDestino}.1` : plantilla.version,
+    cicloAnio: cicloDestino,
+    esquemaCamposJson: esquema as Prisma.InputJsonObject,
+    mapeoPdfJson: {
+      ...mapeo,
+      // Los documentos editables guardan acá una copia del esquema: tiene que ser la del ciclo nuevo.
+      ...(mapeo?.esquemaDocumento ? { esquemaDocumento: esquema } : {}),
+      anioImpreso: cicloDestino,
+    } as Prisma.InputJsonObject,
+    activa: true,
+  };
+}
+
 @Injectable()
 export class LegajosService {
   private readonly logger = new Logger(LegajosService.name);
@@ -216,6 +283,75 @@ export class LegajosService {
         activa: dto.activa,
       },
     });
+  }
+
+  // ---------------- Preparación del ciclo siguiente ----------------
+  /** Documentos activos del año anterior, con el nombre y el código que tendrían en `cicloDestino`. */
+  async previsualizarPlantillasCiclo(alcance: AlcanceAcceso, cicloDestino: number) {
+    if (alcance.tipo !== 'GLOBAL') {
+      throw new ForbiddenException('Gestionar plantillas requiere alcance global');
+    }
+    const cicloOrigen = cicloOrigenDePreparacion(cicloDestino);
+    const [origen, destino] = await Promise.all([
+      this.prisma.plantillaFormulario.findMany({
+        where: { cicloAnio: cicloOrigen, activa: true },
+        orderBy: { id: 'asc' },
+      }),
+      this.prisma.plantillaFormulario.findMany({
+        where: { cicloAnio: cicloDestino },
+        select: { codigo: true },
+      }),
+    ]);
+    const codigosDestino = new Set(destino.map((p) => p.codigo));
+
+    return {
+      cicloOrigen,
+      cicloDestino,
+      items: origen.map((p) => {
+        const copia = construirPlantillaParaCiclo(p, cicloDestino);
+        const mapeo = (p.mapeoPdfJson ?? {}) as Record<string, unknown>;
+        return {
+          plantillaId: p.id,
+          titulo: p.titulo,
+          tituloNuevo: copia.titulo,
+          principal: (p.esquemaCamposJson as { esPrincipal?: unknown } | null)?.esPrincipal === true,
+          yaPreparada: codigosDestino.has(copia.codigo),
+          /** Trae un PDF subido por el grupo: si tiene el año impreso, hay que subirlo de nuevo. */
+          pdfPropio: typeof mapeo.pdfBaseDataUrl === 'string' && mapeo.pdfBaseDataUrl.length > 0,
+          /** En los textos internos quedan menciones al año anterior, que no se cambian solas. */
+          textosConAnioAnterior: textosQueMencionanAnio(copia.esquemaCamposJson, cicloOrigen),
+        };
+      }),
+    };
+  }
+
+  /** Copia los documentos elegidos al ciclo indicado. Repetirla no duplica ni pisa los que ya están. */
+  async prepararPlantillasCiclo(alcance: AlcanceAcceso, dto: PrepararPlantillasCicloDto) {
+    if (alcance.tipo !== 'GLOBAL') {
+      throw new ForbiddenException('Gestionar plantillas requiere alcance global');
+    }
+    const cicloOrigen = cicloOrigenDePreparacion(dto.cicloAnio);
+    const ids = [...new Set(dto.plantillaIds)];
+    const origen = await this.prisma.plantillaFormulario.findMany({
+      where: { id: { in: ids }, cicloAnio: cicloOrigen, activa: true },
+      orderBy: { id: 'asc' },
+    });
+    if (origen.length !== ids.length) {
+      throw new BadRequestException(
+        `Algún documento elegido ya no está activo en el ciclo ${cicloOrigen}. Actualizá la lista y probá de nuevo.`,
+      );
+    }
+    // El único [codigo, cicloAnio] evita duplicados aunque dos personas lo hagan a la vez.
+    const { count } = await this.prisma.plantillaFormulario.createMany({
+      data: origen.map((p) => construirPlantillaParaCiclo(p, dto.cicloAnio)),
+      skipDuplicates: true,
+    });
+    return {
+      cicloAnio: dto.cicloAnio,
+      creadas: count,
+      yaExistian: origen.length - count,
+      mensaje: `${count} documentos copiados al ciclo ${dto.cicloAnio}`,
+    };
   }
 
   // ---------------- Precarga de Formulario ----------------

@@ -81,4 +81,31 @@ describe('exportadorIcs — RFC 5545', () => {
     );
     assert.equal(urlConHora.searchParams.get('dates'), '20260613T173000Z/20260613T183000Z');
   });
+
+  it('dobla líneas largas respetando el límite de 75 octetos UTF-8 con tildes y emojis', () => {
+    const encoder = new TextEncoder();
+    const ics = construirContenidoIcs(
+      [
+        {
+          uid: 'utf8-fold',
+          titulo: 'Reunión de campamento — acción, unión y celebración 🏕️⛺🔥',
+          descripcion: 'Información importante: llevar carpa, bolsa de dormir, abrigo, linterna y documentación actualizada 🧭🎒'.repeat(2),
+          fechaInicio: '2026-08-15',
+          todoElDia: true,
+        },
+      ],
+      'Grupo Scout Juan XXIII',
+      new Date('2026-08-01T00:00:00.000Z'),
+    );
+
+    const lineas = ics.split('\r\n');
+    for (const linea of lineas) {
+      assert.ok(
+        encoder.encode(linea).length <= 75,
+        `Línea excede 75 bytes UTF-8 (${encoder.encode(linea).length}): ${linea}`,
+      );
+      assert.equal(/[\uD800-\uDBFF]$/.test(linea), false, 'Línea corta un par sustituto alto');
+      assert.equal(/^[\uDC00-\uDFFF]/.test(linea.trimStart()), false, 'Línea empieza con par sustituto bajo');
+    }
+  });
 });

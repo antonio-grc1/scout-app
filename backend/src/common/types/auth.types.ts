@@ -55,6 +55,8 @@ export type AlcanceAcceso =
 export interface AuthenticatedRequest extends Request {
   user: AuthUser;
   alcance?: AlcanceAcceso;
+  /** Reintento de algo ya hecho: se devolvió la respuesta guardada (ver IdempotenciaInterceptor). */
+  operacionRepetida?: boolean;
 }
 
 export { PERMISOS_SISTEMA, type PermisoSistema };

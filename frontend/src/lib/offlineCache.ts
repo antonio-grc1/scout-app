@@ -283,7 +283,9 @@ export function guardarEnCache<T = unknown>(
 ): void {
   // Lo pidió una sesión que ya terminó (o una caché ya limpiada): no se guarda.
   if (opciones.generacion !== undefined && opciones.generacion !== generacionCache) return;
-  const duracionMs = opciones.duracionMs ?? CACHE_TTL_MS;
+  // La planilla de asistencia tiene que seguir ahí el sábado siguiente, aunque no haya señal.
+  const duracionMs =
+    opciones.duracionMs ?? (url?.startsWith('/asistencia/unidades') ? DURACION_SIN_CONEXION_MS : CACHE_TTL_MS);
   // No persistir endpoints de autenticación para evitar duplicar tokens en la caché
   if (!url || data === undefined || data === null || url.includes('/auth/')) return;
   const clave = generarClaveCache(url, params);
@@ -327,6 +329,7 @@ export function guardarEnCache<T = unknown>(
  * - Para /miembros/:id busca el miembro dentro de la lista de miembros guardada.
  * - Para /legajos/entregas?usuarioId=:id busca las entregas del usuario en la lista de entregas guardada.
  * - Para /legajos/plantillas/:id busca la plantilla en la lista de plantillas guardada.
+ * - Para la planilla de asistencia usa la última guardada de esa sección que cubra el período.
  * - Para /tesoreria/estado-cuenta/:id genera el estado de cuenta sintético desde el miembro guardado.
  */
 export function obtenerDeCache<T = unknown>(
@@ -371,16 +374,82 @@ function resolverFallbackInteligente<T>(
       }
     }
 
-    // Fallback: /legajos/entregas?usuarioId=:id
+    // Fallback: planilla de asistencia. El período cambia cada sábado, así que la dirección exacta
+    // no está guardada; sirve la última de la sección si empieza antes (si no, faltarían días).
+    if (/^\/asistencia\/unidades\/\d+\/grilla$/.test(url)) {
+      const desde = String(params?.desde ?? '');
+      const hasta = String(params?.hasta ?? '');
+      let mejor: ItemCache<any> | null = null;
+      for (const [clave, item] of memoriaCache) {
+        if (!clave.startsWith(`${PREFIJO_CACHE}${url}?`) || !esDelDuenio(item) || estaExpirado(item)) continue;
+        const guardada = item as ItemCache<any>;
+        if (!(guardada.data?.desde <= desde)) continue;
+        if (!mejor || guardada.timestamp > mejor.timestamp) mejor = guardada;
+      }
+      if (mejor) {
+        const reuniones = (mejor.data.reuniones ?? []).filter(
+          (r: { fecha: string }) => r.fecha >= desde && r.fecha <= hasta,
+        );
+        return { data: { ...mejor.data, desde, hasta, reuniones } as T, timestamp: mejor.timestamp };
+      }
+    }
+
+    // Fallback: /legajos/entregas?usuarioId=:id o /legajos/entregas?cicloAnio=:anio
     if (url.includes('/legajos/entregas')) {
       const paramUsuarioId = params?.usuarioId || extraerParametroUrl(url, 'usuarioId');
+      const listaEntregas = buscarListaEnCache<any[]>('/legajos/entregas');
       if (paramUsuarioId) {
         const usuarioId = Number(paramUsuarioId);
-        const listaEntregas = buscarListaEnCache<any[]>('/legajos/entregas');
         if (Array.isArray(listaEntregas?.data)) {
           const entregasDelUsuario = listaEntregas.data.filter((e: any) => e.usuarioId === usuarioId);
           return { data: entregasDelUsuario as T, timestamp: listaEntregas.timestamp };
         }
+      } else if (Array.isArray(listaEntregas?.data)) {
+        const paramCiclo = params?.cicloAnio ?? extraerParametroUrl(url, 'cicloAnio');
+        const filtradas =
+          paramCiclo !== undefined && paramCiclo !== null && String(paramCiclo) !== ''
+            ? listaEntregas.data.filter((e: any) => Number(e.cicloAnio) === Number(paramCiclo))
+            : listaEntregas.data;
+        return { data: filtradas as T, timestamp: listaEntregas.timestamp };
+      }
+    }
+
+    // Fallback: listado /miembros (p. ej. /miembros?pagina=1&porPagina=200&incluirInactivos=false)
+    if (url === '/miembros' || url.startsWith('/miembros?')) {
+      const listaMiembros = buscarListaEnCache<{ items?: any[]; total?: number }>('/miembros');
+      if (Array.isArray(listaMiembros?.data?.items)) {
+        const paramIncluirInactivos =
+          params?.incluirInactivos ?? extraerParametroUrl(url, 'incluirInactivos');
+        const excluirInactivos =
+          paramIncluirInactivos === false || paramIncluirInactivos === 'false';
+        const paramUnidadId = params?.unidadId ?? extraerParametroUrl(url, 'unidadId');
+        const unidadIdFiltro =
+          paramUnidadId !== undefined && paramUnidadId !== null && String(paramUnidadId) !== ''
+            ? Number(paramUnidadId)
+            : null;
+        const filtrados = listaMiembros.data.items.filter((item: any) => {
+          if (excluirInactivos && item.activo === false) return false;
+          if (unidadIdFiltro !== null && !Number.isNaN(unidadIdFiltro)) {
+            const asigs: any[] = Array.isArray(item.asignaciones) ? item.asignaciones : [];
+            const enUnidad = asigs.some(
+              (a) =>
+                a?.activo !== false &&
+                (Number(a?.unidadId) === unidadIdFiltro ||
+                  Number(a?.unidad?.id) === unidadIdFiltro),
+            );
+            if (!enUnidad) return false;
+          }
+          return true;
+        });
+        return {
+          data: {
+            items: filtrados,
+            total: filtrados.length,
+            pagina: 1,
+            porPagina: filtrados.length,
+          } as T,
+          timestamp: listaMiembros.timestamp,
+        };
       }
     }
 
@@ -434,7 +503,7 @@ function resolverFallbackInteligente<T>(
       const plantillaId = Number(matchPrecarga[2]);
 
       let usuarioPrecarga: any = null;
-      const cachedMiembro = resolverFallbackInteligente<any>(`/miembros/${usuarioId}`);
+      const cachedMiembro = obtenerDeCache<any>(`/miembros/${usuarioId}`);
       if (cachedMiembro?.data) {
         usuarioPrecarga = cachedMiembro.data;
       } else {
@@ -456,15 +525,30 @@ function resolverFallbackInteligente<T>(
       } else {
         const listaPlantillas = buscarListaEnCache<any[]>('/legajos/plantillas');
         if (Array.isArray(listaPlantillas?.data)) {
-          plantillaPrecarga =
-            listaPlantillas.data.find((p: any) => p.id === plantillaId) || listaPlantillas.data[0];
+          plantillaPrecarga = listaPlantillas.data.find((p: any) => p.id === plantillaId) ?? null;
         }
       }
 
+      // Igual que el servidor: la última entrega de ese formulario y ese ciclo, nunca la de otro. Se
+      // miran todas las listas guardadas, porque cada una puede ser de otra persona o de otro año.
+      const cicloAnio = Number(params?.cicloAnio ?? extraerParametroUrl(url, 'cicloAnio')) || null;
       let entregaPrecarga: any = null;
-      const cachedEntregas = resolverFallbackInteligente<any[]>(`/legajos/entregas?usuarioId=${usuarioId}`);
-      if (Array.isArray(cachedEntregas?.data) && cachedEntregas.data.length > 0) {
-        entregaPrecarga = cachedEntregas.data[cachedEntregas.data.length - 1];
+      let guardadaAt = 0;
+      for (const [clave, item] of memoriaCache) {
+        if (clave.slice(PREFIJO_CACHE.length).split('?')[0] !== '/legajos/entregas') continue;
+        if (!esDelDuenio(item) || estaExpirado(item) || !Array.isArray(item.data)) continue;
+        for (const e of item.data as any[]) {
+          if (e?.usuarioId !== usuarioId || e.plantillaId !== plantillaId) continue;
+          if (cicloAnio && e.cicloAnio !== cicloAnio) continue;
+          const masNueva =
+            !entregaPrecarga ||
+            e.id > entregaPrecarga.id ||
+            (e.id === entregaPrecarga.id && item.timestamp > guardadaAt);
+          if (masNueva) {
+            entregaPrecarga = e;
+            guardadaAt = item.timestamp;
+          }
+        }
       }
 
       if (usuarioPrecarga || plantillaPrecarga) {
@@ -618,6 +702,121 @@ function resolverFallbackInteligente<T>(
       const listaFamilias = buscarListaEnCache<any[]>('/tesoreria/familias');
       if (Array.isArray(listaFamilias?.data) && listaFamilias.data.length > 0) {
         return listaFamilias as ItemCache<T>;
+      }
+    }
+
+    // Fallback: /campamentos (con cicloAnio / incluirPosteriores / unidadId)
+    if (url.includes('/campamentos') && !url.includes('/campamentos/mios') && !url.match(/\/campamentos\/\d+/)) {
+      const listaCamp = buscarListaEnCache<any[]>('/campamentos');
+      if (Array.isArray(listaCamp?.data)) {
+        let items = listaCamp.data;
+        const cicloStr = params?.cicloAnio ?? extraerParametroUrl(url, 'cicloAnio');
+        const incluirPost = String(params?.incluirPosteriores ?? extraerParametroUrl(url, 'incluirPosteriores')) === 'true';
+        const unidadStr = params?.unidadId ?? extraerParametroUrl(url, 'unidadId');
+        if (cicloStr && Number.isFinite(Number(cicloStr))) {
+          const cicloNum = Number(cicloStr);
+          items = items.filter((c: any) => {
+            const cAnio = Number(c?.cicloAnio ?? (typeof c?.fechaInicio === 'string' ? c.fechaInicio.slice(0, 4) : 0));
+            return incluirPost ? cAnio >= cicloNum : cAnio === cicloNum;
+          });
+        }
+        if (unidadStr && unidadStr !== 'ALL' && Number.isFinite(Number(unidadStr))) {
+          const uid = Number(unidadStr);
+          items = items.filter(
+            (c: any) =>
+              c?.unidadId == null ||
+              Number(c.unidadId) === uid ||
+              (Array.isArray(c?.unidades) && c.unidades.some((u: any) => Number(u?.id ?? u?.unidadId) === uid)),
+          );
+        }
+        return { data: items as T, timestamp: listaCamp.timestamp };
+      }
+    }
+
+    // Fallback: /calendario (con desde / hasta / unidadId)
+    if (url.includes('/calendario')) {
+      const cachedCal = buscarListaEnCache<any>('/calendario');
+      if (cachedCal?.data) {
+        const desde = String(params?.desde ?? extraerParametroUrl(url, 'desde') ?? '');
+        const hasta = String(params?.hasta ?? extraerParametroUrl(url, 'hasta') ?? '');
+        const unidadStr = params?.unidadId ?? extraerParametroUrl(url, 'unidadId');
+        const rawItems = Array.isArray(cachedCal.data?.items)
+          ? cachedCal.data.items
+          : Array.isArray(cachedCal.data)
+            ? cachedCal.data
+            : null;
+        if (rawItems) {
+          let items = rawItems;
+          if (desde || hasta) {
+            items = items.filter((it: any) => {
+              const ini = typeof it?.fechaInicio === 'string' ? it.fechaInicio.slice(0, 10) : '';
+              const fin = typeof it?.fechaFin === 'string' ? it.fechaFin.slice(0, 10) : ini;
+              if (desde && fin && fin < desde) return false;
+              if (hasta && ini && ini > hasta) return false;
+              return true;
+            });
+          }
+          if (unidadStr && unidadStr !== 'ALL' && Number.isFinite(Number(unidadStr))) {
+            const uid = Number(unidadStr);
+            items = items.filter((it: any) => it?.unidadId == null || Number(it.unidadId) === uid);
+          }
+          const payload = Array.isArray(cachedCal.data)
+            ? items
+            : { ...cachedCal.data, items };
+          return { data: payload as T, timestamp: cachedCal.timestamp };
+        }
+        return cachedCal as ItemCache<T>;
+      }
+    }
+
+    // Fallback: /avisos/bandeja (con soloNoLeidos / porPagina)
+    if (url.includes('/avisos/bandeja')) {
+      const cachedAvisos = buscarListaEnCache<any>('/avisos/bandeja');
+      if (cachedAvisos?.data) {
+        const soloNoLeidos = String(params?.soloNoLeidos ?? extraerParametroUrl(url, 'soloNoLeidos')) === 'true';
+        const porPaginaStr = params?.porPagina ?? extraerParametroUrl(url, 'porPagina');
+        const rawItems = Array.isArray(cachedAvisos.data?.items)
+          ? cachedAvisos.data.items
+          : Array.isArray(cachedAvisos.data)
+            ? cachedAvisos.data
+            : null;
+        if (rawItems) {
+          let items = soloNoLeidos ? rawItems.filter((a: any) => !a?.leido) : rawItems;
+          if (porPaginaStr && Number.isFinite(Number(porPaginaStr)) && Number(porPaginaStr) > 0) {
+            items = items.slice(0, Number(porPaginaStr));
+          }
+          const payload = Array.isArray(cachedAvisos.data)
+            ? items
+            : { ...cachedAvisos.data, items };
+          return { data: payload as T, timestamp: cachedAvisos.timestamp };
+        }
+        return cachedAvisos as ItemCache<T>;
+      }
+    }
+
+    // Fallback: /biblioteca (con unidadId / categoria / q)
+    if (url.includes('/biblioteca') && !url.includes('/biblioteca/config') && !url.match(/\/biblioteca\/\d+/)) {
+      const listaBib = buscarListaEnCache<any[]>('/biblioteca');
+      if (Array.isArray(listaBib?.data)) {
+        let items = listaBib.data;
+        const unidadStr = params?.unidadId ?? extraerParametroUrl(url, 'unidadId');
+        const cat = params?.categoria ?? extraerParametroUrl(url, 'categoria');
+        const q = String(params?.q ?? extraerParametroUrl(url, 'q') ?? '').trim().toLowerCase();
+        if (unidadStr && unidadStr !== 'ALL' && Number.isFinite(Number(unidadStr))) {
+          const uid = Number(unidadStr);
+          items = items.filter((r: any) => r?.unidadId == null || Number(r.unidadId) === uid);
+        }
+        if (cat && cat !== 'TODAS') {
+          items = items.filter((r: any) => r?.categoria === cat);
+        }
+        if (q) {
+          items = items.filter((r: any) =>
+            `${r?.titulo ?? ''} ${r?.descripcion ?? ''} ${r?.archivo?.nombreOriginal ?? ''}`
+              .toLowerCase()
+              .includes(q),
+          );
+        }
+        return { data: items as T, timestamp: listaBib.timestamp };
       }
     }
   } catch {

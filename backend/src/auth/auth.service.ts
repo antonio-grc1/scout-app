@@ -10,16 +10,18 @@ import { JwtService } from '@nestjs/jwt';
 import { AlcanceRol, type Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { createHash, randomBytes } from 'crypto';
+import { invalidarCacheUsuarioAuth } from '../common/guards/jwt-auth.guard.js';
 import {
   assertActorDominaObjetivo,
   esRolEducadorEfectivo,
   filtroUsuariosPorAlcance,
 } from '../common/scope/alcance.util.js';
-import type {
-  AlcanceAcceso,
-  AsignacionToken,
-  AuthUser,
-  JwtTokenClaims,
+import {
+  MAX_DURACION_SESION_S,
+  type AlcanceAcceso,
+  type AsignacionToken,
+  type AuthUser,
+  type JwtTokenClaims,
 } from '../common/types/auth.types.js';
 import { generarClaveTemporal } from '../common/utils/password.util.js';
 import { MailerService } from '../mailer/mailer.service.js';
@@ -31,6 +33,13 @@ import type {
   ResetearClaveDto,
   RestablecerClaveDto,
 } from './auth.dto.js';
+import {
+  normalizarCuentasBundle,
+  quitarCuentaDeBundle,
+  upsertCuentaEnBundle,
+  type CuentaEnBundle,
+  type CuentasBundlePayload,
+} from './cuentas-bundle.util.js';
 
 const BCRYPT_ROUNDS = 10;
 /** Vigencia del enlace de recuperación de contraseña. */
@@ -57,11 +66,31 @@ const INCLUDE_ASIGNACIONES = {
 
 type UsuarioConAsignaciones = Prisma.UsuarioGetPayload<{ include: typeof INCLUDE_ASIGNACIONES }>;
 
+export interface CuentaGuardadaResumen {
+  id: number;
+  dni: string;
+  nombre: string;
+  apellido: string;
+  fotoArchivoId: number | null;
+  rolPrincipal: string;
+  unidadPrincipal: string | null;
+  activa: boolean;
+}
+
 export interface SesionResponse {
   accessToken: string;
   requiereCambioClave: boolean;
-  usuario: { id: number; dni: string; nombre: string; apellido: string; tipoMiembro?: string };
+  usuario: {
+    id: number;
+    dni: string;
+    nombre: string;
+    apellido: string;
+    tipoMiembro?: string;
+    fotoArchivoId?: number | null;
+  };
   asignaciones: AsignacionToken[];
+  /** Metadata interna para actualizar la cookie HttpOnly de multi-cuenta sin exponerla al cliente. */
+  cuentaBundle?: CuentaEnBundle;
 }
 
 @Injectable()
@@ -115,6 +144,7 @@ export class AuthService {
       },
       include: INCLUDE_ASIGNACIONES,
     });
+    invalidarCacheUsuarioAuth(usuario.id);
     return this.emitirSesion(actualizado);
   }
 
@@ -206,6 +236,7 @@ export class AuthService {
       },
     });
     if (count === 0) throw invalido;
+    invalidarCacheUsuarioAuth(usuario.id);
 
     const actualizado = await this.prisma.usuario.findUniqueOrThrow({
       where: { id: usuario.id },
@@ -320,6 +351,7 @@ export class AuthService {
           ...SIN_ENLACE_RECUPERO,
         },
       });
+      invalidarCacheUsuarioAuth(objetivo.id);
 
       return {
         mensaje: `Se generó una nueva contraseña temporal y se envió por correo a ${emailDestino}`,
@@ -337,6 +369,7 @@ export class AuthService {
         ...SIN_ENLACE_RECUPERO,
       },
     });
+    invalidarCacheUsuarioAuth(objetivo.id);
 
     const emailEnviado =
       emailDestino && this.mailer
@@ -358,30 +391,290 @@ export class AuthService {
   }
 
   /** Revoca el token actual incrementando `tokenVersion` del usuario cuando la cookie es válida. */
-  async logout(token: string | null): Promise<void> {
-    if (!token) return;
+  async logout(
+    token: string | null,
+    opciones?: { soloEsteDispositivo?: boolean },
+  ): Promise<number | null> {
+    if (!token) return null;
     try {
       const claims = await this.jwt.verifyAsync<JwtTokenClaims>(token);
       if (!claims || typeof claims.sub !== 'number' || !Number.isInteger(claims.sub) || claims.sub <= 0) {
-        return;
+        return null;
       }
-      if (this.prisma.usuario?.updateMany) {
-        await this.prisma.usuario.updateMany({
-          where: {
-            id: claims.sub,
-            ...(typeof claims.tokenVersion === 'number' ? { tokenVersion: claims.tokenVersion } : {}),
-          },
-          data: { tokenVersion: { increment: 1 } },
-        });
-      } else if (this.prisma.usuario?.update) {
-        await this.prisma.usuario.update({
-          where: { id: claims.sub },
-          data: { tokenVersion: { increment: 1 } },
-        });
+      if (!opciones?.soloEsteDispositivo) {
+        if (this.prisma.usuario?.updateMany) {
+          await this.prisma.usuario.updateMany({
+            where: {
+              id: claims.sub,
+              ...(typeof claims.tokenVersion === 'number' ? { tokenVersion: claims.tokenVersion } : {}),
+            },
+            data: { tokenVersion: { increment: 1 } },
+          });
+        } else if (this.prisma.usuario?.update) {
+          await this.prisma.usuario.update({
+            where: { id: claims.sub },
+            data: { tokenVersion: { increment: 1 } },
+          });
+        }
+        invalidarCacheUsuarioAuth(claims.sub);
       }
+      return claims.sub;
     } catch {
       // Token inválido o expirado: la cookie se limpia igualmente sin bloquear el cierre de sesión
+      return null;
     }
+  }
+
+  /** Verifica y normaliza el bundle HttpOnly de cuentas abiertas en este navegador. */
+  async leerBundle(tokenBundle: string | null): Promise<CuentaEnBundle[]> {
+    if (!tokenBundle) return [];
+    try {
+      const payload = await this.jwt.verifyAsync<CuentasBundlePayload>(tokenBundle);
+      if (!payload || payload.tipo !== 'cuentas_bundle') return [];
+      return normalizarCuentasBundle(payload.cuentas);
+    } catch {
+      return [];
+    }
+  }
+
+  /** Firma el bundle HttpOnly con las cuentas válidas del navegador. */
+  async firmarBundle(cuentas: CuentaEnBundle[]): Promise<string> {
+    const limpias = normalizarCuentasBundle(cuentas);
+    const payload: CuentasBundlePayload = {
+      tipo: 'cuentas_bundle',
+      cuentas: limpias,
+    };
+    return this.jwt.signAsync(payload, { expiresIn: MAX_DURACION_SESION_S });
+  }
+
+  private entradaBundleDeAuthUser(user: AuthUser): CuentaEnBundle {
+    return {
+      sub: user.sub,
+      dni: user.dni,
+      tokenVersion: user.tokenVersion ?? 1,
+      sesionDesde: user.sesionDesde ?? Math.floor(Date.now() / 1000),
+    };
+  }
+
+  /** Devuelve el resumen público de las cuentas válidas guardadas en el navegador (en 1 sola query). */
+  async listarCuentasBundle(
+    user: AuthUser,
+    tokenBundle: string | null,
+  ): Promise<{
+    cuentas: CuentaGuardadaResumen[];
+    bundleActualizado: CuentaEnBundle[];
+    cambioBundle: boolean;
+  }> {
+    const originales = await this.leerBundle(tokenBundle);
+    const { cuentas: conActual } = upsertCuentaEnBundle(
+      originales,
+      this.entradaBundleDeAuthUser(user),
+      true,
+    );
+
+    const ids = conActual.map((c) => c.sub);
+    const filas = this.prisma.usuario?.findMany
+      ? await this.prisma.usuario.findMany({
+          where: { id: { in: ids }, activo: true },
+          include: INCLUDE_ASIGNACIONES,
+        })
+      : [];
+    const mapa = new Map<number, UsuarioConAsignaciones>(filas.map((u) => [u.id, u]));
+
+    const bundleActualizado: CuentaEnBundle[] = [];
+    const cuentas: CuentaGuardadaResumen[] = [];
+    for (const entry of conActual) {
+      const u = mapa.get(entry.sub);
+      if (!u || !u.activo) continue;
+      if (typeof u.tokenVersion === 'number' && u.tokenVersion !== entry.tokenVersion) continue;
+      bundleActualizado.push(entry);
+      const asigsActivas = u.asignaciones.filter((a) => a.unidad.activa && a.rol.activo !== false);
+      const principal = asigsActivas.find((a) => a.esPrincipal) ?? asigsActivas[0];
+      cuentas.push({
+        id: u.id,
+        dni: u.dni,
+        nombre: u.nombre,
+        apellido: u.apellido,
+        fotoArchivoId: (u as { fotoArchivoId?: number | null }).fotoArchivoId ?? null,
+        rolPrincipal: principal?.rol.nombre ?? 'Miembro',
+        unidadPrincipal: principal?.unidad.nombre ?? null,
+        activa: u.id === user.sub,
+      });
+    }
+
+    const cambioBundle =
+      bundleActualizado.length !== originales.length ||
+      bundleActualizado.some(
+        (c, i) =>
+          c.sub !== originales[i]?.sub ||
+          c.tokenVersion !== originales[i]?.tokenVersion ||
+          c.sesionDesde !== originales[i]?.sesionDesde,
+      );
+
+    return { cuentas, bundleActualizado, cambioBundle };
+  }
+
+  /** Autentica una nueva cuenta y la agrega al bundle HttpOnly del navegador (máximo 5). */
+  async agregarCuentaAlBundle(
+    userActual: AuthUser,
+    dto: LoginDto,
+    tokenBundle: string | null,
+  ): Promise<{ sesion: SesionResponse; bundleToken: string }> {
+    let sesion: SesionResponse;
+    try {
+      sesion = await this.login(dto);
+    } catch (err) {
+      if (err instanceof UnauthorizedException) {
+        throw new UnauthorizedException({
+          code: 'CUENTA_OBJETIVO_INVALIDA',
+          message: 'DNI o contraseña incorrectos',
+        });
+      }
+      throw err;
+    }
+    const originales = await this.leerBundle(tokenBundle);
+    const { cuentas: base } = upsertCuentaEnBundle(
+      originales,
+      this.entradaBundleDeAuthUser(userActual),
+      true,
+    );
+    const nuevaEntrada = sesion.cuentaBundle ?? {
+      sub: sesion.usuario.id,
+      dni: sesion.usuario.dni,
+      tokenVersion: 1,
+      sesionDesde: Math.floor(Date.now() / 1000),
+    };
+    const { cuentas, excedeLimite } = upsertCuentaEnBundle(base, nuevaEntrada, false);
+    if (excedeLimite) {
+      throw new BadRequestException(
+        'Ya tenés el máximo de 5 cuentas abiertas en este navegador. Quitá una para agregar otra.',
+      );
+    }
+    const bundleToken = await this.firmarBundle(cuentas);
+    return { sesion, bundleToken };
+  }
+
+  /** Cambia la cuenta activa a otra presente y válida dentro del bundle HttpOnly. */
+  async cambiarCuenta(
+    userActual: AuthUser,
+    usuarioIdObjetivo: number,
+    tokenBundle: string | null,
+  ): Promise<{ sesion: SesionResponse; bundleToken: string }> {
+    const originales = await this.leerBundle(tokenBundle);
+    const { cuentas: base } = upsertCuentaEnBundle(
+      originales,
+      this.entradaBundleDeAuthUser(userActual),
+      true,
+    );
+    const entry = base.find((c) => c.sub === usuarioIdObjetivo);
+    if (!entry) {
+      throw new UnauthorizedException({
+        code: 'CUENTA_OBJETIVO_INVALIDA',
+        message: 'Esa cuenta ya no está disponible en este navegador. Volvé a iniciar sesión.',
+      });
+    }
+    const ahoraS = Math.floor(Date.now() / 1000);
+    if (ahoraS - entry.sesionDesde > MAX_DURACION_SESION_S) {
+      throw new UnauthorizedException({
+        code: 'CUENTA_OBJETIVO_INVALIDA',
+        message: 'La sesión de esa cuenta venció. Volvé a iniciar sesión.',
+      });
+    }
+
+    const usuario = await this.prisma.usuario.findUnique({
+      where: { id: usuarioIdObjetivo },
+      include: INCLUDE_ASIGNACIONES,
+    });
+    if (
+      !usuario ||
+      !usuario.activo ||
+      (typeof usuario.tokenVersion === 'number' && usuario.tokenVersion !== entry.tokenVersion)
+    ) {
+      throw new UnauthorizedException({
+        code: 'CUENTA_OBJETIVO_INVALIDA',
+        message: 'La sesión de esa cuenta venció o cambió su contraseña. Volvé a iniciar sesión.',
+      });
+    }
+
+    const sesion = await this.emitirSesion(usuario, entry.sesionDesde);
+    const { cuentas } = upsertCuentaEnBundle(base, entry, true);
+    const bundleToken = await this.firmarBundle(cuentas);
+    return { sesion, bundleToken };
+  }
+
+  /**
+   * Busca la primera cuenta restante válida en el bundle (excluyendo `usuarioIdExcluido`)
+   * y emite su sesión si existe.
+   */
+  async cambiarASiguienteCuentaValida(
+    usuarioIdExcluido: number,
+    tokenBundle: string | null,
+  ): Promise<{ sesion: SesionResponse; bundleToken: string } | null> {
+    const originales = await this.leerBundle(tokenBundle);
+    const restantes = quitarCuentaDeBundle(originales, usuarioIdExcluido);
+    const ahoraS = Math.floor(Date.now() / 1000);
+
+    for (const entry of restantes) {
+      if (ahoraS - entry.sesionDesde > MAX_DURACION_SESION_S) continue;
+      const usuario = await this.prisma.usuario.findUnique({
+        where: { id: entry.sub },
+        include: INCLUDE_ASIGNACIONES,
+      });
+      if (!usuario || !usuario.activo) continue;
+      if (typeof usuario.tokenVersion === 'number' && usuario.tokenVersion !== entry.tokenVersion) {
+        continue;
+      }
+      const sesion = await this.emitirSesion(usuario, entry.sesionDesde);
+      const { cuentas } = upsertCuentaEnBundle(restantes, entry, true);
+      const bundleToken = await this.firmarBundle(cuentas);
+      return { sesion, bundleToken };
+    }
+    return null;
+  }
+
+  /** Quita una cuenta del navegador sin revocar otros dispositivos. */
+  async quitarCuentaDelBundle(
+    userActual: AuthUser,
+    usuarioIdAQuitar: number,
+    tokenBundle: string | null,
+  ): Promise<{
+    ok: true;
+    cambioASiguiente: boolean;
+    sinCuentas?: boolean;
+    sesion?: SesionResponse;
+    bundleToken: string | null;
+  }> {
+    const originales = await this.leerBundle(tokenBundle);
+    const { cuentas: base } = upsertCuentaEnBundle(
+      originales,
+      this.entradaBundleDeAuthUser(userActual),
+      true,
+    );
+    const restantes = quitarCuentaDeBundle(base, usuarioIdAQuitar);
+
+    if (usuarioIdAQuitar !== userActual.sub) {
+      return {
+        ok: true,
+        cambioASiguiente: false,
+        bundleToken: restantes.length > 0 ? await this.firmarBundle(restantes) : null,
+      };
+    }
+
+    const siguiente = await this.cambiarASiguienteCuentaValida(usuarioIdAQuitar, tokenBundle);
+    if (siguiente) {
+      return {
+        ok: true,
+        cambioASiguiente: true,
+        sesion: siguiente.sesion,
+        bundleToken: siguiente.bundleToken,
+      };
+    }
+    return {
+      ok: true,
+      cambioASiguiente: false,
+      sinCuentas: true,
+      bundleToken: null,
+    };
   }
 
   /** Datos actualizados del usuario autenticado. */
@@ -408,6 +701,12 @@ export class AuthService {
       requiereCambioClave: usuario.requiereCambioClave,
       usuario: this.datosPublicos(usuario),
       asignaciones,
+      cuentaBundle: {
+        sub: claims.sub,
+        dni: claims.dni,
+        tokenVersion: claims.tokenVersion ?? 1,
+        sesionDesde: claims.sesionDesde ?? Math.floor(Date.now() / 1000),
+      },
     };
   }
 
@@ -447,6 +746,7 @@ export class AuthService {
     nombre: string;
     apellido: string;
     tipoMiembro?: string | null;
+    fotoArchivoId?: number | null;
   }) {
     return {
       id: u.id,
@@ -454,6 +754,7 @@ export class AuthService {
       nombre: u.nombre,
       apellido: u.apellido,
       ...(u.tipoMiembro ? { tipoMiembro: u.tipoMiembro } : {}),
+      ...(u.fotoArchivoId !== undefined ? { fotoArchivoId: u.fotoArchivoId } : {}),
     };
   }
 }

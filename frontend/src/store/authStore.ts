@@ -10,6 +10,25 @@ import type { TipoUnidad } from '../types/miembro';
 const LOGOUT_TIMEOUT_MS = 6000;
 const DESUSCRIBIR_TIMEOUT_MS = 2000;
 let logoutEnCurso: Promise<void> | null = null;
+let salirCuentaEnCurso: Promise<{ cambioASiguiente: boolean }> | null = null;
+
+async function desuscribirPushBestEffort(signal?: AbortSignal): Promise<void> {
+  const sinConexion = typeof navigator !== 'undefined' && navigator.onLine === false;
+  if (sinConexion) return;
+  try {
+    const sub = await obtenerSuscripcionPushActual();
+    if (signal?.aborted || !sub) return;
+    const corte = new AbortController();
+    const tope = setTimeout(() => corte.abort(), DESUSCRIBIR_TIMEOUT_MS);
+    try {
+      await desuscribirPushAviso(sub.endpoint, { signal: corte.signal });
+    } finally {
+      clearTimeout(tope);
+    }
+  } catch {
+    // Best effort: una suscripción huérfana se limpia sola al fallar el próximo envío.
+  }
+}
 
 /**
  * Cierra la sesión en el servidor mientras la cookie todavía es de quien sale. Se espera antes de
@@ -18,32 +37,11 @@ let logoutEnCurso: Promise<void> | null = null;
  * cerraba la sesión a esa otra persona.
  */
 async function cerrarSesionEnServidor(): Promise<void> {
-  const sinConexion = typeof navigator !== 'undefined' && navigator.onLine === false;
   const controlador = new AbortController();
   let cancelado = false;
 
   const tareas = (async () => {
-    // Primero se borra la suscripción push en el servidor, para que el dispositivo no siga
-    // recibiendo avisos de este usuario. La del navegador se conserva: al volver a entrar se
-    // asocia sola a quien inicie sesión (ver setSesion). Sin conexión se omite (fallaría con aviso).
-    if (!sinConexion) {
-      try {
-        const sub = await obtenerSuscripcionPushActual();
-        if (cancelado) return;
-        if (sub) {
-          // Con tope propio: si este paso se demora, igual tiene que quedar tiempo para /auth/logout.
-          const corte = new AbortController();
-          const tope = setTimeout(() => corte.abort(), DESUSCRIBIR_TIMEOUT_MS);
-          try {
-            await desuscribirPushAviso(sub.endpoint, { signal: corte.signal });
-          } finally {
-            clearTimeout(tope);
-          }
-        }
-      } catch {
-        // Best effort: una suscripción huérfana se limpia sola al fallar el próximo envío.
-      }
-    }
+    await desuscribirPushBestEffort(controlador.signal);
     if (cancelado) return;
     await api.post('/auth/logout', undefined, { signal: controlador.signal }).catch(() => {});
   })();
@@ -122,6 +120,18 @@ export interface UsuarioSesion {
   nombre: string;
   apellido: string;
   tipoMiembro?: 'PROTAGONISTA' | 'EDUCADOR' | string;
+  fotoArchivoId?: number | null;
+}
+
+export interface CuentaGuardadaResumen {
+  id: number;
+  dni: string;
+  nombre: string;
+  apellido: string;
+  fotoArchivoId: number | null;
+  rolPrincipal: string;
+  unidadPrincipal: string | null;
+  activa: boolean;
 }
 
 function normalizarListaPermisos(permiso: string | readonly string[]): readonly string[] {
@@ -199,6 +209,7 @@ interface AuthState {
   usuario: UsuarioSesion | null;
   requiereCambioClave: boolean;
   asignaciones: AsignacionUsuario[];
+  cuentasGuardadas: CuentaGuardadaResumen[];
   setSesion: (data: {
     usuario: UsuarioSesion;
     requiereCambioClave: boolean;
@@ -208,6 +219,12 @@ interface AuthState {
   setRequiereCambioClave: (val: boolean) => void;
   refrescarSesionDesdeServidor: () => Promise<void>;
   limpiarSesionLocal: () => void;
+  /** Multi-cuenta por navegador (cookies HttpOnly). */
+  cargarCuentasGuardadas: () => Promise<CuentaGuardadaResumen[]>;
+  agregarCuenta: (dni: string, password: string) => Promise<void>;
+  cambiarCuenta: (usuarioId: number) => Promise<void>;
+  quitarCuenta: (usuarioId: number) => Promise<{ sinCuentas?: boolean; cambioASiguiente?: boolean }>;
+  salirDeEstaCuenta: () => Promise<{ cambioASiguiente: boolean }>;
   /**
    * Último "Cerrar sesión" pedido por la persona. Distingue la salida voluntaria (se borra todo lo
    * suyo del dispositivo) de una sesión vencida (los legajos sin enviar se conservan).
@@ -240,6 +257,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
     usuario: initialUser,
     requiereCambioClave: savedCambioClave === 'true',
     asignaciones: safeJsonParse<AsignacionUsuario[]>(savedAsignaciones, []),
+    cuentasGuardadas: [],
     ultimoLogout: null,
 
     setSesion: ({ usuario, requiereCambioClave, asignaciones }) => {
@@ -262,6 +280,9 @@ export const useAuthStore = create<AuthState>((set, get) => {
             // Best effort: si falla, la persona puede activarlas desde la app.
           }
         })();
+      } else if (prevUsuario && prevUsuario.id !== usuario.id && requiereCambioClave) {
+        // Si cambia a una cuenta que debe cambiar la clave, desvincular el push de la cuenta anterior.
+        void desuscribirPushBestEffort();
       }
       almacen.removeItem('scout_token');
       almacen.setItem('scout_user', JSON.stringify(usuario));
@@ -332,7 +353,115 @@ export const useAuthStore = create<AuthState>((set, get) => {
         usuario: null,
         requiereCambioClave: false,
         asignaciones: [],
+        cuentasGuardadas: [],
       });
+    },
+
+    cargarCuentasGuardadas: async () => {
+      if (!get().autenticado) return [];
+      const sinConexion = typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (sinConexion) return get().cuentasGuardadas;
+      try {
+        const res = await api.get<{ cuentas?: CuentaGuardadaResumen[] }>('/auth/cuentas');
+        const lista = Array.isArray(res.data?.cuentas) ? res.data.cuentas : [];
+        set({ cuentasGuardadas: lista });
+        return lista;
+      } catch {
+        return get().cuentasGuardadas;
+      }
+    },
+
+    agregarCuenta: async (dni: string, password: string) => {
+      const res = await api.post('/auth/cuentas/agregar', { dni, password });
+      get().setSesion({
+        usuario: res.data.usuario,
+        requiereCambioClave: Boolean(res.data.requiereCambioClave),
+        asignaciones: Array.isArray(res.data.asignaciones) ? res.data.asignaciones : [],
+      });
+      await get().cargarCuentasGuardadas();
+    },
+
+    cambiarCuenta: async (usuarioId: number) => {
+      const res = await api.post('/auth/cuentas/cambiar', { usuarioId });
+      get().setSesion({
+        usuario: res.data.usuario,
+        requiereCambioClave: Boolean(res.data.requiereCambioClave),
+        asignaciones: Array.isArray(res.data.asignaciones) ? res.data.asignaciones : [],
+      });
+      await get().cargarCuentasGuardadas();
+    },
+
+    quitarCuenta: async (usuarioId: number) => {
+      if (usuarioId === get().usuario?.id) {
+        await desuscribirPushBestEffort();
+      }
+      const res = await api.post<{
+        ok: boolean;
+        sinCuentas?: boolean;
+        sesion?: {
+          usuario: UsuarioSesion;
+          requiereCambioClave: boolean;
+          asignaciones: AsignacionUsuario[];
+        };
+      }>('/auth/cuentas/quitar', { usuarioId });
+      if (res.data?.sesion?.usuario) {
+        get().setSesion({
+          usuario: res.data.sesion.usuario,
+          requiereCambioClave: Boolean(res.data.sesion.requiereCambioClave),
+          asignaciones: Array.isArray(res.data.sesion.asignaciones)
+            ? res.data.sesion.asignaciones
+            : [],
+        });
+        await get().cargarCuentasGuardadas();
+        return { cambioASiguiente: true };
+      }
+      if (res.data?.sinCuentas) {
+        get().limpiarSesionLocal();
+        return { sinCuentas: true };
+      }
+      await get().cargarCuentasGuardadas();
+      return {};
+    },
+
+    salirDeEstaCuenta: () => {
+      if (salirCuentaEnCurso) return salirCuentaEnCurso;
+      const usuarioId = get().usuario?.id;
+      const tarea = (async (): Promise<{ cambioASiguiente: boolean }> => {
+        try {
+          await desuscribirPushBestEffort();
+          const res = await api.post<{
+            ok: boolean;
+            sesion?: {
+              usuario: UsuarioSesion;
+              requiereCambioClave: boolean;
+              asignaciones: AsignacionUsuario[];
+            };
+          }>('/auth/logout', { cambiarASiguiente: true });
+          if (usuarioId !== undefined) set({ ultimoLogout: { usuarioId } });
+          if (res.data?.sesion?.usuario) {
+            get().setSesion({
+              usuario: res.data.sesion.usuario,
+              requiereCambioClave: Boolean(res.data.sesion.requiereCambioClave),
+              asignaciones: Array.isArray(res.data.sesion.asignaciones)
+                ? res.data.sesion.asignaciones
+                : [],
+            });
+            await get().cargarCuentasGuardadas();
+            return { cambioASiguiente: true };
+          }
+        } catch {
+          // Si falla el servidor, igual limpiamos la sesión local.
+        }
+        get().limpiarSesionLocal();
+        if (usuarioId !== undefined) set({ ultimoLogout: { usuarioId } });
+        return { cambioASiguiente: false };
+      })();
+      salirCuentaEnCurso = tarea;
+      const liberar = () => {
+        if (salirCuentaEnCurso === tarea) salirCuentaEnCurso = null;
+      };
+      tarea.then(liberar, liberar);
+      return tarea;
     },
 
     logout: () => {

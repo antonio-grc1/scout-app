@@ -57,6 +57,28 @@ export function ordenarCargosParaFamilia<T extends CargoLike & { id?: number | s
   });
 }
 
+/**
+ * Cuotas que conviene marcar al informar una transferencia: las vencidas de quien informa o, si está
+ * al día, la próxima a vencer. Nunca las que ya están en revisión ni las de los hermanos.
+ */
+export function cargosSugeridosParaPagar(
+  cargos: ReadonlyArray<{
+    id: number;
+    esPropio: boolean;
+    vencido: boolean;
+    enRevision: boolean;
+    fechaVencimiento: string | null;
+  }>,
+): number[] {
+  const propios = cargos.filter((c) => c.esPropio && !c.enRevision);
+  const vencidos = propios.filter((c) => c.vencido);
+  if (vencidos.length > 0) return vencidos.map((c) => c.id);
+  const proximo = [...propios].sort((a, b) =>
+    String(a.fechaVencimiento).localeCompare(String(b.fechaVencimiento)),
+  )[0];
+  return proximo ? [proximo.id] : [];
+}
+
 /** Saldo de cuotas vencidas (la deuda real) y de cuotas que todavía no vencieron. */
 export function separarDeuda(cargos: readonly CargoLike[] | null | undefined): { vencida: number; proxima: number } {
   const hoy = hoyArgentinaIso();

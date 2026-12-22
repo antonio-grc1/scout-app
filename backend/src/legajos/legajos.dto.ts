@@ -14,19 +14,29 @@ const respuestasRecord = jsonRecord.refine(
 );
 
 // ---------------- Plantillas ----------------
-export const CrearPlantillaSchema = z.object({
+const PlantillaBase = z.object({
   codigo: z.string().trim().min(2).max(50),
   titulo: z.string().trim().min(2).max(150),
   version: z.string().trim().min(1).max(20),
   cicloAnio: z.number().int().min(2000).max(2100),
   esquemaCamposJson: EsquemaCamposSchema,
   mapeoPdfJson: jsonRecord,
-  activa: z.boolean().default(true),
+  activa: z.boolean(),
 });
+
+// Los valores por defecto van solo en el alta: con `.partial()` editar una plantilla inactiva la activaba.
+export const CrearPlantillaSchema = PlantillaBase.extend({ activa: z.boolean().default(true) });
 export type CrearPlantillaDto = z.infer<typeof CrearPlantillaSchema>;
 
-export const EditarPlantillaSchema = CrearPlantillaSchema.partial();
+export const EditarPlantillaSchema = PlantillaBase.partial();
 export type EditarPlantillaDto = z.infer<typeof EditarPlantillaSchema>;
+
+/** Copia de documentos del año anterior a `cicloAnio`. */
+export const PrepararPlantillasCicloSchema = z.object({
+  cicloAnio: z.number().int().min(2000).max(2100),
+  plantillaIds: z.array(z.number().int().positive()).min(1, 'Elegí al menos un documento').max(200),
+});
+export type PrepararPlantillasCicloDto = z.infer<typeof PrepararPlantillasCicloSchema>;
 
 // ---------------- Entregas / Formularios ----------------
 export const GuardarEntregaSchema = z.object({

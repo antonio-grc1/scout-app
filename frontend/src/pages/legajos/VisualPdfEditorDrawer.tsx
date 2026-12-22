@@ -180,6 +180,7 @@ function normalizarMapeo(raw: any): MapeoPdf {
     ...(Array.isArray(raw?.paginasCondicionales)
       ? { paginasCondicionales: raw.paginasCondicionales }
       : {}),
+    ...(Number.isInteger(raw?.anioImpreso) ? { anioImpreso: raw.anioImpreso } : {}),
     campos,
     qrVerificacion: raw?.qrVerificacion,
   };

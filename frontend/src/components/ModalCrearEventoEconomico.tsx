@@ -152,7 +152,7 @@ export const ModalCrearEventoEconomico: React.FC<ModalCrearEventoEconomicoProps>
                 it.gananciaUnitaria !== undefined && it.gananciaUnitaria !== null
                   ? String(it.gananciaUnitaria)
                   : '',
-              stockTotal: it.stockTotal ? String(it.stockTotal) : '',
+              stockTotal: it.stockTotal != null ? String(it.stockTotal) : '',
             }));
           setItems(listaInicial);
           setItemsIniciales(JSON.stringify(listaInicial));
@@ -289,7 +289,7 @@ export const ModalCrearEventoEconomico: React.FC<ModalCrearEventoEconomicoProps>
           precioVenta: pVenta,
           costoUnitario: pCosto,
           gananciaUnitaria: gananciaFinal,
-          stockTotal: it.stockTotal ? Number(it.stockTotal) : undefined,
+          stockTotal: it.stockTotal.trim() !== '' ? Number(it.stockTotal) : null,
         };
       });
 
@@ -610,7 +610,7 @@ export const ModalCrearEventoEconomico: React.FC<ModalCrearEventoEconomicoProps>
                       )}
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2.5">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                       <div>
                         <label className="block text-xs font-bold text-ink-muted mb-1">
                           Precio venta ($) *
@@ -649,6 +649,19 @@ export const ModalCrearEventoEconomico: React.FC<ModalCrearEventoEconomicoProps>
                         onChange={(e) => actualizarItem(idx, 'gananciaUnitaria', e.target.value)}
                         placeholder={pVenta > 0 ? String(gananciaCalc) : '0'}
                         helperText="Vacío = precio − costo"
+                      />
+
+                      <Input
+                        label="Stock total"
+                        className="min-h-[40px] py-1.5 px-2.5 text-sm sm:text-sm"
+                        type="number"
+                        step="1"
+                        min="1"
+                        inputMode="numeric"
+                        value={it.stockTotal}
+                        onChange={(e) => actualizarItem(idx, 'stockTotal', e.target.value)}
+                        placeholder="Sin límite"
+                        helperText="Vacío = ilimitado"
                       />
                     </div>
                   </div>

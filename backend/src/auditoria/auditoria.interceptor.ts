@@ -172,6 +172,8 @@ export class AuditoriaInterceptor implements NestInterceptor {
     resultado: unknown,
     antes: Record<string, unknown> | null,
   ): void {
+    // Reintento de algo ya hecho: se devolvió la respuesta guardada, no hubo un cambio nuevo.
+    if (req.operacionRepetida) return;
     const params = (req.params ?? {}) as Record<string, string>;
     const r = resultado as Record<string, unknown> | null;
     const paramClave = ORIGEN_EDICION[opciones.entidad]?.param ?? 'id';

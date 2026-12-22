@@ -1,4 +1,10 @@
 import { api } from '../../api/client';
+import { hoyArgentinaIso } from '../../lib/cuotas';
+import { obtenerGrillaAsistencia, obtenerUnidadesAsistencia } from '../../services/asistencia.service';
+import {
+  guardarRecursoEnCacheOffline,
+  type RecursoBibliotecaItem,
+} from '../../services/biblioteca.service';
 import { obtenerCicloAnioActual, plantillasDelCicloMasReciente } from '../../lib/formatters';
 import { DURACION_SIN_CONEXION_MS, guardarEnCache, obtenerGeneracionCache } from '../../lib/offlineCache';
 
@@ -14,6 +20,8 @@ export interface CampamentoSyncResumen {
   totalMiembros: number;
   totalEntregas: number;
   totalPlantillas: number;
+  totalCampamentos?: number;
+  totalDocumentosOffline?: number;
 }
 
 export interface SincronizarCampamentoOpciones {
@@ -224,13 +232,22 @@ export async function listarBorradoresLegajoLocales(
     .sort((a, b) => b.actualizadoEn - a.actualizadoEn);
 }
 
+/**
+ * Con `enviadoEn` (el `actualizadoEn` de lo que se envió) no se borra un borrador que se siguió
+ * editando durante el envío: lo último que se escribió todavía no está en el servidor.
+ */
 export async function eliminarBorradorLegajoLocal(params: {
   ownerUserId?: number | null;
   usuarioId: number;
   plantillaId: number;
   cicloAnio: number;
+  enviadoEn?: number;
 }): Promise<void> {
   const clave = generarClaveBorradorLegajo(params);
+  if (params.enviadoEn !== undefined) {
+    const actual = borradoresMemoria.get(clave) ?? (await getBorradorIDB(clave));
+    if (actual && actual.actualizadoEn > params.enviadoEn) return;
+  }
   borradoresMemoria.delete(clave);
   await deleteBorradorIDB(clave);
 }
@@ -325,6 +342,7 @@ export async function sincronizarBorradoresLegajoLocales(
             usuarioId: b.usuarioId,
             plantillaId: b.plantillaId,
             cicloAnio: b.cicloAnio,
+            enviadoEn: b.actualizadoEn,
           });
         }
         sincronizados += 1;
@@ -364,6 +382,12 @@ export function obtenerUltimoSyncCampamento(
       totalMiembros: Number(parsed.totalMiembros || 0),
       totalEntregas: Number(parsed.totalEntregas || 0),
       totalPlantillas: Number(parsed.totalPlantillas || 0),
+      ...(parsed.totalCampamentos !== undefined
+        ? { totalCampamentos: Number(parsed.totalCampamentos || 0) }
+        : {}),
+      ...(parsed.totalDocumentosOffline !== undefined
+        ? { totalDocumentosOffline: Number(parsed.totalDocumentosOffline || 0) }
+        : {}),
     };
   } catch {
     return null;
@@ -508,11 +532,84 @@ export async function sincronizarParaCampamento(
     guardarEnCache('/pases/candidatos', undefined, resCandidatos.data, SIN_CONEXION);
   }
 
+  // Planillas de asistencia: se guardan al recibirlas (15 días). Quien no toma asistencia no tiene secciones.
+  onProgreso?.('Descargando asistencia…', 86);
+  const secciones = await obtenerUnidadesAsistencia().catch(() => []);
+  const hoyMs = Date.parse(`${hoyArgentinaIso()}T00:00:00Z`);
+  const isoHace = (dias: number) => new Date(hoyMs - dias * 86_400_000).toISOString().slice(0, 10);
+  await Promise.allSettled(
+    secciones
+      .filter((u) => u.miembros !== 0)
+      .map((u) => obtenerGrillaAsistencia(u.id, isoHace(56), isoHace(0))),
+  );
+
+  // Campamentos activos, calendario próximo, avisos y biblioteca destacada offline.
+  onProgreso?.('Descargando campamentos, calendario y avisos…', 92);
+  const hoyIso = hoyArgentinaIso();
+  const desdeCal = `${hoyIso.slice(0, 7)}-01`;
+  const hastaCal = isoHace(-35);
+  const [resCampMios, resCampTodos, resCalendario, resAvisos, resBiblioteca] = await Promise.all([
+    api.get('/campamentos/mios').catch(() => null),
+    api.get(`/campamentos?cicloAnio=${ciclo}&incluirPosteriores=true`).catch(() => null),
+    api.get(`/calendario?desde=${desdeCal}&hasta=${hastaCal}`).catch(() => null),
+    api.get('/avisos/bandeja?porPagina=50').catch(() => null),
+    api.get<RecursoBibliotecaItem[]>('/biblioteca').catch(() => null),
+  ]);
+
+  let totalCampamentos = 0;
+  if (resCampMios && resCampMios.data !== undefined) {
+    guardarEnCache('/campamentos/mios', undefined, resCampMios.data, SIN_CONEXION);
+    if (Array.isArray(resCampMios.data)) totalCampamentos = resCampMios.data.length;
+  }
+  if (resCampTodos && Array.isArray(resCampTodos.data)) {
+    guardarEnCache('/campamentos', undefined, resCampTodos.data, SIN_CONEXION);
+    totalCampamentos = Math.max(totalCampamentos, resCampTodos.data.length);
+    const activos = resCampTodos.data
+      .filter((c: { id?: number; estado?: string }) => c?.estado === 'PUBLICADO' && typeof c?.id === 'number')
+      .slice(0, 3);
+    await Promise.allSettled(
+      activos.map(async (c: { id: number }) => {
+        const det = await api.get(`/campamentos/${c.id}`).catch(() => null);
+        if (det?.data) {
+          guardarEnCache(`/campamentos/${c.id}`, undefined, det.data, SIN_CONEXION);
+        }
+      }),
+    );
+  }
+  if (resCalendario?.data !== undefined) {
+    guardarEnCache('/calendario', undefined, resCalendario.data, SIN_CONEXION);
+  }
+  if (resAvisos?.data !== undefined) {
+    guardarEnCache('/avisos/bandeja', undefined, resAvisos.data, SIN_CONEXION);
+  }
+
+  let totalDocumentosOffline = 0;
+  if (resBiblioteca && Array.isArray(resBiblioteca.data)) {
+    guardarEnCache('/biblioteca', undefined, resBiblioteca.data, SIN_CONEXION);
+    const destacados = resBiblioteca.data
+      .filter((r) => r.destacadoOffline && r.tipo === 'ARCHIVO' && r.archivo)
+      .slice(0, 15);
+    if (destacados.length > 0) {
+      onProgreso?.('Descargando documentos destacados sin conexión…', 96);
+      for (let i = 0; i < destacados.length; i += 3) {
+        const tanda = destacados.slice(i, i + 3);
+        const resTanda = await Promise.allSettled(
+          tanda.map((r) =>
+            guardarRecursoEnCacheOffline(r.id, r.archivo!.mimeType, r.archivo!.id),
+          ),
+        );
+        totalDocumentosOffline += resTanda.filter((x) => x.status === 'fulfilled').length;
+      }
+    }
+  }
+
   const resumen: CampamentoSyncResumen = {
     sincronizadoEn: Date.now(),
     totalMiembros: todosLosMiembros.length,
     totalEntregas: entregas.length,
     totalPlantillas: plantillas.length,
+    totalCampamentos,
+    totalDocumentosOffline,
   };
 
   try {

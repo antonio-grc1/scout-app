@@ -235,4 +235,72 @@ describe('BibliotecaService', () => {
     expect(res).toHaveLength(1);
     expect(res[0].puedeEditar).toBe(true);
   });
+
+  it('crear acepta archivoId pre-subido propio sin usar y rechaza IDOR (archivo ajeno o ya usado)', async () => {
+    const { prisma, storage } = crearDeps();
+    prisma.archivoAdjunto = {
+      findUnique: vi
+        .fn()
+        .mockResolvedValueOnce({
+          id: 99,
+          subidoPorId: jefeGlobal.sub,
+          _count: { comprobantes: 0, recursosBiblioteca: 0 },
+          fotoDeUsuario: null,
+          comprobanteDeGasto: null,
+        })
+        .mockResolvedValueOnce({
+          id: 100,
+          subidoPorId: educadorLobatos.sub,
+          _count: { comprobantes: 0, recursosBiblioteca: 0 },
+          fotoDeUsuario: null,
+          comprobanteDeGasto: null,
+        })
+        .mockResolvedValueOnce({
+          id: 101,
+          subidoPorId: jefeGlobal.sub,
+          _count: { comprobantes: 1, recursosBiblioteca: 0 },
+          fotoDeUsuario: null,
+          comprobanteDeGasto: null,
+        }),
+    };
+    prisma.recursoBiblioteca.create.mockResolvedValueOnce({
+      id: 50,
+      titulo: 'Cancionero',
+      archivoId: 99,
+    });
+
+    const service = new BibliotecaService(prisma, storage);
+    const ok = await service.crear(jefeGlobal, { tipo: 'GLOBAL' }, {
+      titulo: 'Cancionero',
+      categoria: CategoriaRecursoBiblioteca.CANCIONERO,
+      tipo: TipoRecursoBiblioteca.ARCHIVO,
+      archivoId: 99,
+      destinatarioTipo: DestinatarioAvisoTipo.TODOS,
+      destacadoOffline: true,
+    });
+    expect(ok.archivoId).toBe(99);
+    expect(storage.guardarBase64).not.toHaveBeenCalled();
+
+    await expect(
+      service.crear(jefeGlobal, { tipo: 'GLOBAL' }, {
+        titulo: 'Ajeno',
+        categoria: CategoriaRecursoBiblioteca.OTRO,
+        tipo: TipoRecursoBiblioteca.ARCHIVO,
+        archivoId: 100,
+        destinatarioTipo: DestinatarioAvisoTipo.TODOS,
+        destacadoOffline: false,
+      }),
+    ).rejects.toThrow(ForbiddenException);
+
+    await expect(
+      service.crear(jefeGlobal, { tipo: 'GLOBAL' }, {
+        titulo: 'Ya usado',
+        categoria: CategoriaRecursoBiblioteca.OTRO,
+        tipo: TipoRecursoBiblioteca.ARCHIVO,
+        archivoId: 101,
+        destinatarioTipo: DestinatarioAvisoTipo.TODOS,
+        destacadoOffline: false,
+      }),
+    ).rejects.toThrow();
+  });
 });

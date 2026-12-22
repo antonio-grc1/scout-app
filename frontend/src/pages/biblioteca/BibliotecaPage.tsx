@@ -117,6 +117,11 @@ export const BibliotecaPage: React.FC = () => {
       }),
   });
 
+  useEffect(() => {
+    if (!recursosQuery.data) return;
+    void listarIdsCacheadosOffline(recursosQuery.data).then(setIdsOffline);
+  }, [recursosQuery.data]);
+
   const unidadesQuery = useQuery({
     queryKey: ['unidades-org', usuario?.id],
     enabled:
@@ -156,13 +161,13 @@ export const BibliotecaPage: React.FC = () => {
 
   const obtenerBlobConCache = (recurso: RecursoBibliotecaItem) => {
     if (!recurso.archivo || !esRecursoImagen(recurso)) {
-      return obtenerBlobRecursoBiblioteca(recurso.id);
+      return obtenerBlobRecursoBiblioteca(recurso.id, recurso.archivo?.id);
     }
     return queryClient.fetchQuery({
       queryKey: bibliotecaArchivoBlobQueryKey(usuario?.id, recurso.id, recurso.archivo.id),
       staleTime: 1000 * 60 * 10,
       gcTime: 1000 * 60 * 15,
-      queryFn: () => obtenerBlobRecursoBiblioteca(recurso.id),
+      queryFn: () => obtenerBlobRecursoBiblioteca(recurso.id, recurso.archivo?.id),
     });
   };
 
@@ -240,7 +245,11 @@ export const BibliotecaPage: React.FC = () => {
           mostrarToast('Necesitás conexión para descargar el archivo.', 'advertencia');
           return;
         }
-        await guardarRecursoEnCacheOffline(recurso.id, recurso.archivo.mimeType);
+        await guardarRecursoEnCacheOffline(
+          recurso.id,
+          recurso.archivo.mimeType,
+          recurso.archivo.id,
+        );
         setIdsOffline((prev) => new Set(prev).add(recurso.id));
         mostrarToast('Guardado para consultar sin conexión.');
       }

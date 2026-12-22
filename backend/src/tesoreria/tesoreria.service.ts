@@ -33,6 +33,7 @@ import type {
   ListarGastosQueryDto,
   ListarIngresosQueryDto,
   ListarRubrosQueryDto,
+  PrepararPlanesCicloDto,
   RegistrarGastoDto,
   RegistrarIngresoDto,
   RegistrarPagoDto,
@@ -99,6 +100,14 @@ export class TesoreriaService {
 
   crearPlanCuotaMensual(alcance: AlcanceAcceso, dto: CrearPlanCuotaMensualDto) {
     return this.cuotas.crearPlanCuotaMensual(alcance, dto);
+  }
+
+  previsualizarPlanesCiclo(alcance: AlcanceAcceso, cicloDestino: number) {
+    return this.cuotas.previsualizarPlanesCiclo(alcance, cicloDestino);
+  }
+
+  prepararPlanesCiclo(alcance: AlcanceAcceso, dto: PrepararPlanesCicloDto) {
+    return this.cuotas.prepararPlanesCiclo(alcance, dto);
   }
 
   sincronizarMesesPlan(alcance: AlcanceAcceso, planId: number, dto: SincronizarMesesPlanDto) {

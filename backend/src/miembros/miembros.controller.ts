@@ -30,7 +30,6 @@ import {
   CrearMiembroSchema,
   CrearNotaMiembroSchema,
   EditarMiembroSchema,
-  ExportarAfiliacionSchema,
   ListarMiembrosSchema,
   SubirFotoPerfilSchema,
   type ActualizarMiPerfilDto,
@@ -38,7 +37,6 @@ import {
   type CrearMiembroDto,
   type CrearNotaMiembroDto,
   type EditarMiembroDto,
-  type ExportarAfiliacionDto,
   type ListarMiembrosDto,
   type SubirFotoPerfilDto,
 } from './miembros.dto.js';
@@ -59,17 +57,6 @@ export class MiembrosController {
     return this.miembros.listar(a, q, u);
   }
 
-  /** Planilla de afiliación (Cruz del Sur): padrón + datos no clínicos del legajo ordenados por rama. */
-  @RequirePermission('padron.ver')
-  @Get('exportar-afiliacion')
-  exportarAfiliacion(
-    @CurrentUser() u: AuthUser,
-    @Alcance() a: AlcanceAcceso,
-    @Query(new ZodValidationPipe(ExportarAfiliacionSchema)) q: ExportarAfiliacionDto,
-  ) {
-    return this.miembros.exportarAfiliacion(u, a, q);
-  }
-
   /** Perfil propio del usuario autenticado (cualquier rol). */
   @Get('mi-perfil')
   obtenerMiPerfil(@CurrentUser() u: AuthUser) {
@@ -85,11 +72,15 @@ export class MiembrosController {
     return this.miembros.actualizarMiPerfil(u.sub, dto);
   }
 
-  /** Búsqueda flexible de hermanos por DNI, Apellido o Nombre dentro del alcance del actor. */
+  /** Búsqueda flexible de hermanos por DNI, Apellido o Nombre (cross-rama solo con padron.editar). */
   @RequireAnyPermission('padron.editar', 'cobranzas.editar', 'caja.editar')
   @Get('hermanos/buscar')
-  buscarHermanosPorCriterio(@Alcance() a: AlcanceAcceso, @Query('q') q?: string) {
-    return this.miembros.buscarHermanosPorCriterio(a, q ?? '');
+  buscarHermanosPorCriterio(
+    @CurrentUser() u: AuthUser,
+    @Alcance() a: AlcanceAcceso,
+    @Query('q') q?: string,
+  ) {
+    return this.miembros.buscarHermanosPorCriterio(a, q ?? '', u);
   }
 
   /** Autocompletado de datos familiares a partir del DNI de un hermano. */

@@ -18,14 +18,30 @@ function escaparTextoIcs(texto: string): string {
     .replace(/,/g, '\\,');
 }
 
-/** Parte líneas largas en bloques <= 75 caracteres (RFC 5545 §3.1). */
+const UTF8_ENCODER = new TextEncoder();
+
+/** Parte líneas largas en bloques <= 75 octetos UTF-8 sin cortar caracteres multibyte (RFC 5545 §3.1). */
 function doblarLineaIcs(linea: string): string {
-  if (linea.length <= 75) return linea;
-  const partes: string[] = [linea.slice(0, 75)];
-  let i = 75;
-  while (i < linea.length) {
-    partes.push(` ${linea.slice(i, i + 74)}`);
-    i += 74;
+  if (UTF8_ENCODER.encode(linea).length <= 75) return linea;
+  const partes: string[] = [];
+  let actual = '';
+  let bytesActual = 0;
+  let limite = 75;
+
+  for (const ch of linea) {
+    const chBytes = UTF8_ENCODER.encode(ch).length;
+    if (bytesActual > 0 && bytesActual + chBytes > limite) {
+      partes.push(partes.length === 0 ? actual : ` ${actual}`);
+      actual = ch;
+      bytesActual = chBytes;
+      limite = 74;
+    } else {
+      actual += ch;
+      bytesActual += chBytes;
+    }
+  }
+  if (actual.length > 0) {
+    partes.push(partes.length === 0 ? actual : ` ${actual}`);
   }
   return partes.join('\r\n');
 }

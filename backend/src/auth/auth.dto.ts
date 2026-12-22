@@ -47,3 +47,27 @@ export const ResetearClaveSchema = z
   .optional()
   .default({ soloPorCorreo: false });
 export type ResetearClaveDto = z.infer<typeof ResetearClaveSchema>;
+
+export const CambiarCuentaSchema = z.object({
+  usuarioId: z.number().int().positive(),
+});
+export type CambiarCuentaDto = z.infer<typeof CambiarCuentaSchema>;
+
+export const QuitarCuentaSchema = z.object({
+  usuarioId: z.number().int().positive(),
+});
+export type QuitarCuentaDto = z.infer<typeof QuitarCuentaSchema>;
+
+export const LogoutSchema = z
+  .object({
+    todasLasCuentas: z.boolean().optional().default(false),
+    soloEsteDispositivo: z.boolean().optional().default(false),
+    cambiarASiguiente: z.boolean().optional().default(false),
+  })
+  .optional()
+  .default({
+    todasLasCuentas: false,
+    soloEsteDispositivo: false,
+    cambiarASiguiente: false,
+  });
+export type LogoutDto = z.infer<typeof LogoutSchema>;

@@ -59,6 +59,7 @@ import { obtenerCalendario } from '../../services/calendario.service';
 import { PRIORIDAD_AVISO_CONFIG } from '../../components/avisos/avisosUi';
 import { BannerFotoPerfil } from '../../components/BannerFotoPerfil';
 import { limpiarCacheApi } from '../../lib/offlineCache';
+import { limpiarCacheBiblioteca } from '../../services/biblioteca.service';
 import {
   limpiarSyncCampamento,
   listarBorradoresLegajoLocales,
@@ -596,7 +597,7 @@ export const InicioPage: React.FC = () => {
     {
       to: '/miembros',
       title: 'Padrón de miembros',
-      desc: 'Listado operativo, filtros, expediente, Cruz del Sur y altas.',
+      desc: 'Listado operativo, filtros, expediente y altas.',
       icon: <Users className="w-5 h-5 text-brand" />,
       show: caps.canViewMiembros,
     },
@@ -771,6 +772,7 @@ export const InicioPage: React.FC = () => {
                       () => {
                         limpiarCacheApi();
                         limpiarSyncCampamento(usuarioId);
+                        void limpiarCacheBiblioteca();
                         setUltimoSync(null);
                         void refrescarInicio();
                         mostrarToast('Se borraron los datos guardados en este dispositivo.');

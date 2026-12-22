@@ -22,7 +22,7 @@ import {
   resolverAlcance,
 } from '../common/scope/alcance.util.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
-import { finDelDiaArgentina, validarFechaCalendarioIso } from '../common/utils/fechas.util.js';
+import { fechaIsoArgentinaHoy, finDelDiaArgentina, parsearDiaCalendario } from '../common/utils/fechas.util.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   aCentavos,
@@ -30,6 +30,7 @@ import {
   deCentavos,
   liberarMontoPagadoDeCargoEnTx,
   lockFilasPorIds,
+  TX_MASIVA,
 } from '../tesoreria/tesoreria-shared.js';
 import type {
   CrearCampamentoDto,
@@ -69,7 +70,7 @@ export class CampamentosService {
 
   private runInTx<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     return this.prisma.$transaction
-      ? this.prisma.$transaction(fn)
+      ? this.prisma.$transaction(fn, TX_MASIVA)
       : fn(this.prisma as unknown as Prisma.TransactionClient);
   }
 
@@ -236,14 +237,14 @@ export class CampamentosService {
     return alcance.tipo === 'GLOBAL' ? undefined : { usuario: filtroUsuariosPorAlcance(alcance) };
   }
 
-  private parsearFechaDate(fechaIso: string): Date {
-    const { anio, mes, dia } = validarFechaCalendarioIso(fechaIso);
-    return new Date(Date.UTC(anio, mes - 1, dia));
-  }
-
   private parsearFechaLimite(fechaIso?: string | null): Date | null {
     if (!fechaIso) return null;
     return finDelDiaArgentina(fechaIso);
+  }
+
+  /** El cobro vence el mismo día que la fecha límite (que se guarda como el último instante de ese día). */
+  private vencimientoDelCobro(fechaLimite: Date | null, fechaInicio: Date): Date {
+    return fechaLimite ? parsearDiaCalendario(fechaIsoArgentinaHoy(fechaLimite)) : fechaInicio;
   }
 
   private formatearFechaCorta(fecha: Date): string {
@@ -700,7 +701,7 @@ export class CampamentosService {
     actor?: AuthUser,
   ) {
     this.assertGestionPermitida(alcance, 'No posee permiso para gestionar campamentos');
-    const puedeVerDni = actor ? resolverAlcance(actor, 'padron.ver') !== null : false;
+    const alcancePadron = actor ? resolverAlcance(actor, 'padron.ver') : null;
 
     if (query.unidadId !== undefined) {
       assertUnidadEnAlcance(alcance, query.unidadId);
@@ -714,7 +715,9 @@ export class CampamentosService {
     });
 
     const where: Prisma.CampamentoWhereInput = {
-      ...(query.cicloAnio !== undefined ? { cicloAnio: query.cicloAnio } : {}),
+      ...(query.cicloAnio !== undefined
+        ? { cicloAnio: query.incluirPosteriores ? { gte: query.cicloAnio } : query.cicloAnio }
+        : {}),
       ...(query.estado !== undefined ? { estado: query.estado } : {}),
       ...(alcance.tipo === 'GLOBAL'
         ? query.unidadId !== undefined
@@ -748,7 +751,15 @@ export class CampamentosService {
           where: this.filtroInscripcionesVisibles(alcance),
           select: {
             estado: true,
-            usuario: { select: { id: true, nombre: true, apellido: true, dni: true } },
+            usuario: {
+              select: {
+                id: true,
+                nombre: true,
+                apellido: true,
+                dni: true,
+                asignaciones: { where: { activo: true }, select: { unidadId: true } },
+              },
+            },
             cargo: { select: { montoFinal: true, montoPagado: true, estado: true } },
           },
         },
@@ -779,14 +790,22 @@ export class CampamentosService {
       const usuariosInvitados =
         c.destinatarioTipo === 'USUARIOS'
           ? c.inscripciones
-              .map((i) =>
-                i.usuario
-                  ? {
-                      ...i.usuario,
-                      dni: puedeVerDni ? i.usuario.dni : null,
-                    }
-                  : null,
-              )
+              .map((i) => {
+                if (!i.usuario) return null;
+                const puedeVerDniMiembro =
+                  i.usuario.id === actorId ||
+                  alcancePadron?.tipo === 'GLOBAL' ||
+                  (alcancePadron?.tipo === 'UNIDAD' &&
+                    (i.usuario.asignaciones ?? []).some((a) =>
+                      alcancePadron.unidadIds.includes(a.unidadId),
+                    ));
+                return {
+                  id: i.usuario.id,
+                  nombre: i.usuario.nombre,
+                  apellido: i.usuario.apellido,
+                  dni: puedeVerDniMiembro ? i.usuario.dni : null,
+                };
+              })
               .filter(
                 (u): u is { id: number; nombre: string; apellido: string; dni: string | null } =>
                   Boolean(u),
@@ -838,7 +857,8 @@ export class CampamentosService {
     actor?: AuthUser,
   ) {
     this.assertGestionPermitida(alcance, 'No posee permiso para consultar el detalle del campamento');
-    const puedeVerDni = actor ? resolverAlcance(actor, 'padron.ver') !== null : false;
+    const alcancePadron = actor ? resolverAlcance(actor, 'padron.ver') : null;
+    const alcanceLegajos = actor ? resolverAlcance(actor, 'legajos.ver') : null;
 
     const camp = await this.prisma.campamento.findUnique({
       where: { id: campamentoId },
@@ -856,6 +876,8 @@ export class CampamentosService {
                 nombre: true,
                 apellido: true,
                 dni: true,
+                telefonoContacto: true,
+                datosFijosJson: true,
                 tipoMiembro: true,
                 asignaciones: {
                   where: { activo: true },
@@ -892,15 +914,55 @@ export class CampamentosService {
       usuarioIds.length > 0
         ? await this.prisma.entregaFormulario.findMany({
             where: { usuarioId: { in: usuarioIds }, cicloAnio: camp.cicloAnio },
-            select: { usuarioId: true, estado: true },
+            orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
+            select: {
+              usuarioId: true,
+              estado: true,
+              ...(alcanceLegajos !== null
+                ? {
+                    respuestasSnapshotJson: true,
+                    plantilla: { select: { esquemaCamposJson: true } },
+                  }
+                : {}),
+            },
           })
         : [];
     const fichaPorUsuario = new Map<number, string>();
-    for (const ent of entregas) {
+    const snapshotSaludPorUsuario = new Map<number, Record<string, unknown>>();
+    const prioridadPorUsuario = new Map<number, number>();
+    for (const ent of entregas as Array<{
+      usuarioId: number;
+      estado: string;
+      respuestasSnapshotJson?: unknown;
+      plantilla?: { esquemaCamposJson?: unknown } | null;
+    }>) {
       const actual = fichaPorUsuario.get(ent.usuarioId);
-      if (actual === 'VALIDADO_FISICAMENTE') continue;
-      if (ent.estado === 'VALIDADO_FISICAMENTE' || !actual) {
-        fichaPorUsuario.set(ent.usuarioId, ent.estado);
+      if (actual !== 'VALIDADO_FISICAMENTE') {
+        if (ent.estado === 'VALIDADO_FISICAMENTE' || !actual) {
+          fichaPorUsuario.set(ent.usuarioId, ent.estado);
+        }
+      }
+      if (
+        alcanceLegajos !== null &&
+        ent.respuestasSnapshotJson &&
+        typeof ent.respuestasSnapshotJson === 'object' &&
+        !Array.isArray(ent.respuestasSnapshotJson)
+      ) {
+        const esPrincipal =
+          ent.plantilla?.esquemaCamposJson &&
+          typeof ent.plantilla.esquemaCamposJson === 'object' &&
+          !Array.isArray(ent.plantilla.esquemaCamposJson) &&
+          (ent.plantilla.esquemaCamposJson as Record<string, unknown>).esPrincipal === true;
+        const puntaje =
+          (esPrincipal ? 10 : 0) + (ent.estado === 'VALIDADO_FISICAMENTE' ? 5 : 1);
+        const previo = prioridadPorUsuario.get(ent.usuarioId) ?? -1;
+        if (puntaje >= previo) {
+          prioridadPorUsuario.set(ent.usuarioId, puntaje);
+          snapshotSaludPorUsuario.set(
+            ent.usuarioId,
+            ent.respuestasSnapshotJson as Record<string, unknown>,
+          );
+        }
       }
     }
 
@@ -924,6 +986,15 @@ export class CampamentosService {
       }
 
       const estadoFicha = fichaPorUsuario.get(ins.usuarioId) ?? 'SIN_FICHA';
+      const puedeVerPadronMiembro =
+        ins.usuarioId === actorId ||
+        alcancePadron?.tipo === 'GLOBAL' ||
+        (alcancePadron?.tipo === 'UNIDAD' &&
+          ins.usuario.asignaciones.some((a) => alcancePadron.unidadIds.includes(a.unidad.id)));
+      const puedeVerSalud =
+        alcanceLegajos?.tipo === 'GLOBAL' ||
+        (alcanceLegajos?.tipo === 'UNIDAD' &&
+          ins.usuario.asignaciones.some((a) => alcanceLegajos.unidadIds.includes(a.unidad.id)));
       return {
         id: ins.id,
         usuarioId: ins.usuarioId,
@@ -936,7 +1007,10 @@ export class CampamentosService {
           id: ins.usuario.id,
           nombre: ins.usuario.nombre,
           apellido: ins.usuario.apellido,
-          dni: puedeVerDni ? ins.usuario.dni : null,
+          dni: puedeVerPadronMiembro ? ins.usuario.dni : null,
+          telefonoContacto: puedeVerPadronMiembro ? ins.usuario.telefonoContacto : null,
+          datosFijosJson: puedeVerSalud ? ins.usuario.datosFijosJson : null,
+          snapshotLegajo: puedeVerSalud ? (snapshotSaludPorUsuario.get(ins.usuarioId) ?? null) : null,
           tipoMiembro: ins.usuario.tipoMiembro,
           unidadNombre: ins.usuario.asignaciones[0]?.unidad?.nombre ?? null,
         },
@@ -996,8 +1070,8 @@ export class CampamentosService {
   async crear(alcance: AlcanceAcceso, actor: AuthUser, dto: CrearCampamentoInput) {
     this.assertGestionPermitida(alcance, 'No posee permiso para crear campamentos');
 
-    const fechaInicio = this.parsearFechaDate(dto.fechaInicio);
-    const fechaFin = this.parsearFechaDate(dto.fechaFin);
+    const fechaInicio = parsearDiaCalendario(dto.fechaInicio);
+    const fechaFin = parsearDiaCalendario(dto.fechaFin);
     if (fechaFin < fechaInicio) {
       throw new BadRequestException('La fecha de fin debe ser igual o posterior al inicio');
     }
@@ -1033,7 +1107,7 @@ export class CampamentosService {
             tipo: 'CAMPAMENTO',
             montoBase: costoBase,
             cicloAnio,
-            fechaVencimiento: fechaLimite ?? fechaInicio,
+            fechaVencimiento: this.vencimientoDelCobro(fechaLimite, fechaInicio),
             permiteDescuentoHermanos,
             porcentajeDescuentoHermanos,
             esParaEducadores: destinatarioTipo === 'EDUCADORES',
@@ -1145,9 +1219,9 @@ export class CampamentosService {
     const pasaACancelado = dto.estado === 'CANCELADO' && actual.estado !== 'CANCELADO';
 
     const nuevaFechaInicio = dto.fechaInicio
-      ? this.parsearFechaDate(dto.fechaInicio)
+      ? parsearDiaCalendario(dto.fechaInicio)
       : actual.fechaInicio;
-    const nuevaFechaFin = dto.fechaFin ? this.parsearFechaDate(dto.fechaFin) : actual.fechaFin;
+    const nuevaFechaFin = dto.fechaFin ? parsearDiaCalendario(dto.fechaFin) : actual.fechaFin;
     if (nuevaFechaFin < nuevaFechaInicio) {
       throw new BadRequestException('La fecha de fin debe ser igual o posterior al inicio');
     }
@@ -1267,7 +1341,7 @@ export class CampamentosService {
           data: {
             nombre: `Campamento: ${nuevoTitulo}`.slice(0, 120),
             montoBase: nuevoCostoBase,
-            fechaVencimiento: nuevaFechaLimite ?? nuevaFechaInicio,
+            fechaVencimiento: this.vencimientoDelCobro(nuevaFechaLimite, nuevaFechaInicio),
             permiteDescuentoHermanos: nuevoPermiteDto,
             porcentajeDescuentoHermanos: nuevoPorcentajeDto,
             esParaEducadores: nuevoDestTipo === 'EDUCADORES',
@@ -1282,7 +1356,7 @@ export class CampamentosService {
             tipo: 'CAMPAMENTO',
             montoBase: nuevoCostoBase,
             cicloAnio: actual.cicloAnio,
-            fechaVencimiento: nuevaFechaLimite ?? nuevaFechaInicio,
+            fechaVencimiento: this.vencimientoDelCobro(nuevaFechaLimite, nuevaFechaInicio),
             permiteDescuentoHermanos: nuevoPermiteDto,
             porcentajeDescuentoHermanos: nuevoPorcentajeDto,
             esParaEducadores: nuevoDestTipo === 'EDUCADORES',
@@ -1392,6 +1466,8 @@ export class CampamentosService {
           // Quien ya pagó todo no paga la diferencia. PAGADO sin pagos es un cargo de $0
           // (campamento gratis o 100% de descuento) y sí se recalcula.
           if (cargo.estado === EstadoCargo.PAGADO && pagadoCts > 0) continue;
+          // Una beca puesta a mano se mantiene, salvo que el campamento pase a ser gratis.
+          if (cargo.montoManual && nuevoCostoBase > 0) continue;
           const { montoOriginal, montoDescuento, montoFinal } = calcularMontosCargo(
             nuevoCostoBase,
             nuevoPermiteDto,

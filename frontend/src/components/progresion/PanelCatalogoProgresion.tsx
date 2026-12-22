@@ -1,6 +1,8 @@
 import React, { useEffect, useId, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Archive,
+  ArchiveRestore,
   Award,
   Check,
   Edit2,
@@ -38,9 +40,11 @@ export const PanelCatalogoProgresion: React.FC = () => {
   const mostrarToast = useToastStore((s) => s.mostrarToast);
   const { pedir: pedirConfirmacion, dialogo: dialogoConfirmacion } = useConfirmar();
 
+  const [mostrarInactivas, setMostrarInactivas] = useState(false);
+
   const { data: ramas = [], isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['progresion-catalogo'],
-    queryFn: () => listarCatalogoProgresion({ incluirInactivas: false }),
+    queryKey: ['progresion-catalogo', mostrarInactivas],
+    queryFn: () => listarCatalogoProgresion({ incluirInactivas: mostrarInactivas }),
     staleTime: 2 * 60 * 1000,
   });
 
@@ -69,6 +73,7 @@ export const PanelCatalogoProgresion: React.FC = () => {
   const [editEtapaNombre, setEditEtapaNombre] = useState('');
   const [editEtapaDescripcion, setEditEtapaDescripcion] = useState('');
   const [editEtapaOrden, setEditEtapaOrden] = useState('1');
+  const [archivandoEtapaId, setArchivandoEtapaId] = useState<number | null>(null);
 
   // Estado para nuevo hito (por etapaId)
   const [nuevoHitoEtapaId, setNuevoHitoEtapaId] = useState<number | null>(null);
@@ -88,6 +93,7 @@ export const PanelCatalogoProgresion: React.FC = () => {
   const [editHitoArea, setEditHitoArea] = useState('');
   const [editHitoDescripcion, setEditHitoDescripcion] = useState('');
   const [editHitoOrden, setEditHitoOrden] = useState('1');
+  const [archivandoHitoId, setArchivandoHitoId] = useState<number | null>(null);
 
   const guardOffline = (accion: string) => {
     if (!isOnline) {
@@ -162,15 +168,43 @@ export const PanelCatalogoProgresion: React.FC = () => {
     }
   };
 
+  const handleToggleArchivarEtapa = async (etapa: EtapaCatalogoProgresion) => {
+    if (!puedeEditarRama || guardOffline('archivar o reactivar la etapa')) return;
+    if (archivandoEtapaId === etapa.id) return;
+    setArchivandoEtapaId(etapa.id);
+    try {
+      await editarEtapaProgresion(etapa.id, { activa: !etapa.activa });
+      invalidarProgresionQueries(queryClient);
+      mostrarToast(etapa.activa ? 'Etapa archivada.' : 'Etapa reactivada.', 'exito');
+    } catch (err) {
+      mostrarToast(traducirErrorAmigable(err, 'No se pudo actualizar el estado de la etapa.'), 'error');
+    } finally {
+      setArchivandoEtapaId(null);
+    }
+  };
+
+  const handleToggleArchivarHito = async (hito: HitoCatalogoProgresion) => {
+    if (!puedeEditarRama || guardOffline('archivar o reactivar el hito')) return;
+    if (archivandoHitoId === hito.id) return;
+    setArchivandoHitoId(hito.id);
+    try {
+      await editarHitoProgresion(hito.id, { activo: !hito.activo });
+      invalidarProgresionQueries(queryClient);
+      mostrarToast(hito.activo ? 'Hito archivado.' : 'Hito reactivado.', 'exito');
+    } catch (err) {
+      mostrarToast(traducirErrorAmigable(err, 'No se pudo actualizar el estado del hito.'), 'error');
+    } finally {
+      setArchivandoHitoId(null);
+    }
+  };
+
   const handleEliminarEtapa = (etapa: EtapaCatalogoProgresion) => {
     if (!puedeEditarRama || guardOffline('eliminar la etapa')) return;
     pedirConfirmacion(
       {
         titulo: `¿Eliminar la etapa "${etapa.nombre}"?`,
         mensaje:
-          etapa.hitos.length > 0
-            ? `Se eliminarán también sus ${etapa.hitos.length} hitos y los registros de avance asociados.`
-            : 'Esta acción eliminará la etapa del catálogo de la rama.',
+          'Solo se puede eliminar definitivamente si ningún miembro tiene avances cargados. Si ya se usó, usá el botón Archivar.',
         textoConfirmar: 'Eliminar etapa',
         tipoImpacto: 'danger',
       },
@@ -259,7 +293,8 @@ export const PanelCatalogoProgresion: React.FC = () => {
     pedirConfirmacion(
       {
         titulo: `¿Eliminar el hito "${hito.titulo}"?`,
-        mensaje: 'Se quitará este hito del catálogo y del seguimiento de los miembros.',
+        mensaje:
+          'Solo se puede eliminar definitivamente si ningún miembro tiene avances cargados en este hito. Si ya se usó, usá el botón Archivar.',
         textoConfirmar: 'Eliminar hito',
         tipoImpacto: 'danger',
       },
@@ -398,7 +433,16 @@ export const PanelCatalogoProgresion: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-rule bg-paper-2 text-xs font-bold text-ink-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={mostrarInactivas}
+                onChange={(e) => setMostrarInactivas(e.target.checked)}
+                className="w-4 h-4 rounded accent-brand"
+              />
+              <span>Mostrar archivadas</span>
+            </label>
             <Button type="button" variant="secondary" size="sm" onClick={() => void refetch()}>
               <RefreshCw className="w-4 h-4" />
               Actualizar
@@ -531,7 +575,10 @@ export const PanelCatalogoProgresion: React.FC = () => {
             const editandoEstaEtapa = editandoEtapaId === etapa.id;
 
             return (
-              <section key={etapa.id} className="s-card rounded-2xl p-4 sm:p-5 space-y-3.5">
+              <section
+                key={etapa.id}
+                className={`s-card rounded-2xl p-4 sm:p-5 space-y-3.5 ${etapa.activa ? '' : 'opacity-70'}`}
+              >
                 {editandoEstaEtapa ? (
                   <div className="space-y-3 pb-3 border-b border-rule">
                     <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
@@ -587,6 +634,11 @@ export const PanelCatalogoProgresion: React.FC = () => {
                           {etapa.orden}
                         </span>
                         <h3 className="text-[15px] font-extrabold text-ink">{etapa.nombre}</h3>
+                        {!etapa.activa && (
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-paper-3 text-ink-muted">
+                            Archivada
+                          </span>
+                        )}
                         <span className="text-[13px] font-semibold text-ink-muted s-tabular">
                           {etapa.hitos.length} {etapa.hitos.length === 1 ? 'hito' : 'hitos'}
                         </span>
@@ -614,6 +666,22 @@ export const PanelCatalogoProgresion: React.FC = () => {
                           className="s-btn-sec min-w-10 min-h-10 rounded-xl inline-flex items-center justify-center cursor-pointer"
                         >
                           <Edit2 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={archivandoEtapaId === etapa.id}
+                          onClick={() => void handleToggleArchivarEtapa(etapa)}
+                          title={etapa.activa ? 'Archivar etapa' : 'Reactivar etapa'}
+                          aria-label={etapa.activa ? `Archivar etapa ${etapa.nombre}` : `Reactivar etapa ${etapa.nombre}`}
+                          className="s-btn-sec min-w-10 min-h-10 rounded-xl inline-flex items-center justify-center cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {archivandoEtapaId === etapa.id ? (
+                            <Loader2 className="w-4 h-4 animate-spin text-ink-muted" />
+                          ) : etapa.activa ? (
+                            <Archive className="w-4 h-4 text-ink-muted" />
+                          ) : (
+                            <ArchiveRestore className="w-4 h-4 text-brand" />
+                          )}
                         </button>
                         <button
                           type="button"
@@ -700,7 +768,7 @@ export const PanelCatalogoProgresion: React.FC = () => {
                       return (
                         <li
                           key={hito.id}
-                          className="s-panel rounded-xl px-3.5 py-2.5 flex items-start justify-between gap-3"
+                          className={`s-panel rounded-xl px-3.5 py-2.5 flex items-start justify-between gap-3 ${hito.activo ? '' : 'opacity-65'}`}
                         >
                           <div className="min-w-0 space-y-0.5">
                             <div className="flex items-center gap-2 flex-wrap">
@@ -708,6 +776,11 @@ export const PanelCatalogoProgresion: React.FC = () => {
                                 #{hito.orden}
                               </span>
                               <span className="text-sm font-bold text-ink">{hito.titulo}</span>
+                              {!hito.activo && (
+                                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-paper-3 text-ink-muted">
+                                  Archivado
+                                </span>
+                              )}
                               {hito.areaCrecimiento && (
                                 <span className="px-2 py-0.5 rounded-full text-xs font-bold s-badge-info">
                                   {hito.areaCrecimiento}
@@ -728,6 +801,22 @@ export const PanelCatalogoProgresion: React.FC = () => {
                                 className="p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-paper-3 cursor-pointer"
                               >
                                 <Edit2 className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={archivandoHitoId === hito.id}
+                                onClick={() => void handleToggleArchivarHito(hito)}
+                                title={hito.activo ? 'Archivar hito' : 'Reactivar hito'}
+                                aria-label={hito.activo ? `Archivar hito ${hito.titulo}` : `Reactivar hito ${hito.titulo}`}
+                                className="p-1.5 rounded-lg text-ink-muted hover:text-brand hover:bg-paper-3 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                              >
+                                {archivandoHitoId === hito.id ? (
+                                  <Loader2 className="w-4 h-4 animate-spin" />
+                                ) : hito.activo ? (
+                                  <Archive className="w-4 h-4" />
+                                ) : (
+                                  <ArchiveRestore className="w-4 h-4 text-brand" />
+                                )}
                               </button>
                               <button
                                 type="button"

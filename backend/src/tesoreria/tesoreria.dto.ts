@@ -101,28 +101,48 @@ export const EditarConceptoSchema = z.object({
 export type EditarConceptoDto = z.infer<typeof EditarConceptoSchema>;
 
 // ---------------- Planes de Cuota Mensual (Cuadros Anuales) ----------------
-export const CrearPlanCuotaMensualSchema = z.object({
+const PlanCuotaMensualBase = z.object({
   nombre: z.string().trim().min(2, 'El nombre debe tener al menos 2 caracteres').max(150),
   cicloAnio: z.number().int().min(2000).max(2100),
   montoMensual: montoDecimal,
-  diaVencimiento: z.number().int().min(1).max(31).default(10),
-  mesesHabilitados: z.array(z.number().int().min(1).max(12)).default([]),
-  destinatarioTipo: z.enum(['TODOS', 'PROTAGONISTAS', 'EDUCADORES']).default('PROTAGONISTAS'),
+  diaVencimiento: z.number().int().min(1).max(31),
+  mesesHabilitados: z.array(z.number().int().min(1).max(12)),
+  destinatarioTipo: z.enum(['TODOS', 'PROTAGONISTAS', 'EDUCADORES']),
   unidadId: z.number().int().positive().nullable().optional(),
   rubroId: z.number().int().positive().nullable().optional(),
-  permiteDescuentoHermanos: z.boolean().default(true).optional(),
+  permiteDescuentoHermanos: z.boolean().optional(),
   porcentajeDescuentoHermanos: z.number().min(0).max(100).nullable().optional(),
+  excepcionesIds: z.array(z.number().int().positive()).optional(),
+});
+
+// Los valores por defecto van solo en el alta: con `.partial()` se aplicarían también al editar y
+// pisarían lo que el pedido no manda (p. ej. dejar el plan sin meses).
+export const CrearPlanCuotaMensualSchema = PlanCuotaMensualBase.extend({
+  diaVencimiento: PlanCuotaMensualBase.shape.diaVencimiento.default(10),
+  mesesHabilitados: PlanCuotaMensualBase.shape.mesesHabilitados.default([]),
+  destinatarioTipo: PlanCuotaMensualBase.shape.destinatarioTipo.default('PROTAGONISTAS'),
+  permiteDescuentoHermanos: z.boolean().default(true).optional(),
   excepcionesIds: z.array(z.number().int().positive()).default([]).optional(),
 });
 export type CrearPlanCuotaMensualDto = z.infer<typeof CrearPlanCuotaMensualSchema>;
 
-export const EditarPlanCuotaMensualSchema = CrearPlanCuotaMensualSchema.partial();
+export const EditarPlanCuotaMensualSchema = PlanCuotaMensualBase.partial();
 export type EditarPlanCuotaMensualDto = z.infer<typeof EditarPlanCuotaMensualSchema>;
 
 export const SincronizarMesesPlanSchema = z.object({
   mesesHabilitados: z.array(z.number().int().min(1).max(12)),
 });
 export type SincronizarMesesPlanDto = z.infer<typeof SincronizarMesesPlanSchema>;
+
+/** Copia de cobros mensuales del año anterior a `cicloAnio`, cada uno con su monto nuevo. */
+export const PrepararPlanesCicloSchema = z.object({
+  cicloAnio: z.number().int().min(2000).max(2100),
+  planes: z
+    .array(z.object({ planId: z.number().int().positive(), montoMensual: montoDecimal }))
+    .min(1, 'Elegí al menos un cobro mensual')
+    .max(50),
+});
+export type PrepararPlanesCicloDto = z.infer<typeof PrepararPlanesCicloSchema>;
 
 // ---------------- Generación de Cargos Colectivos ----------------
 export const GenerarCargosSchema = z.object({
@@ -167,6 +187,10 @@ export const ListarCargosQuerySchema = z.object({
   conceptoId: z.coerce.number().int().positive().optional(),
   planCuotaMensualId: z.coerce.number().int().positive().optional(),
   estado: z.enum(EstadoCargo).optional(),
+  soloImpagos: z
+    .union([z.boolean(), z.enum(['true', 'false'])])
+    .transform((v) => v === true || v === 'true')
+    .optional(),
   cicloAnio: z.coerce.number().int().min(2000).max(2100).optional(),
 });
 export type ListarCargosQueryDto = z.infer<typeof ListarCargosQuerySchema>;
@@ -185,6 +209,7 @@ export const RegistrarPagoSchema = z
     usarSaldoAFavor: z.boolean().default(false).optional(),
     montoSaldoAFavor: montoNoNegativo.optional(),
     metodoPago: z.enum(MetodoPago),
+    fechaPago: z.iso.date('Fecha de pago inválida (AAAA-MM-DD)').optional(),
     referenciaComprobante: referenciaComprobanteSchema.optional(),
     observaciones: z.string().trim().max(500).optional(),
     imputaciones: z.array(ImputacionItemSchema).default([]),
@@ -263,7 +288,46 @@ export const DesvincularHermanoSchema = z.object({
 export type DesvincularHermanoDto = z.infer<typeof DesvincularHermanoSchema>;
 
 // ---------------- Cuentas Financieras, Transferencias y Libro Diario (Fase 1) ----------------
+/** Dígitos verificadores de un CBU o CVU: un número mal tipeado manda la plata a otra cuenta. */
+export function esCbuValido(cbu: string): boolean {
+  if (!/^\d{22}$/.test(cbu)) return false;
+  const verifica = (bloque: string, pesos: number[]) => {
+    const suma = pesos.reduce((acc, peso, i) => acc + Number(bloque[i]) * peso, 0);
+    return (10 - (suma % 10)) % 10 === Number(bloque[pesos.length]);
+  };
+  return (
+    verifica(cbu.slice(0, 8), [7, 1, 3, 9, 7, 1, 3]) &&
+    verifica(cbu.slice(8), [3, 9, 7, 1, 3, 9, 7, 1, 3, 9, 7, 1, 3])
+  );
+}
+
+/** Datos de transferencia de una cuenta bancaria; vacío o null los borra. */
+const datosTransferencia = {
+  alias: z
+    .string()
+    .trim()
+    .regex(/^([A-Za-z0-9.-]{6,20})?$/, 'El alias tiene entre 6 y 20 letras, números, puntos o guiones')
+    .transform((v) => v || null)
+    .nullable()
+    .optional(),
+  cbu: z
+    .string()
+    .transform((v) => v.replace(/[\s-]/g, ''))
+    .refine((v) => v === '' || esCbuValido(v), 'El CBU o CVU no es válido: revisá los 22 números')
+    .transform((v) => v || null)
+    .nullable()
+    .optional(),
+  titular: z
+    .string()
+    .trim()
+    .max(150)
+    .transform((v) => v || null)
+    .nullable()
+    .optional(),
+};
+
 export const CrearCuentaFinancieraSchema = z.object({
+  ...datosTransferencia,
   nombre: z.string().trim().min(2, 'El nombre debe tener al menos 2 caracteres').max(100),
   tipo: z.enum(TipoCuenta),
   unidadId: z.number().int().positive().nullable().optional(),
@@ -271,6 +335,7 @@ export const CrearCuentaFinancieraSchema = z.object({
 export type CrearCuentaFinancieraDto = z.infer<typeof CrearCuentaFinancieraSchema>;
 
 export const ActualizarCuentaFinancieraSchema = z.object({
+  ...datosTransferencia,
   nombre: z.string().trim().min(2, 'El nombre debe tener al menos 2 caracteres').max(100).optional(),
   tipo: z.enum(TipoCuenta).optional(),
   unidadId: z.number().int().positive().nullable().optional(),
@@ -509,6 +574,7 @@ export const ValidarTicketQrSchema = z.object({
     )
     .min(1, 'Elegí al menos un producto para entregar')
     .optional(),
+  confirmarEntregaSinPago: z.boolean().optional(),
 });
 export type ValidarTicketQrDto = z.infer<typeof ValidarTicketQrSchema>;
 

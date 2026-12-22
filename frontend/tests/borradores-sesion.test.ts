@@ -148,4 +148,39 @@ describe('Legajos guardados sin conexión y fin de la sesión', () => {
     assert.deepEqual(enviados, [70, 71]);
     assert.equal(await cantidad(7), 0);
   });
+
+  it('lo que se sigue escribiendo mientras se envía el borrador no se pierde', async () => {
+    entrar(7);
+    await guardar(7, 70);
+    servidor();
+    const envio = sync.sincronizarBorradoresLegajoLocales(7, { soloNuevos: true });
+    await new Promise((r) => setTimeout(r, 5));
+    await sync.guardarBorradorLegajoLocal({ ownerUserId: 7, usuarioId: 70, plantillaId: 5, cicloAnio: 2026, respuestas: { alergias_detalle: 'Polen y maní' } });
+    await envio;
+    const [queda] = await sync.listarBorradoresLegajoLocales(7);
+    assert.equal(queda?.respuestas.alergias_detalle, 'Polen y maní');
+    await sync.sincronizarBorradoresLegajoLocales(7);
+    assert.equal(await cantidad(7), 0);
+  });
+
+  it('sin señal, la ficha se precarga con la última entrega de ese formulario, esa persona y ese año', async () => {
+    entrar(7);
+    const cache: any = await vite.ssrLoadModule('/src/lib/offlineCache.ts');
+    const entrega = (id: number, plantillaId: number, cicloAnio = 2026, usuarioId = 70) => ({ id, plantillaId, cicloAnio, usuarioId });
+    cache.guardarEnCache('/miembros/70', null, { id: 70, nombre: 'Ana' });
+    cache.guardarEnCache('/legajos/plantillas?cicloAnio=2026', null, [{ id: 1 }, { id: 2 }]);
+    cache.guardarEnCache('/legajos/entregas?usuarioId=70&cicloAnio=2026', null, [entrega(30, 2), entrega(20, 2), entrega(10, 1)]);
+    cache.guardarEnCache('/legajos/entregas?usuarioId=70&cicloAnio=2025', null, [entrega(5, 2, 2025), entrega(4, 1, 2025)]);
+    // Una lista más larga, de otra persona, no la puede tapar
+    cache.guardarEnCache('/legajos/entregas?usuarioId=71', null, [41, 42, 43, 44, 45].map((id) => entrega(id, 2, 2026, 71)));
+
+    const precarga = (plantillaId: number, ciclo: number) =>
+      cache.obtenerDeCache(`/legajos/miembro/70/plantilla/${plantillaId}/precarga?cicloAnio=${ciclo}`).data;
+    assert.equal(precarga(2, 2026).ultimaEntrega.id, 30);
+    assert.equal(precarga(1, 2026).ultimaEntrega.id, 10);
+    assert.equal(precarga(2, 2025).ultimaEntrega.id, 5);
+    assert.equal(precarga(2, 2026).usuario.nombre, 'Ana');
+    assert.equal(precarga(3, 2026).ultimaEntrega, null);
+    assert.deepEqual(precarga(3, 2026).plantilla, {});
+  });
 });

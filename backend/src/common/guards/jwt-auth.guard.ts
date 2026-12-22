@@ -8,11 +8,70 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
+import type { AlcanceRol, TipoUnidad } from '@prisma/client';
 import { IS_PUBLIC_KEY, PERMITIR_CLAVE_PENDIENTE_KEY } from '../decorators/auth.decorators.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { MAX_DURACION_SESION_S, type AuthUser, type AuthenticatedRequest, type JwtTokenClaims } from '../types/auth.types.js';
 
 export const AUTH_COOKIE_NAME = 'scout_access_token';
+const TTL_CACHE_AUTH_MS = 20_000;
+
+interface UsuarioAuthDb {
+  id: number;
+  dni: string;
+  tipoMiembro: string | null;
+  activo: boolean;
+  requiereCambioClave: boolean;
+  tokenVersion: number;
+  asignaciones: Array<{
+    unidadId: number;
+    esPrincipal: boolean;
+    unidad: { nombre: string; activa: boolean };
+    rol: {
+      id: number;
+      nombre: string;
+      tipoMiembro: string | null;
+      requiereRama: boolean | null;
+      tipoUnidad: TipoUnidad;
+      activo: boolean;
+      alcancePorDefecto: AlcanceRol;
+      permisos: Array<{
+        alcance: AlcanceRol | null;
+        permiso: { clave: string };
+      }>;
+    };
+  }>;
+}
+
+interface EntradaCacheAuth {
+  usuarioDb: UsuarioAuthDb;
+  guardadoEn: number;
+  expiraEn: number;
+  generacion: number;
+}
+
+const cachePorPrisma = new WeakMap<object, Map<number, EntradaCacheAuth>>();
+const invalidadoPorUsuario = new Map<number, number>();
+let generacionGlobal = 0;
+let cacheHabilitadoTest: boolean | null = null;
+
+function cacheAuthActiva(): boolean {
+  if (cacheHabilitadoTest !== null) return cacheHabilitadoTest;
+  return !process.env.VITEST;
+}
+
+export function setCacheAuthHabilitadoEnTest(val: boolean | null): void {
+  cacheHabilitadoTest = val;
+}
+
+/** Invalida la caché corta de autenticación de un usuario (o de todos si no se indica ID). */
+export function invalidarCacheUsuarioAuth(userId?: number): void {
+  if (typeof userId === 'number' && Number.isInteger(userId) && userId > 0) {
+    invalidadoPorUsuario.set(userId, Date.now());
+    return;
+  }
+  generacionGlobal += 1;
+}
 
 /**
  * Extrae el token JWT exclusivamente desde la cookie HttpOnly `scout_access_token`.
@@ -71,42 +130,73 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('Servicio de autenticación no disponible');
     }
 
-    const usuarioDb = await this.prisma.usuario.findUnique({
-      where: { id: claims.sub },
-      select: {
-        id: true,
-        dni: true,
-        tipoMiembro: true,
-        activo: true,
-        requiereCambioClave: true,
-        tokenVersion: true,
-        asignaciones: {
-          where: { activo: true },
+    const ahoraMs = Date.now();
+    const usarCache = cacheAuthActiva();
+    let mapaCache = usarCache ? cachePorPrisma.get(this.prisma) : undefined;
+    if (usarCache && !mapaCache) {
+      mapaCache = new Map<number, EntradaCacheAuth>();
+      cachePorPrisma.set(this.prisma, mapaCache);
+    }
+
+    const entrada = mapaCache?.get(claims.sub);
+    const invalidadoEn = invalidadoPorUsuario.get(claims.sub) ?? 0;
+    const hitCache =
+      entrada &&
+      ahoraMs < entrada.expiraEn &&
+      entrada.generacion === generacionGlobal &&
+      entrada.guardadoEn > invalidadoEn &&
+      entrada.usuarioDb.tokenVersion === claims.tokenVersion;
+
+    const usuarioDb = hitCache
+      ? entrada.usuarioDb
+      : ((await this.prisma.usuario.findUnique({
+          where: { id: claims.sub },
           select: {
-            unidadId: true,
-            esPrincipal: true,
-            unidad: { select: { nombre: true, activa: true } },
-            rol: {
+            id: true,
+            dni: true,
+            tipoMiembro: true,
+            activo: true,
+            requiereCambioClave: true,
+            tokenVersion: true,
+            asignaciones: {
+              where: { activo: true },
               select: {
-                id: true,
-                nombre: true,
-                tipoMiembro: true,
-                requiereRama: true,
-                tipoUnidad: true,
-                activo: true,
-                alcancePorDefecto: true,
-                permisos: {
+                unidadId: true,
+                esPrincipal: true,
+                unidad: { select: { nombre: true, activa: true } },
+                rol: {
                   select: {
-                    alcance: true,
-                    permiso: { select: { clave: true } },
+                    id: true,
+                    nombre: true,
+                    tipoMiembro: true,
+                    requiereRama: true,
+                    tipoUnidad: true,
+                    activo: true,
+                    alcancePorDefecto: true,
+                    permisos: {
+                      select: {
+                        alcance: true,
+                        permiso: { select: { clave: true } },
+                      },
+                    },
                   },
                 },
               },
             },
           },
-        },
-      },
-    });
+        })) as UsuarioAuthDb | null);
+
+    if (!hitCache && usarCache && mapaCache && usuarioDb && usuarioDb.activo) {
+      mapaCache.set(claims.sub, {
+        usuarioDb,
+        guardadoEn: ahoraMs,
+        expiraEn: ahoraMs + TTL_CACHE_AUTH_MS,
+        generacion: generacionGlobal,
+      });
+    } else if (mapaCache && !hitCache) {
+      mapaCache.delete(claims.sub);
+    }
+
     if (!usuarioDb || !usuarioDb.activo) {
       throw new UnauthorizedException('Usuario inactivo o inexistente');
     }

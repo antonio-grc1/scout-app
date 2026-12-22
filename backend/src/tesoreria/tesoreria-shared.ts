@@ -15,7 +15,8 @@ export type TablaBloqueable =
   | 'campamentos'
   | 'gastos'
   | 'movimientos_financieros'
-  | 'conceptos_cuota';
+  | 'conceptos_cuota'
+  | 'planes_cuota_mensual';
 
 export const NOMBRES_MESES = [
   'Enero',
@@ -75,6 +76,9 @@ export function centavosADecimal(centavos: number): Prisma.Decimal {
   const resto = String(abs % 100).padStart(2, '0');
   return new Prisma.Decimal(`${negativo ? '-' : ''}${pesos}.${resto}`);
 }
+
+/** Transacciones que tocan las cuotas de mucha gente: los 5 s por defecto no alcanzan. */
+export const TX_MASIVA = { maxWait: 10_000, timeout: 20_000 } as const;
 
 export function calcularDescuentoCentavos(montoBaseCentavos: number, porcentaje: MontoDecimal): number {
   const pctCentavos = aCentavos(porcentaje);
@@ -217,6 +221,11 @@ export async function lockFilasPorIds(
     case 'conceptos_cuota':
       await tx.$queryRaw(Prisma.sql`SELECT id FROM conceptos_cuota WHERE id IN (${joinedIds}) ORDER BY id ASC FOR UPDATE`);
       break;
+    case 'planes_cuota_mensual':
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM planes_cuota_mensual WHERE id IN (${joinedIds}) ORDER BY id ASC FOR UPDATE`,
+      );
+      break;
     case 'gastos':
       await tx.$queryRaw(Prisma.sql`SELECT id FROM gastos WHERE id IN (${joinedIds}) ORDER BY id ASC FOR UPDATE`);
       break;
@@ -332,6 +341,29 @@ export function calcularMontosCargo(
   const montoFinal = centavosADecimal(Math.max(0, montoBaseCts - descuentoCts));
 
   return { montoOriginal, montoDescuento, montoFinal };
+}
+
+/** `true` si el monto o el descuento de un cargo no son los que le tocan por el concepto y su familia. */
+export function difiereDelMontoGeneral(
+  concepto: {
+    montoBase: MontoDecimal;
+    permiteDescuentoHermanos: boolean | null;
+    porcentajeDescuentoHermanos: Prisma.Decimal | number | null;
+  },
+  grupoFamiliar: { porcentajeDescuentoHermanos: Prisma.Decimal | number } | null | undefined,
+  montoOriginal: MontoDecimal,
+  montoDescuento: MontoDecimal,
+): boolean {
+  const general = calcularMontosCargo(
+    concepto.montoBase,
+    concepto.permiteDescuentoHermanos ?? true,
+    concepto.porcentajeDescuentoHermanos,
+    grupoFamiliar,
+  );
+  return (
+    aCentavos(montoOriginal) !== aCentavos(general.montoOriginal) ||
+    aCentavos(montoDescuento) !== aCentavos(general.montoDescuento)
+  );
 }
 
 export function calcularResumenRecaudacion(

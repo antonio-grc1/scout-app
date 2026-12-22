@@ -82,7 +82,7 @@ export const TarjetaImagenBiblioteca: React.FC<TarjetaImagenBibliotecaProps> = (
     staleTime: 1000 * 60 * 10,
     gcTime: 1000 * 60 * 15,
     retry: isOnline ? 1 : false,
-    queryFn: () => obtenerBlobRecursoBiblioteca(recurso.id),
+    queryFn: () => obtenerBlobRecursoBiblioteca(recurso.id, archivoId),
   });
 
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);

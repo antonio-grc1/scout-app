@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { AlcanceRol, EstadoCargo, EstadoEntrega, Prisma, TipoUnidad } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { invalidarCacheUsuarioAuth } from '../common/guards/jwt-auth.guard.js';
 import {
   alcanceEfectivo,
   assertActorDominaObjetivo,
@@ -48,44 +49,24 @@ import {
   type CrearMiembroDto,
   type CrearNotaMiembroDto,
   type EditarMiembroDto,
-  type ExportarAfiliacionDto,
   type ListarMiembrosDto,
 } from './miembros.dto.js';
 
-const BCRYPT_ROUNDS = 10;
-
-const PRIORIDAD_ESTADO_ENTREGA: Record<EstadoEntrega, number> = {
-  [EstadoEntrega.VALIDADO_FISICAMENTE]: 4,
-  [EstadoEntrega.PENDIENTE_FIRMA_FISICA]: 3,
-  [EstadoEntrega.DESACTUALIZADO_REQUIERE_REIMPRESION]: 2,
-  [EstadoEntrega.BORRADOR]: 1,
+const FILTRO_NO_GLOBAL_HERMANO: Prisma.UsuarioWhereInput = {
+  NOT: {
+    asignaciones: {
+      some: {
+        activo: true,
+        OR: [
+          { rol: { alcancePorDefecto: AlcanceRol.GLOBAL } },
+          { rol: { permisos: { some: { alcance: AlcanceRol.GLOBAL } } } },
+        ],
+      },
+    },
+  },
 };
 
-function aObjetoPlano(valor: unknown): Record<string, unknown> {
-  if (!valor || typeof valor !== 'object' || Array.isArray(valor)) return {};
-  return valor as Record<string, unknown>;
-}
-
-function leerCampoTexto(
-  fuentes: readonly Record<string, unknown>[],
-  claves: readonly string[],
-): string {
-  for (const fuente of fuentes) {
-    for (const clave of claves) {
-      const val = fuente[clave];
-      if (typeof val === 'string' && val.trim().length > 0) return val.trim();
-      if (typeof val === 'number' && Number.isFinite(val)) return String(val);
-    }
-  }
-  return '';
-}
-
-function formatearIsoFecha(valor: Date | string | null | undefined): string {
-  if (!valor) return '';
-  const fecha = valor instanceof Date ? valor : new Date(valor);
-  if (Number.isNaN(fecha.getTime())) return '';
-  return fecha.toISOString().slice(0, 10);
-}
+const BCRYPT_ROUNDS = 10;
 
 function normalizarSinTildes(valor: unknown): string {
   const texto =
@@ -258,6 +239,7 @@ export class MiembrosService {
       unidadId?: number;
       rolId?: number;
       ids?: number[];
+      soloNoGlobal?: boolean;
       take: number;
       skip?: number;
       conTotal: boolean;
@@ -309,6 +291,22 @@ export class MiembrosService {
     }
     if (opciones.ids?.length) {
       condiciones.push(Prisma.sql`u."id" IN (${Prisma.join(opciones.ids)})`);
+    }
+    if (opciones.soloNoGlobal) {
+      condiciones.push(
+        Prisma.sql`NOT EXISTS (
+          SELECT 1 FROM "asignaciones_miembro" ag
+          JOIN "roles" rg ON rg."id" = ag."rol_id"
+          WHERE ag."usuario_id" = u."id" AND ag."activo" = true
+            AND (
+              rg."alcance_por_defecto" = 'GLOBAL'
+              OR EXISTS (
+                SELECT 1 FROM "rol_permisos" rpg
+                WHERE rpg."rol_id" = rg."id" AND rpg."alcance" = 'GLOBAL'
+              )
+            )
+        )`,
+      );
     }
 
     const escaped = qNorm.replace(/[!%_]/g, (ch) => `!${ch}`);
@@ -508,217 +506,6 @@ export class MiembrosService {
     return { total, pagina: q.pagina, porPagina: q.porPagina, items: proyectarLista(items) };
   }
 
-  /**
-   * Genera los datos de afiliación (Cruz del Sur) para el ciclo pedido,
-   * combinando padrón + campos no clínicos del legajo (si el actor tiene `legajos.ver`).
-   */
-  async exportarAfiliacion(actor: AuthUser, alcance: AlcanceAcceso, q: ExportarAfiliacionDto) {
-    if (alcance.tipo === 'PROPIO') {
-      throw new ForbiddenException('Solo educadores o jefatura pueden exportar la planilla de afiliación');
-    }
-    if (q.unidadId !== undefined) {
-      assertUnidadEnAlcance(alcance, q.unidadId);
-    }
-
-    const ciclo = q.cicloAnio ?? anioActual();
-    const cicloHistorico = ciclo < anioActual() ? ciclo : undefined;
-    const filtroAsigHistorico =
-      cicloHistorico !== undefined ? filtroAsignacionVigenteEnCiclo(cicloHistorico) : undefined;
-    const inicioAnioHistorico = cicloHistorico !== undefined ? new Date(Date.UTC(cicloHistorico, 0, 1)) : undefined;
-
-    const whereBase: Prisma.UsuarioWhereInput =
-      cicloHistorico !== undefined && filtroAsigHistorico && inicioAnioHistorico
-        ? {
-            AND: [
-              filtroUsuariosPorAlcance(alcance, cicloHistorico),
-              { asignaciones: { some: filtroAsigHistorico } },
-              q.incluirInactivos
-                ? {}
-                : {
-                    OR: [
-                      { activo: true },
-                      { updatedAt: { gte: inicioAnioHistorico } },
-                      { asignaciones: { some: { fechaFin: { gte: inicioAnioHistorico } } } },
-                      { entregas: { some: { cicloAnio: cicloHistorico } } },
-                    ],
-                  },
-              q.unidadId ? { asignaciones: { some: { ...filtroAsigHistorico, unidadId: q.unidadId } } } : {},
-            ],
-          }
-        : {
-            AND: [
-              filtroUsuariosPorAlcance(alcance),
-              q.incluirInactivos ? {} : { activo: true },
-              q.unidadId ? { asignaciones: { some: { activo: true, unidadId: q.unidadId } } } : {},
-            ],
-          };
-
-    const alcanceLegajos = resolverAlcance(actor, 'legajos.ver');
-    const puedeVerLegajoAlguno =
-      alcanceLegajos?.tipo === 'GLOBAL' || alcanceLegajos?.tipo === 'UNIDAD';
-
-    const usuarios = await this.prisma.usuario.findMany({
-      where: whereBase,
-      select: {
-        id: true,
-        dni: true,
-        nombre: true,
-        apellido: true,
-        fechaNacimiento: true,
-        fechaIngreso: true,
-        emailContacto: true,
-        telefonoContacto: true,
-        tipoMiembro: true,
-        activo: true,
-        datosFijosJson: true,
-        grupoFamiliar: { select: { nombreFamilia: true } },
-        asignaciones: {
-          orderBy: [{ activo: 'desc' }, { fechaInicio: 'desc' }, { id: 'desc' }],
-          select: {
-            id: true,
-            unidadId: true,
-            cicloAnio: true,
-            fechaInicio: true,
-            fechaFin: true,
-            activo: true,
-            esPrincipal: true,
-            unidad: {
-              select: {
-                id: true,
-                nombre: true,
-                tipo: true,
-                rama: { select: { id: true, nombre: true, ordenProgresion: true } },
-              },
-            },
-            rol: { select: { id: true, nombre: true, tipoMiembro: true } },
-          },
-        },
-        ...(puedeVerLegajoAlguno
-          ? {
-              entregas: {
-                where: { cicloAnio: ciclo },
-                orderBy: [{ id: 'desc' }],
-                select: {
-                  id: true,
-                  estado: true,
-                  respuestasSnapshotJson: true,
-                  plantilla: { select: { esquemaCamposJson: true } },
-                },
-              },
-            }
-          : {}),
-      },
-      orderBy: [{ apellido: 'asc' }, { nombre: 'asc' }],
-    });
-
-    const items = usuarios
-      .map((raw) => {
-        const m = cicloHistorico !== undefined ? this.proyectarMiembroEnCiclo(raw, cicloHistorico) : raw;
-        const asigsActivas = m.asignaciones.filter((a) => a.activo);
-        const asigPrincipal =
-          asigsActivas.find((a) => a.esPrincipal) ??
-          asigsActivas.find((a) => a.unidad?.tipo === TipoUnidad.SECCION_RAMA) ??
-          asigsActivas[0] ??
-          m.asignaciones[0];
-
-        const puedeEnriquecerLegajo =
-          alcanceLegajos?.tipo === 'GLOBAL' ||
-          (alcanceLegajos?.tipo === 'UNIDAD' &&
-            asigsActivas.some((a) => alcanceLegajos.unidadIds.includes(a.unidadId)));
-
-        const entregasMiembro = (
-          puedeEnriquecerLegajo && 'entregas' in raw && Array.isArray(raw.entregas)
-            ? raw.entregas
-            : []
-        ) as Array<{
-          id: number;
-          estado: EstadoEntrega;
-          respuestasSnapshotJson: Prisma.JsonValue;
-          plantilla?: { esquemaCamposJson: Prisma.JsonValue } | null;
-        }>;
-        const entregaPrincipal = [...entregasMiembro].sort((a, b) => {
-          const esPrincipalA = aObjetoPlano(a.plantilla?.esquemaCamposJson).esPrincipal === true ? 1 : 0;
-          const esPrincipalB = aObjetoPlano(b.plantilla?.esquemaCamposJson).esPrincipal === true ? 1 : 0;
-          if (esPrincipalB !== esPrincipalA) return esPrincipalB - esPrincipalA;
-          const rankDiff =
-            (PRIORIDAD_ESTADO_ENTREGA[b.estado] ?? 0) - (PRIORIDAD_ESTADO_ENTREGA[a.estado] ?? 0);
-          if (rankDiff !== 0) return rankDiff;
-          return b.id - a.id;
-        })[0];
-
-        const datosFijos = aObjetoPlano(m.datosFijosJson);
-        const snapshot = puedeEnriquecerLegajo
-          ? aObjetoPlano(entregaPrincipal?.respuestasSnapshotJson)
-          : {};
-        const fuentesLegajo = puedeEnriquecerLegajo ? [snapshot, datosFijos] : [];
-
-        return {
-          id: m.id,
-          dni: m.dni,
-          apellido: m.apellido,
-          nombre: m.nombre,
-          fechaNacimiento: formatearIsoFecha(m.fechaNacimiento),
-          fechaIngreso: formatearIsoFecha(m.fechaIngreso),
-          tipoMiembro: m.tipoMiembro,
-          activo: m.activo,
-          rama: asigPrincipal?.unidad?.rama?.nombre ?? '',
-          ramaOrden: asigPrincipal?.unidad?.rama?.ordenProgresion ?? 999,
-          unidadId: asigPrincipal?.unidad?.id ?? null,
-          unidad: asigPrincipal?.unidad?.nombre ?? '',
-          rol: asigPrincipal?.rol?.nombre ?? '',
-          familia: m.grupoFamiliar?.nombreFamilia ?? '',
-          email: m.emailContacto?.trim() ?? '',
-          telefono:
-            m.telefonoContacto?.trim() ||
-            leerCampoTexto([snapshot, datosFijos], ['protagonista_telefono']),
-          domicilio: leerCampoTexto(
-            puedeEnriquecerLegajo ? [snapshot, datosFijos] : [datosFijos],
-            ['protagonista_domicilio', 'domicilio'],
-          ),
-          estadoLegajo: puedeEnriquecerLegajo
-            ? (entregaPrincipal?.estado ?? 'SIN_ENTREGAR')
-            : null,
-          obraSocial: leerCampoTexto(fuentesLegajo, ['obra_social']),
-          obraSocialAfiliado: leerCampoTexto(fuentesLegajo, ['obra_social_afiliado']),
-          telEmergencia1: leerCampoTexto(fuentesLegajo, ['tel_emergencia_1', 'emergencia_telefono']),
-          telEmergencia2: leerCampoTexto(fuentesLegajo, ['tel_emergencia_2']),
-          escolaridadInstitucion: leerCampoTexto(fuentesLegajo, [
-            'escolaridad_institucion',
-            'ocupacion_estudios',
-            'profesion_ocupacion',
-          ]),
-          escolaridadGrado: leerCampoTexto(fuentesLegajo, ['escolaridad_grado']),
-          religion: leerCampoTexto(fuentesLegajo, ['religion']),
-          madreNombre: leerCampoTexto(fuentesLegajo, ['madre_nombres']),
-          madreDni: leerCampoTexto(fuentesLegajo, ['madre_dni']),
-          madreTelefono: leerCampoTexto(fuentesLegajo, ['madre_telefono']),
-          madreEmail: leerCampoTexto(fuentesLegajo, ['madre_email']),
-          padreNombre: leerCampoTexto(fuentesLegajo, ['padre_nombres']),
-          padreDni: leerCampoTexto(fuentesLegajo, ['padre_dni']),
-          padreTelefono: leerCampoTexto(fuentesLegajo, ['padre_telefono']),
-          padreEmail: leerCampoTexto(fuentesLegajo, ['padre_email']),
-          tutorNombre: leerCampoTexto(fuentesLegajo, ['tutor_nombres']),
-          tutorDni: leerCampoTexto(fuentesLegajo, ['tutor_dni']),
-          tutorTelefono: leerCampoTexto(fuentesLegajo, ['tutor_telefono']),
-          tutorEmail: leerCampoTexto(fuentesLegajo, ['tutor_email']),
-        };
-      })
-      .sort(
-        (a, b) =>
-          a.ramaOrden - b.ramaOrden ||
-          a.unidad.localeCompare(b.unidad, 'es') ||
-          a.apellido.localeCompare(b.apellido, 'es') ||
-          a.nombre.localeCompare(b.nombre, 'es'),
-      );
-
-    return {
-      cicloAnio: ciclo,
-      incluyeDatosLegajo: puedeVerLegajoAlguno,
-      total: items.length,
-      items,
-    };
-  }
-
   async obtener(alcance: AlcanceAcceso, id: number, cicloAnio?: number, actor?: AuthUser) {
     const cicloHistorico = cicloAnio !== undefined && cicloAnio < anioActual() ? cicloAnio : undefined;
     const miembro = await this.prisma.usuario.findFirst({
@@ -823,10 +610,12 @@ export class MiembrosService {
     if (alcance.tipo === 'PROPIO') {
       throw new ForbiddenException('No tiene permisos para consultar datos de otros miembros');
     }
+    const whereHermano: Prisma.UsuarioWhereInput =
+      alcance.tipo === 'GLOBAL'
+        ? { dni: dniHermano, activo: true }
+        : { AND: [{ dni: dniHermano, activo: true }, FILTRO_NO_GLOBAL_HERMANO] };
     const hermano = await this.prisma.usuario.findFirst({
-      where: {
-        AND: [{ dni: dniHermano, activo: true }, filtroUsuariosPorAlcance(alcance)],
-      },
+      where: whereHermano,
       select: {
         id: true,
         dni: true,
@@ -844,44 +633,69 @@ export class MiembrosService {
       },
     });
     if (!hermano || !hermano.activo) {
-      throw new NotFoundException('No se encontró un miembro activo con ese DNI dentro de su alcance');
+      throw new NotFoundException('No se encontró un miembro activo con ese DNI');
     }
+    const enAlcanceUnidad =
+      alcance.tipo === 'GLOBAL' ||
+      hermano.asignaciones.some((a) => alcance.unidadIds.includes(a.unidad.id));
     return {
       id: hermano.id,
       dni: hermano.dni,
       nombre: hermano.nombre,
       apellido: hermano.apellido,
-      emailContacto: hermano.emailContacto,
-      telefonoContacto: hermano.telefonoContacto,
+      emailContacto: enAlcanceUnidad ? hermano.emailContacto : null,
+      telefonoContacto: enAlcanceUnidad ? hermano.telefonoContacto : null,
       grupoFamiliar: hermano.grupoFamiliar,
       asignaciones: hermano.asignaciones,
-      datosCompartidos: filtrarClaves(hermano.datosFijosJson, await this.clavesCopiables()),
+      datosCompartidos: enAlcanceUnidad
+        ? filtrarClaves(hermano.datosFijosJson, await this.clavesCopiables())
+        : {},
     };
   }
 
   /**
    * Búsqueda de posibles hermanos por DNI, Apellido o Nombre en todo el grupo
    * (sin restricción de rama para permitir vincular hermanos de distintas secciones).
+   * Para candidatos fuera del alcance de unidad del actor, redacta contacto y datos compartibles.
    */
-  async buscarHermanosPorCriterio(alcance: AlcanceAcceso, criterioRaw: string) {
+  async buscarHermanosPorCriterio(
+    alcance: AlcanceAcceso,
+    criterioRaw: string,
+    actor?: AuthUser,
+  ) {
     if (alcance.tipo === 'PROPIO') {
       throw new ForbiddenException('No tiene permisos para buscar hermanos');
     }
     const qNorm = normalizarSinTildes(criterioRaw);
     if (!qNorm) return [];
 
+    // Búsqueda cross-rama solo permitida con padron.editar (cobranzas/caja quedan en su unidad).
+    const puedeCrossRama =
+      alcance.tipo === 'GLOBAL' ||
+      !actor ||
+      resolverAlcance(actor, 'padron.editar') !== null;
+
     let candidatoIds: number[];
     if (this.tieneQueryRaw()) {
-      const resSql = await this.buscarIdsPorTextoSql(alcance, criterioRaw, {
-        take: 15,
-        conTotal: false,
-      });
+      const resSql = await this.buscarIdsPorTextoSql(
+        puedeCrossRama ? { tipo: 'GLOBAL' } : alcance,
+        criterioRaw,
+        {
+          soloNoGlobal: alcance.tipo !== 'GLOBAL' && puedeCrossRama,
+          take: 15,
+          conTotal: false,
+        },
+      );
       candidatoIds = resSql.ids;
     } else {
+      const whereBusqueda: Prisma.UsuarioWhereInput =
+        alcance.tipo === 'GLOBAL'
+          ? { activo: true }
+          : puedeCrossRama
+            ? { AND: [{ activo: true }, FILTRO_NO_GLOBAL_HERMANO] }
+            : { AND: [{ activo: true }, filtroUsuariosPorAlcance(alcance)] };
       const indicesActivos = await this.prisma.usuario.findMany({
-        where: {
-          AND: [{ activo: true }, filtroUsuariosPorAlcance(alcance)],
-        },
+        where: whereBusqueda,
         orderBy: [{ apellido: 'asc' }, { nombre: 'asc' }],
         select: {
           id: true,
@@ -919,6 +733,7 @@ export class MiembrosService {
           dni: true,
           nombre: true,
           apellido: true,
+          tipoMiembro: true,
           emailContacto: true,
           telefonoContacto: true,
           datosFijosJson: true,
@@ -944,24 +759,51 @@ export class MiembrosService {
           },
           asignaciones: {
             where: { activo: true },
-            select: { unidad: { select: { id: true, nombre: true } } },
+            select: {
+              unidad: { select: { id: true, nombre: true } },
+              rol: { select: { tipoMiembro: true, alcancePorDefecto: true } },
+            },
           },
         },
       }),
       this.clavesCopiables(),
     ]);
 
-    return candidatos.map((h) => ({
-      id: h.id,
-      dni: h.dni,
-      nombre: h.nombre,
-      apellido: h.apellido,
-      emailContacto: h.emailContacto,
-      telefonoContacto: h.telefonoContacto,
-      grupoFamiliar: h.grupoFamiliar,
-      asignaciones: h.asignaciones,
-      datosCompartidos: filtrarClaves(h.datosFijosJson, claves),
-    }));
+    return candidatos
+      .filter((h) => {
+        if (alcance.tipo === 'GLOBAL') return true;
+        const enAlcanceUnidad = h.asignaciones.some((a) => alcance.unidadIds.includes(a.unidad.id));
+        if (enAlcanceUnidad) return true;
+        if (!puedeCrossRama) return false;
+        // Excluir educadores de otras unidades (misma regla que crear()).
+        const esEducador =
+          h.tipoMiembro === 'EDUCADOR' ||
+          h.asignaciones.some((a) => a.rol?.tipoMiembro === 'EDUCADOR');
+        return !esEducador;
+      })
+      .map((h) => {
+        const enAlcanceUnidad =
+          alcance.tipo === 'GLOBAL' ||
+          h.asignaciones.some((a) => alcance.unidadIds.includes(a.unidad.id));
+        return {
+          id: h.id,
+          dni: h.dni,
+          nombre: h.nombre,
+          apellido: h.apellido,
+          emailContacto: enAlcanceUnidad ? h.emailContacto : null,
+          telefonoContacto: enAlcanceUnidad ? h.telefonoContacto : null,
+          grupoFamiliar: h.grupoFamiliar
+            ? enAlcanceUnidad
+              ? h.grupoFamiliar
+              : {
+                  id: h.grupoFamiliar.id,
+                  nombreFamilia: h.grupoFamiliar.nombreFamilia,
+                }
+            : null,
+          asignaciones: h.asignaciones.map((a) => ({ unidad: a.unidad })),
+          datosCompartidos: enAlcanceUnidad ? filtrarClaves(h.datosFijosJson, claves) : {},
+        };
+      });
   }
 
   // ---------------- Alta ----------------
@@ -1018,7 +860,7 @@ export class MiembrosService {
         if (dto.hermanoDni === dto.dni) throw new BadRequestException('El hermano no puede ser el mismo DNI');
         const hermano = tx.usuario.findFirst
           ? await tx.usuario.findFirst({
-              where: { AND: [{ dni: dto.hermanoDni, activo: true }, filtroUsuariosPorAlcance(alcance)] },
+              where: { dni: dto.hermanoDni, activo: true },
               include: {
                 asignaciones: {
                   where: { activo: true },
@@ -1027,19 +869,27 @@ export class MiembrosService {
               },
             })
           : null;
-        if (!hermano || !hermano.activo) throw new NotFoundException('Hermano no encontrado en su alcance');
+        if (!hermano || !hermano.activo) throw new NotFoundException('Hermano no encontrado');
+
+        const hermanoAsigs = hermano.asignaciones ?? [];
+        const hermanoEnMiUnidad =
+          alcance.tipo === 'GLOBAL' ||
+          hermanoAsigs.some((a) => alcance.tipo === 'UNIDAD' && alcance.unidadIds.includes(a.unidadId));
 
         if (alcance.tipo !== 'GLOBAL') {
-          const hermanoAsigs = hermano.asignaciones ?? [];
           if (hermanoAsigs.some((a) => alcanceEfectivo(a) === AlcanceRol.GLOBAL)) {
             throw new ForbiddenException('No puede vincular como hermano a un usuario con alcance global');
           }
-          assertActorDominaObjetivo(
-            actor,
-            hermanoAsigs,
-            alcance,
-            'No puede vincular como hermano a un usuario con permisos o alcance superiores a los suyos',
-          );
+          if (hermanoEnMiUnidad) {
+            assertActorDominaObjetivo(
+              actor,
+              hermanoAsigs,
+              alcance,
+              'No puede vincular como hermano a un usuario con permisos o alcance superiores a los suyos',
+            );
+          } else if (hermanoAsigs.some((a) => alcanceEfectivo(a) === AlcanceRol.UNIDAD)) {
+            throw new ForbiddenException('No puede vincular como hermano a un educador de otra unidad');
+          }
         }
 
         if ('$queryRaw' in tx && typeof tx.$queryRaw === 'function') {
@@ -1058,7 +908,7 @@ export class MiembrosService {
           grupoFamiliarId = grupo.id;
           await tx.usuario.update({ where: { id: hermano.id }, data: { grupoFamiliarId } });
         }
-        if (dto.copiarDatosHermano) {
+        if (dto.copiarDatosHermano && hermanoEnMiUnidad) {
           email ??= hermano.emailContacto;
           telefono ??= hermano.telefonoContacto;
           datosFijos = { ...filtrarClaves(hermano.datosFijosJson, await this.clavesCopiables(tx)), ...datosFijos };
@@ -1088,9 +938,11 @@ export class MiembrosService {
       });
 
       // Cuotas del ciclo desde el mes de ingreso (por defecto, el mes actual)
-      const mesDesde = mesInicioCuotas(fechaIngreso, ciclo);
+      // y, si ingresa el año que viene, las de ese ciclo si ya está preparado.
+      const cicloCuotas = Math.max(ciclo, fechaIngreso.getUTCFullYear());
+      const mesDesde = mesInicioCuotas(fechaIngreso, cicloCuotas);
       if (this.tesoreria && mesDesde !== null) {
-        await this.tesoreria.sincronizarCuotasMiembroActivoEnTx(tx, usuario.id, mesDesde, ciclo);
+        await this.tesoreria.sincronizarCuotasMiembroActivoEnTx(tx, usuario.id, mesDesde, cicloCuotas);
       }
 
       return usuario.id;
@@ -1350,7 +1202,7 @@ export class MiembrosService {
       // Si se adelantó la fecha de ingreso, se generan las cuotas que faltan desde ese mes.
       // Las que ya existen no se tocan (si se atrasa la fecha, se anulan a mano).
       if (camposModificados.includes('fechaIngreso') && actualizado.fechaIngreso && actualizado.activo && this.tesoreria) {
-        const ciclo = anioActual();
+        const ciclo = Math.max(anioActual(), actualizado.fechaIngreso.getUTCFullYear());
         const mesDesde = mesInicioCuotas(actualizado.fechaIngreso, ciclo);
         if (mesDesde !== null) {
           await this.tesoreria.sincronizarCuotasMiembroActivoEnTx(tx, id, mesDesde, ciclo);
@@ -1364,6 +1216,7 @@ export class MiembrosService {
     const editado = this.prisma.$transaction
       ? await this.prisma.$transaction((tx) => ejecutarEdicion(tx))
       : await ejecutarEdicion(this.prisma as unknown as Prisma.TransactionClient);
+    invalidarCacheUsuarioAuth(id);
     return this.ocultarSaludSinLegajos(actor, editado, false);
   }
 
@@ -1549,8 +1402,8 @@ export class MiembrosService {
       });
 
       await tx.usuario.delete({ where: { id } });
-      // La foto no tiene sentido sin el miembro: se borra junto con él.
-      if (objetivo.fotoArchivoId && tx.archivoAdjunto?.deleteMany) {
+      // La foto no tiene sentido sin el miembro: si no hay storage externo inyectado, se borra en la tx.
+      if (!this.storage && objetivo.fotoArchivoId && tx.archivoAdjunto?.deleteMany) {
         await tx.archivoAdjunto.deleteMany({ where: { id: objetivo.fotoArchivoId } });
       }
 
@@ -1581,12 +1434,20 @@ export class MiembrosService {
       return {
         eliminado: true,
         mensaje: `Miembro "${objetivo.nombre} ${objetivo.apellido}" eliminado definitivamente.`,
+        _fotoArchivoId: objetivo.fotoArchivoId ?? null,
       };
     };
 
-    return this.prisma.$transaction
+    const resElim = await (this.prisma.$transaction
       ? this.prisma.$transaction((tx) => ejecutarEliminacion(tx))
-      : ejecutarEliminacion(this.prisma as unknown as Prisma.TransactionClient);
+      : ejecutarEliminacion(this.prisma as unknown as Prisma.TransactionClient));
+    invalidarCacheUsuarioAuth(id);
+    if (this.storage && resElim._fotoArchivoId) {
+      await this.storage.eliminar(resElim._fotoArchivoId).catch((e: unknown) => {
+        this.logger.warn(`No se pudo eliminar la foto del miembro #${id}: ${(e as Error).message}`);
+      });
+    }
+    return { eliminado: resElim.eliminado, mensaje: resElim.mensaje };
   }
 
   // ---------------- Asignaciones adicionales ----------------
@@ -1666,6 +1527,7 @@ export class MiembrosService {
       }
     });
 
+    invalidarCacheUsuarioAuth(usuarioId);
     const actualizado = await this.prisma.usuario.findUniqueOrThrow({ where: { id: usuarioId }, select: MIEMBRO_SELECT });
     return this.ocultarSaludSinLegajos(actor, actualizado, false);
   }
@@ -1750,6 +1612,7 @@ export class MiembrosService {
       }
     });
 
+    invalidarCacheUsuarioAuth(usuarioId);
     const actualizado = await this.prisma.usuario.findUniqueOrThrow({ where: { id: usuarioId }, select: MIEMBRO_SELECT });
     return this.ocultarSaludSinLegajos(actor, actualizado, false);
   }
@@ -1826,6 +1689,7 @@ export class MiembrosService {
       });
     });
 
+    invalidarCacheUsuarioAuth(usuarioId);
     const actualizado = await this.prisma.usuario.findUniqueOrThrow({ where: { id: usuarioId }, select: MIEMBRO_SELECT });
     return this.ocultarSaludSinLegajos(actor, actualizado, false);
   }
@@ -2053,25 +1917,30 @@ export class MiembrosService {
       maxBytesImagen: LIMITE_FOTO_PERFIL_BYTES,
     });
 
-    const reemplazar = async (tx: Prisma.TransactionClient) => {
+    const reemplazar = async (tx: Prisma.TransactionClient): Promise<number | null> => {
       if ('$queryRaw' in tx && typeof tx.$queryRaw === 'function') {
         await tx.$queryRaw`SELECT id FROM usuarios WHERE id = ${id} FOR UPDATE`;
       }
       const actual = await tx.usuario.findUnique({ where: { id }, select: { fotoArchivoId: true } });
       if (!actual) throw new NotFoundException('Miembro no encontrado');
       await tx.usuario.update({ where: { id }, data: { fotoArchivoId: archivo.id } });
-      if (actual.fotoArchivoId) {
-        await tx.archivoAdjunto.deleteMany({ where: { id: actual.fotoArchivoId } });
-      }
+      return actual.fotoArchivoId ?? null;
     };
 
+    let fotoAnteriorId: number | null = null;
     try {
-      await (this.prisma.$transaction
+      fotoAnteriorId = await (this.prisma.$transaction
         ? this.prisma.$transaction((tx) => reemplazar(tx))
         : reemplazar(this.prisma as unknown as Prisma.TransactionClient));
     } catch (e) {
       await storage.eliminar(archivo.id);
       throw e;
+    }
+
+    if (fotoAnteriorId) {
+      await storage.eliminar(fotoAnteriorId).catch((e: unknown) => {
+        this.logger.warn(`No se pudo eliminar foto anterior #${fotoAnteriorId}: ${(e as Error).message}`);
+      });
     }
 
     return { id, fotoArchivoId: archivo.id, tamanoBytes: archivo.tamanoBytes };
@@ -2080,20 +1949,26 @@ export class MiembrosService {
   async eliminarFoto(actor: AuthUser, alcance: AlcanceAcceso, id: number) {
     await this.verificarObjetivoParaFoto(actor, alcance, id);
 
-    const quitar = async (tx: Prisma.TransactionClient) => {
+    const quitar = async (tx: Prisma.TransactionClient): Promise<number | null> => {
       if ('$queryRaw' in tx && typeof tx.$queryRaw === 'function') {
         await tx.$queryRaw`SELECT id FROM usuarios WHERE id = ${id} FOR UPDATE`;
       }
       const actual = await tx.usuario.findUnique({ where: { id }, select: { fotoArchivoId: true } });
       if (!actual) throw new NotFoundException('Miembro no encontrado');
-      if (!actual.fotoArchivoId) return;
+      if (!actual.fotoArchivoId) return null;
       await tx.usuario.update({ where: { id }, data: { fotoArchivoId: null } });
-      await tx.archivoAdjunto.deleteMany({ where: { id: actual.fotoArchivoId } });
+      return actual.fotoArchivoId;
     };
 
-    await (this.prisma.$transaction
+    const fotoAnteriorId = await (this.prisma.$transaction
       ? this.prisma.$transaction((tx) => quitar(tx))
       : quitar(this.prisma as unknown as Prisma.TransactionClient));
+
+    if (fotoAnteriorId && this.storage) {
+      await this.storage.eliminar(fotoAnteriorId).catch((e: unknown) => {
+        this.logger.warn(`No se pudo eliminar foto #${fotoAnteriorId}: ${(e as Error).message}`);
+      });
+    }
 
     return { id, fotoArchivoId: null };
   }

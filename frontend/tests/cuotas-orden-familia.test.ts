@@ -56,3 +56,37 @@ describe('Mis cuotas — orden para familias', () => {
     assert.deepEqual(ordenarCargosParaFamilia(undefined), []);
   });
 });
+
+describe('Informar transferencia — cuotas marcadas al abrir', () => {
+  const c = (id: number, extra: object) => ({
+    id,
+    esPropio: true,
+    vencido: false,
+    enRevision: false,
+    fechaVencimiento: '2027-03-10',
+    ...extra,
+  });
+
+  it('marca las vencidas propias; si está al día, solo la próxima', async () => {
+    const { cargosSugeridosParaPagar } = await cargar();
+    assert.deepEqual(
+      cargosSugeridosParaPagar([
+        c(1, { vencido: true, fechaVencimiento: '2026-11-10' }),
+        c(2, { vencido: true, fechaVencimiento: null }),
+        c(3, { vencido: true, enRevision: true }),
+        c(4, { vencido: true, esPropio: false }),
+        c(5, {}),
+      ]),
+      [1, 2],
+    );
+    assert.deepEqual(
+      cargosSugeridosParaPagar([
+        c(1, { fechaVencimiento: '2027-05-10' }),
+        c(2, { fechaVencimiento: '2027-04-10' }),
+        c(3, { esPropio: false, fechaVencimiento: '2027-03-10' }),
+      ]),
+      [2],
+    );
+    assert.deepEqual(cargosSugeridosParaPagar([]), []);
+  });
+});

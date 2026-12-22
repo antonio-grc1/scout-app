@@ -1530,8 +1530,12 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
     setAlerta(null);
     try {
       await api.patch(`/tesoreria/pagos/${pagoEditando.id}`, {
-        metodoPago: pagoEditando.metodoPago,
-        referenciaComprobante: pagoEditando.referenciaComprobante.trim() || null,
+        ...(pagoEditando.esAplicacionSaldoAFavor
+          ? {}
+          : {
+              metodoPago: pagoEditando.metodoPago,
+              referenciaComprobante: pagoEditando.referenciaComprobante.trim() || null,
+            }),
         observaciones: pagoEditando.observaciones.trim() || null,
       });
       setPagoEditando(null);
@@ -2207,6 +2211,7 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
               embedded={true}
               usuarioId={miembro.id}
               usuarioNombre={`${miembro.nombre} ${miembro.apellido}`}
+              grupoFamiliarActualId={familiaActual?.id ?? null}
               onCerrar={() => setSubVista(null)}
               onVinculado={() => {
                 setSubVista(null);

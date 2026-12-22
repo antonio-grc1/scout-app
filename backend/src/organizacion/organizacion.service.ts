@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { AlcanceRol, TipoUnidad, type Prisma } from '@prisma/client';
+import { invalidarCacheUsuarioAuth } from '../common/guards/jwt-auth.guard.js';
 import {
   assertActorCubrePermisosConAlcance,
   assertUnidadEnAlcance,
@@ -209,6 +210,7 @@ export class OrganizacionService {
         data: { activa: false },
       }),
     ]);
+    invalidarCacheUsuarioAuth();
 
     return {
       eliminada: false,
@@ -432,7 +434,7 @@ export class OrganizacionService {
 
   async editarUnidad(alcance: AlcanceAcceso, id: number, dto: EditarUnidadDto) {
     this.assertGlobal(alcance);
-    return this.runInTx(async (tx) => {
+    const actualizada = await this.runInTx(async (tx) => {
       const actual = await tx.unidadOrganizativa.findUnique({ where: { id } });
       if (!actual) throw new NotFoundException('Unidad no encontrada');
       if (dto.activa === false && actual.activa) {
@@ -443,11 +445,13 @@ export class OrganizacionService {
       await this.validarRamaDeUnidad(tipo, ramaId);
       return tx.unidadOrganizativa.update({ where: { id }, data: { ...dto, ramaId } });
     });
+    invalidarCacheUsuarioAuth();
+    return actualizada;
   }
 
   async eliminarUnidad(alcance: AlcanceAcceso, id: number, definitivo: boolean = false) {
     this.assertGlobal(alcance);
-    return this.runInTx(async (tx) => {
+    const resultado = await this.runInTx(async (tx) => {
       const unidad = await tx.unidadOrganizativa.findUnique({
         where: { id },
         include: { _count: { select: CONTEO_DEPENDENCIAS_UNIDAD } },
@@ -485,6 +489,8 @@ export class OrganizacionService {
         mensaje: `Sección "${unidad.nombre}" desactivada.`,
       };
     });
+    invalidarCacheUsuarioAuth();
+    return resultado;
   }
 
   // ---------------- Roles ----------------
@@ -722,6 +728,7 @@ export class OrganizacionService {
       },
       include: ROL_INCLUDE,
     });
+    invalidarCacheUsuarioAuth();
     return this.mapRol(rol);
   }
 
@@ -866,12 +873,13 @@ export class OrganizacionService {
         include: ROL_INCLUDE,
       });
     });
+    invalidarCacheUsuarioAuth();
     return this.mapRol(rol);
   }
 
   async eliminarRol(actor: AuthUser, alcance: AlcanceAcceso, id: number) {
     this.assertGlobal(alcance);
-    return this.runInTx(async (tx) => {
+    const resultado = await this.runInTx(async (tx) => {
       const rol = await tx.rol.findUnique({
         where: { id },
         include: {
@@ -943,6 +951,8 @@ export class OrganizacionService {
         mensaje: `Rol "${rol.nombre}" eliminado correctamente`,
       };
     });
+    invalidarCacheUsuarioAuth();
+    return resultado;
   }
 
   private mapRol(r: Prisma.RolGetPayload<{ include: typeof ROL_INCLUDE }>) {

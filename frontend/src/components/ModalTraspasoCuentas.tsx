@@ -12,6 +12,9 @@ export interface CuentaFinancieraItem {
   tipo: 'CAJA_EFECTIVO' | 'BANCO';
   activa: boolean;
   saldoActual: number;
+  alias?: string | null;
+  cbu?: string | null;
+  titular?: string | null;
 }
 
 export interface ModalTraspasoCuentasProps {

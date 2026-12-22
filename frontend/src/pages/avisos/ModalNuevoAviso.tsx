@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Loader2, Mail, BellRing, Search, Send, Users, UserCheck, X } from 'lucide-react';
 import { api } from '../../api/client';
@@ -78,6 +78,7 @@ export const ModalNuevoAviso: React.FC<ModalNuevoAvisoProps> = ({
   const [fechaExpiracion, setFechaExpiracion] = useState('');
   const [enviarPush, setEnviarPush] = useState(true);
   const [enviarEmail, setEnviarEmail] = useState(false);
+  const pushModificadoPorUsuarioRef = useRef(false);
   const [usuariosSeleccionados, setUsuariosSeleccionados] = useState<MiembroResumen[]>([]);
 
   const { data: canales } = useCanalesAvisosEstado(abierto);
@@ -99,13 +100,21 @@ export const ModalNuevoAviso: React.FC<ModalNuevoAvisoProps> = ({
     setDestinatarioTipo('TODOS');
     setUnidadId(esGlobalAvisos ? null : (unidadesPermitidas[0]?.id ?? null));
     setFechaExpiracion('');
+    pushModificadoPorUsuarioRef.current = false;
     setEnviarPush(canales?.pushHabilitado ?? true);
     setEnviarEmail(false);
     setUsuariosSeleccionados([]);
     setBusqueda('');
     setResultados([]);
     setErrorForm(null);
-  }, [abierto, esGlobalAvisos, unidadesPermitidas, canales?.pushHabilitado]);
+  }, [abierto, esGlobalAvisos, unidadesPermitidas]);
+
+  useEffect(() => {
+    if (!abierto || pushModificadoPorUsuarioRef.current) return;
+    if (canales?.pushHabilitado !== undefined) {
+      setEnviarPush(canales.pushHabilitado);
+    }
+  }, [abierto, canales?.pushHabilitado]);
 
   // Si no es global y el modo no es USUARIOS, nunca dejar unidadId en null
   useEffect(() => {
@@ -481,7 +490,10 @@ export const ModalNuevoAviso: React.FC<ModalNuevoAvisoProps> = ({
               type="checkbox"
               disabled={!pushHabilitado}
               checked={pushHabilitado && enviarPush}
-              onChange={(e) => setEnviarPush(e.target.checked)}
+              onChange={(e) => {
+                pushModificadoPorUsuarioRef.current = true;
+                setEnviarPush(e.target.checked);
+              }}
               className="mt-1 rounded border-rule accent-brand w-4 h-4 shrink-0"
             />
             <span className="min-w-0">

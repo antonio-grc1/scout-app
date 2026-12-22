@@ -13,6 +13,8 @@ import {
   Maximize2,
   Minimize2,
   Receipt,
+  Search,
+  X,
   XCircle,
   ZoomIn,
   ZoomOut,
@@ -20,10 +22,12 @@ import {
 import { api } from '../../api/client';
 import { Drawer } from '../ui/Drawer';
 import { Input, Select, Textarea } from '../ui/Input';
+import { hoyArgentinaIso } from '../../lib/cuotas';
 import {
   formatearFecha,
   formatearFechaHora,
   formatearMoneda,
+  normalizarTextoBusqueda,
   traducirErrorAmigable,
 } from '../../lib/formatters';
 import { avisarCobroConRecibo, descargarReciboPago } from '../../lib/reciboPago';
@@ -97,6 +101,7 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
   const mostrarToast = useToastStore((s) => s.mostrarToast);
 
   const [filtroEstado, setFiltroEstado] = useState<EstadoComprobante | 'TODOS'>('PENDIENTE');
+  const [busqueda, setBusqueda] = useState('');
   const [seleccionado, setSeleccionado] = useState<ComprobanteGestionItem | null>(null);
 
   // Estado del visor de archivo adjunto
@@ -112,6 +117,7 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
   // Estado del formulario de aprobación / rechazo
   const [cuentaId, setCuentaId] = useState<string>('');
   const [montoAprobado, setMontoAprobado] = useState<string>('');
+  const [fechaPagoAprobacion, setFechaPagoAprobacion] = useState<string>('');
   const [referencia, setReferencia] = useState<string>('');
   const [observaciones, setObservaciones] = useState<string>('');
   const [cargosMarcados, setCargosMarcados] = useState<number[]>([]);
@@ -142,10 +148,9 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
 
   const cuentasOrdenadas = useMemo(() => {
     const lista = cuentasQuery.data ?? [];
-    return [...lista].sort((a, b) => {
-      if (a.tipo === b.tipo) return a.nombre.localeCompare(b.nombre, 'es');
-      return a.tipo === 'BANCO' ? -1 : 1;
-    });
+    return lista
+      .filter((c) => c.tipo === 'BANCO')
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   }, [cuentasQuery.data]);
 
   // Inicializar formulario al abrir un comprobante
@@ -160,6 +165,9 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
     }
 
     setMontoAprobado(String(seleccionado.montoInformado));
+    setFechaPagoAprobacion(
+      seleccionado.fechaTransferencia ? String(seleccionado.fechaTransferencia).slice(0, 10) : hoyArgentinaIso(),
+    );
     setReferencia(seleccionado.referencia ?? '');
     setObservaciones(seleccionado.observaciones ?? '');
     setModoRechazo(false);
@@ -216,10 +224,14 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
     };
   }, [seleccionadoId, seleccionadoMime, reintentoArchivo]);
 
-  // Preseleccionar primera cuenta bancaria disponible
+  // Preseleccionar primera cuenta bancaria disponible o limpiar si no hay ninguna
   useEffect(() => {
     if (seleccionado?.estado !== 'PENDIENTE') return;
-    if (cuentasOrdenadas.length > 0 && !cuentasOrdenadas.some((c) => String(c.id) === cuentaId)) {
+    if (cuentasOrdenadas.length === 0) {
+      if (cuentaId) setCuentaId('');
+      return;
+    }
+    if (!cuentasOrdenadas.some((c) => String(c.id) === cuentaId)) {
       setCuentaId(String(cuentasOrdenadas[0].id));
     }
   }, [seleccionado, cuentasOrdenadas, cuentaId]);
@@ -259,6 +271,7 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
       const res = await aprobarComprobante(seleccionado.id, {
         cuentaId: cuentaId ? Number(cuentaId) : undefined,
         montoAprobado: montoAprobadoNum,
+        fechaPago: fechaPagoAprobacion || undefined,
         referenciaComprobante: referencia.trim() || undefined,
         observaciones: observaciones.trim() || undefined,
         imputaciones: distribucionImputaciones.imputaciones,
@@ -298,7 +311,15 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
     }
   };
 
-  const items = comprobantesQuery.data?.items ?? [];
+  const itemsTodos = comprobantesQuery.data?.items ?? [];
+  const items = useMemo(() => {
+    const q = normalizarTextoBusqueda(busqueda);
+    if (!q) return itemsTodos;
+    return itemsTodos.filter((c) => {
+      const texto = `${c.titular.apellido} ${c.titular.nombre} ${c.titular.dni} ${c.referencia ?? ''} ${c.montoInformado}`;
+      return normalizarTextoBusqueda(texto).includes(q);
+    });
+  }, [itemsTodos, busqueda]);
   const pendientesCount = comprobantesQuery.data?.pendientesCount ?? 0;
 
   const filtros: Array<{ id: EstadoComprobante | 'TODOS'; label: string }> = [
@@ -310,25 +331,48 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
 
   return (
     <div className="space-y-4">
-      {/* Filtros de estado */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
-        {filtros.map((f) => {
-          const activo = filtroEstado === f.id;
-          return (
+      {/* Filtros de estado y búsqueda */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+          {filtros.map((f) => {
+            const activo = filtroEstado === f.id;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setFiltroEstado(f.id)}
+                className={`min-h-[36px] px-3.5 rounded-full text-xs font-bold border whitespace-nowrap transition cursor-pointer ${
+                  activo
+                    ? 'bg-brand text-white border-brand'
+                    : 'bg-surface text-ink-2 border-rule hover:bg-paper-2'
+                }`}
+              >
+                {f.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="relative w-full sm:w-72 shrink-0">
+          <Search className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            placeholder="Buscar apellido, DNI, ref. o monto..."
+            className="w-full min-h-[38px] pl-9 pr-8 py-1.5 rounded-xl border border-rule bg-surface text-xs text-ink placeholder:text-ink-muted focus:border-brand focus:ring-2 focus:ring-brand/20 outline-none"
+          />
+          {busqueda && (
             <button
-              key={f.id}
               type="button"
-              onClick={() => setFiltroEstado(f.id)}
-              className={`min-h-[36px] px-3.5 rounded-full text-xs font-bold border whitespace-nowrap transition cursor-pointer ${
-                activo
-                  ? 'bg-brand text-white border-brand'
-                  : 'bg-surface text-ink-2 border-rule hover:bg-paper-2'
-              }`}
+              onClick={() => setBusqueda('')}
+              aria-label="Limpiar búsqueda"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink cursor-pointer"
             >
-              {f.label}
+              <X className="w-3.5 h-3.5" />
             </button>
-          );
-        })}
+          )}
+        </div>
       </div>
 
       {comprobantesQuery.isPending ? (
@@ -528,7 +572,13 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
                 </button>
                 <button
                   type="button"
-                  disabled={procesando || montoAprobadoNum <= 0}
+                  disabled={
+                    procesando ||
+                    montoAprobadoNum <= 0 ||
+                    cuentasQuery.isPending ||
+                    cuentasOrdenadas.length === 0 ||
+                    !cuentaId
+                  }
                   onClick={() => void handleAprobar()}
                   className="s-btn-brand min-h-[42px] px-5 rounded-xl text-sm font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
                 >
@@ -768,18 +818,28 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
                     </div>
                   ) : (
                     <div className="space-y-4">
+                      {cuentasQuery.isSuccess && cuentasOrdenadas.length === 0 && (
+                        <p
+                          role="alert"
+                          className="s-badge-warn rounded-xl px-3.5 py-2.5 text-xs font-semibold"
+                        >
+                          Se necesita al menos una cuenta bancaria (tipo Banco) activa en tu alcance para aprobar transferencias.
+                        </p>
+                      )}
+
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <Select
                           label="Cuenta bancaria destino"
                           value={cuentaId}
                           onChange={(e) => setCuentaId(e.target.value)}
+                          disabled={cuentasQuery.isSuccess && cuentasOrdenadas.length === 0}
                         >
                           {cuentasOrdenadas.length === 0 && (
-                            <option value="">Cuenta bancaria por defecto</option>
+                            <option value="">Sin cuentas bancarias activas</option>
                           )}
                           {cuentasOrdenadas.map((c) => (
                             <option key={c.id} value={c.id}>
-                              {c.nombre} ({c.tipo === 'BANCO' ? 'Banco' : 'Efectivo'})
+                              {c.nombre} (Banco)
                             </option>
                           ))}
                         </Select>
@@ -796,18 +856,26 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <Input
+                          label="Fecha de acreditación"
+                          type="date"
+                          max={hoyArgentinaIso()}
+                          value={fechaPagoAprobacion}
+                          onChange={(e) => setFechaPagoAprobacion(e.target.value)}
+                        />
+                        <Input
                           label="Referencia / N° operación"
                           value={referencia}
                           onChange={(e) => setReferencia(e.target.value)}
                           maxLength={100}
                         />
-                        <Input
-                          label="Observaciones del recibo"
-                          value={observaciones}
-                          onChange={(e) => setObservaciones(e.target.value)}
-                          maxLength={500}
-                        />
                       </div>
+
+                      <Input
+                        label="Observaciones del recibo"
+                        value={observaciones}
+                        onChange={(e) => setObservaciones(e.target.value)}
+                        maxLength={500}
+                      />
 
                       {/* Selección de cuotas a imputar */}
                       <div className="space-y-2">

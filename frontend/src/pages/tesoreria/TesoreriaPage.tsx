@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   Calendar,
+  CalendarPlus,
   Check,
   CreditCard,
   Landmark,
@@ -25,13 +26,14 @@ import {
 import { api } from '../../api/client';
 import { useActiveUnitStore, useCapabilities } from '../../core/capabilities';
 import { useAuthStore } from '../../store/authStore';
-import { useCicloActivo } from '../../store/cicloStore';
+import { obtenerCicloAPreparar, useCicloActivo } from '../../store/cicloStore';
 import { mostrarToastConDeshacer, useToastStore } from '../../store/toastStore';
 import { avisarCobroConRecibo } from '../../lib/reciboPago';
 import {
   filtrarUnidadesPorAlcance,
   puedeEditarFamiliaPorAlcance,
   puedeModificarPorAlcanceUnidad,
+  tienePermisoConAlcance,
   tienePermisoSobreMiembro,
 } from '../../lib/permisos';
 import {
@@ -47,12 +49,14 @@ import {
 import { ModalCobrarDeuda } from '../../components/ModalCobrarDeuda';
 import { ModalEditarFamilia } from '../../components/ModalEditarFamilia';
 import { ModalPlanCuotaMensual } from '../../components/ModalPlanCuotaMensual';
+import { ModalPrepararPlanesCiclo } from '../../components/ModalPrepararPlanesCiclo';
 import { ModalCobroCampamento } from '../../components/ModalCobroCampamento';
 import { ModalGestionRubros } from '../../components/ModalGestionRubros';
 import { PanelTesoreriaCajaBanco } from '../../components/PanelTesoreriaCajaBanco';
 import { PanelGastosTesoreria } from '../../components/PanelGastosTesoreria';
 import { PanelCuadroResultados } from '../../components/PanelCuadroResultados';
 import { PanelComprobantesTesoreria } from '../../components/tesoreria/PanelComprobantesTesoreria';
+import { PanelMorosidadTesoreria } from '../../components/tesoreria/PanelMorosidadTesoreria';
 import { listarComprobantesGestion } from '../../services/comprobantes.service';
 import {
   Button,
@@ -83,7 +87,7 @@ export const TesoreriaPage: React.FC = () => {
   const asignaciones = useAuthStore((s) => s.asignaciones);
   const tienePermisoGlobal = useAuthStore((s) => s.tienePermisoGlobal);
   const activeUnitId = useActiveUnitStore((s) => s.activeUnitId);
-  const { cicloAnio, esHistorico } = useCicloActivo();
+  const { cicloAnio, cicloActual, esHistorico } = useCicloActivo();
   const mostrarToast = useToastStore((s) => s.mostrarToast);
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -91,6 +95,11 @@ export const TesoreriaPage: React.FC = () => {
   const esGlobalPlanes = tienePermisoGlobal(['planes.editar', 'caja.editar']);
   const esGlobalFamilias = tienePermisoGlobal(['cobranzas.editar', 'padron.editar', 'caja.editar']);
 
+  const puedeVerMorosidad = tienePermisoConAlcance(
+    asignaciones,
+    ['cobranzas.ver', 'cobranzas.editar', 'caja.ver', 'caja.editar'],
+    'UNIDAD',
+  );
   const puedeVerCobranzas =
     caps.canViewFamiliasTesoreria || caps.canViewCuotas || caps.canCobrar;
   const puedeBuscarMiembros = caps.canViewMiembros || caps.canCobrar;
@@ -225,18 +234,25 @@ export const TesoreriaPage: React.FC = () => {
   const listaDe = (res: { data: unknown }) => (Array.isArray(res.data) ? (res.data as any[]) : []);
   const opcionesTesoreria = { refetchOnMount: 'always' as const };
 
+  // Desde octubre, "Planes y conceptos" deja ver y preparar también el ciclo que viene.
+  const proximoCiclo =
+    !esHistorico && obtenerCicloAPreparar(false) !== null ? cicloActual + 1 : null;
+  const [verProximoCiclo, setVerProximoCiclo] = useState(false);
+  const cicloPlanes =
+    verProximoCiclo && proximoCiclo !== null && subTab === 'planes' ? proximoCiclo : cicloAnio;
+
   const planesQuery = useQuery({
-    queryKey: ['tesoreria-planes', usuarioId, cicloAnio],
+    queryKey: ['tesoreria-planes', usuarioId, cicloPlanes],
     enabled: hayTabs && puedeVerPlanesYConceptos,
     ...opcionesTesoreria,
     queryFn: async () =>
-      listaDe(await api.get(`/tesoreria/planes-mensuales?cicloAnio=${cicloAnio}`)),
+      listaDe(await api.get(`/tesoreria/planes-mensuales?cicloAnio=${cicloPlanes}`)),
   });
   const conceptosQuery = useQuery({
-    queryKey: ['tesoreria-conceptos', usuarioId, cicloAnio],
+    queryKey: ['tesoreria-conceptos', usuarioId, cicloPlanes],
     enabled: hayTabs && puedeVerPlanesYConceptos,
     ...opcionesTesoreria,
-    queryFn: async () => listaDe(await api.get(`/tesoreria/conceptos?cicloAnio=${cicloAnio}`)),
+    queryFn: async () => listaDe(await api.get(`/tesoreria/conceptos?cicloAnio=${cicloPlanes}`)),
   });
   const familiasQuery = useQuery({
     queryKey: ['tesoreria-familias', usuarioId],
@@ -259,6 +275,9 @@ export const TesoreriaPage: React.FC = () => {
 
   const planesMensuales = useMemo(() => planesQuery.data ?? [], [planesQuery.data]);
   const conceptos = useMemo(() => conceptosQuery.data ?? [], [conceptosQuery.data]);
+  const cicloAPreparar = esHistorico
+    ? null
+    : obtenerCicloAPreparar(cicloPlanes === cicloActual && planesQuery.data?.length === 0);
   const familias = useMemo(() => familiasQuery.data ?? [], [familiasQuery.data]);
   const unidades = useMemo(() => unidadesQuery.data ?? [], [unidadesQuery.data]);
 
@@ -296,9 +315,13 @@ export const TesoreriaPage: React.FC = () => {
     () =>
       queryClient.invalidateQueries({
         predicate: (query) =>
-          ['tesoreria-planes', 'tesoreria-conceptos', 'tesoreria-familias', 'tesoreria-cuentas-precarga'].includes(
-            String(query.queryKey[0]),
-          ),
+          [
+            'tesoreria-planes',
+            'tesoreria-conceptos',
+            'tesoreria-familias',
+            'tesoreria-cuentas-precarga',
+            'tesoreria-morosidad',
+          ].includes(String(query.queryKey[0])),
       }),
     [queryClient],
   );
@@ -313,9 +336,11 @@ export const TesoreriaPage: React.FC = () => {
   const [cobroDrawerAbierto, setCobroDrawerAbierto] = useState(false);
   const [cobroEnCurso, setCobroEnCurso] = useState(false);
   const [cargandoEstadoCuenta, setCargandoEstadoCuenta] = useState(false);
+  const [vistaCobranzas, setVistaCobranzas] = useState<'familias' | 'morosidad'>('familias');
   const [estadoCuentaCobro, setEstadoCuentaCobro] = useState<{
     miembro: any;
     cargos: any[];
+    subtituloCabecera?: string;
   } | null>(null);
 
   // Drawer Editar Familia
@@ -324,6 +349,7 @@ export const TesoreriaPage: React.FC = () => {
 
   // Modales de Planes, Campamentos y Rubros
   const [modalPlanAbierto, setModalPlanAbierto] = useState(false);
+  const [modalPrepararAbierto, setModalPrepararAbierto] = useState(false);
   const [planAEditar, setPlanAEditar] = useState<any | null>(null);
   const [modalCampamentoAbierto, setModalCampamentoAbierto] = useState(false);
   const [conceptoAEditar, setConceptoAEditar] = useState<any | null>(null);
@@ -418,6 +444,102 @@ export const TesoreriaPage: React.FC = () => {
     } catch (err) {
       mostrarToast(
         traducirErrorAmigable(err, 'No se pudo obtener el estado de cuenta del miembro.'),
+        'error',
+      );
+      setCobroDrawerAbierto(false);
+      setEstadoCuentaCobro(null);
+    } finally {
+      setCargandoEstadoCuenta(false);
+    }
+  };
+
+  const abrirCobroFamilia = async (fam: { nombreFamilia?: string; miembros?: any[] }) => {
+    const miembrosActivos = (Array.isArray(fam.miembros) ? fam.miembros : []).filter(
+      (m) =>
+        m &&
+        m.activo !== false &&
+        tienePermisoSobreMiembro(asignaciones, ['cobranzas.editar', 'caja.editar'], m),
+    );
+    if (miembrosActivos.length === 0) return;
+
+    const totalActivosFamilia = (Array.isArray(fam.miembros) ? fam.miembros : []).filter(
+      (m) => m && m.activo !== false,
+    ).length;
+
+    setCobroDrawerAbierto(true);
+    setCargandoEstadoCuenta(true);
+    setEstadoCuentaCobro({
+      miembro: miembrosActivos[0],
+      cargos: [],
+      subtituloCabecera: fam.nombreFamilia,
+    });
+    try {
+      const respuestas = await Promise.allSettled(
+        miembrosActivos.map(async (m) => {
+          const res = await api.get(`/tesoreria/estado-cuenta/${m.id}`);
+          const saldoAFavor = Number(
+            res.data?.resumen?.saldoAFavor ?? res.data?.usuario?.saldoAFavor ?? 0,
+          );
+          const cargos = (Array.isArray(res.data?.cargos) ? res.data.cargos : [])
+            .filter((c: any) => c.estado === 'PENDIENTE' || c.estado === 'PARCIAL')
+            .map((c: any) => ({ ...c, titularNombre: m.nombre }));
+          return {
+            miembro: {
+              ...(res.data?.usuario ?? m),
+              id: m.id,
+              nombre: res.data?.usuario?.nombre ?? m.nombre,
+              apellido: res.data?.usuario?.apellido ?? m.apellido,
+              dni: res.data?.usuario?.dni ?? m.dni,
+              saldoAFavor,
+            },
+            cargos,
+          };
+        }),
+      );
+
+      const exitosas = respuestas
+        .filter((r): r is PromiseFulfilledResult<{ miembro: any; cargos: any[] }> => r.status === 'fulfilled')
+        .map((r) => r.value);
+      const fallidas = respuestas.length - exitosas.length;
+
+      if (exitosas.length === 0) {
+        throw new Error('No se pudo consultar ningún integrante de la familia.');
+      }
+      if (fallidas > 0) {
+        mostrarToast(
+          `No se pudieron cargar las cuotas de ${fallidas} integrante${fallidas === 1 ? '' : 's'}. Verificá los montos antes de cobrar.`,
+          'advertencia',
+        );
+      }
+
+      const todosCargos = exitosas.flatMap((e) => e.cargos);
+      const titular =
+        exitosas.find((e) => Number(e.miembro.saldoAFavor ?? 0) > 0)?.miembro ??
+        exitosas.find((e) => e.cargos.length > 0)?.miembro ??
+        exitosas[0].miembro;
+
+      const otrosConSaldo = exitosas
+        .filter((e) => e.miembro.id !== titular.id && Number(e.miembro.saldoAFavor ?? 0) > 0)
+        .map((e) => `${e.miembro.nombre}: ${formatearMoneda(Number(e.miembro.saldoAFavor))}`);
+
+      const detallesSubtitulo = [fam.nombreFamilia].filter(Boolean);
+      if (totalActivosFamilia > miembrosActivos.length) {
+        detallesSubtitulo.push(
+          `Incluye ${miembrosActivos.length} de ${totalActivosFamilia} integrantes en tu alcance`,
+        );
+      }
+      if (otrosConSaldo.length > 0) {
+        detallesSubtitulo.push(`Saldo a favor adicional (${otrosConSaldo.join(', ')})`);
+      }
+
+      setEstadoCuentaCobro({
+        miembro: titular,
+        cargos: todosCargos,
+        subtituloCabecera: detallesSubtitulo.join(' · '),
+      });
+    } catch (err) {
+      mostrarToast(
+        traducirErrorAmigable(err, 'No se pudo obtener el estado de cuenta de la familia.'),
         'error',
       );
       setCobroDrawerAbierto(false);
@@ -790,7 +912,8 @@ export const TesoreriaPage: React.FC = () => {
                 ? '—'
                 : formatearMoneda(
                     planesFiltrados.reduce(
-                      (acc, p) => acc + Number(p.recaudacion?.totalRecaudado ?? 0),
+                      (acc, p) =>
+                        acc + Number((p.resumenRecaudacion ?? p.recaudacion)?.totalRecaudado ?? 0),
                       0,
                     ),
                   )
@@ -819,6 +942,32 @@ export const TesoreriaPage: React.FC = () => {
       {/* SUB-TAB 1: COBRANZAS Y FAMILIAS */}
       {subTab === 'cobranzas' && puedeVerCobranzas && (
         <div key="cobranzas" className="space-y-4 s-anim-tab">
+          {puedeVerMorosidad && (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <SegmentedTabs
+                items={[
+                  { id: 'familias', label: 'Familias y búsqueda' },
+                  { id: 'morosidad', label: 'Estado de morosidad' },
+                ]}
+                activeId={vistaCobranzas}
+                onChange={(id) => setVistaCobranzas(id as 'familias' | 'morosidad')}
+                ariaLabel="Vistas de cobranzas"
+              />
+            </div>
+          )}
+
+          {puedeVerMorosidad && vistaCobranzas === 'morosidad' ? (
+            <PanelMorosidadTesoreria
+              cicloAnio={cicloAnio}
+              unidadIdFiltro={activeUnitId !== 'ALL' ? activeUnitId : undefined}
+              puedeCobrar={puedeCobrarEnCiclo}
+              puedeCobrarFila={(m) =>
+                tienePermisoSobreMiembro(asignaciones, ['cobranzas.editar', 'caja.editar'], m)
+              }
+              onCobrarMiembro={(m) => void abrirCobroMiembro(m)}
+            />
+          ) : (
+            <>
           <div className="s-card rounded-2xl p-4 sm:p-5 space-y-3">
             <div className="relative">
               <Search className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1025,6 +1174,23 @@ export const TesoreriaPage: React.FC = () => {
                   </div>
 
                   <div className="pt-2.5 border-t border-rule space-y-2">
+                    {puedeCobrarEnCiclo &&
+                      miembros.filter(
+                        (m: any) =>
+                          m?.activo !== false &&
+                          tienePermisoSobreMiembro(asignaciones, ['cobranzas.editar', 'caja.editar'], m),
+                      ).length > 1 && (
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        className="w-full"
+                        onClick={() => void abrirCobroFamilia(fam)}
+                      >
+                        <CreditCard className="w-4 h-4" />
+                        <span>Cobrar a toda la familia</span>
+                      </Button>
+                    )}
                     {puedeEditarFamilia ? (
                       <Button
                         type="button"
@@ -1063,12 +1229,43 @@ export const TesoreriaPage: React.FC = () => {
               </div>
             )}
           </div>
+            </>
+          )}
         </div>
       )}
 
       {/* SUB-TAB 2: PLANES Y CONCEPTOS */}
       {subTab === 'planes' && puedeVerPlanesYConceptos && (
         <div key="planes" className="space-y-6 s-anim-tab">
+          {(proximoCiclo !== null || cicloAPreparar !== null) && (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {proximoCiclo !== null ? (
+                <SegmentedTabs
+                  items={[
+                    { id: 'actual', label: `Ciclo ${cicloActual}` },
+                    { id: 'proximo', label: `Ciclo ${proximoCiclo}` },
+                  ]}
+                  activeId={cicloPlanes === proximoCiclo ? 'proximo' : 'actual'}
+                  onChange={(id) => setVerProximoCiclo(id === 'proximo')}
+                  ariaLabel="Ciclo de los cobros"
+                />
+              ) : (
+                <span />
+              )}
+              {puedeCrearConceptosYPlanes && cicloAPreparar !== null && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setModalPrepararAbierto(true)}
+                >
+                  <CalendarPlus className="w-4 h-4" />
+                  <span>Preparar {cicloAPreparar}</span>
+                </Button>
+              )}
+            </div>
+          )}
+
           {/* Bloque A: Cobros Mensuales */}
           <section className="s-card rounded-2xl p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1105,7 +1302,7 @@ export const TesoreriaPage: React.FC = () => {
                 const excepciones: number[] = Array.isArray(plan.excepcionesJson)
                   ? plan.excepcionesJson
                   : [];
-                const rec = plan.recaudacion;
+                const rec = plan.resumenRecaudacion ?? plan.recaudacion;
                 const puedeEditarPlan =
                   puedeCrearConceptosYPlanes &&
                   puedeModificarPorAlcanceUnidad(plan.unidadId, {
@@ -1250,7 +1447,7 @@ export const TesoreriaPage: React.FC = () => {
 
               {planesFiltrados.length === 0 && !cargando && (
                 <div className="col-span-full py-8 text-center text-sm text-ink-muted">
-                  No hay cobros mensuales creados.
+                  No hay cobros mensuales creados en el ciclo {cicloPlanes}.
                 </div>
               )}
             </div>
@@ -1286,7 +1483,7 @@ export const TesoreriaPage: React.FC = () => {
 
             <div className="grid grid-cols-1 @3xl/main:grid-cols-2 @6xl/main:grid-cols-3 @[100rem]/main:grid-cols-4 gap-3 sm:gap-4">
               {conceptosPuntuales.map((con) => {
-                const rec = con.recaudacion;
+                const rec = con.resumenRecaudacion ?? con.recaudacion;
                 const excepciones: number[] = Array.isArray(con.excepcionesJson)
                   ? con.excepcionesJson
                   : [];
@@ -1415,7 +1612,7 @@ export const TesoreriaPage: React.FC = () => {
 
               {conceptosPuntuales.length === 0 && !cargando && (
                 <div className="col-span-full py-8 text-center text-sm text-ink-muted">
-                  No hay cobros puntuales creados.
+                  No hay cobros puntuales creados en el ciclo {cicloPlanes}.
                 </div>
               )}
             </div>
@@ -1493,9 +1690,11 @@ export const TesoreriaPage: React.FC = () => {
         }}
         titulo="Registrar pago / cobrar cuotas"
         subtitulo={
-          estadoCuentaCobro?.miembro
-            ? `${estadoCuentaCobro.miembro.nombre} ${estadoCuentaCobro.miembro.apellido} • DNI ${estadoCuentaCobro.miembro.dni}`
-            : 'Cargando cuenta corriente…'
+          estadoCuentaCobro?.subtituloCabecera
+            ? `${estadoCuentaCobro.subtituloCabecera} • Titular: ${estadoCuentaCobro.miembro?.nombre ?? ''} ${estadoCuentaCobro.miembro?.apellido ?? ''}`
+            : estadoCuentaCobro?.miembro
+              ? `${estadoCuentaCobro.miembro.nombre} ${estadoCuentaCobro.miembro.apellido} • DNI ${estadoCuentaCobro.miembro.dni}`
+              : 'Cargando cuenta corriente…'
         }
         mode="drawer"
         maxWidthClass="sm:max-w-2xl"
@@ -1512,6 +1711,7 @@ export const TesoreriaPage: React.FC = () => {
               embedded={true}
               onOcupadoChange={setCobroEnCurso}
               miembro={estadoCuentaCobro.miembro}
+              subtituloCabecera={estadoCuentaCobro.subtituloCabecera}
               cargosPendientes={estadoCuentaCobro.cargos}
               onCerrar={() => {
                 setCobroDrawerAbierto(false);
@@ -1519,6 +1719,7 @@ export const TesoreriaPage: React.FC = () => {
               }}
               onPagoExitoso={(mensaje, pagoId) => {
                 avisarCobroConRecibo(mensaje, pagoId);
+                void queryClient.invalidateQueries({ queryKey: ['tesoreria-morosidad'] });
                 void cargarDatos();
               }}
             />
@@ -1559,6 +1760,7 @@ export const TesoreriaPage: React.FC = () => {
       <ModalPlanCuotaMensual
         abierto={modalPlanAbierto}
         planAEditar={planAEditar}
+        cicloInicial={cicloPlanes}
         unidades={unidadesEnAlcance}
         onCerrar={() => {
           setModalPlanAbierto(false);
@@ -1570,9 +1772,23 @@ export const TesoreriaPage: React.FC = () => {
         }}
       />
 
+      {cicloAPreparar !== null && (
+        <ModalPrepararPlanesCiclo
+          abierto={modalPrepararAbierto}
+          ciclo={cicloAPreparar}
+          onCerrar={() => setModalPrepararAbierto(false)}
+          onPreparado={(mensaje) => {
+            mostrarToast(mensaje);
+            setVerProximoCiclo(cicloAPreparar > cicloActual);
+            void cargarDatos();
+          }}
+        />
+      )}
+
       <ModalCobroCampamento
         abierto={modalCampamentoAbierto}
         conceptoAEditar={conceptoAEditar}
+        cicloInicial={cicloPlanes}
         unidades={unidadesEnAlcance}
         onCerrar={() => {
           setModalCampamentoAbierto(false);

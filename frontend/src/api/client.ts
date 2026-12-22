@@ -9,14 +9,27 @@ import {
 } from '../lib/offlineCache';
 import { useOfflineStore } from '../store/offlineStore';
 import { useToastStore } from '../store/toastStore';
+import {
+  CABECERA_IDEMPOTENCIA,
+  olvidarOperacion,
+  quedoSinConfirmar,
+  reservarClaveOperacion,
+} from './operacionUnica';
 
 const rawApiUrl = import.meta.env?.VITE_API_URL?.trim();
 const baseURL = rawApiUrl ? `${rawApiUrl.replace(/\/$/, '')}/api` : '/api';
 
+const ESPERA_LECTURA_MS = 7000; // Evita cuelgues prolongados en conexiones móviles débiles
+/**
+ * Guardar espera más: cortar antes que el servidor hace creer que no se guardó. Los archivos
+ * también, porque con poca señal tardan en bajar.
+ */
+const ESPERA_GUARDADO_MS = 30_000;
+
 export const api = axios.create({
   baseURL,
   withCredentials: true,
-  timeout: 7000, // Evita cuelgues prolongados en conexiones móviles débiles
+  timeout: ESPERA_LECTURA_MS,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -34,6 +47,7 @@ export function olvidarPeticionesEnVuelo(): void {
 }
 
 type ConfigConGeneracion = { __generacionCache?: number };
+type ConfigConOperacion = { __operacionUnica?: string };
 const rawApiGet = api.get.bind(api);
 
 api.get = ((url: string, config?: AxiosRequestConfig) => {
@@ -102,6 +116,20 @@ api.interceptors.request.use((config) => {
     return Promise.reject(offlineMutationErr);
   }
 
+  if (config.data instanceof FormData) {
+    config.headers.delete('Content-Type');
+  }
+
+  if (config.timeout === ESPERA_LECTURA_MS && (esMutacion || config.responseType === 'blob')) {
+    config.timeout = ESPERA_GUARDADO_MS;
+  }
+
+  const operacion = reservarClaveOperacion(config.method, config.url, config.data);
+  if (operacion) {
+    config.headers.set(CABECERA_IDEMPOTENCIA, operacion.clave);
+    (config as ConfigConOperacion).__operacionUnica = operacion.huella;
+  }
+
   return config;
 });
 
@@ -119,6 +147,7 @@ let isHandlingAuthError = false;
 
 api.interceptors.response.use(
   (response) => {
+    olvidarOperacion((response.config as ConfigConOperacion | undefined)?.__operacionUnica);
     // Almacenar en caché toda respuesta GET exitosa (excepto descargas de archivos)
     const { config, status, data } = response;
     if (
@@ -136,6 +165,7 @@ api.interceptors.response.use(
   async (error) => {
     const config = error.config || (error.__isOfflineFastFail ? error.config : null);
     const esGet = config?.method?.toLowerCase() === 'get';
+    if (!quedoSinConfirmar(error)) olvidarOperacion((config as ConfigConOperacion | null)?.__operacionUnica);
 
     // Comprobar si falló por motivos de conectividad de red o timeout
     const esErrorRed =
@@ -162,7 +192,10 @@ api.interceptors.response.use(
       }
     }
 
-    if (error.response?.status === 401) {
+    const esCuentaObjetivoInvalida =
+      error.response?.data?.code === 'CUENTA_OBJETIVO_INVALIDA' ||
+      /\/auth\/login\/?(\?|$)/.test(String(config?.url ?? ''));
+    if (error.response?.status === 401 && !esCuentaObjetivoInvalida) {
       if (!isHandlingAuthError) {
         isHandlingAuthError = true;
         // try/finally: si algo de la limpieza falla (p. ej. localStorage bloqueado en Safari

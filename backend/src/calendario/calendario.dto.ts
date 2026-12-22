@@ -46,17 +46,21 @@ export type ConsultarCalendarioDto = z.infer<typeof ConsultarCalendarioSchema>;
 const ActividadCalendarioBaseSchema = z.object({
     titulo: z.string().trim().min(1, 'El título es obligatorio').max(150),
     descripcion: z.string().trim().max(2000).nullish(),
-    tipo: z.nativeEnum(TipoActividadCalendario).default(TipoActividadCalendario.REUNION_ESPECIAL),
+    tipo: z.nativeEnum(TipoActividadCalendario),
     fechaInicio: fechaOFechaHora,
     fechaFin: fechaOFechaHora.nullish(),
-    todoElDia: z.boolean().default(false),
+    todoElDia: z.boolean(),
     lugar: z.string().trim().max(200).nullish(),
     /** null = actividad para todo el grupo (requiere alcance GLOBAL). */
     unidadId: z.number().int().positive().nullish(),
-    destinatarioTipo: z.enum(DESTINATARIOS_CALENDARIO).default(DestinatarioAvisoTipo.TODOS),
+    destinatarioTipo: z.enum(DESTINATARIOS_CALENDARIO),
 });
 
+// Los valores por defecto van solo en el alta: con `.partial()` pisarían lo que la edición no manda.
 export const CrearActividadCalendarioSchema = ActividadCalendarioBaseSchema.extend({
+  tipo: ActividadCalendarioBaseSchema.shape.tipo.default(TipoActividadCalendario.REUNION_ESPECIAL),
+  todoElDia: z.boolean().default(false),
+  destinatarioTipo: ActividadCalendarioBaseSchema.shape.destinatarioTipo.default(DestinatarioAvisoTipo.TODOS),
   /** Avisar a los destinatarios de la actividad apenas se crea. */
   notificarAviso: z.boolean().optional(),
 }).strict();

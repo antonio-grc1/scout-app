@@ -1,16 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CheckCircle2,
+  Copy,
   FileText,
   Image as ImageIcon,
   Loader2,
   Trash2,
   UploadCloud,
 } from 'lucide-react';
+import { cargosSugeridosParaPagar, hoyArgentinaIso } from '../../lib/cuotas';
 import { Drawer } from '../ui/Drawer';
 import { Input, Textarea } from '../ui/Input';
 import {
+  formatearFecha,
   formatearMoneda,
   obtenerHoyLocalISO,
   traducirErrorAmigable,
@@ -18,6 +21,8 @@ import {
 import {
   informarComprobante,
   invalidarComprobantesQueries,
+  obtenerDatosParaPagar,
+  type CargoParaPagar,
 } from '../../services/comprobantes.service';
 import { useToastStore } from '../../store/toastStore';
 import {
@@ -26,24 +31,26 @@ import {
   type ArchivoAdjuntoPreparado,
 } from '../../utils/prepararArchivoAdjunto';
 
-export interface CargoPendienteParaComprobante {
-  id: number;
-  conceptoNombre: string;
-  saldoPendiente: number;
+export interface DatosInicialesTransferencia {
+  montoInformado?: number;
+  fechaTransferencia?: string;
+  referencia?: string | null;
+  observaciones?: string | null;
+  cargosIds?: number[];
 }
 
 interface ModalInformarTransferenciaProps {
   abierto: boolean;
-  cargosPendientes: CargoPendienteParaComprobante[];
   onCerrar: () => void;
   onEnviado?: () => void;
+  datosIniciales?: DatosInicialesTransferencia | null;
 }
 
 export const ModalInformarTransferencia: React.FC<ModalInformarTransferenciaProps> = ({
   abierto,
-  cargosPendientes,
   onCerrar,
   onEnviado,
+  datosIniciales = null,
 }) => {
   const queryClient = useQueryClient();
   const mostrarToast = useToastStore((s) => s.mostrarToast);
@@ -61,29 +68,85 @@ export const ModalInformarTransferencia: React.FC<ModalInformarTransferenciaProp
   const [enviando, setEnviando] = useState(false);
   const abiertoPrevRef = useRef(false);
 
-  const cargosValidos = useMemo(
-    () => cargosPendientes.filter((c) => c.saldoPendiente > 0),
-    [cargosPendientes],
-  );
+  const datosQuery = useQuery({
+    queryKey: ['datos-para-pagar'],
+    enabled: abierto,
+    staleTime: 0,
+    queryFn: obtenerDatosParaPagar,
+  });
+  const cuentas = datosQuery.data?.cuentas ?? [];
+  const cargos = useMemo(() => datosQuery.data?.cargos ?? [], [datosQuery.data]);
 
+  // Un grupo por miembro: primero quien está usando la app, después los hermanos.
+  const cargosPorMiembro = useMemo(() => {
+    const grupos = new Map<number, { nombre: string; esPropio: boolean; cargos: CargoParaPagar[] }>();
+    for (const c of cargos) {
+      const grupo = grupos.get(c.usuarioId) ?? { nombre: c.miembroNombre, esPropio: c.esPropio, cargos: [] };
+      grupo.cargos.push(c);
+      grupos.set(c.usuarioId, grupo);
+    }
+    return [...grupos.values()].sort((a, b) => Number(b.esPropio) - Number(a.esPropio));
+  }, [cargos]);
+
+  const sumar = (ids: number[]) => {
+    const suma = cargos
+      .filter((c) => ids.includes(c.id))
+      .reduce((acc, c) => acc + c.saldoPendiente, 0);
+    return suma > 0 ? String(Number(suma.toFixed(2))) : '';
+  };
+
+  const copiar = async (texto: string, nombre: string) => {
+    try {
+      await navigator.clipboard.writeText(texto);
+      mostrarToast(`${nombre} copiado.`);
+    } catch {
+      mostrarToast(`No se pudo copiar. Anotá el ${nombre}: ${texto}`, 'error');
+    }
+  };
+
+  // Primero se resetean/precargan campos al abrir; recién después se aplican cargos sugeridos.
+  const sugerenciaAplicadaRef = useRef(false);
   useEffect(() => {
     const recienAbierto = abierto && !abiertoPrevRef.current;
     abiertoPrevRef.current = abierto;
+    if (!abierto) {
+      sugerenciaAplicadaRef.current = false;
+      return;
+    }
     if (!recienAbierto) return;
-    const iniciales = cargosValidos.map((c) => c.id);
-    const totalInicial = cargosValidos.reduce((acc, c) => acc + c.saldoPendiente, 0);
-    setCargosSeleccionados(iniciales);
-    setMonto(totalInicial > 0 ? String(Number(totalInicial.toFixed(2))) : '');
-    setMontoEditadoManual(false);
-    setFechaTransferencia(obtenerHoyLocalISO());
-    setReferencia('');
-    setObservaciones('');
+    setCargosSeleccionados([]);
+    if (datosIniciales?.montoInformado && datosIniciales.montoInformado > 0) {
+      setMonto(String(datosIniciales.montoInformado));
+      setMontoEditadoManual(true);
+    } else {
+      setMonto('');
+      setMontoEditadoManual(false);
+    }
+    setFechaTransferencia(
+      datosIniciales?.fechaTransferencia
+        ? String(datosIniciales.fechaTransferencia).slice(0, 10)
+        : hoyArgentinaIso(),
+    );
+    setReferencia(datosIniciales?.referencia ?? '');
+    setObservaciones(datosIniciales?.observaciones ?? '');
     setArchivo(null);
     setPreviewUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev);
       return null;
     });
-  }, [abierto, cargosValidos]);
+  }, [abierto, datosIniciales]);
+
+  useEffect(() => {
+    if (!abierto || sugerenciaAplicadaRef.current || !datosQuery.isSuccess || datosQuery.isFetching) {
+      return;
+    }
+    sugerenciaAplicadaRef.current = true;
+    const validosSet = new Set(cargos.map((c) => c.id));
+    const preCargos = (datosIniciales?.cargosIds ?? []).filter((id) => validosSet.has(id));
+    const iniciales = preCargos.length > 0 ? preCargos : cargosSugeridosParaPagar(cargos);
+    setCargosSeleccionados(iniciales);
+    setMonto((prev) => prev || sumar(iniciales));
+  }, [abierto, datosQuery.isSuccess, datosQuery.isFetching, cargos, datosIniciales]);
 
   useEffect(() => {
     return () => {
@@ -96,12 +159,7 @@ export const ModalInformarTransferencia: React.FC<ModalInformarTransferenciaProp
       const next = prev.includes(cargoId)
         ? prev.filter((id) => id !== cargoId)
         : [...prev, cargoId];
-      if (!montoEditadoManual) {
-        const suma = cargosValidos
-          .filter((c) => next.includes(c.id))
-          .reduce((acc, c) => acc + c.saldoPendiente, 0);
-        setMonto(suma > 0 ? String(Number(suma.toFixed(2))) : '');
-      }
+      if (!montoEditadoManual) setMonto(sumar(next));
       return next;
     });
   };
@@ -210,45 +268,120 @@ export const ModalInformarTransferencia: React.FC<ModalInformarTransferenciaProp
         onSubmit={(e) => void handleSubmit(e)}
         className="space-y-4"
       >
-        {cargosValidos.length > 0 && (
+        {datosQuery.isLoading && (
+          <p className="text-sm text-ink-muted inline-flex items-center gap-2">
+            <Loader2 className="w-4 h-4 animate-spin text-brand" />
+            <span>Cargando tus cuotas…</span>
+          </p>
+        )}
+        {datosQuery.isError && (
+          <p role="alert" className="s-badge-warn rounded-xl p-3 text-sm">
+            No se pudieron cargar tus cuotas. Podés enviar el comprobante igual: Tesorería lo asigna.
+          </p>
+        )}
+
+        {cuentas.length > 0 && (
           <div className="space-y-2">
-            <label className="text-xs font-extrabold uppercase tracking-wider text-ink-muted block">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-ink-muted">
+              A dónde transferir
+            </h3>
+            {cuentas.map((c) => (
+              <div key={c.id} className="s-panel rounded-2xl p-3.5 space-y-2 text-sm">
+                <p className="font-bold text-ink">
+                  {c.nombre}
+                  {c.unidadNombre && (
+                    <span className="font-semibold text-ink-muted"> · {c.unidadNombre}</span>
+                  )}
+                </p>
+                {[
+                  { etiqueta: 'Alias', valor: c.alias },
+                  { etiqueta: 'CBU/CVU', valor: c.cbu },
+                ].map(
+                  ({ etiqueta, valor }) =>
+                    valor && (
+                      <div key={etiqueta} className="flex items-center justify-between gap-2">
+                        <span className="min-w-0">
+                          <span className="block text-xs text-ink-muted">{etiqueta}</span>
+                          <span className="block font-bold text-ink s-tabular break-all">{valor}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void copiar(valor, etiqueta)}
+                          aria-label={`Copiar ${etiqueta} de ${c.nombre}`}
+                          className="s-btn-sec min-h-[44px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                        >
+                          <Copy className="w-4 h-4" />
+                          <span>Copiar</span>
+                        </button>
+                      </div>
+                    ),
+                )}
+                {c.titular && <p className="text-xs text-ink-muted">A nombre de {c.titular}</p>}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {cargos.length > 0 && (
+          <div className="space-y-2">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-ink-muted">
               Cuotas que estás abonando (opcional)
-            </label>
-            <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
-              {cargosValidos.map((c) => {
-                const marcado = cargosSeleccionados.includes(c.id);
-                return (
-                  <label
-                    key={c.id}
-                    className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl border text-sm cursor-pointer transition ${
-                      marcado
-                        ? 'border-brand bg-brand/8 text-ink'
-                        : 'border-rule bg-paper text-ink-2 hover:bg-paper-2'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <input
-                        type="checkbox"
-                        checked={marcado}
-                        onChange={() => toggleCargo(c.id)}
-                        className="w-4 h-4 accent-brand shrink-0"
-                      />
-                      <span className="font-semibold truncate">{c.conceptoNombre}</span>
-                    </span>
-                    <span className="font-extrabold s-tabular shrink-0">
-                      {formatearMoneda(c.saldoPendiente)}
-                    </span>
-                  </label>
-                );
-              })}
+            </h3>
+            {cargosPorMiembro.length > 1 && (
+              <p className="text-[13px] text-ink-muted">
+                Con una sola transferencia podés pagar también las cuotas de tus hermanos: marcalas acá.
+              </p>
+            )}
+            <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
+              {cargosPorMiembro.map((grupo) => (
+                <div key={grupo.cargos[0].usuarioId} className="space-y-1.5">
+                  {(cargosPorMiembro.length > 1 || !grupo.esPropio) && (
+                    <p className="text-[13px] font-bold text-ink-2">{grupo.nombre}</p>
+                  )}
+                  {grupo.cargos.map((c) => {
+                    const marcado = cargosSeleccionados.includes(c.id);
+                    return (
+                      <label
+                        key={c.id}
+                        className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl border text-sm cursor-pointer transition ${
+                          marcado
+                            ? 'border-brand bg-brand/8 text-ink'
+                            : 'border-rule bg-paper text-ink-2 hover:bg-paper-2'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <input
+                            type="checkbox"
+                            checked={marcado}
+                            onChange={() => toggleCargo(c.id)}
+                            className="w-4 h-4 accent-brand shrink-0"
+                          />
+                          <span className="min-w-0">
+                            <span className="block font-semibold truncate">{c.conceptoNombre}</span>
+                            <span className="block text-xs text-ink-muted">
+                              {c.enRevision
+                                ? 'Ya informada, esperando revisión'
+                                : c.fechaVencimiento
+                                  ? `${c.vencido ? 'Venció' : 'Vence'} el ${formatearFecha(c.fechaVencimiento)}`
+                                  : 'Sin vencimiento'}
+                            </span>
+                          </span>
+                        </span>
+                        <span className="font-extrabold s-tabular shrink-0">
+                          {formatearMoneda(c.saldoPendiente)}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              ))}
             </div>
           </div>
         )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <Input
-            label="Monto transferido ($) *"
+            label="Monto transferido ($)"
             type="number"
             inputMode="decimal"
             step="0.01"
@@ -262,7 +395,7 @@ export const ModalInformarTransferencia: React.FC<ModalInformarTransferenciaProp
             required
           />
           <Input
-            label="Fecha de transferencia *"
+            label="Fecha de transferencia"
             type="date"
             value={fechaTransferencia}
             max={obtenerHoyLocalISO()}

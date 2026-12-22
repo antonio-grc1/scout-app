@@ -80,6 +80,37 @@ export async function listarMisComprobantes(): Promise<ComprobanteMioItem[]> {
   return Array.isArray(res.data) ? res.data : [];
 }
 
+export interface CargoParaPagar {
+  id: number;
+  usuarioId: number;
+  esPropio: boolean;
+  miembroNombre: string;
+  conceptoNombre: string;
+  fechaVencimiento: string | null;
+  vencido: boolean;
+  saldoPendiente: number;
+  /** Ya figura en un comprobante que Tesorería todavía no revisó. */
+  enRevision: boolean;
+}
+
+export interface CuentaParaTransferir {
+  id: number;
+  nombre: string;
+  alias: string | null;
+  cbu: string | null;
+  titular: string | null;
+  /** Null = cuenta general del grupo. */
+  unidadNombre: string | null;
+}
+
+/** A dónde transferir y cuotas impagas propias y de los hermanos. */
+export async function obtenerDatosParaPagar() {
+  const { data } = await api.get<{ cuentas: CuentaParaTransferir[]; cargos: CargoParaPagar[] }>(
+    '/tesoreria/comprobantes/para-pagar',
+  );
+  return data;
+}
+
 export async function informarComprobante(payload: {
   usuarioId?: number;
   montoInformado: number;
@@ -106,12 +137,18 @@ export async function aprobarComprobante(
   payload: {
     cuentaId?: number;
     montoAprobado?: number;
+    fechaPago?: string;
     referenciaComprobante?: string;
     observaciones?: string;
     imputaciones?: Array<{ cargoId: number; monto: number }>;
   },
 ) {
   const res = await api.post(`/tesoreria/comprobantes/${id}/aprobar`, payload);
+  return res.data;
+}
+
+export async function cancelarComprobanteMio(id: number) {
+  const res = await api.delete(`/tesoreria/comprobantes/${id}`);
   return res.data;
 }
 
@@ -146,5 +183,6 @@ export async function obtenerBlobArchivoComprobante(id: number): Promise<Blob> {
 
 export function invalidarComprobantesQueries(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: ['comprobantes-mios'] });
+  void queryClient.invalidateQueries({ queryKey: ['datos-para-pagar'] });
   void queryClient.invalidateQueries({ queryKey: ['comprobantes-gestion'] });
 }

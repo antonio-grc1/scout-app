@@ -43,6 +43,22 @@ const EnvSchema = z.object({
   VAPID_PUBLIC_KEY: optionalNonEmpty,
   VAPID_PRIVATE_KEY: optionalNonEmpty,
   VAPID_SUBJECT: optionalNonEmpty,
+  /** Almacenamiento externo opcional compatible con S3 (p. ej. Cloudflare R2). */
+  STORAGE_ENDPOINT: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z
+      .string()
+      .trim()
+      .refine((v) => /^https?:\/\//i.test(v), 'STORAGE_ENDPOINT debe comenzar con http:// o https://')
+      .optional(),
+  ),
+  STORAGE_BUCKET: optionalNonEmpty,
+  STORAGE_ACCESS_KEY: optionalNonEmpty,
+  STORAGE_SECRET_KEY: optionalNonEmpty,
+  STORAGE_REGION: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().trim().min(1).default('auto'),
+  ),
 });
 
 export const env = EnvSchema.parse(process.env);

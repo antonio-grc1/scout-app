@@ -1,8 +1,11 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useOfflineStore } from '../store/offlineStore';
+import { useAuthStore } from '../store/authStore';
+import { useAsistenciaPendienteStore } from '../core/offline/asistenciaPendiente';
+import { listarBorradoresLegajoLocales } from '../core/offline/campamentoSync';
 import { formatearFechaHora } from '../lib/formatters';
 import { obtenerUltimoTimestampCache } from '../lib/offlineCache';
-import { WifiOff, CheckCircle2 } from 'lucide-react';
+import { WifiOff, CheckCircle2, RefreshCw } from 'lucide-react';
 
 export const BannerOffline: React.FC = () => {
   const {
@@ -11,8 +14,49 @@ export const BannerOffline: React.FC = () => {
     lastCachedAt,
     conexionRestablecida,
   } = useOfflineStore();
+  const usuarioId = useAuthStore((s) => s.usuario?.id ?? null);
+  const asistenciasPendientes = useAsistenciaPendienteStore((s) =>
+    usuarioId === null
+      ? 0
+      : s.items.filter((p) => p.ownerUserId === usuarioId && !p.problema).length,
+  );
+  const [borradoresPendientes, setBorradoresPendientes] = useState(0);
+
+  useEffect(() => {
+    if (!conexionRestablecida || usuarioId === null) {
+      setBorradoresPendientes(0);
+      return;
+    }
+    let activo = true;
+    void listarBorradoresLegajoLocales(usuarioId)
+      .then((lista) => {
+        if (activo) setBorradoresPendientes(lista.length);
+      })
+      .catch(() => {
+        if (activo) setBorradoresPendientes(0);
+      });
+    return () => {
+      activo = false;
+    };
+  }, [conexionRestablecida, usuarioId]);
 
   if (conexionRestablecida) {
+    const totalPendientes = asistenciasPendientes + borradoresPendientes;
+    if (totalPendientes > 0) {
+      return (
+        <div
+          role="status"
+          aria-live="polite"
+          className="s-badge-warn min-h-[36px] text-[13px] font-semibold px-4 py-1.5 flex items-center justify-center gap-2 border-x-0 border-t-0"
+        >
+          <RefreshCw className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />
+          <span className="truncate">
+            ¡Conexión restablecida! Sincronizando cambios pendientes ({totalPendientes})…
+          </span>
+        </div>
+      );
+    }
+
     return (
       <div
         role="status"

@@ -23,6 +23,7 @@ import {
   RequireAnyPermission,
   RequirePermission,
 } from '../common/decorators/auth.decorators.js';
+import { Idempotente } from '../common/idempotencia/idempotencia.interceptor.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { resolverAlcance } from '../common/scope/alcance.util.js';
 import { enviarArchivoInline } from '../common/storage/descarga.util.js';
@@ -57,6 +58,7 @@ import {
   ListarGastosQuerySchema,
   ListarIngresosQuerySchema,
   ListarRubrosQuerySchema,
+  PrepararPlanesCicloSchema,
   RegistrarGastoSchema,
   RegistrarIngresoSchema,
   ActualizarIngresoSchema,
@@ -93,6 +95,7 @@ import {
   type ListarGastosQueryDto,
   type ListarIngresosQueryDto,
   type ListarRubrosQueryDto,
+  type PrepararPlanesCicloDto,
   type RegistrarGastoDto,
   type RegistrarIngresoDto,
   type ActualizarIngresoDto,
@@ -148,6 +151,7 @@ export class TesoreriaController {
 
   @RequireAnyPermission(TESORERIA_CONCEPTOS, TESORERIA_GESTIONAR)
   @Auditar({ entidad: 'ConceptoCuota', accion: 'CREAR' })
+  @Idempotente()
   @Post('conceptos')
   crearConcepto(
     @Alcance() a: AlcanceAcceso,
@@ -235,6 +239,7 @@ export class TesoreriaController {
 
   @RequireAnyPermission(CUOTAS_COBRAR, CUOTAS_AJUSTAR, TESORERIA_CONCEPTOS, TESORERIA_GESTIONAR)
   @Auditar({ entidad: 'Cargo', accion: 'CREAR' })
+  @Idempotente()
   @Post('cargos/individual')
   generarCargoIndividual(
     @CurrentUser() u: AuthUser,
@@ -365,12 +370,33 @@ export class TesoreriaController {
 
   @RequireAnyPermission(TESORERIA_CONCEPTOS, TESORERIA_GESTIONAR)
   @Auditar({ entidad: 'PlanCuotaMensual', accion: 'CREAR' })
+  @Idempotente()
   @Post('planes-mensuales')
   crearPlanCuotaMensual(
     @Alcance() a: AlcanceAcceso,
     @Body(new ZodValidationPipe(CrearPlanCuotaMensualSchema)) dto: CrearPlanCuotaMensualDto,
   ) {
     return this.tesoreria.crearPlanCuotaMensual(a, dto);
+  }
+
+  /** Qué cobros mensuales del año anterior se copiarían a `cicloAnio` y cuáles ya están. */
+  @RequireAnyPermission(TESORERIA_CONCEPTOS, TESORERIA_GESTIONAR)
+  @Get('planes-mensuales/preparacion')
+  previsualizarPlanesCiclo(
+    @Alcance() a: AlcanceAcceso,
+    @Query('cicloAnio', ParseIntPipe) cicloAnio: number,
+  ) {
+    return this.tesoreria.previsualizarPlanesCiclo(a, cicloAnio);
+  }
+
+  @RequireAnyPermission(TESORERIA_CONCEPTOS, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'PlanCuotaMensual', accion: 'COPIAR_CICLO' })
+  @Post('planes-mensuales/preparar-ciclo')
+  prepararPlanesCiclo(
+    @Alcance() a: AlcanceAcceso,
+    @Body(new ZodValidationPipe(PrepararPlanesCicloSchema)) dto: PrepararPlanesCicloDto,
+  ) {
+    return this.tesoreria.prepararPlanesCiclo(a, dto);
   }
 
   @RequireAnyPermission(TESORERIA_CONCEPTOS, TESORERIA_GESTIONAR)
@@ -419,6 +445,7 @@ export class TesoreriaController {
 
   @RequireAnyPermission(CUOTAS_AJUSTAR, TESORERIA_GESTIONAR)
   @Auditar({ entidad: 'SaldoAFavor', accion: 'AJUSTAR' })
+  @Idempotente()
   @Post('saldo-a-favor/ajustar')
   ajustarSaldoAFavor(
     @CurrentUser() u: AuthUser,
@@ -453,6 +480,7 @@ export class TesoreriaController {
 
   @RequireAnyPermission(TESORERIA_GASTOS, TESORERIA_GESTIONAR)
   @Auditar({ entidad: 'Cuenta', accion: 'CREAR' })
+  @Idempotente()
   @Post('cuentas')
   crearCuenta(
     @CurrentUser() u: AuthUser,
@@ -508,6 +536,7 @@ export class TesoreriaController {
 
   @RequireAnyPermission(TESORERIA_GASTOS, TESORERIA_GESTIONAR)
   @Auditar({ entidad: 'Transferencia', accion: 'CREAR' })
+  @Idempotente()
   @Post('transferencias')
   transferir(
     @CurrentUser() u: AuthUser,
@@ -599,6 +628,7 @@ export class TesoreriaController {
 
   @RequireAnyPermission(TESORERIA_GASTOS, TESORERIA_GESTIONAR)
   @Auditar({ entidad: 'Gasto', accion: 'CREAR' })
+  @Idempotente()
   @Post('gastos')
   registrarGasto(
     @CurrentUser() u: AuthUser,
@@ -654,6 +684,7 @@ export class TesoreriaController {
 
   @RequireAnyPermission(TESORERIA_GASTOS, TESORERIA_GESTIONAR)
   @Auditar({ entidad: 'Ingreso', accion: 'CREAR' })
+  @Idempotente()
   @Post('ingresos')
   registrarIngreso(
     @CurrentUser() u: AuthUser,
@@ -717,6 +748,7 @@ export class TesoreriaController {
 
   @RequireAnyPermission(EVENTOS_GESTIONAR, TESORERIA_GESTIONAR)
   @Auditar({ entidad: 'Evento', accion: 'CREAR' })
+  @Idempotente()
   @Post('eventos')
   crearEvento(
     @CurrentUser() u: AuthUser,
@@ -750,6 +782,7 @@ export class TesoreriaController {
 
   @RequirePermission(EVENTOS_VER)
   @Auditar({ entidad: 'PedidoEvento', accion: 'CREAR' })
+  @Idempotente()
   @Post('eventos/pedidos')
   crearPedidoEvento(
     @CurrentUser() u: AuthUser,
@@ -794,6 +827,7 @@ export class TesoreriaController {
 
   @RequireAnyPermission(EVENTOS_GESTIONAR, TESORERIA_GESTIONAR)
   @Auditar({ entidad: 'Evento', accion: 'ACREDITAR_GANANCIAS' })
+  @Idempotente()
   @Post('eventos/acreditar-ganancias')
   acreditarGananciasEvento(
     @CurrentUser() u: AuthUser,

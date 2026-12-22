@@ -1464,7 +1464,7 @@ export class CalendarioService {
     );
     const puedeVerCumpleanos = cumpleanosEfectivo.modo !== ModoCumpleanosUsuario.NADIE;
     const puedeVerEventos = resolverAlcance(user, 'eventos.ver') !== null;
-    const puedeVerVencimientos = resolverAlcance(user, ['cobranzas.ver', 'planes.ver']) !== null;
+    const puedeVerVencimientos = true;
     return {
       categorias: normalizarCategoriasFeed(rawOrigenes),
       puedeVerCumpleanos,

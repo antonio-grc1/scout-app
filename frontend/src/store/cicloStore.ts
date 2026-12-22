@@ -17,6 +17,16 @@ export function obtenerCiclosDisponibles(cicloActual = obtenerCicloAnioActual())
   return lista;
 }
 
+/**
+ * Ciclo que conviene preparar (copiar cobros y documentos del año anterior), o null si no hay nada
+ * para hacer: desde octubre, el año que viene; antes, el actual solo si todavía está vacío.
+ */
+export function obtenerCicloAPreparar(cicloActualVacio: boolean, fecha: Date = new Date()): number | null {
+  const actual = obtenerCicloAnioActual(fecha);
+  if (cicloActualVacio) return actual;
+  return fecha.getMonth() >= 9 ? actual + 1 : null;
+}
+
 interface CicloState {
   cicloAnio: number;
   setCicloAnio: (anio: number) => void;

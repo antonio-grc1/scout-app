@@ -76,6 +76,16 @@ const crearMockPrisma = () => {
 };
 
 describe('CampamentosService', () => {
+  it('en el ciclo actual la gestión también trae los campamentos del año siguiente', async () => {
+    const prisma = crearMockPrisma();
+    prisma.campamento.findMany.mockResolvedValue([]);
+    const service = new CampamentosService(prisma);
+    await service.listarGestion({ tipo: 'GLOBAL' }, 1, { cicloAnio: 2026, incluirPosteriores: true });
+    await service.listarGestion({ tipo: 'GLOBAL' }, 1, { cicloAnio: 2026 });
+    const ciclos = prisma.campamento.findMany.mock.calls.map((c: any) => c[0].where.cicloAnio);
+    expect(ciclos).toEqual([{ gte: 2026 }, 2026]);
+  });
+
   it('crea campamento con concepto POR_CONFIRMACION sin generar cargos por adelantado y dispara aviso opcional', async () => {
     const prisma = crearMockPrisma();
     const avisosMock = { crearDelSistema: vi.fn().mockResolvedValue({ id: 99 }) };
@@ -1134,6 +1144,67 @@ describe('CampamentosService', () => {
       prisma.entregaFormulario.findMany.mockResolvedValueOnce([]);
       const detalle = await service.obtenerDetalle({ tipo: 'GLOBAL' }, actorGlobal.sub, 9, actorGlobal);
       expect(detalle.inscripciones[0]?.usuario.dni).toBeNull();
+      expect(detalle.inscripciones[0]?.usuario.datosFijosJson).toBeNull();
+      expect(detalle.inscripciones[0]?.usuario.snapshotLegajo).toBeNull();
+    });
+
+    it('incluye datosFijosJson y snapshotLegajo en obtenerDetalle solo con permiso legajos.ver', async () => {
+      const prisma = crearMockPrisma();
+      const service = new CampamentosService(prisma);
+      const actorConLegajos: AuthUser = {
+        ...actorGlobal,
+        asignaciones: [
+          {
+            unidadId: 1,
+            unidadNombre: 'Jefatura',
+            rol: 'Jefe de Grupo',
+            alcance: 'GLOBAL',
+            permisos: ['padron.ver', 'legajos.ver', 'campamentos.ver'],
+          },
+        ],
+      };
+      prisma.campamento.findUnique.mockResolvedValueOnce({
+        ...campamentoPublicado(),
+        rubro: null,
+        creadoPor: null,
+        unidad: { id: 2, nombre: 'Manada' },
+        unidades: [{ unidadId: 2, unidad: { id: 2, nombre: 'Manada' } }],
+        inscripciones: [
+          {
+            id: 100,
+            usuarioId: 10,
+            estado: 'CONFIRMADO',
+            observaciones: 'Vegetariana',
+            confirmadoAt: null,
+            cargo: null,
+            usuario: {
+              id: 10,
+              nombre: 'Ana',
+              apellido: 'Scout',
+              dni: '40123456',
+              telefonoContacto: '3515551234',
+              datosFijosJson: { grupo_sanguineo: 'O+' },
+              tipoMiembro: 'PROTAGONISTA',
+              asignaciones: [{ unidad: { id: 2, nombre: 'Manada' } }],
+            },
+          },
+        ],
+      });
+      prisma.entregaFormulario.findMany.mockResolvedValueOnce([
+        {
+          usuarioId: 10,
+          estado: 'VALIDADO_FISICAMENTE',
+          respuestasSnapshotJson: { regimen_dietario_tipos: ['VEGETARIANA'] },
+          plantilla: { esquemaCamposJson: { esPrincipal: true } },
+        },
+      ]);
+
+      const detalle = await service.obtenerDetalle({ tipo: 'GLOBAL' }, actorConLegajos.sub, 9, actorConLegajos);
+      expect(detalle.inscripciones[0]?.usuario.telefonoContacto).toBe('3515551234');
+      expect(detalle.inscripciones[0]?.usuario.datosFijosJson).toEqual({ grupo_sanguineo: 'O+' });
+      expect(detalle.inscripciones[0]?.usuario.snapshotLegajo).toEqual({
+        regimen_dietario_tipos: ['VEGETARIANA'],
+      });
     });
   });
 });

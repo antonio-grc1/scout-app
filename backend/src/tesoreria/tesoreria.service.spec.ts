@@ -2403,8 +2403,17 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
       } as any;
       const service = new TesoreriaService(mockPrisma);
 
-      // Con más de una unidad pendiente, primero se pide elegir qué se entrega (sin modificar nada)
-      const resSeleccion = await service.validarTicketQr(actor, alcanceGlobal, { tokenQr: validToken });
+      // Sin confirmar entrega sin pago, un pedido PENDIENTE frena antes de entregar o seleccionar
+      const resPagoPend = await service.validarTicketQr(actor, alcanceGlobal, { tokenQr: validToken });
+      expect(resPagoPend.ok).toBe(false);
+      expect(resPagoPend.estado).toBe('PAGO_PENDIENTE');
+      expect(tx.ticketEvento.updateMany).not.toHaveBeenCalled();
+
+      // Confirmando entrega sin pago y con más de una unidad pendiente, primero se pide elegir qué se entrega
+      const resSeleccion = await service.validarTicketQr(actor, alcanceGlobal, {
+        tokenQr: validToken,
+        confirmarEntregaSinPago: true,
+      });
       expect(resSeleccion.ok).toBe(false);
       expect(resSeleccion.estado).toBe('SELECCION');
       expect(resSeleccion.vales).toEqual([
@@ -2415,6 +2424,7 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
       const res = await service.validarTicketQr(actor, alcanceGlobal, {
         tokenQr: validToken,
         entregas: [{ ticketId: 15, cantidad: 2 }],
+        confirmarEntregaSinPago: true,
       });
       expect(res.ok).toBe(true);
       expect(res.estado).toBe('VALIDADO');
@@ -2684,9 +2694,14 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
       ).rejects.toThrow(BadRequestException);
     });
 
-    it('actualizarPedidoEvento: rechaza pedidos cancelados y eventos finalizados', async () => {
+    it('actualizarPedidoEvento: rechaza pedidos cancelados y cambios de ítems en eventos finalizados, pero permite cobrar pendiente como GLOBAL', async () => {
       const findUnique = vi.fn();
-      const mockPrisma = { pedidoEvento: { findUnique } } as any;
+      const update = vi.fn().mockResolvedValue({ id: 200, estado: 'PAGADO', total: '1000.00', totalGanancia: '400.00', detalles: [], tickets: [] });
+      const mockPrisma = {
+        pedidoEvento: { findUnique, update },
+        movimientoFinanciero: { findFirst: vi.fn().mockResolvedValue(null), create: vi.fn().mockResolvedValue({ id: 1 }) },
+        cuentaFinanciera: { findUnique: vi.fn().mockResolvedValue({ id: 5, tipo: 'CAJA_EFECTIVO', activa: true }) },
+      } as any;
       const service = new TesoreriaService(mockPrisma);
 
       findUnique.mockResolvedValueOnce({
@@ -2703,13 +2718,32 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
       findUnique.mockResolvedValueOnce({
         id: 200,
         estado: 'PENDIENTE',
+        compradorNombre: 'Juan',
         tickets: [],
-        detalles: [],
+        detalles: [{ itemId: 1, cantidad: 1 }],
         evento: { estado: 'FINALIZADO', items: [] },
       });
       await expect(
-        service.actualizarPedidoEvento(actor, alcanceGlobal, 200, { observaciones: 'x' }),
+        service.actualizarPedidoEvento(actor, alcanceGlobal, 200, { items: [{ itemId: 1, cantidad: 2 }] }),
       ).rejects.toThrow('finalizado');
+
+      findUnique.mockResolvedValueOnce({
+        id: 200,
+        estado: 'PENDIENTE',
+        compradorNombre: 'Juan',
+        total: '1000.00',
+        totalGanancia: '400.00',
+        metodoPago: 'EFECTIVO',
+        cuentaId: null,
+        tickets: [],
+        detalles: [{ itemId: 1, cantidad: 1 }],
+        evento: { id: 1, titulo: 'Venta', estado: 'FINALIZADO', items: [] },
+      });
+      const resCobro = await service.actualizarPedidoEvento(actor, alcanceGlobal, 200, {
+        cuentaId: 5,
+        metodoPago: 'EFECTIVO',
+      });
+      expect(resCobro.estado).toBe('PAGADO');
     });
 
     it('obtenerMisPedidos y obtenerMisTickets no devuelven el costo ni el stock del grupo', async () => {
@@ -3036,12 +3070,13 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
       expect(list[0].cuenta).toBeNull();
       expect((list[0] as any).metricas).toBeUndefined();
       expect((list[0].items[0] as any).costoUnitario).toBeUndefined();
-      expect((list[0].items[0] as any).gananciaUnitaria).toBeUndefined();
+      expect((list[0].items[0] as any).stockTotal).toBeUndefined();
+      expect((list[0].items[0] as any).gananciaUnitaria).toBe('800');
 
       await expect(service.obtenerEventoPorId(alcancePropio, 2)).rejects.toThrow(NotFoundException);
     });
 
-    it('P0-2: bloquear modificar/eliminar pedidos PAGADO sin permiso de gestión y validarTicketQr en evento FINALIZADO o alcance PROPIO', async () => {
+    it('P0-2: bloquear modificar/eliminar pedidos PAGADO sin permiso de gestión y validarTicketQr en evento BORRADOR o alcance PROPIO (permite FINALIZADO)', async () => {
       const mockPrisma = {
         pedidoEvento: {
           findUnique: vi.fn().mockResolvedValue({
@@ -3072,7 +3107,7 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
         service.validarTicketQr({ sub: 1 } as any, alcancePropio, { tokenQr: token }),
       ).rejects.toThrow(ForbiddenException);
 
-      const txFinalizado = {
+      const txBorrador = {
         $queryRaw: vi.fn().mockResolvedValue([]),
         ticketEvento: {
           findFirst: vi.fn().mockResolvedValue({
@@ -3084,14 +3119,14 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
             pedido: {
               id: 10,
               estado: 'PAGADO',
-              evento: { titulo: 'Venta', estado: 'FINALIZADO' },
+              evento: { titulo: 'Venta', estado: 'BORRADOR' },
               vendedorUsuario: null,
             },
           }),
         },
       };
-      const serviceFinalizado = new TesoreriaService({
-        $transaction: vi.fn().mockImplementation((cb) => cb(txFinalizado)),
+      const serviceBorrador = new TesoreriaService({
+        $transaction: vi.fn().mockImplementation((cb) => cb(txBorrador)),
       } as any);
       const actorValidador = {
         sub: 10,
@@ -3107,9 +3142,78 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
           },
         ],
       } as any;
-      const qrRes = await serviceFinalizado.validarTicketQr(actorValidador, alcanceGlobal, { tokenQr: token });
+      const qrRes = await serviceBorrador.validarTicketQr(actorValidador, alcanceGlobal, { tokenQr: token });
       expect(qrRes.ok).toBe(false);
-      expect(qrRes.estado).toBe('FINALIZADO');
+      expect(qrRes.estado).toBe('BORRADOR');
+
+      const txFinalizado = {
+        $queryRaw: vi.fn().mockResolvedValue([]),
+        ticketEvento: {
+          findFirst: vi.fn().mockResolvedValue({
+            id: 20,
+            pedidoId: 10,
+            tokenQr: token,
+            cantidad: 1,
+            cantidadRetirada: 0,
+            estado: 'ACTIVO',
+            item: { nombre: 'Pizza' },
+            pedido: {
+              id: 10,
+              estado: 'PAGADO',
+              compradorNombre: 'Ana',
+              evento: { titulo: 'Venta', estado: 'FINALIZADO' },
+              vendedorUsuario: null,
+              tickets: [],
+            },
+          }),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        },
+      };
+      const serviceFinalizado = new TesoreriaService({
+        $transaction: vi.fn().mockImplementation((cb) => cb(txFinalizado)),
+      } as any);
+      const qrFin = await serviceFinalizado.validarTicketQr(actorValidador, alcanceGlobal, { tokenQr: token });
+      expect(qrFin.ok).toBe(true);
+
+      // Pedido PENDIENTE: frena antes de entregar si no viene confirmarEntregaSinPago
+      const txPendiente = {
+        $queryRaw: vi.fn().mockResolvedValue([]),
+        ticketEvento: {
+          findFirst: vi.fn().mockResolvedValue({
+            id: 21,
+            pedidoId: 11,
+            tokenQr: token,
+            cantidad: 1,
+            cantidadRetirada: 0,
+            estado: 'ACTIVO',
+            item: { nombre: 'Pizza' },
+            pedido: {
+              id: 11,
+              estado: 'PENDIENTE',
+              total: 5000,
+              compradorNombre: 'Juan',
+              evento: { titulo: 'Venta', estado: 'PUBLICADO' },
+              vendedorUsuario: null,
+              tickets: [],
+            },
+          }),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        },
+      };
+      const servicePendiente = new TesoreriaService({
+        $transaction: vi.fn().mockImplementation((cb) => cb(txPendiente)),
+      } as any);
+      const qrPend = await servicePendiente.validarTicketQr(actorValidador, alcanceGlobal, { tokenQr: token });
+      expect(qrPend.ok).toBe(false);
+      expect(qrPend.estado).toBe('PAGO_PENDIENTE');
+      expect(txPendiente.ticketEvento.updateMany).not.toHaveBeenCalled();
+
+      const qrPendConfirmado = await servicePendiente.validarTicketQr(actorValidador, alcanceGlobal, {
+        tokenQr: token,
+        confirmarEntregaSinPago: true,
+      });
+      expect(qrPendConfirmado.ok).toBe(true);
+      expect(txPendiente.ticketEvento.updateMany).toHaveBeenCalled();
     });
 
     it('P0-4: bloquea consultas financieras sobre cuentas globales o de otras ramas y habilita caja acotada para UNIDAD', async () => {

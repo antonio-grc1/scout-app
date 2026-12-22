@@ -166,6 +166,7 @@ model Usuario {
   inscripcionesCampamento            CampamentoInscripcion[] @relation("CampamentoInscripcionesMiembro")
   inscripcionesCampamentoConfirmadas CampamentoInscripcion[] @relation("CampamentoInscripcionesConfirmador")
   registrosAuditoria                 RegistroAuditoria[]     @relation("RegistrosAuditoria")
+  operacionesIdempotentes OperacionIdempotente[] @relation("OperacionesIdempotentes")
   reunionesAsistenciaCreadas         ReunionAsistencia[]     @relation("ReunionesAsistenciaCreadas")
   asistencias                        AsistenciaRegistro[]
   recordatoriosRecibidos             RecordatorioEnviado[]
@@ -368,6 +369,10 @@ model CargoMiembro {
   montoFinal     Decimal          @map("monto_final") @db.Decimal(12, 2)
   montoPagado    Decimal          @default(0.00) @map("monto_pagado") @db.Decimal(12, 2)
   estado         EstadoCargo      @default(PENDIENTE)
+  /// Alguien fijó este monto a mano (p. ej. una beca): los recálculos automáticos no lo tocan.
+  montoManual    Boolean          @default(false) @map("monto_manual")
+  /// Tesorería lo anuló a mano: no se reactiva solo al cambiar de rama, de rol o de fecha de ingreso.
+  anuladoManual  Boolean          @default(false) @map("anulado_manual")
 
   usuario        Usuario          @relation(fields: [usuarioId], references: [id])
   concepto       ConceptoCuota    @relation(fields: [conceptoId], references: [id])
@@ -459,6 +464,10 @@ model CuentaFinanciera {
   tipo          TipoCuenta
   unidadId      Int?                   @map("unidad_id")
   activa        Boolean                @default(true)
+  /// Datos para que las familias transfieran; con alias o CBU la cuenta se muestra en Mis cuotas.
+  alias         String?                @db.VarChar(20)
+  cbu           String?                @db.VarChar(22)
+  titular       String?                @db.VarChar(150)
   createdAt     DateTime               @default(now()) @map("created_at")
   updatedAt     DateTime               @updatedAt @map("updated_at")
 
@@ -902,6 +911,24 @@ model RegistroAuditoria {
   @@map("registros_auditoria")
 }
 
+/// Altas que no se pueden duplicar: guarda la respuesta por clave para devolverla si el navegador reintenta.
+/// Se borra sola al día siguiente.
+model OperacionIdempotente {
+  id            Int      @id @default(autoincrement())
+  usuarioId     Int      @map("usuario_id")
+  clave         String   @db.VarChar(64)
+  ruta          String   @db.VarChar(200)
+  completada    Boolean  @default(false)
+  respuestaJson Json?    @map("respuesta_json")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  usuario Usuario @relation("OperacionesIdempotentes", fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@unique([usuarioId, clave])
+  @@index([createdAt])
+  @@map("operaciones_idempotentes")
+}
+
 // -------------------------------------------------------------
 // ASISTENCIA A REUNIONES
 // -------------------------------------------------------------
@@ -1079,7 +1106,8 @@ model ArchivoAdjunto {
   nombreOriginal String   @map("nombre_original") @db.VarChar(255)
   mimeType       String   @map("mime_type") @db.VarChar(100)
   tamanoBytes    Int      @map("tamano_bytes")
-  contenido      Bytes
+  contenido      Bytes?
+  storageKey     String?  @map("storage_key") @db.VarChar(255)
   subidoPorId    Int?     @map("subido_por_id")
   createdAt      DateTime @default(now()) @map("created_at")
 
