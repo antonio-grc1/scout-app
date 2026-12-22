@@ -573,6 +573,7 @@ export interface OpcionGrupoHermanos {
 export function agruparCandidatosPorFamilia(
   candidatos: any[],
   excluirUsuarioId?: number,
+  excluirGrupoFamiliarId?: number | null,
 ): OpcionGrupoHermanos[] {
   const gruposMap = new Map<string, OpcionGrupoHermanos>();
 
@@ -580,6 +581,7 @@ export function agruparCandidatosPorFamilia(
     if (excluirUsuarioId && c.id === excluirUsuarioId) continue;
 
     const gf = c.grupoFamiliar;
+    if (excluirGrupoFamiliarId && gf?.id && gf.id === excluirGrupoFamiliarId) continue;
     // Excluir el grupo familiar si el usuario actual ya pertenece a ese grupo
     if (
       excluirUsuarioId &&
@@ -605,7 +607,7 @@ export function agruparCandidatosPorFamilia(
 
     gruposMap.set(key, {
       key,
-      esGrupoExistente: Boolean(gf?.id && integrantes.length > 1),
+      esGrupoExistente: Boolean(gf?.id),
       grupoFamiliarId: gf?.id,
       nombreFamilia: formatearNombreFamilia(gf?.nombreFamilia || `Familia ${c.apellido}`),
       representante: c,

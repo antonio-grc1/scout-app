@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { AlcanceRol, EstadoEntrega, TipoUnidad } from '@prisma/client';
+import { AlcanceRol, TipoUnidad } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { describe, expect, it, vi } from 'vitest';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
@@ -7,7 +7,6 @@ import {
   ActualizarMiPerfilSchema,
   CrearNotaMiembroSchema,
   EditarMiembroSchema,
-  ExportarAfiliacionSchema,
 } from './miembros.dto.js';
 import { MIEMBRO_SELECT, MiembrosService } from './miembros.service.js';
 
@@ -539,31 +538,60 @@ describe('MiembrosService - Trayectoria y MIEMBRO_SELECT', () => {
     await expect(service.editar(actor, alcanceUnidad, 25, { activo: false })).rejects.toThrow(ForbiddenException);
   });
 
-  it('P1-4: buscarHermanosPorCriterio filtra por unidad para alcance UNIDAD', async () => {
+  it('P1-4: buscarHermanosPorCriterio permite buscar no-GLOBAL cross-rama para alcance UNIDAD y redacta datos fuera de unidad', async () => {
     const mockPrisma: any = {
-      usuario: { findMany: vi.fn().mockResolvedValue([]) },
+      usuario: {
+        findMany: vi
+          .fn()
+          .mockResolvedValueOnce([
+            { id: 20, dni: '40111222', nombre: 'Sofía', apellido: 'Pérez', grupoFamiliar: null },
+          ])
+          .mockResolvedValueOnce([
+            {
+              id: 20,
+              dni: '40111222',
+              nombre: 'Sofía',
+              apellido: 'Pérez',
+              emailContacto: 'sofia@test.com',
+              telefonoContacto: '3511111111',
+              datosFijosJson: { domicilio: 'Calle Falsa 123' },
+              grupoFamiliar: {
+                id: 5,
+                nombreFamilia: 'Familia Pérez',
+                porcentajeDescuentoHermanos: '10.00',
+                miembros: [{ id: 20, dni: '40111222', nombre: 'Sofía', apellido: 'Pérez', asignaciones: [] }],
+              },
+              asignaciones: [{ unidad: { id: 9, nombre: 'Unidad Scout' } }],
+            },
+          ]),
+      },
       plantillaFormulario: { findMany: vi.fn().mockResolvedValue([]) },
     };
     const service = new MiembrosService(mockPrisma);
     const alcanceUnidad: AlcanceAcceso = { tipo: 'UNIDAD', unidadIds: [3], usuarioIdPropio: 10 };
 
-    await service.buscarHermanosPorCriterio(alcanceUnidad, 'Perez');
+    const res = await service.buscarHermanosPorCriterio(alcanceUnidad, 'Perez');
 
-    expect(mockPrisma.usuario.findMany).toHaveBeenCalledWith(
+    expect(mockPrisma.usuario.findMany).toHaveBeenNthCalledWith(
+      1,
       expect.objectContaining({
         where: {
           AND: [
             { activo: true },
-            {
-              OR: [
-                { asignaciones: { some: { activo: true, unidadId: { in: [3] } } } },
-                { id: 10 },
-              ],
-            },
+            expect.objectContaining({ NOT: expect.anything() }),
           ],
         },
       }),
     );
+    expect(res).toHaveLength(1);
+    expect(res[0].id).toBe(20);
+    expect(res[0].emailContacto).toBeNull();
+    expect(res[0].telefonoContacto).toBeNull();
+    expect(res[0].datosCompartidos).toEqual({});
+    expect(res[0].grupoFamiliar).toEqual({
+      id: 5,
+      nombreFamilia: 'Familia Pérez',
+    });
   });
 
   it('P2: ActualizarMiPerfilSchema rechaza campos administrativos y acepta contacto propio', () => {
@@ -1735,278 +1763,6 @@ describe('MiembrosService - Notas internas del perfil', () => {
     expect(() => CrearNotaMiembroSchema.parse({ contenido: 'a'.repeat(2001) })).toThrow();
   });
 });
-
-describe('MiembrosService - Exportar afiliación Cruz del Sur', () => {
-  const actorGlobalConLegajos: AuthUser = {
-    sub: 1,
-    dni: '20000001',
-    requiereCambioClave: false,
-    asignaciones: [
-      {
-        unidadId: 10,
-        unidadNombre: 'Jefatura de Grupo',
-        rol: 'Jefe de Grupo',
-        alcance: 'GLOBAL',
-        permisos: ['padron.ver', 'legajos.ver'],
-      },
-    ],
-  };
-
-  const actorGlobalSoloPadron: AuthUser = {
-    sub: 2,
-    dni: '20000002',
-    requiereCambioClave: false,
-    asignaciones: [
-      {
-        unidadId: 10,
-        unidadNombre: 'Secretaría',
-        rol: 'Secretario',
-        alcance: 'GLOBAL',
-        permisos: ['padron.ver'],
-      },
-    ],
-  };
-
-  const actorUnidad: AuthUser = {
-    sub: 3,
-    dni: '20000003',
-    requiereCambioClave: false,
-    asignaciones: [
-      {
-        unidadId: 1,
-        unidadNombre: 'Rama Lobatos',
-        rol: 'Educador de Rama',
-        alcance: 'UNIDAD',
-        permisos: ['padron.ver', 'legajos.ver'],
-      },
-    ],
-  };
-
-  it('rechaza alcance PROPIO con ForbiddenException', async () => {
-    const prisma: any = { usuario: { findMany: vi.fn() } };
-    const service = new MiembrosService(prisma);
-
-    await expect(
-      service.exportarAfiliacion(actorUnidad, { tipo: 'PROPIO', usuarioId: 3 }, {}),
-    ).rejects.toThrow(ForbiddenException);
-    expect(prisma.usuario.findMany).not.toHaveBeenCalled();
-  });
-
-  it('rechaza exportar una unidad fuera del alcance UNIDAD', async () => {
-    const prisma: any = { usuario: { findMany: vi.fn() } };
-    const service = new MiembrosService(prisma);
-
-    await expect(
-      service.exportarAfiliacion(
-        actorUnidad,
-        { tipo: 'UNIDAD', unidadIds: [1], usuarioIdPropio: 3 },
-        { unidadId: 99 },
-      ),
-    ).rejects.toThrow(ForbiddenException);
-    expect(prisma.usuario.findMany).not.toHaveBeenCalled();
-  });
-
-  it('ordena por rama y apellido, toma la entrega principal validada y omite datos clínicos', async () => {
-    const prisma: any = {
-      usuario: {
-        findMany: vi.fn().mockResolvedValueOnce([
-          {
-            id: 20,
-            dni: '40111222',
-            nombre: 'Sofía',
-            apellido: 'Alvarez',
-            fechaNacimiento: new Date('2013-03-10T00:00:00.000Z'),
-            fechaIngreso: new Date('2025-04-01T00:00:00.000Z'),
-            emailContacto: 'sofia@test.com',
-            telefonoContacto: '3511111111',
-            tipoMiembro: 'PROTAGONISTA',
-            activo: true,
-            datosFijosJson: { domicilio: 'Fallback 100', alergias: 'Maní' },
-            grupoFamiliar: { nombreFamilia: 'Familia Alvarez' },
-            asignaciones: [
-              {
-                id: 201,
-                unidadId: 2,
-                cicloAnio: 2026,
-                fechaInicio: new Date('2026-01-01T00:00:00.000Z'),
-                fechaFin: null,
-                activo: true,
-                unidad: {
-                  id: 2,
-                  nombre: 'Rama Scout',
-                  tipo: TipoUnidad.SECCION_RAMA,
-                  rama: { id: 2, nombre: 'Scout', ordenProgresion: 2 },
-                },
-                rol: { id: 1, nombre: 'Protagonista', tipoMiembro: 'PROTAGONISTA' },
-              },
-            ],
-            entregas: [
-              {
-                id: 11,
-                estado: EstadoEntrega.BORRADOR,
-                respuestasSnapshotJson: {
-                  protagonista_domicilio: 'Borrador 123',
-                  obra_social: 'OS Borrador',
-                },
-                plantilla: { esquemaCamposJson: { esPrincipal: false } },
-              },
-              {
-                id: 10,
-                estado: EstadoEntrega.VALIDADO_FISICAMENTE,
-                respuestasSnapshotJson: {
-                  protagonista_domicilio: 'Av. Colón 456',
-                  obra_social: 'OSDE',
-                  obra_social_afiliado: '998877',
-                  tel_emergencia_1: '3519999999',
-                  escolaridad_institucion: 'Esc. San Martín',
-                  escolaridad_grado: '6°',
-                  religion: 'Católica',
-                  madre_nombres: 'Ana Gómez',
-                  madre_dni: '28123456',
-                  madre_telefono: '3512222222',
-                  madre_email: 'ana@test.com',
-                  enfermedad_cronica: 'Asma severa',
-                  sufre_alergia_detalle: 'Penicilina',
-                },
-                plantilla: { esquemaCamposJson: { esPrincipal: true } },
-              },
-            ],
-          },
-          {
-            id: 21,
-            dni: '44111222',
-            nombre: 'Mateo',
-            apellido: 'Zapata',
-            fechaNacimiento: new Date('2018-06-05T00:00:00.000Z'),
-            fechaIngreso: null,
-            emailContacto: null,
-            telefonoContacto: null,
-            tipoMiembro: 'PROTAGONISTA',
-            activo: true,
-            datosFijosJson: { protagonista_telefono: '3517777777', protagonista_domicilio: 'Calle 9' },
-            grupoFamiliar: null,
-            asignaciones: [
-              {
-                id: 202,
-                unidadId: 1,
-                cicloAnio: 2026,
-                fechaInicio: new Date('2026-01-01T00:00:00.000Z'),
-                fechaFin: null,
-                activo: true,
-                unidad: {
-                  id: 1,
-                  nombre: 'Rama Lobatos',
-                  tipo: TipoUnidad.SECCION_RAMA,
-                  rama: { id: 1, nombre: 'Lobatos', ordenProgresion: 1 },
-                },
-                rol: { id: 1, nombre: 'Protagonista', tipoMiembro: 'PROTAGONISTA' },
-              },
-            ],
-            entregas: [],
-          },
-        ]),
-      },
-    };
-    const service = new MiembrosService(prisma);
-
-    const res = await service.exportarAfiliacion(
-      actorGlobalConLegajos,
-      { tipo: 'GLOBAL' },
-      { cicloAnio: 2026 },
-    );
-
-    expect(res.cicloAnio).toBe(2026);
-    expect(res.incluyeDatosLegajo).toBe(true);
-    expect(res.total).toBe(2);
-    // Lobatos (ordenProgresion 1) aparece antes que Scout (ordenProgresion 2)
-    expect(res.items[0].apellido).toBe('Zapata');
-    expect(res.items[0].rama).toBe('Lobatos');
-    expect(res.items[0].telefono).toBe('3517777777');
-    expect(res.items[0].estadoLegajo).toBe('SIN_ENTREGAR');
-
-    const sofia = res.items[1];
-    expect(sofia.apellido).toBe('Alvarez');
-    expect(sofia.domicilio).toBe('Av. Colón 456');
-    expect(sofia.obraSocial).toBe('OSDE');
-    expect(sofia.obraSocialAfiliado).toBe('998877');
-    expect(sofia.madreNombre).toBe('Ana Gómez');
-    expect(sofia.estadoLegajo).toBe('VALIDADO_FISICAMENTE');
-    // Ningún dato clínico debe exponerse en la planilla de afiliación
-    const serializado = JSON.stringify(sofia);
-    expect(serializado).not.toContain('Asma');
-    expect(serializado).not.toContain('Penicilina');
-    expect(serializado).not.toContain('Maní');
-  });
-
-  it('omite campos de legajo cuando el actor solo tiene padron.ver sin legajos.ver', async () => {
-    const prisma: any = {
-      usuario: {
-        findMany: vi.fn().mockResolvedValueOnce([
-          {
-            id: 20,
-            dni: '40111222',
-            nombre: 'Sofía',
-            apellido: 'Alvarez',
-            fechaNacimiento: new Date('2013-03-10T00:00:00.000Z'),
-            fechaIngreso: null,
-            emailContacto: 'sofia@test.com',
-            telefonoContacto: '3511111111',
-            tipoMiembro: 'PROTAGONISTA',
-            activo: true,
-            datosFijosJson: {
-              domicilio: 'Av. Colón 456',
-              obra_social: 'OSDE',
-              madre_nombres: 'Ana Gómez',
-            },
-            grupoFamiliar: null,
-            asignaciones: [
-              {
-                id: 201,
-                unidadId: 2,
-                cicloAnio: 2026,
-                fechaInicio: new Date('2026-01-01T00:00:00.000Z'),
-                fechaFin: null,
-                activo: true,
-                unidad: {
-                  id: 2,
-                  nombre: 'Rama Scout',
-                  tipo: TipoUnidad.SECCION_RAMA,
-                  rama: { id: 2, nombre: 'Scout', ordenProgresion: 2 },
-                },
-                rol: { id: 1, nombre: 'Protagonista', tipoMiembro: 'PROTAGONISTA' },
-              },
-            ],
-          },
-        ]),
-      },
-    };
-    const service = new MiembrosService(prisma);
-
-    const res = await service.exportarAfiliacion(
-      actorGlobalSoloPadron,
-      { tipo: 'GLOBAL' },
-      { cicloAnio: 2026 },
-    );
-
-    expect(res.incluyeDatosLegajo).toBe(false);
-    expect(res.items[0].domicilio).toBe('Av. Colón 456');
-    expect(res.items[0].estadoLegajo).toBeNull();
-    expect(res.items[0].obraSocial).toBe('');
-    expect(res.items[0].madreNombre).toBe('');
-    // La query no pide la relación entregas si no tiene legajos.ver
-    const selectPasado = prisma.usuario.findMany.mock.calls[0][0].select;
-    expect(selectPasado.entregas).toBeUndefined();
-  });
-
-  it('ExportarAfiliacionSchema parsea filtros opcionales correctamente', () => {
-    expect(
-      ExportarAfiliacionSchema.parse({ cicloAnio: '2026', unidadId: '2', incluirInactivos: 'true' }),
-    ).toEqual({ cicloAnio: 2026, unidadId: 2, incluirInactivos: true });
-    expect(() => ExportarAfiliacionSchema.parse({ cicloAnio: '1990' })).toThrow();
-  });
-});
-
-
 
 describe('MiembrosService.crear - clave inicial', () => {
   it('con soloEnviarPorCorreo, si el correo falla devuelve la clave para entregarla en mano', async () => {

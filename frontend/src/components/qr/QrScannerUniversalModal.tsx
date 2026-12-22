@@ -152,8 +152,11 @@ export const QrScannerUniversalModal: React.FC = () => {
   const [resultadoEvento, setResultadoEvento] = useState<ValidacionEventoResultado | null>(null);
   // Retiro parcial: QR en elección y unidades a entregar por vale (ticketId → cantidad)
   const [tokenSeleccion, setTokenSeleccion] = useState<string | null>(null);
+  const tokenPendientePagoRef = useRef<string | null>(null);
+  const confirmarSinPagoEnSeleccionRef = useRef(false);
   const [cantidadesEntrega, setCantidadesEntrega] = useState<Record<number, number>>({});
   const enSeleccion = resultadoEvento?.estado === 'SELECCION';
+  const enPagoPendiente = resultadoEvento?.estado === 'PAGO_PENDIENTE';
 
   // Sub-vista inline de cobro en puerta (reemplaza ModalDefinirPagoPedido sin portal anidado)
   const [subVistaCobro, setSubVistaCobro] = useState<SubVistaCobroDatos | null>(null);
@@ -192,13 +195,13 @@ export const QrScannerUniversalModal: React.FC = () => {
     abierto &&
     modo === 'camara' &&
     !subVistaCobro &&
-    (continuo ? !enSeleccion : !resultadoLegajo && !resultadoEvento);
+    (continuo ? !enSeleccion && !enPagoPendiente : !resultadoLegajo && !resultadoEvento);
 
   const camaraActiva =
     abierto &&
     modo === 'camara' &&
     !subVistaCobro &&
-    (continuo ? !enSeleccion : !resultadoLegajo && !resultadoEvento);
+    (continuo ? !enSeleccion && !enPagoPendiente : !resultadoLegajo && !resultadoEvento);
 
   const filtrarCuentasPorMetodo = useCallback(
     (listaCuentas: CuentaFinancieraItem[], metodo: 'EFECTIVO' | 'TRANSFERENCIA' | 'OTRO') => {
@@ -285,6 +288,7 @@ export const QrScannerUniversalModal: React.FC = () => {
     async (
       raw: string,
       entregas?: Array<{ ticketId: number; cantidad: number }>,
+      confirmarEntregaSinPago?: boolean,
     ): Promise<boolean> => {
       if (!isOnline) {
         mostrarToast('Necesitás conexión a internet para canjear vales en puerta.', 'advertencia');
@@ -297,13 +301,26 @@ export const QrScannerUniversalModal: React.FC = () => {
       setExito(null);
       setResultadoLegajo(null);
       try {
-        const res = await api.post('/tesoreria/eventos/validar-qr', { tokenQr: raw, entregas });
+        const res = await api.post('/tesoreria/eventos/validar-qr', {
+          tokenQr: raw,
+          entregas,
+          ...(confirmarEntregaSinPago ? { confirmarEntregaSinPago: true } : {}),
+        });
         const data: ValidacionEventoResultado = res.data;
         setResultadoEvento(data);
+
+        if (data.estado === 'PAGO_PENDIENTE') {
+          playFeedbackTone(440);
+          tokenPendientePagoRef.current = raw;
+          setTokenSeleccion(null);
+          return true;
+        }
 
         if (data.estado === 'SELECCION') {
           // Más de una unidad pendiente: se elige qué se lleva (por defecto, todo lo pendiente)
           playFeedbackTone(660);
+          tokenPendientePagoRef.current = null;
+          confirmarSinPagoEnSeleccionRef.current = Boolean(confirmarEntregaSinPago);
           setTokenSeleccion(raw);
           setCantidadesEntrega(
             Object.fromEntries((data.vales ?? []).map((v) => [v.ticketId, v.pendiente])),
@@ -311,6 +328,8 @@ export const QrScannerUniversalModal: React.FC = () => {
           return true;
         }
         setTokenSeleccion(null);
+        tokenPendientePagoRef.current = null;
+        confirmarSinPagoEnSeleccionRef.current = false;
 
         if (data.ok) {
           playFeedbackTone(880);
@@ -321,7 +340,7 @@ export const QrScannerUniversalModal: React.FC = () => {
           );
           const resolvedPedidoId = data.pedidoId || data.ticket?.pedidoId;
 
-          if (esPendiente && resolvedPedidoId && puedeCobrarEventoPuerta) {
+          if (esPendiente && !confirmarEntregaSinPago && resolvedPedidoId && puedeCobrarEventoPuerta) {
             void abrirSubVistaCobro({
               pedidoId: resolvedPedidoId,
               monto: data.montoPendiente || data.ticket?.pedidoTotal || 0,
@@ -433,10 +452,14 @@ export const QrScannerUniversalModal: React.FC = () => {
       setResultadoLegajo(null);
       setResultadoEvento(null);
       setTokenSeleccion(null);
+      tokenPendientePagoRef.current = null;
+      confirmarSinPagoEnSeleccionRef.current = false;
       setSubVistaCobro(null);
       setErrorCamara(null);
       scanInProgressRef.current = false;
     } else {
+      tokenPendientePagoRef.current = null;
+      confirmarSinPagoEnSeleccionRef.current = false;
       limpiarCooldown();
       scanInProgressRef.current = false;
     }
@@ -511,7 +534,13 @@ export const QrScannerUniversalModal: React.FC = () => {
       setErrorCobro(errorCuentas);
       return;
     }
-    if (caps.canCreateGlobalEventos && !cuentaId && cuentas.length > 0) {
+    if (caps.canCreateGlobalEventos && cuentasCompatibles.length === 0) {
+      setErrorCobro(
+        'No hay una cuenta activa compatible con este método de pago. Creala en Tesorería o elegí otro método.',
+      );
+      return;
+    }
+    if (caps.canCreateGlobalEventos && !cuentaId) {
       setErrorCobro('Seleccioná la cuenta financiera donde ingresa el dinero.');
       return;
     }
@@ -529,26 +558,32 @@ export const QrScannerUniversalModal: React.FC = () => {
 
       await api.patch(`/tesoreria/eventos/pedidos/${subVistaCobro.pedidoId}`, payload);
       playFeedbackTone(880);
-      setResultadoEvento((prev) =>
-        prev
-          ? {
-              ...prev,
-              alertaPagoPendiente: false,
-              mensaje: `Entrega confirmada y pago registrado (${metodoPago}).`,
-              ticket: prev.ticket
-                ? {
-                    ...prev.ticket,
-                    pedidoEstado: 'PAGADO',
-                    pedidoMetodoPago: metodoPago,
-                  }
-                : undefined,
-            }
-          : prev,
-      );
+      const tokenPorEntregar = tokenPendientePagoRef.current;
+      tokenPendientePagoRef.current = null;
       mostrarToast('Cobro en puerta registrado correctamente.', 'exito');
       notificarValidacion();
       setSubVistaCobro(null);
-      if (continuo) programarResetScan();
+      if (tokenPorEntregar) {
+        await procesarEvento(tokenPorEntregar);
+      } else {
+        setResultadoEvento((prev) =>
+          prev
+            ? {
+                ...prev,
+                alertaPagoPendiente: false,
+                mensaje: `Entrega confirmada y pago registrado (${metodoPago}).`,
+                ticket: prev.ticket
+                  ? {
+                      ...prev.ticket,
+                      pedidoEstado: 'PAGADO',
+                      pedidoMetodoPago: metodoPago,
+                    }
+                  : undefined,
+              }
+            : prev,
+        );
+        if (continuo) programarResetScan();
+      }
     } catch (err) {
       playFeedbackTone(220);
       setErrorCobro(traducirErrorAmigable(err, 'No se pudo registrar el cobro del pedido.'));
@@ -561,6 +596,8 @@ export const QrScannerUniversalModal: React.FC = () => {
   const handleReintentar = () => {
     limpiarCooldown();
     scanInProgressRef.current = false;
+    tokenPendientePagoRef.current = null;
+    confirmarSinPagoEnSeleccionRef.current = false;
     setError(null);
     setExito(null);
     setResultadoLegajo(null);
@@ -586,7 +623,7 @@ export const QrScannerUniversalModal: React.FC = () => {
     const entregas = valesSeleccion
       .map((v) => ({ ticketId: v.ticketId, cantidad: cantidadesEntrega[v.ticketId] ?? 0 }))
       .filter((e) => e.cantidad > 0);
-    void procesarEvento(tokenSeleccion, entregas);
+    void procesarEvento(tokenSeleccion, entregas, confirmarSinPagoEnSeleccionRef.current);
   };
 
   const cfgEstadoLegajo = resultadoLegajo
@@ -599,6 +636,7 @@ export const QrScannerUniversalModal: React.FC = () => {
       onCerrar={() => {
         if (subVistaCobro && !guardandoCobro) {
           setSubVistaCobro(null);
+          if (continuo && !enPagoPendiente) programarResetScan();
           return;
         }
         cerrarQr();
@@ -637,7 +675,12 @@ export const QrScannerUniversalModal: React.FC = () => {
               variant={estaAbonado ? 'primary' : 'secondary'}
               size="md"
               loading={guardandoCobro}
-              disabled={guardandoCobro}
+              disabled={
+                guardandoCobro ||
+                (estaAbonado &&
+                  caps.canCreateGlobalEventos &&
+                  (cargandoCuentas || cuentasCompatibles.length === 0 || !cuentaId))
+              }
             >
               {estaAbonado
                 ? `Confirmar Cobro (${formatearMoneda(subVistaCobro.monto)})`
@@ -703,7 +746,10 @@ export const QrScannerUniversalModal: React.FC = () => {
           <button
             type="button"
             disabled={guardandoCobro}
-            onClick={() => setSubVistaCobro(null)}
+            onClick={() => {
+              setSubVistaCobro(null);
+              if (continuo && !enPagoPendiente) programarResetScan();
+            }}
             className="s-btn-sec min-h-[38px] px-3.5 py-2 rounded-xl text-[13px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -850,8 +896,8 @@ export const QrScannerUniversalModal: React.FC = () => {
                         ))}
                       </select>
                     ) : (
-                      <p className="text-xs text-ink-muted">
-                        Sin cuentas compatibles para este método: se asentará sin cuenta asociada.
+                      <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                        No hay una cuenta activa para este método de pago. Creala en Tesorería o elegí otro método.
                       </p>
                     )}
                   </div>
@@ -874,8 +920,17 @@ export const QrScannerUniversalModal: React.FC = () => {
               </div>
             ) : (
               <div className="s-panel rounded-2xl p-3.5 text-[13px] text-ink-muted leading-relaxed">
-                El vale ya quedó marcado como retirado, pero el importe de{' '}
-                <strong className="text-ink">{formatearMoneda(subVistaCobro.monto)}</strong> seguirá pendiente de cobro.
+                {tokenPendientePagoRef.current ? (
+                  <>
+                    El vale seguirá <strong className="text-ink">activo y pendiente de entrega y cobro</strong>{' '}
+                    por <strong className="text-ink">{formatearMoneda(subVistaCobro.monto)}</strong>.
+                  </>
+                ) : (
+                  <>
+                    El vale ya quedó marcado como retirado, pero el importe de{' '}
+                    <strong className="text-ink">{formatearMoneda(subVistaCobro.monto)}</strong> seguirá pendiente de cobro.
+                  </>
+                )}
               </div>
             )}
 
@@ -1185,7 +1240,8 @@ export const QrScannerUniversalModal: React.FC = () => {
               className={`rounded-2xl p-4 space-y-3 border ${
                 resultadoEvento.ok
                   ? 's-badge-ok'
-                  : resultadoEvento.estado === 'YA_UTILIZADO'
+                  : resultadoEvento.estado === 'YA_UTILIZADO' ||
+                      resultadoEvento.estado === 'PAGO_PENDIENTE'
                     ? 's-badge-warn'
                     : 's-badge-err'
               }`}
@@ -1193,13 +1249,60 @@ export const QrScannerUniversalModal: React.FC = () => {
               <div className="flex items-start gap-2.5">
                 {resultadoEvento.ok ? (
                   <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
-                ) : resultadoEvento.estado === 'YA_UTILIZADO' ? (
+                ) : resultadoEvento.estado === 'YA_UTILIZADO' ||
+                  resultadoEvento.estado === 'PAGO_PENDIENTE' ? (
                   <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
                 ) : (
                   <XCircle className="w-5 h-5 shrink-0 mt-0.5" />
                 )}
                 <div className="min-w-0 flex-1 space-y-2">
                   <h4 className="text-[15px] font-extrabold">{resultadoEvento.mensaje}</h4>
+
+                  {resultadoEvento.estado === 'PAGO_PENDIENTE' && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {puedeCobrarEventoPuerta && (
+                        <Button
+                          type="button"
+                          variant="primary"
+                          size="sm"
+                          onClick={() => {
+                            const pId =
+                              resultadoEvento.pedidoId || resultadoEvento.ticket?.pedidoId;
+                            if (!pId) return;
+                            void abrirSubVistaCobro({
+                              pedidoId: pId,
+                              monto:
+                                resultadoEvento.montoPendiente ||
+                                resultadoEvento.ticket?.pedidoTotal ||
+                                0,
+                              comprador: resultadoEvento.ticket?.comprador || 'Comprador',
+                              producto: resultadoEvento.ticket?.detalle ?? resultadoEvento.ticket?.producto,
+                              cantidad: resultadoEvento.ticket?.detalle
+                                ? undefined
+                                : resultadoEvento.ticket?.cantidad,
+                              evento: resultadoEvento.ticket?.evento,
+                              vendedor: resultadoEvento.ticket?.vendedor,
+                            });
+                          }}
+                        >
+                          Cobrar ahora y entregar
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={cargando}
+                        onClick={() => {
+                          const raw = tokenPendientePagoRef.current;
+                          if (!raw) return;
+                          void procesarEvento(raw, undefined, true);
+                        }}
+                      >
+                        Entregar igualmente sin cobrar
+                      </Button>
+                    </div>
+                  )}
 
                   {resultadoEvento.ok &&
                     (resultadoEvento.alertaPagoPendiente ||
@@ -1273,7 +1376,7 @@ export const QrScannerUniversalModal: React.FC = () => {
                 </div>
               </div>
 
-              {!continuo && (
+              {(!continuo || enPagoPendiente) && (
                 <Button
                   type="button"
                   variant="secondary"
@@ -1282,7 +1385,7 @@ export const QrScannerUniversalModal: React.FC = () => {
                   leftIcon={<RotateCcw className="w-4 h-4" />}
                   className="w-full"
                 >
-                  Escanear otro código
+                  {enPagoPendiente ? 'Cancelar y escanear otro código' : 'Escanear otro código'}
                 </Button>
               )}
             </div>

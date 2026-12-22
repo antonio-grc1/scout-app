@@ -311,7 +311,7 @@ export const AsistenciaPage: React.FC = () => {
 
   const marcarTodos = (fecha: string, presente: boolean) =>
     editarColumna(fecha, (col) => {
-      for (const p of personas) col[p.id] = presente;
+      for (const p of personas.filter((x) => x.actual)) col[p.id] = presente;
       return col;
     });
 
@@ -781,9 +781,18 @@ export const AsistenciaPage: React.FC = () => {
             const futura = fechaListaActiva > hoy;
             const habilitada = editable && !futura;
             const tituloActual = tituloDe(fechaListaActiva);
-            const presentesCount = personas.filter((p) => valor(fechaListaActiva, p.id) === true).length;
-            const ausentesCount = personas.filter((p) => valor(fechaListaActiva, p.id) === false).length;
-            const sinMarcarCount = personas.length - presentesCount - ausentesCount;
+            const protagonistas = personas.filter((p) => p.tipo === 'PROTAGONISTA');
+            const educadores = personas.filter((p) => p.tipo === 'EDUCADOR');
+            const baseConteo = protagonistas.length > 0 ? protagonistas : personas;
+            const presentesCount = baseConteo.filter((p) => valor(fechaListaActiva, p.id) === true).length;
+            const ausentesCount = baseConteo.filter((p) => valor(fechaListaActiva, p.id) === false).length;
+            const sinMarcarCount = baseConteo.length - presentesCount - ausentesCount;
+            const educadoresPresentes = educadores.filter((p) => valor(fechaListaActiva, p.id) === true).length;
+            const educadoresAusentes = educadores.filter((p) => valor(fechaListaActiva, p.id) === false).length;
+            const educadoresSinMarcar = educadores.length - educadoresPresentes - educadoresAusentes;
+            const sinMarcarActivosCount = personas.filter(
+              (p) => p.actual && valor(fechaListaActiva, p.id) === null,
+            ).length;
 
             return (
               <div className="space-y-3 sm:space-y-4 s-anim-tab">
@@ -833,34 +842,54 @@ export const AsistenciaPage: React.FC = () => {
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-2 @4xl/main:flex-1 @4xl/main:max-w-2xl @4xl/main:ml-auto">
-                    <div
-                      className="flex-1 min-w-0 grid grid-cols-3 gap-1.5 text-center s-tabular"
-                      aria-live="polite"
-                    >
-                      <span className="rounded-xl s-badge-ok px-1 py-1.5">
-                        <span className="block text-lg font-extrabold leading-none">{presentesCount}</span>
-                        <span className="block text-xs font-bold mt-0.5">Presentes</span>
-                      </span>
-                      <span className="rounded-xl s-badge-err px-1 py-1.5">
-                        <span className="block text-lg font-extrabold leading-none">{ausentesCount}</span>
-                        <span className="block text-xs font-bold mt-0.5">Ausentes</span>
-                      </span>
-                      <span className="rounded-xl bg-paper-2 border border-rule text-ink-muted px-1 py-1.5">
-                        <span className="block text-lg font-extrabold leading-none text-ink">{sinMarcarCount}</span>
-                        <span className="block text-xs font-bold mt-0.5">Sin marcar</span>
-                      </span>
-                    </div>
-                    {habilitada && sinMarcarCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => marcarTodos(fechaListaActiva, true)}
-                        className="s-btn-sec shrink-0 self-stretch min-w-12 px-3 rounded-xl text-sm font-bold inline-flex flex-col @xl/main:flex-row items-center justify-center gap-0.5 @xl/main:gap-1.5 cursor-pointer"
-                        title="Marcar a todos presentes"
+                  <div className="flex flex-col gap-1.5 @4xl/main:flex-1 @4xl/main:max-w-2xl @4xl/main:ml-auto">
+                    <div className="flex items-center gap-2">
+                      <div
+                        className="flex-1 min-w-0 grid grid-cols-3 gap-1.5 text-center s-tabular"
+                        aria-live="polite"
                       >
-                        <Check className="w-5 h-5 text-brand shrink-0" />
-                        <span className="text-xs @xl/main:text-sm leading-tight">Todos</span>
-                      </button>
+                        <span className="rounded-xl s-badge-ok px-1 py-1.5">
+                          <span className="block text-lg font-extrabold leading-none">{presentesCount}</span>
+                          <span className="block text-xs font-bold mt-0.5">
+                            {protagonistas.length > 0 && educadores.length > 0 ? 'Prot. pres.' : 'Presentes'}
+                          </span>
+                        </span>
+                        <span className="rounded-xl s-badge-err px-1 py-1.5">
+                          <span className="block text-lg font-extrabold leading-none">{ausentesCount}</span>
+                          <span className="block text-xs font-bold mt-0.5">
+                            {protagonistas.length > 0 && educadores.length > 0 ? 'Prot. aus.' : 'Ausentes'}
+                          </span>
+                        </span>
+                        <span className="rounded-xl bg-paper-2 border border-rule text-ink-muted px-1 py-1.5">
+                          <span className="block text-lg font-extrabold leading-none text-ink">{sinMarcarCount}</span>
+                          <span className="block text-xs font-bold mt-0.5">Sin marcar</span>
+                        </span>
+                      </div>
+                      {habilitada && sinMarcarActivosCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => marcarTodos(fechaListaActiva, true)}
+                          className="s-btn-sec shrink-0 self-stretch min-w-12 px-3 rounded-xl text-sm font-bold inline-flex flex-col @xl/main:flex-row items-center justify-center gap-0.5 @xl/main:gap-1.5 cursor-pointer"
+                          title="Marcar a todos los integrantes actuales presentes"
+                        >
+                          <Check className="w-5 h-5 text-brand shrink-0" />
+                          <span className="text-xs @xl/main:text-sm leading-tight">Todos</span>
+                        </button>
+                      )}
+                    </div>
+                    {protagonistas.length > 0 && educadores.length > 0 && (
+                      <div className="flex flex-wrap items-center justify-center @4xl/main:justify-end gap-x-3 gap-y-1 text-xs font-bold text-ink-muted s-tabular px-1">
+                        <span>Educadores:</span>
+                        <span className="text-emerald-700 dark:text-emerald-400">
+                          {educadoresPresentes} pres.
+                        </span>
+                        <span className="text-rose-700 dark:text-rose-400">
+                          {educadoresAusentes} aus.
+                        </span>
+                        {educadoresSinMarcar > 0 && (
+                          <span>{educadoresSinMarcar} sin marcar</span>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>
@@ -1184,18 +1213,48 @@ export const AsistenciaPage: React.FC = () => {
                     })}
                   </React.Fragment>
                 ))}
-                <tr>
-                  <td className="sticky left-0 z-10 bg-surface px-2 py-2 text-xs font-bold text-ink-muted">Presentes</td>
-                  {columnas.map((f) => {
-                    const marcados = personas.filter((p) => valor(f, p.id) !== null);
-                    return (
-                      <td key={f} className="px-1 py-2 text-center text-xs font-bold s-tabular text-ink-muted">
-                        {marcados.length > 0 ? `${marcados.filter((p) => valor(f, p.id)).length}/${marcados.length}` : '—'}
-                      </td>
-                    );
-                  })}
-                  <td />
-                </tr>
+                {grupos.map((g) => (
+                  <tr key={`subtotal-${g.titulo}`}>
+                    <td className="sticky left-0 z-10 bg-surface px-2 py-1.5 text-xs font-bold text-ink-muted border-b border-rule">
+                      {g.titulo}
+                    </td>
+                    {columnas.map((f) => {
+                      const marcados = g.lista.filter((p) => valor(f, p.id) !== null);
+                      return (
+                        <td
+                          key={f}
+                          className="px-1 py-1.5 text-center text-xs font-bold s-tabular text-ink-muted border-b border-rule"
+                        >
+                          {marcados.length > 0
+                            ? `${marcados.filter((p) => valor(f, p.id)).length}/${marcados.length}`
+                            : '—'}
+                        </td>
+                      );
+                    })}
+                    <td className="border-b border-rule" />
+                  </tr>
+                ))}
+                {grupos.length > 1 && (
+                  <tr>
+                    <td className="sticky left-0 z-10 bg-surface px-2 py-2 text-xs font-extrabold text-ink">
+                      Total
+                    </td>
+                    {columnas.map((f) => {
+                      const marcados = personas.filter((p) => valor(f, p.id) !== null);
+                      return (
+                        <td
+                          key={f}
+                          className="px-1 py-2 text-center text-xs font-extrabold s-tabular text-ink"
+                        >
+                          {marcados.length > 0
+                            ? `${marcados.filter((p) => valor(f, p.id)).length}/${marcados.length}`
+                            : '—'}
+                        </td>
+                      );
+                    })}
+                    <td />
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

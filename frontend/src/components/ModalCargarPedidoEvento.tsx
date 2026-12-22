@@ -62,6 +62,7 @@ export interface ModalCargarPedidoEventoProps {
   }>;
   pedidoAEditar?: (PedidoAEditar & { estado?: string; preferirCobro?: boolean }) | null;
   bloquearVendedor?: boolean;
+  soloCobro?: boolean;
   vendedorFijoNombre?: string;
   vendedorFijoId?: number;
   onToast?: (texto: string, tipo?: 'exito' | 'error') => void;
@@ -76,6 +77,7 @@ export const ModalCargarPedidoEvento: React.FC<ModalCargarPedidoEventoProps> = (
   itemsEvento = [],
   pedidoAEditar = null,
   bloquearVendedor = false,
+  soloCobro = false,
   vendedorFijoNombre,
   vendedorFijoId,
   onToast,
@@ -140,7 +142,8 @@ export const ModalCargarPedidoEvento: React.FC<ModalCargarPedidoEventoProps> = (
   // Si la ganancia ya se acreditó al vendedor, revertir el cobro dejaría saldo a favor sin respaldo.
   const bloquearVolverAPendiente = pedidoYaPagado && Boolean(pedidoAEditar?.gananciaAcreditada);
   const valesRetirados = Boolean(
-    pedidoAEditar?.algunoRetirado ||
+    soloCobro ||
+      pedidoAEditar?.algunoRetirado ||
       pedidoAEditar?.tickets?.some(tieneRetiro),
   );
 
@@ -525,8 +528,9 @@ export const ModalCargarPedidoEvento: React.FC<ModalCargarPedidoEventoProps> = (
                 type="text"
                 value={compradorNombre}
                 onChange={(e) => setCompradorNombre(e.target.value)}
+                disabled={soloCobro}
                 placeholder="Ej: Juan Pérez"
-                className="w-full min-h-[46px] py-2.5 px-3.5 rounded-xl bg-surface border border-rule text-base sm:text-[15px] text-ink focus:outline-brand"
+                className="w-full min-h-[46px] py-2.5 px-3.5 rounded-xl bg-surface border border-rule text-base sm:text-[15px] text-ink focus:outline-brand disabled:opacity-60"
                 required
               />
             </div>
@@ -540,8 +544,9 @@ export const ModalCargarPedidoEvento: React.FC<ModalCargarPedidoEventoProps> = (
                 type="text"
                 value={compradorContacto}
                 onChange={(e) => setCompradorContacto(e.target.value)}
+                disabled={soloCobro}
                 placeholder="Ej: 11 2345-6789"
-                className="w-full min-h-[46px] py-2.5 px-3.5 rounded-xl bg-surface border border-rule text-base sm:text-[15px] text-ink focus:outline-brand"
+                className="w-full min-h-[46px] py-2.5 px-3.5 rounded-xl bg-surface border border-rule text-base sm:text-[15px] text-ink focus:outline-brand disabled:opacity-60"
               />
             </div>
           </div>
@@ -585,6 +590,7 @@ export const ModalCargarPedidoEvento: React.FC<ModalCargarPedidoEventoProps> = (
                         <span className="text-xs text-ink-muted">(DNI: {miembroSeleccionado.dni})</span>
                       )}
                     </div>
+                    {!soloCobro && (
                     <button
                       type="button"
                       onClick={() => {
@@ -596,6 +602,7 @@ export const ModalCargarPedidoEvento: React.FC<ModalCargarPedidoEventoProps> = (
                     >
                       <X className="w-4 h-4" />
                     </button>
+                    )}
                   </div>
                 ) : (
                   <div>
@@ -604,13 +611,14 @@ export const ModalCargarPedidoEvento: React.FC<ModalCargarPedidoEventoProps> = (
                       <input
                         type="text"
                         value={busquedaMiembro}
+                        disabled={soloCobro}
                         onChange={(e) => {
                           setBusquedaMiembro(e.target.value);
                           setMostrarDropdownMiembros(true);
                         }}
                         onFocus={() => setMostrarDropdownMiembros(true)}
                         aria-label="Buscar scout por nombre, apellido o DNI" placeholder="Buscar scout..."
-                        className="w-full min-h-[44px] py-2 pl-10 pr-3.5 rounded-xl bg-surface border border-rule text-base sm:text-[15px] text-ink focus:outline-brand"
+                        className="w-full min-h-[44px] py-2 pl-10 pr-3.5 rounded-xl bg-surface border border-rule text-base sm:text-[15px] text-ink focus:outline-brand disabled:opacity-60"
                       />
                     </div>
 

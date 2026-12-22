@@ -77,6 +77,16 @@ export class ProgresionController {
     return this.progresion.obtenerPanelRama(u, a, q);
   }
 
+  @RequirePermission('progresion.editar')
+  @Get('pendientes-detalle')
+  obtenerPendientesDetalle(
+    @CurrentUser() u: AuthUser,
+    @Alcance() a: AlcanceAcceso,
+    @Query(new ZodValidationPipe(PanelProgresionQuerySchema)) q: PanelProgresionQueryDto,
+  ) {
+    return this.progresion.obtenerPendientesDetalle(u, a, q.unidadId);
+  }
+
   @RequirePermission('progresion.ver')
   @PermitirAutogestionPropia()
   @Get('catalogo')

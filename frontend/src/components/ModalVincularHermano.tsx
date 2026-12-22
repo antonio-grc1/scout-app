@@ -22,6 +22,7 @@ interface Props {
   abierto: boolean;
   usuarioId: number;
   usuarioNombre: string;
+  grupoFamiliarActualId?: number | null;
   onCerrar: () => void;
   onVinculado: () => void;
   embedded?: boolean;
@@ -31,6 +32,7 @@ export const ModalVincularHermano: React.FC<Props> = ({
   abierto,
   usuarioId,
   usuarioNombre,
+  grupoFamiliarActualId,
   onCerrar,
   onVinculado,
   embedded = false,
@@ -75,7 +77,7 @@ export const ModalVincularHermano: React.FC<Props> = ({
       try {
         const res = await api.get(`/miembros/hermanos/buscar?q=${encodeURIComponent(termino)}`);
         const items = Array.isArray(res.data) ? res.data : [];
-        const agrupados = agruparCandidatosPorFamilia(items, usuarioId);
+        const agrupados = agruparCandidatosPorFamilia(items, usuarioId, grupoFamiliarActualId);
         setGruposOpciones(agrupados);
         if (agrupados.length === 1) {
           setGrupoSeleccionado(agrupados[0]);
@@ -92,7 +94,7 @@ export const ModalVincularHermano: React.FC<Props> = ({
     }, 220);
 
     return () => clearTimeout(timer);
-  }, [busqueda, abierto, usuarioId]);
+  }, [busqueda, abierto, usuarioId, grupoFamiliarActualId]);
 
   if (!abierto) return null;
 

@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import {
   DestinatarioAvisoTipo,
   EstadoCampamento,
@@ -17,6 +17,7 @@ import {
   fechaIsoArgentinaHoy,
   finDelDiaArgentina,
 } from '../common/utils/fechas.util.js';
+import { StorageService } from '../common/storage/storage.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { GuardarConfigRecordatoriosDto } from './recordatorios.dto.js';
 
@@ -58,6 +59,8 @@ export interface ResultadoRecordatorios {
   advertencias?: string[];
   /** Administradores avisados de errores o advertencias. */
   administradoresAvisados?: number;
+  /** Limpieza automática de registros antiguos y archivos huérfanos. */
+  mantenimiento?: { recordatoriosPurgados: number; archivosHuerfanosEliminados: number };
 }
 
 @Injectable()
@@ -67,6 +70,7 @@ export class RecordatoriosService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly avisos: AvisosService,
+    @Optional() private readonly storage?: StorageService,
   ) {}
 
   async obtenerConfig() {
@@ -103,7 +107,12 @@ export class RecordatoriosService {
       !config.cumpleanosActivo &&
       !config.asistenciaActivo
     ) {
-      return { ...resultado, omitido: 'Los recordatorios están desactivados.' };
+      const mantenimiento = await this.ejecutarMantenimientoDiario(ahora);
+      return {
+        ...resultado,
+        ...(mantenimiento ? { mantenimiento } : {}),
+        omitido: 'Los recordatorios están desactivados.',
+      };
     }
 
     // Toma la ejecución solo si no hubo otra en los últimos minutos.
@@ -200,11 +209,41 @@ export class RecordatoriosService {
       }
     }
 
+    // Mantenimiento diario best-effort: poda historial > 18 meses y limpia archivos huérfanos.
+    const mantenimiento = await this.ejecutarMantenimientoDiario(ahora);
+    if (mantenimiento) resultado.mantenimiento = mantenimiento;
+
     await this.prisma.configuracionRecordatorios.update({
       where: { id: 1 },
       data: { ultimoResultadoJson: resultado as unknown as Prisma.InputJsonObject },
     });
     return resultado;
+  }
+
+  private async ejecutarMantenimientoDiario(
+    ahora: Date,
+  ): Promise<{ recordatoriosPurgados: number; archivosHuerfanosEliminados: number } | undefined> {
+    try {
+      let recordatoriosPurgados = 0;
+      if (typeof this.prisma.recordatorioEnviado?.deleteMany === 'function') {
+        const hace18Meses = new Date(ahora.getTime() - 548 * DIA_MS);
+        const borrados = await this.prisma.recordatorioEnviado.deleteMany({
+          where: { enviadoAt: { lt: hace18Meses } },
+        });
+        recordatoriosPurgados = borrados?.count ?? 0;
+      }
+      let archivosHuerfanosEliminados = 0;
+      if (typeof this.storage?.limpiarHuerfanos === 'function') {
+        const limpios = await this.storage.limpiarHuerfanos(24);
+        archivosHuerfanosEliminados = limpios.eliminados;
+      }
+      if (recordatoriosPurgados > 0 || archivosHuerfanosEliminados > 0) {
+        return { recordatoriosPurgados, archivosHuerfanosEliminados };
+      }
+    } catch (e) {
+      this.logger.warn(`Mantenimiento diario omitido: ${(e as Error).message}`);
+    }
+    return undefined;
   }
 
   /** Un aviso por cuota que vence entre hoy y dentro de N días, a quienes todavía la deben (una sola vez). */

@@ -25,8 +25,11 @@ interface Props {
     dni: string;
     saldoAFavor?: number;
   };
+  /** Ej. nombre del grupo familiar en un cobro unificado de varios hermanos. */
+  subtituloCabecera?: string;
   cargosPendientes: Array<{
     id: number;
+    titularNombre?: string;
     concepto?: {
       id: number;
       nombre: string;
@@ -74,6 +77,7 @@ export const ModalCobrarDeuda: React.FC<Props> = ({
   abierto,
   onOcupadoChange,
   miembro,
+  subtituloCabecera,
   cargosPendientes,
   cargoInicialId,
   onCerrar,
@@ -436,7 +440,16 @@ export const ModalCobrarDeuda: React.FC<Props> = ({
               Registrar pago / cobrar cuotas
             </h3>
             <p className="text-[13px] text-ink-muted">
-              Miembro: <strong>{miembro.nombre} {miembro.apellido}</strong> (DNI {miembro.dni})
+              {subtituloCabecera ? (
+                <>
+                  Familia: <strong>{subtituloCabecera}</strong> · Titular:{' '}
+                  <strong>{miembro.nombre} {miembro.apellido}</strong> (DNI {miembro.dni})
+                </>
+              ) : (
+                <>
+                  Miembro: <strong>{miembro.nombre} {miembro.apellido}</strong> (DNI {miembro.dni})
+                </>
+              )}
             </p>
           </div>
         </div>
@@ -514,6 +527,11 @@ export const ModalCobrarDeuda: React.FC<Props> = ({
                       />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap">
+                          {c.titularNombre && (
+                            <span className="px-2 py-0.5 rounded bg-brand/15 text-brand text-xs font-extrabold">
+                              {c.titularNombre}
+                            </span>
+                          )}
                           <span className="font-bold text-ink text-sm">
                             {c.concepto?.nombre || 'Cuota'}
                           </span>

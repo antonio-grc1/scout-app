@@ -495,7 +495,7 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
             ramaActivaId={ramaActiva.ramaId}
             ramaActivaNombre={ramaActiva.ramaNombre}
             modoSoloLectura={modoSoloLectura}
-            esHistorico={esHistorico}
+            esHistorico={esHistorico || !ramaActiva.esActual}
           />
         </Suspense>
       ) : ramaActiva.etapas.length === 0 ? (

@@ -1,0 +1,7 @@
+name = "scout-app-cron"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+# 12:00 UTC = 09:00 Argentina (ART, UTC-3)
+[triggers]
+crons = ["0 12 * * *"]

@@ -28,6 +28,7 @@ import {
 } from '../../services/progresion.service';
 import { PASOS_PROGRESION_ROVER } from '../../data/competenciasRovers';
 import { PanelCatalogoProgresion } from '../../components/progresion/PanelCatalogoProgresion';
+import { PanelPendientesValidacion } from '../../components/progresion/PanelPendientesValidacion';
 import { VistaProgresionMiembro } from '../../components/progresion/VistaProgresionMiembro';
 import { Button } from '../../components/ui';
 import { useTextoFiltroUrl } from '../../hooks/useTextoFiltroUrl';
@@ -39,7 +40,7 @@ import {
   parsearEnumParam,
 } from '../../lib/navegacionLista';
 
-type TabPaginaProgresion = 'seguimiento' | 'catalogo';
+type TabPaginaProgresion = 'seguimiento' | 'pendientes' | 'catalogo';
 type FiltroLista = 'todos' | 'pendientes' | 'sin_avance';
 const FILTROS_PROGRESION_VALIDOS: readonly FiltroLista[] = ['todos', 'pendientes', 'sin_avance'];
 
@@ -138,8 +139,13 @@ export const ProgresionPage: React.FC = () => {
   const unidades = data?.unidades ?? [];
   const miembros = data?.miembros ?? [];
   const puedeEditarCatalogo = Boolean(caps.canEditProgresion || data?.puedeEditarCatalogo);
+  const puedeVerPendientes = Boolean(caps.canEditProgresion && !esHistorico);
   const tabActiva: TabPaginaProgresion =
-    tabParam === 'catalogo' && puedeEditarCatalogo ? 'catalogo' : 'seguimiento';
+    tabParam === 'catalogo' && puedeEditarCatalogo
+      ? 'catalogo'
+      : tabParam === 'pendientes' && puedeVerPendientes
+        ? 'pendientes'
+        : 'seguimiento';
 
   const resumen = useMemo(() => {
     const total = miembros.length;
@@ -200,6 +206,9 @@ export const ProgresionPage: React.FC = () => {
     if (nueva === 'catalogo') {
       next.set('tab', 'catalogo');
       next.delete('miembro');
+    } else if (nueva === 'pendientes') {
+      next.set('tab', 'pendientes');
+      next.delete('miembro');
     } else {
       next.delete('tab');
     }
@@ -246,17 +255,24 @@ export const ProgresionPage: React.FC = () => {
             </p>
           </div>
 
-          {puedeEditarCatalogo && (
+          {(puedeEditarCatalogo || puedeVerPendientes) && (
             <div
-              className="grid grid-cols-2 rounded-xl border border-rule bg-paper-2 p-1 gap-1 shrink-0 w-full @3xl/main:w-auto"
+              className={`grid ${puedeEditarCatalogo && puedeVerPendientes ? 'grid-cols-3' : 'grid-cols-2'} rounded-xl border border-rule bg-paper-2 p-1 gap-1 shrink-0 w-full @3xl/main:w-auto`}
               role="tablist"
               aria-label="Secciones de progresión"
             >
               {(
                 [
-                  { id: 'seguimiento', label: 'Seguimiento', corto: 'Seguimiento', icon: Users },
-                  { id: 'catalogo', label: 'Catálogo de etapas', corto: 'Catálogo', icon: Layers },
-                ] as const
+                  { id: 'seguimiento' as const, label: 'Seguimiento', corto: 'Seguimiento', icon: Users, show: true },
+                  {
+                    id: 'pendientes' as const,
+                    label: resumen.totalPendientes > 0 ? `Por validar (${resumen.totalPendientes})` : 'Por validar',
+                    corto: resumen.totalPendientes > 0 ? `Validar (${resumen.totalPendientes})` : 'Validar',
+                    icon: Clock,
+                    show: puedeVerPendientes,
+                  },
+                  { id: 'catalogo' as const, label: 'Catálogo', corto: 'Catálogo', icon: Layers, show: puedeEditarCatalogo },
+                ].filter((t) => t.show)
               ).map(({ id, label, corto, icon: Icono }) => (
                 <button
                   key={id}
@@ -282,6 +298,48 @@ export const ProgresionPage: React.FC = () => {
 
       {tabActiva === 'catalogo' && puedeEditarCatalogo ? (
         <PanelCatalogoProgresion />
+      ) : tabActiva === 'pendientes' && puedeVerPendientes ? (
+        <div className="space-y-3">
+          {activeUnitId === 'ALL' && unidades.length > 1 && (
+            <div className="s-card rounded-2xl px-4 py-3 flex items-center gap-2 overflow-x-auto no-scrollbar sm:flex-wrap">
+              <span className="text-sm font-bold text-ink-muted shrink-0">Sección:</span>
+              <button
+                type="button"
+                aria-pressed={unidadFiltroLocal === 'ALL'}
+                onClick={() => setUnidadFiltroLocal('ALL')}
+                className={`min-h-9 px-3 rounded-xl text-sm font-bold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  unidadFiltroLocal === 'ALL'
+                    ? 'bg-ink text-surface border-ink'
+                    : 'bg-paper-2 text-ink-2 border-rule hover:bg-paper-3'
+                }`}
+              >
+                Todas
+              </button>
+              {unidades.map((u) => {
+                const activa = unidadFiltroLocal === u.id;
+                return (
+                  <button
+                    key={u.id}
+                    type="button"
+                    aria-pressed={activa}
+                    onClick={() => setUnidadFiltroLocal(activa ? 'ALL' : u.id)}
+                    className={`min-h-9 px-3 rounded-xl text-sm font-bold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      activa
+                        ? 'bg-brand text-brand-contrast border-brand'
+                        : 'bg-paper-2 text-ink-2 border-rule hover:bg-paper-3'
+                    }`}
+                  >
+                    {u.nombre}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <PanelPendientesValidacion
+            unidadId={unidadQueryId}
+            onAbrirMiembro={(uid) => seleccionarMiembro(uid)}
+          />
+        </div>
       ) : miembroSeleccionadoId ? (
         /* Vista completa de progresión del protagonista elegido (sin salir de /progresion) */
         <div className="space-y-3">

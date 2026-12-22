@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { EstadoCargo, EstadoComprobanteTransferencia, MetodoPago } from '@prisma/client';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthUser } from '../common/types/auth.types.js';
@@ -441,5 +441,84 @@ describe('Datos para transferir y cuotas de la familia', () => {
     await servicio.datosParaPagar(50);
     expect(prisma.usuario.findMany.mock.calls[0][0].where).toEqual({ activo: true, id: 50 });
     expect(prisma.cargoMiembro.findMany.mock.calls[0][0].where.usuarioId).toEqual({ in: [50] });
+  });
+
+  it('aprobar propaga fechaTransferencia/fechaPago a registrarPago y cancelarMio valida propiedad y estado PENDIENTE', async () => {
+    const prisma: any = {
+      comprobanteTransferencia: {
+        findUnique: vi.fn().mockResolvedValueOnce({
+          id: 30,
+          usuarioId: 50,
+          enviadoPorUsuarioId: 50,
+          montoInformado: 5000,
+          fechaTransferencia: new Date('2026-06-05T00:00:00.000Z'),
+          referencia: 'OP-1',
+          observaciones: null,
+          cargosSugeridosJson: [],
+          estado: EstadoComprobanteTransferencia.PENDIENTE,
+          archivoId: 9,
+          usuario: { id: 50, asignaciones: [{ unidadId: 1 }] },
+        }),
+        findUniqueOrThrow: vi.fn().mockResolvedValue({
+          id: 30,
+          estado: EstadoComprobanteTransferencia.APROBADO,
+          archivo: { id: 9, nombreOriginal: 'c.pdf', mimeType: 'application/pdf', tamanoBytes: 10 },
+          pago: { id: 99, fechaPago: new Date('2026-06-05T15:00:00.000Z'), montoTotal: 5000 },
+        }),
+        deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      archivoAdjunto: { deleteMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      $transaction: vi.fn(async (cb: any) => cb(prisma)),
+    };
+    const storage = { eliminar: vi.fn().mockResolvedValue(undefined) };
+    const cuotas = { registrarPago: vi.fn().mockResolvedValue({ id: 99 }) };
+    const avisos = { crearDelSistema: vi.fn().mockResolvedValue({}) };
+    const service = new TesoreriaComprobantesService(prisma, storage as any, cuotas as any, avisos as any);
+
+    await service.aprobar(tesoreroGlobal, { tipo: 'GLOBAL' }, 30, {});
+    expect(cuotas.registrarPago).toHaveBeenCalledWith(
+      tesoreroGlobal,
+      { tipo: 'GLOBAL' },
+      expect.objectContaining({ fechaPago: '2026-06-05' }),
+      expect.anything(),
+    );
+
+    // cancelarMio: rechaza ajeno
+    prisma.comprobanteTransferencia.findUnique.mockResolvedValueOnce({
+      id: 31,
+      usuarioId: 50,
+      enviadoPorUsuarioId: 50,
+      archivoId: 10,
+      estado: EstadoComprobanteTransferencia.PENDIENTE,
+    });
+    await expect(service.cancelarMio({ ...familiaActor, sub: 999 }, 31)).rejects.toThrow(
+      ForbiddenException,
+    );
+
+    // cancelarMio: rechaza si no está PENDIENTE
+    prisma.comprobanteTransferencia.findUnique.mockResolvedValueOnce({
+      id: 32,
+      usuarioId: 50,
+      enviadoPorUsuarioId: 50,
+      archivoId: 11,
+      estado: EstadoComprobanteTransferencia.APROBADO,
+    });
+    await expect(service.cancelarMio({ ...familiaActor, sub: 50 }, 32)).rejects.toThrow(
+      BadRequestException,
+    );
+
+    // cancelarMio: elimina PENDIENTE propio y su archivo
+    prisma.comprobanteTransferencia.findUnique.mockResolvedValueOnce({
+      id: 33,
+      usuarioId: 50,
+      enviadoPorUsuarioId: 50,
+      archivoId: 12,
+      estado: EstadoComprobanteTransferencia.PENDIENTE,
+    });
+    await expect(service.cancelarMio({ ...familiaActor, sub: 50 }, 33)).resolves.toEqual({
+      ok: true,
+      id: 33,
+    });
+    expect(storage.eliminar).toHaveBeenCalledWith(12);
   });
 });

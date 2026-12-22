@@ -137,12 +137,18 @@ export async function aprobarComprobante(
   payload: {
     cuentaId?: number;
     montoAprobado?: number;
+    fechaPago?: string;
     referenciaComprobante?: string;
     observaciones?: string;
     imputaciones?: Array<{ cargoId: number; monto: number }>;
   },
 ) {
   const res = await api.post(`/tesoreria/comprobantes/${id}/aprobar`, payload);
+  return res.data;
+}
+
+export async function cancelarComprobanteMio(id: number) {
+  const res = await api.delete(`/tesoreria/comprobantes/${id}`);
   return res.data;
 }
 

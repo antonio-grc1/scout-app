@@ -13,17 +13,29 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import {
   CambiarClaveSchema,
+  CambiarCuentaSchema,
   LoginSchema,
+  LogoutSchema,
+  QuitarCuentaSchema,
   RecuperarClaveSchema,
   ResetearClaveSchema,
   RestablecerClaveSchema,
   type CambiarClaveDto,
+  type CambiarCuentaDto,
   type LoginDto,
+  type LogoutDto,
+  type QuitarCuentaDto,
   type RecuperarClaveDto,
   type ResetearClaveDto,
   type RestablecerClaveDto,
 } from './auth.dto.js';
 import { AuthService, type SesionResponse } from './auth.service.js';
+import {
+  CUENTAS_BUNDLE_COOKIE_NAME,
+  extraerBundleDeRequest,
+  opcionesCookieBundle,
+  upsertCuentaEnBundle,
+} from './cuentas-bundle.util.js';
 import {
   COOKIE_DISPOSITIVO,
   COOKIE_DISPOSITIVO_OPCIONES,
@@ -68,6 +80,25 @@ function recordarDispositivo(req: Request | undefined, res: Response | undefined
   );
 }
 
+function setBundleCookie(res: Response | undefined, bundleToken: string | null): void {
+  if (!res) return;
+  if (bundleToken && typeof res.cookie === 'function') {
+    res.cookie(CUENTAS_BUNDLE_COOKIE_NAME, bundleToken, opcionesCookieBundle());
+  } else if (!bundleToken && typeof res.clearCookie === 'function') {
+    const opts = opcionesCookieBundle();
+    res.clearCookie(CUENTAS_BUNDLE_COOKIE_NAME, {
+      httpOnly: opts.httpOnly,
+      sameSite: opts.sameSite,
+      secure: opts.secure,
+      path: opts.path,
+    });
+  }
+}
+
+function clearBundleCookie(res: Response | undefined): void {
+  setBundleCookie(res, null);
+}
+
 function responderConCookie(res: Response | undefined, sesion: SesionResponse) {
   setAuthCookie(res, sesion.accessToken);
   return {
@@ -81,6 +112,27 @@ function responderConCookie(res: Response | undefined, sesion: SesionResponse) {
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
+  private async reemplazarBundleConSesion(
+    res: Response | undefined,
+    sesion: SesionResponse,
+  ): Promise<void> {
+    if (!sesion.cuentaBundle || typeof this.auth.firmarBundle !== 'function') return;
+    const tokenBundle = await this.auth.firmarBundle([sesion.cuentaBundle]);
+    setBundleCookie(res, tokenBundle);
+  }
+
+  private async actualizarEntradaEnBundle(
+    req: Request | undefined,
+    res: Response | undefined,
+    sesion: SesionResponse,
+  ): Promise<void> {
+    if (!sesion.cuentaBundle || typeof this.auth.leerBundle !== 'function') return;
+    const actuales = await this.auth.leerBundle(extraerBundleDeRequest(req));
+    const { cuentas } = upsertCuentaEnBundle(actuales, sesion.cuentaBundle, true);
+    const tokenBundle = await this.auth.firmarBundle(cuentas);
+    setBundleCookie(res, tokenBundle);
+  }
+
   @Public()
   @UseGuards(LoginRateLimitGuard)
   @Post('login')
@@ -92,6 +144,7 @@ export class AuthController {
   ) {
     const sesion = await this.auth.login(dto);
     recordarDispositivo(req, res, sesion.usuario.dni);
+    await this.reemplazarBundleConSesion(res, sesion);
     return responderConCookie(res, sesion);
   }
 
@@ -101,10 +154,106 @@ export class AuthController {
   async logout(
     @Req() req?: Request,
     @Res({ passthrough: true }) res?: Response,
+    @Body(new ZodValidationPipe(LogoutSchema)) dto?: LogoutDto,
   ) {
     const token = extraerTokenDeRequest(req);
-    await this.auth.logout(token);
+    const bundleTokenActual = extraerBundleDeRequest(req);
+    const sub = await this.auth.logout(token, {
+      soloEsteDispositivo: dto?.soloEsteDispositivo,
+    });
+
+    if (dto?.cambiarASiguiente && !dto?.todasLasCuentas && sub) {
+      const siguiente = await this.auth.cambiarASiguienteCuentaValida(sub, bundleTokenActual);
+      if (siguiente) {
+        setBundleCookie(res, siguiente.bundleToken);
+        return { ok: true, sesion: responderConCookie(res, siguiente.sesion) };
+      }
+    }
+
     clearAuthCookie(res);
+    clearBundleCookie(res);
+    return { ok: true };
+  }
+
+  @PermitirClavePendiente()
+  @Get('cuentas')
+  async listarCuentas(
+    @CurrentUser() user: AuthUser,
+    @Req() req?: Request,
+    @Res({ passthrough: true }) res?: Response,
+  ) {
+    const { cuentas, bundleActualizado, cambioBundle } = await this.auth.listarCuentasBundle(
+      user,
+      extraerBundleDeRequest(req),
+    );
+    if (cambioBundle) {
+      setBundleCookie(res, await this.auth.firmarBundle(bundleActualizado));
+    }
+    return { cuentas };
+  }
+
+  @PermitirClavePendiente()
+  @UseGuards(LoginRateLimitGuard)
+  @Post('cuentas/agregar')
+  @HttpCode(200)
+  async agregarCuenta(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(LoginSchema)) dto: LoginDto,
+    @Req() req?: Request,
+    @Res({ passthrough: true }) res?: Response,
+  ) {
+    const { sesion, bundleToken } = await this.auth.agregarCuentaAlBundle(
+      user,
+      dto,
+      extraerBundleDeRequest(req),
+    );
+    recordarDispositivo(req, res, sesion.usuario.dni);
+    setBundleCookie(res, bundleToken);
+    return responderConCookie(res, sesion);
+  }
+
+  @PermitirClavePendiente()
+  @Post('cuentas/cambiar')
+  @HttpCode(200)
+  async cambiarCuenta(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(CambiarCuentaSchema)) dto: CambiarCuentaDto,
+    @Req() req?: Request,
+    @Res({ passthrough: true }) res?: Response,
+  ) {
+    const { sesion, bundleToken } = await this.auth.cambiarCuenta(
+      user,
+      dto.usuarioId,
+      extraerBundleDeRequest(req),
+    );
+    setBundleCookie(res, bundleToken);
+    return responderConCookie(res, sesion);
+  }
+
+  @PermitirClavePendiente()
+  @Post('cuentas/quitar')
+  @HttpCode(200)
+  async quitarCuenta(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(QuitarCuentaSchema)) dto: QuitarCuentaDto,
+    @Req() req?: Request,
+    @Res({ passthrough: true }) res?: Response,
+  ) {
+    const resultado = await this.auth.quitarCuentaDelBundle(
+      user,
+      dto.usuarioId,
+      extraerBundleDeRequest(req),
+    );
+    if (resultado.cambioASiguiente && resultado.sesion) {
+      setBundleCookie(res, resultado.bundleToken);
+      return { ok: true, sesion: responderConCookie(res, resultado.sesion) };
+    }
+    if (resultado.sinCuentas) {
+      clearAuthCookie(res);
+      clearBundleCookie(res);
+      return { ok: true, sinCuentas: true };
+    }
+    setBundleCookie(res, resultado.bundleToken);
     return { ok: true };
   }
 
@@ -114,9 +263,11 @@ export class AuthController {
   async cambiarClave(
     @CurrentUser() user: AuthUser,
     @Body(new ZodValidationPipe(CambiarClaveSchema)) dto: CambiarClaveDto,
+    @Req() req?: Request,
     @Res({ passthrough: true }) res?: Response,
   ) {
     const sesion = await this.auth.cambiarClave(user, dto);
+    await this.actualizarEntradaEnBundle(req, res, sesion);
     return responderConCookie(res, sesion);
   }
 
@@ -126,9 +277,11 @@ export class AuthController {
   async cambiarPassword(
     @CurrentUser() user: AuthUser,
     @Body(new ZodValidationPipe(CambiarClaveSchema)) dto: CambiarClaveDto,
+    @Req() req?: Request,
     @Res({ passthrough: true }) res?: Response,
   ) {
     const sesion = await this.auth.cambiarClave(user, dto);
+    await this.actualizarEntradaEnBundle(req, res, sesion);
     return responderConCookie(res, sesion);
   }
 
@@ -171,6 +324,7 @@ export class AuthController {
   ) {
     const sesion = await this.auth.restablecerClave(dto);
     recordarDispositivo(req, res, sesion.usuario.dni);
+    await this.reemplazarBundleConSesion(res, sesion);
     return responderConCookie(res, sesion);
   }
 

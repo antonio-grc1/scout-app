@@ -357,7 +357,7 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
                     <div className="text-xs text-ink-muted">{paso.duracion}</div>
                   </div>
 
-                  {puedeEditar && !esActual && (
+                  {puedeValidar && !esActual && (
                     <button
                       type="button"
                       onClick={() => setEtapaActual(paso.id)}
@@ -400,7 +400,7 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
               <span>Fecha de Compromiso Rover</span>
               <input
                 type="date"
-                disabled={!puedeEditar}
+                disabled={!puedeValidar}
                 value={fechaCompromiso}
                 onChange={(e) => setFechaCompromiso(e.target.value)}
                 className="s-input w-full px-3 py-2.5 rounded-xl text-sm"
@@ -410,7 +410,7 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
               <span>Reflexión de la Ruta</span>
               <input
                 type="date"
-                disabled={!puedeEditar}
+                disabled={!puedeValidar}
                 value={fechaReflexion}
                 onChange={(e) => setFechaReflexion(e.target.value)}
                 className="s-input w-full px-3 py-2.5 rounded-xl text-sm"
@@ -420,7 +420,7 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
               <span>Partida / Insignia de Ciudadanía</span>
               <input
                 type="date"
-                disabled={!puedeEditar}
+                disabled={!puedeValidar}
                 value={fechaPartida}
                 onChange={(e) => setFechaPartida(e.target.value)}
                 className="s-input w-full px-3 py-2.5 rounded-xl text-sm"
@@ -779,7 +779,7 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
                     </div>
 
                     <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-                      {puedeEditar ? (
+                      {puedeEditar && !bloqueada ? (
                         <div className="inline-flex rounded-xl border border-rule bg-surface p-1 gap-1">
                           {ESTADOS_META.map((opt) => (
                             <button
@@ -807,7 +807,7 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
                         </span>
                       )}
 
-                      {puedeEditar && (
+                      {puedeEditar && !bloqueada && (
                         <button
                           type="button"
                           onClick={() =>
@@ -851,7 +851,7 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
                     </div>
                   </div>
 
-                  {editandoEval && puedeEditar && (
+                  {editandoEval && puedeEditar && !bloqueada && (
                     <div className="pt-2.5 border-t border-rule space-y-2.5">
                       <label className="block space-y-1 text-[13px] font-bold text-ink-2">
                         <span>Autoevaluación del/de la Rover</span>

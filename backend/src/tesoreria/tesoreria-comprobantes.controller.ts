@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseIntPipe,
@@ -113,5 +114,16 @@ export class TesoreriaComprobantesController {
     @Body(new ZodValidationPipe(RechazarComprobanteSchema)) dto: RechazarComprobanteDto,
   ) {
     return this.comprobantes.rechazar(u, a, id, dto);
+  }
+
+  /** Cancelar un comprobante propio mientras sigue en revisión. */
+  @RequirePermission('cobranzas.ver')
+  @PermitirAutogestionPropia()
+  @Delete(':id')
+  cancelarMio(
+    @CurrentUser() u: AuthUser,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.comprobantes.cancelarMio(u, id);
   }
 }

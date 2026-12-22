@@ -1740,44 +1740,36 @@ export class TesoreriaCuotasService {
         id: true,
         activo: true,
         apellido: true,
+        tipoMiembro: true,
         grupoFamiliarId: true,
         datosFijosJson: true,
-        asignaciones: { where: { activo: true }, select: { unidadId: true } },
+        asignaciones: {
+          where: { activo: true },
+          select: {
+            unidadId: true,
+            rol: { select: { alcancePorDefecto: true, tipoMiembro: true } },
+          },
+        },
       },
     });
     if (!hermano) throw new NotFoundException(`No existe un miembro registrado con el DNI ${dto.hermanoDni}`);
     if (hermano.activo === false) {
       throw new BadRequestException(`El miembro con DNI ${dto.hermanoDni} se encuentra inactivo`);
     }
+    let hermanoEnAlcanceUnidad = true;
     if (alcance.tipo === 'UNIDAD') {
-      const hermanoEnUnidad = hermano.asignaciones.some((a) => alcance.unidadIds.includes(a.unidadId));
-      if (!hermanoEnUnidad) {
-        throw new ForbiddenException(
-          'Solo usuarios con alcance global pueden vincular hermanos de distintas secciones',
+      hermanoEnAlcanceUnidad = hermano.asignaciones.some((a) => alcance.unidadIds.includes(a.unidadId));
+      if (!hermanoEnAlcanceUnidad) {
+        const hermanoEsGlobal = hermano.asignaciones.some(
+          (a) => a.rol?.alcancePorDefecto === 'GLOBAL',
         );
-      }
-      const gruposAVerificar = [usuario.grupoFamiliarId, hermano.grupoFamiliarId].filter(
-        (id): id is number => id != null,
-      );
-      if (gruposAVerificar.length > 0 && this.prisma.usuario?.findMany) {
-        const integrantes = await this.prisma.usuario.findMany({
-          where: { grupoFamiliarId: { in: gruposAVerificar } },
-          select: {
-            id: true,
-            asignaciones: { where: { activo: true }, select: { unidadId: true } },
-          },
-        });
-        if (Array.isArray(integrantes)) {
-          const ajeno = integrantes.some(
-            (m) =>
-              m.asignaciones.length > 0 &&
-              !m.asignaciones.some((a) => alcance.unidadIds.includes(a.unidadId)),
+        const hermanoEsEducador =
+          hermano.tipoMiembro === 'EDUCADOR' ||
+          hermano.asignaciones.some((a) => a.rol?.tipoMiembro === 'EDUCADOR');
+        if (hermanoEsGlobal || hermanoEsEducador) {
+          throw new ForbiddenException(
+            'Solo usuarios con alcance global pueden vincular a un educador o usuario global de otra sección',
           );
-          if (ajeno) {
-            throw new ForbiddenException(
-              'Uno de los grupos familiares incluye integrantes de otras secciones; requiere alcance global',
-            );
-          }
         }
       }
     }
@@ -1791,11 +1783,14 @@ export class TesoreriaCuotasService {
     const mergedUsuario = { ...datosUsuario };
     const mergedHermano = { ...datosHermano };
 
-    for (const clave of CLAVES_FAMILIARES_ESTANDAR) {
-      const valU = asTrimmedString(mergedUsuario[clave]);
-      const valH = asTrimmedString(mergedHermano[clave]);
-      if (!valU && valH) mergedUsuario[clave] = mergedHermano[clave];
-      if (!valH && valU) mergedHermano[clave] = mergedUsuario[clave];
+    // No copiar datos de contacto/familiares desde un hermano de otra rama fuera del alcance.
+    if (hermanoEnAlcanceUnidad) {
+      for (const clave of CLAVES_FAMILIARES_ESTANDAR) {
+        const valU = asTrimmedString(mergedUsuario[clave]);
+        const valH = asTrimmedString(mergedHermano[clave]);
+        if (!valU && valH) mergedUsuario[clave] = mergedHermano[clave];
+        if (!valH && valU) mergedHermano[clave] = mergedUsuario[clave];
+      }
     }
 
     return this.prisma.$transaction(async (tx) => {
@@ -2600,7 +2595,11 @@ export class TesoreriaCuotasService {
         q.usuarioId ? { usuarioId: q.usuarioId } : {},
         q.conceptoId ? { conceptoId: q.conceptoId } : {},
         q.planCuotaMensualId ? { concepto: { planCuotaMensualId: q.planCuotaMensualId } } : {},
-        q.estado ? { estado: q.estado } : {},
+        q.estado
+          ? { estado: q.estado }
+          : q.soloImpagos
+            ? { estado: { in: [EstadoCargo.PENDIENTE, EstadoCargo.PARCIAL] } }
+            : {},
         q.cicloAnio ? { concepto: { cicloAnio: q.cicloAnio } } : {},
         q.unidadId
           ? {
@@ -2815,6 +2814,14 @@ export class TesoreriaCuotasService {
     const montoTotalCts = aCentavos(dto.montoTotal);
     const montoTotalRedondeado = deCentavos(montoTotalCts);
 
+    let fechaPagoEfectiva: Date | undefined;
+    if (dto.fechaPago) {
+      if (dto.fechaPago > fechaIsoArgentinaHoy()) {
+        throw new BadRequestException('La fecha de pago no puede ser futura');
+      }
+      fechaPagoEfectiva = parsearFechaOperacion(dto.fechaPago);
+    }
+
     const ejecutar = async (tx: Prisma.TransactionClient) => {
       await lockFilasPorIds(tx, 'cargos_miembro', cargoIds);
 
@@ -3014,6 +3021,7 @@ export class TesoreriaCuotasService {
               : 'Imputación de saldo a favor del miembro',
             registradoPorUsuarioId: actor.sub,
             usuarioId: targetUsuarioId,
+            ...(fechaPagoEfectiva ? { fechaPago: fechaPagoEfectiva } : {}),
             // Este es el pago que se devuelve solo si no entra plata (si entra, la clave va en el de caja).
             claveIdempotencia: montoTotalCts > 0 ? undefined : dto.claveIdempotencia,
             imputaciones: {
@@ -3049,6 +3057,7 @@ export class TesoreriaCuotasService {
                 : dto.observaciones,
             registradoPorUsuarioId: actor.sub,
             usuarioId: targetUsuarioId ?? null,
+            ...(fechaPagoEfectiva ? { fechaPago: fechaPagoEfectiva } : {}),
             claveIdempotencia: dto.claveIdempotencia,
             imputaciones: {
               create: imputacionesCaja.map((imp) => ({
@@ -3255,6 +3264,9 @@ export class TesoreriaCuotasService {
 
     return this.prisma.$transaction(async (tx) => {
       await lockFilasPorIds(tx, 'pagos', [id]);
+      if (dto.fechaPago !== undefined && dto.fechaPago > fechaIsoArgentinaHoy()) {
+        throw new BadRequestException('La fecha de pago no puede ser futura');
+      }
       const fechaOp = dto.fechaPago !== undefined ? parsearFechaOperacion(dto.fechaPago) : undefined;
       const pagoActualizado = await tx.pago.update({
         where: { id },

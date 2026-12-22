@@ -1106,7 +1106,8 @@ model ArchivoAdjunto {
   nombreOriginal String   @map("nombre_original") @db.VarChar(255)
   mimeType       String   @map("mime_type") @db.VarChar(100)
   tamanoBytes    Int      @map("tamano_bytes")
-  contenido      Bytes
+  contenido      Bytes?
+  storageKey     String?  @map("storage_key") @db.VarChar(255)
   subidoPorId    Int?     @map("subido_por_id")
   createdAt      DateTime @default(now()) @map("created_at")
 

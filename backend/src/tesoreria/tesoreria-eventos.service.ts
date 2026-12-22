@@ -148,8 +148,8 @@ export class TesoreriaEventosService {
     return { ...alcance, unidadIds: comunes };
   }
 
-  private sanitizeItemsEventoParaPropio<T extends Record<string, any>>(items: T[]): Omit<T, 'costoUnitario' | 'gananciaUnitaria' | 'stockTotal'>[] {
-    return items.map(({ costoUnitario: _c, gananciaUnitaria: _g, stockTotal: _st, ...publico }) => publico);
+  private sanitizeItemsEventoParaPropio<T extends Record<string, any>>(items: T[]): Omit<T, 'costoUnitario' | 'stockTotal'>[] {
+    return items.map(({ costoUnitario: _c, stockTotal: _st, ...publico }) => publico);
   }
 
   private calcularPreciosItemEvento(it: {
@@ -879,8 +879,34 @@ export class TesoreriaEventosService {
       if (pedido.estado === EstadoPedidoEvento.CANCELADO) {
         throw new BadRequestException('No se puede modificar un pedido cancelado');
       }
-      if (pedido.evento.estado === EstadoEvento.FINALIZADO || pedido.evento.estado === EstadoEvento.CANCELADO) {
-        throw new BadRequestException('No se pueden modificar pedidos de un evento finalizado o cancelado');
+      if (pedido.evento.estado === EstadoEvento.CANCELADO) {
+        throw new BadRequestException('No se pueden modificar pedidos de un evento cancelado');
+      }
+      if (pedido.evento.estado === EstadoEvento.FINALIZADO) {
+        const tieneItemsDistintos = (() => {
+          if (!dto.items || dto.items.length === 0) return false;
+          const detallesMap = new Map(pedido.detalles.map((d: any) => [d.itemId, d.cantidad]));
+          return (
+            dto.items.length !== pedido.detalles.length ||
+            dto.items.some((it) => detallesMap.get(it.itemId) !== it.cantidad)
+          );
+        })();
+        const cambiaDatosCompra =
+          tieneItemsDistintos ||
+          (dto.compradorNombre !== undefined && dto.compradorNombre !== pedido.compradorNombre) ||
+          (dto.compradorContacto !== undefined && dto.compradorContacto !== pedido.compradorContacto) ||
+          (dto.vendedorUsuarioId !== undefined && dto.vendedorUsuarioId !== pedido.vendedorUsuarioId);
+        const esCobroPendiente =
+          alcance.tipo === 'GLOBAL' &&
+          pedido.estado === EstadoPedidoEvento.PENDIENTE &&
+          dto.cuentaId !== undefined &&
+          dto.cuentaId !== null &&
+          !cambiaDatosCompra;
+        if (!esCobroPendiente) {
+          throw new BadRequestException(
+            'En un evento finalizado solo tesorería global puede cobrar saldos pendientes',
+          );
+        }
       }
 
       if (alcance.tipo === 'PROPIO') {
@@ -1364,7 +1390,11 @@ export class TesoreriaEventosService {
         };
       }
 
-      if (ticket.pedido.evento?.estado && ticket.pedido.evento.estado !== EstadoEvento.PUBLICADO) {
+      if (
+        ticket.pedido.evento?.estado &&
+        ticket.pedido.evento.estado !== EstadoEvento.PUBLICADO &&
+        ticket.pedido.evento.estado !== EstadoEvento.FINALIZADO
+      ) {
         return {
           ok: false,
           estado: ticket.pedido.evento.estado,
@@ -1427,6 +1457,25 @@ export class TesoreriaEventosService {
           ok: false,
           estado: ticket.estado,
           mensaje: `El vale no se encuentra activo (Estado actual: ${ticket.estado}).`,
+        };
+      }
+
+      // Cobrar ANTES de entregar: si el pedido está PENDIENTE de pago y no se confirmó entrega sin cobro,
+      // frenar antes de mutar ningún vale.
+      if (esPagoPendiente && !dto.confirmarEntregaSinPago) {
+        return {
+          ok: false,
+          estado: 'PAGO_PENDIENTE',
+          ...alertaPago,
+          mensaje: 'Este pedido todavía está PENDIENTE de pago. Cobralo antes de entregar o confirmá la entrega sin cobro.',
+          vales: valesDelQr.map((t) => ({
+            ticketId: t.id,
+            producto: t.item.nombre,
+            cantidad: t.cantidad,
+            retirada: t.estado === EstadoTicketEvento.UTILIZADO ? t.cantidad : retiradaDe(t),
+            pendiente: pendienteDe(t),
+          })),
+          ticket: datosPedido(detallePendiente(), null),
         };
       }
 

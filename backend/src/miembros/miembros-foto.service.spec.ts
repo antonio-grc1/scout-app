@@ -84,7 +84,7 @@ describe('MiembrosService - Foto de perfil', () => {
       }),
     );
     expect(prisma.usuario.update).toHaveBeenCalledWith({ where: { id: 10 }, data: { fotoArchivoId: 500 } });
-    expect(prisma.archivoAdjunto.deleteMany).toHaveBeenCalledWith({ where: { id: 7 } });
+    expect(prisma.archivoAdjunto.delete).toHaveBeenCalledWith({ where: { id: 7 } });
   });
 
   it('busca al miembro dentro del alcance del actor', async () => {
@@ -182,7 +182,7 @@ describe('MiembrosService - Foto de perfil', () => {
 
     await expect(service.eliminarFoto(actorUnidad, alcanceUnidad, 10)).resolves.toEqual({ id: 10, fotoArchivoId: null });
     expect(prisma.usuario.update).toHaveBeenCalledWith({ where: { id: 10 }, data: { fotoArchivoId: null } });
-    expect(prisma.archivoAdjunto.deleteMany).toHaveBeenCalledWith({ where: { id: 7 } });
+    expect(prisma.archivoAdjunto.delete).toHaveBeenCalledWith({ where: { id: 7 } });
   });
 
   it('quitar la foto de un miembro sin foto no toca nada', async () => {

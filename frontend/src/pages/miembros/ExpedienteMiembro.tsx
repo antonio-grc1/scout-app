@@ -2211,6 +2211,7 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
               embedded={true}
               usuarioId={miembro.id}
               usuarioNombre={`${miembro.nombre} ${miembro.apellido}`}
+              grupoFamiliarActualId={familiaActual?.id ?? null}
               onCerrar={() => setSubVista(null)}
               onVinculado={() => {
                 setSubVista(null);

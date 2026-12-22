@@ -191,6 +191,8 @@ export const EventoWorkspacePage: React.FC = () => {
   }>({ abierto: false, pedido: null, indice: 0 });
 
   const [confirmAcreditar, setConfirmAcreditar] = useState(false);
+  const [incluirNoEscaneados, setIncluirNoEscaneados] = useState(false);
+  const [entregandoPedidoId, setEntregandoPedidoId] = useState<number | null>(null);
   const [acreditando, setAcreditando] = useState(false);
   const [pedidoAEliminar, setPedidoAEliminar] = useState<any | null>(null);
   const [eliminandoPedido, setEliminandoPedido] = useState(false);
@@ -614,8 +616,13 @@ export const EventoWorkspacePage: React.FC = () => {
 
       if (p.gananciaAcreditada) {
         row.gananciaAcreditada += g;
-      } else if (todosRetirados && g >= 0 && p.estado === 'PAGADO') {
-        // El backend solo acredita pedidos PAGADOS con todos sus vales retirados.
+      } else if (
+        (incluirNoEscaneados || todosRetirados) &&
+        g >= 0 &&
+        p.estado === 'PAGADO'
+      ) {
+        // Por defecto solo se acreditan pedidos PAGADOS con todos sus vales retirados;
+        // con incluirNoEscaneados se incluyen todos los pedidos pagados del evento.
         row.pedidosListosAcreditar += 1;
         row.gananciaListaParaAcreditar += g;
       } else {
@@ -628,7 +635,7 @@ export const EventoWorkspacePage: React.FC = () => {
         b.gananciaListaParaAcreditar - a.gananciaListaParaAcreditar ||
         a.vendedorNombre.localeCompare(b.vendedorNombre),
     );
-  }, [pedidosSource]);
+  }, [pedidosSource, incluirNoEscaneados]);
 
   const resumenLiquidacion = useMemo(() => {
     return liquidacionPorScout.reduce(
@@ -802,7 +809,7 @@ export const EventoWorkspacePage: React.FC = () => {
     try {
       const res = await api.post('/tesoreria/eventos/acreditar-ganancias', {
         eventoId: evento.id,
-        soloRetirados: true,
+        soloRetirados: !incluirNoEscaneados,
       });
       const { pedidosAcreditados, totalGananciaAcreditada } = res.data;
       mostrarToast(
@@ -815,6 +822,74 @@ export const EventoWorkspacePage: React.FC = () => {
     } finally {
       setAcreditando(false);
     }
+  };
+
+  const puedeEntregarPedidoManual = (p: any) =>
+    caps.canSellEventos &&
+    p.estado !== 'CANCELADO' &&
+    (evento?.estado === 'PUBLICADO' || evento?.estado === 'FINALIZADO') &&
+    (p.tickets ?? []).some(
+      (t: any) => t.estado === 'ACTIVO' && t.cantidad - (t.cantidadRetirada ?? 0) > 0,
+    );
+
+  const ejecutarEntregaManual = async (p: any) => {
+    const valesPend = (Array.isArray(p.tickets) ? p.tickets : []).filter(
+      (t: any) => t.estado === 'ACTIVO' && (t.cantidad - (t.cantidadRetirada ?? 0)) > 0,
+    );
+    if (valesPend.length === 0) return;
+
+    const gruposPorToken = new Map<string, any[]>();
+    for (const t of valesPend) {
+      if (!t.tokenQr) continue;
+      const actual = gruposPorToken.get(t.tokenQr) ?? [];
+      actual.push(t);
+      gruposPorToken.set(t.tokenQr, actual);
+    }
+    if (gruposPorToken.size === 0) return;
+
+    setEntregandoPedidoId(p.id);
+    try {
+      let fallos = 0;
+      let ultimoMsg: string | undefined;
+      for (const [tokenQr, ticketsGrupo] of gruposPorToken) {
+        const entregas = ticketsGrupo.map((t: any) => ({
+          ticketId: t.id,
+          cantidad: Math.max(0, t.cantidad - (t.cantidadRetirada ?? 0)),
+        }));
+        const res = await api.post('/tesoreria/eventos/validar-qr', {
+          tokenQr,
+          entregas,
+          ...(p.estado === 'PENDIENTE' ? { confirmarEntregaSinPago: true } : {}),
+        });
+        if (!res.data?.ok) {
+          fallos += 1;
+          ultimoMsg = res.data?.mensaje;
+        }
+      }
+      if (fallos === 0) {
+        mostrarToast(`Pedido #${p.id} marcado como entregado.`, 'exito');
+      } else {
+        mostrarToast(
+          ultimoMsg || 'No se pudieron entregar todos los vales del pedido.',
+          'advertencia',
+        );
+      }
+      await cargarTodo();
+    } catch (err) {
+      mostrarToast(traducirErrorAmigable(err, 'No se pudo entregar el pedido.'), 'error');
+    } finally {
+      setEntregandoPedidoId(null);
+    }
+  };
+
+  const handleEntregarManual = (p: any) => {
+    if (p.estado === 'PENDIENTE') {
+      const ok = window.confirm(
+        `El pedido #${p.id} figura como PENDIENTE DE PAGO. ¿Confirmás marcarlo como entregado sin registrar cobro?`,
+      );
+      if (!ok) return;
+    }
+    void ejecutarEntregaManual(p);
   };
 
   const ejecutarEliminarEvento = async () => {
@@ -1770,6 +1845,17 @@ export const EventoWorkspacePage: React.FC = () => {
                           <td className="py-3.5 px-4 text-right whitespace-nowrap">
                             {!esHistorico ? (
                             <div className="inline-flex items-center gap-1.5">
+                              {puedeEntregarPedidoManual(p) && (
+                                <Button
+                                  type="button"
+                                  variant="secondary"
+                                  size="sm"
+                                  loading={entregandoPedidoId === p.id}
+                                  onClick={() => handleEntregarManual(p)}
+                                >
+                                  Entregar
+                                </Button>
+                              )}
                               {caps.canCreateGlobalEventos && p.estado === 'PENDIENTE' && (
                                 <Button
                                   type="button"
@@ -1787,28 +1873,31 @@ export const EventoWorkspacePage: React.FC = () => {
                                   Cobrar
                                 </Button>
                               )}
+                              {evento?.estado !== 'FINALIZADO' &&
+                                (caps.canCreateGlobalEventos ||
+                                  (caps.canSellEventos && p.estado !== 'PAGADO')) && (
+                                  <Button
+                                    type="button"
+                                    variant="secondary"
+                                    size="sm"
+                                    disabled={
+                                      p.gananciaAcreditada || (!caps.canSellEventos && algunoRetirado)
+                                    }
+                                    onClick={() =>
+                                      setPedidoModalState({
+                                        abierto: true,
+                                        pedido: { ...p, algunoRetirado, preferirCobro: false },
+                                      })
+                                    }
+                                    leftIcon={<Edit2 className="w-3.5 h-3.5" />}
+                                  >
+                                    Editar
+                                  </Button>
+                                )}
                               {(caps.canCreateGlobalEventos ||
-                                (caps.canSellEventos && p.estado !== 'PAGADO')) && (
-                                <Button
-                                  type="button"
-                                  variant="secondary"
-                                  size="sm"
-                                  disabled={
-                                    p.gananciaAcreditada || (!caps.canSellEventos && algunoRetirado)
-                                  }
-                                  onClick={() =>
-                                    setPedidoModalState({
-                                      abierto: true,
-                                      pedido: { ...p, algunoRetirado, preferirCobro: false },
-                                    })
-                                  }
-                                  leftIcon={<Edit2 className="w-3.5 h-3.5" />}
-                                >
-                                  Editar
-                                </Button>
-                              )}
-                              {(caps.canCreateGlobalEventos ||
-                                (caps.canSellEventos && p.estado !== 'PAGADO')) &&
+                                (evento?.estado !== 'FINALIZADO' &&
+                                  caps.canSellEventos &&
+                                  p.estado !== 'PAGADO')) &&
                                 !algunoRetirado &&
                                 !p.gananciaAcreditada && (
                                   <Button
@@ -1905,7 +1994,18 @@ export const EventoWorkspacePage: React.FC = () => {
                         </div>
 
                         {!esHistorico && (
-                        <div className="flex items-center gap-1.5 ml-auto">
+                        <div className="flex items-center gap-1.5 ml-auto flex-wrap">
+                          {puedeEntregarPedidoManual(p) && (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              loading={entregandoPedidoId === p.id}
+                              onClick={() => handleEntregarManual(p)}
+                            >
+                              Entregar
+                            </Button>
+                          )}
                           {caps.canCreateGlobalEventos && p.estado === 'PENDIENTE' && (
                             <Button
                               type="button"
@@ -1922,27 +2022,30 @@ export const EventoWorkspacePage: React.FC = () => {
                               Cobrar
                             </Button>
                           )}
+                          {evento?.estado !== 'FINALIZADO' &&
+                            (caps.canCreateGlobalEventos ||
+                              (caps.canSellEventos && p.estado !== 'PAGADO')) && (
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                disabled={
+                                  p.gananciaAcreditada || (!caps.canSellEventos && algunoRetirado)
+                                }
+                                onClick={() =>
+                                  setPedidoModalState({
+                                    abierto: true,
+                                    pedido: { ...p, algunoRetirado, preferirCobro: false },
+                                  })
+                                }
+                              >
+                                Editar
+                              </Button>
+                            )}
                           {(caps.canCreateGlobalEventos ||
-                            (caps.canSellEventos && p.estado !== 'PAGADO')) && (
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              size="sm"
-                              disabled={
-                                p.gananciaAcreditada || (!caps.canSellEventos && algunoRetirado)
-                              }
-                              onClick={() =>
-                                setPedidoModalState({
-                                  abierto: true,
-                                  pedido: { ...p, algunoRetirado, preferirCobro: false },
-                                })
-                              }
-                            >
-                              Editar
-                            </Button>
-                          )}
-                          {(caps.canCreateGlobalEventos ||
-                            (caps.canSellEventos && p.estado !== 'PAGADO')) &&
+                            (evento?.estado !== 'FINALIZADO' &&
+                              caps.canSellEventos &&
+                              p.estado !== 'PAGADO')) &&
                             !algunoRetirado &&
                             !p.gananciaAcreditada && (
                               <Button
@@ -1977,8 +2080,22 @@ export const EventoWorkspacePage: React.FC = () => {
                 <span>Revisión previa de la liquidación a saldo a favor</span>
               </h2>
               <p className="hidden sm:block text-[13px] text-ink-muted leading-relaxed">
-                Revisá el detalle por vendedor scout antes de acreditar ganancias. Solo se liquidan pedidos pagados cuyos vales QR ya fueron retirados.
+                Revisá el detalle por vendedor scout antes de acreditar ganancias.
+                {incluirNoEscaneados
+                  ? ' Incluye todos los pedidos pagados, incluso los que no fueron escaneados por QR.'
+                  : ' Solo se liquidan pedidos pagados cuyos vales QR ya fueron retirados.'}
               </p>
+              {caps.canConfigureEventos && !esHistorico && (
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-ink-2 cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={incluirNoEscaneados}
+                    onChange={(e) => setIncluirNoEscaneados(e.target.checked)}
+                    className="w-4 h-4 rounded accent-brand"
+                  />
+                  <span>Incluir pedidos pagados sin escaneo QR</span>
+                </label>
+              )}
             </div>
 
             {caps.canConfigureEventos && !esHistorico && (
@@ -2131,6 +2248,7 @@ export const EventoWorkspacePage: React.FC = () => {
         eventoTitulo={evento.titulo}
         itemsEvento={itemsCatalogo}
         pedidoAEditar={pedidoModalState.pedido}
+        soloCobro={evento.estado === 'FINALIZADO' && Boolean(pedidoModalState.pedido)}
         bloquearVendedor={!caps.canSellEventos}
         vendedorFijoId={!caps.canSellEventos ? usuarioActual?.id : undefined}
         vendedorFijoNombre={
@@ -2174,7 +2292,8 @@ export const EventoWorkspacePage: React.FC = () => {
         mensaje={
           <span>
             Se acreditarán las ganancias de <strong>{resumenLiquidacion.pedidosListos} pedido(s)</strong>{' '}
-            con vales QR ya retirados de <strong>"{evento.titulo}"</strong>.
+            {incluirNoEscaneados ? 'pagados' : 'con vales QR ya retirados'} de{' '}
+            <strong>"{evento.titulo}"</strong>.
           </span>
         }
         impacto={

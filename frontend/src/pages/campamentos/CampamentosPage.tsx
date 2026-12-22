@@ -80,6 +80,7 @@ export const CampamentosPage: React.FC = () => {
   const [campamentoAEditar, setCampamentoAEditar] = useState<CampamentoGestionItem | null>(null);
   const [detalleCampId, setDetalleCampId] = useState<number | null>(null);
   const [respondiendoId, setRespondiendoId] = useState<number | null>(null);
+  const [observacionesPorCamp, setObservacionesPorCamp] = useState<Record<number, string>>({});
   const [sincronizandoOffline, setSincronizandoOffline] = useState(false);
 
   useEffect(() => {
@@ -200,7 +201,13 @@ export const CampamentosPage: React.FC = () => {
       async () => {
         setRespondiendoId(item.campamento.id);
         try {
-          await responderCampamento(item.campamento.id, 'CONFIRMAR');
+          const obs = (observacionesPorCamp[item.campamento.id] ?? '').trim();
+          await responderCampamento(item.campamento.id, 'CONFIRMAR', obs || undefined);
+          setObservacionesPorCamp((prev) => {
+            const next = { ...prev };
+            delete next[item.campamento.id];
+            return next;
+          });
           await invalidarCampamentosQueries(queryClient);
           mostrarToast(
             montoFinal > 0
@@ -566,6 +573,30 @@ export const CampamentosPage: React.FC = () => {
                           >
                             Ver legajo
                           </Link>
+                        </div>
+                      )}
+                      {item.observaciones && (
+                        <div className="s-panel rounded-xl px-3 py-2 text-xs text-ink-2">
+                          <span className="font-bold text-ink">Tus observaciones:</span>{' '}
+                          {item.observaciones}
+                        </div>
+                      )}
+
+                      {!esHistorico && item.estadoInscripcion !== 'CONFIRMADO' && item.puedeConfirmar && (
+                        <div>
+                          <input
+                            type="text"
+                            maxLength={500}
+                            value={observacionesPorCamp[camp.id] ?? ''}
+                            onChange={(e) =>
+                              setObservacionesPorCamp((prev) => ({
+                                ...prev,
+                                [camp.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="Observaciones opcionales (dieta puntual, transporte, llegada tarde...)"
+                            className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-rule bg-surface text-xs text-ink placeholder:text-ink-muted focus:border-brand focus:ring-2 focus:ring-brand/20 outline-none"
+                          />
                         </div>
                       )}
                     </div>

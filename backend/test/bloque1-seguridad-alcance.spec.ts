@@ -1095,7 +1095,7 @@ describe('BLOQUE 1 - Blindaje de Seguridad, Alcances y RBAC', () => {
       await expect(service.desvincularHermano(alcanceUnidad, { usuarioId: 10 })).rejects.toThrow(ForbiddenException);
     });
 
-    it('bloquea vincular hermano de otra rama en miembros.crear y consultar hermano de otra rama en buscarHermano', async () => {
+    it('permite buscar y vincular hermano protagonista cross-rama, pero bloquea GLOBAL y educador de otra unidad', async () => {
       const actorUnidad: AuthUser = {
         sub: 99,
         dni: '99000111',
@@ -1124,20 +1124,63 @@ describe('BLOQUE 1 - Blindaje de Seguridad, Alcances y RBAC', () => {
         },
         usuario: {
           findFirst: vi.fn().mockResolvedValue(null),
+          create: vi.fn().mockResolvedValue({ id: 500 }),
+          findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 500, asignaciones: [] }),
+          update: vi.fn().mockResolvedValue({}),
+        },
+        grupoFamiliar: {
+          create: vi.fn().mockResolvedValue({ id: 77 }),
+        },
+        asignacionMiembro: {
+          create: vi.fn().mockResolvedValue({}),
+        },
+        plantillaFormulario: {
+          findMany: vi.fn().mockResolvedValue([]),
         },
         $transaction: vi.fn(async (cb: any) => cb(mockPrisma)),
       };
       const service = new MiembrosService(mockPrisma);
 
+      // buscarHermano para UNIDAD filtra solo no-GLOBAL (no por unidad) y devuelve datos mínimos si es de otra rama
       await expect(service.buscarHermano(alcanceUnidad, '40999888')).rejects.toThrow(NotFoundException);
       expect(mockPrisma.usuario.findFirst).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {
-            AND: [{ dni: '40999888', activo: true }, expect.anything()],
+            AND: [{ dni: '40999888', activo: true }, expect.objectContaining({ NOT: expect.anything() })],
           },
         }),
       );
 
+      mockPrisma.usuario.findFirst.mockResolvedValueOnce({
+        id: 20,
+        dni: '40999888',
+        nombre: 'Ana',
+        apellido: 'OtraRama',
+        activo: true,
+        emailContacto: 'ana@test.com',
+        telefonoContacto: '3519999999',
+        datosFijosJson: { domicilio: 'Secreto 123' },
+        grupoFamiliar: { id: 77, nombreFamilia: 'Familia OtraRama' },
+        asignaciones: [{ unidad: { id: 999, nombre: 'Unidad Scout' } }],
+      });
+      const resHermano = await service.buscarHermano(alcanceUnidad, '40999888');
+      expect(resHermano.id).toBe(20);
+      expect(resHermano.emailContacto).toBeNull();
+      expect(resHermano.telefonoContacto).toBeNull();
+      expect(resHermano.datosCompartidos).toEqual({});
+
+      // crear: bloquea vincular como hermano a un usuario GLOBAL
+      mockPrisma.usuario.findFirst.mockResolvedValueOnce({
+        id: 21,
+        dni: '40999000',
+        activo: true,
+        asignaciones: [
+          {
+            unidadId: 9,
+            rol: { alcancePorDefecto: AlcanceRol.GLOBAL, permisos: [] },
+          },
+        ],
+      });
       await expect(
         service.crear(actorUnidad, alcanceUnidad, {
           dni: '50111222',
@@ -1148,9 +1191,75 @@ describe('BLOQUE 1 - Blindaje de Seguridad, Alcances y RBAC', () => {
           fechaNacimiento: '2016-01-01',
           unidadId: 1,
           rolId: 2,
-          hermanoDni: '40999888',
+          hermanoDni: '40999000',
         }),
-      ).rejects.toThrow(NotFoundException);
+      ).rejects.toThrow(ForbiddenException);
+
+      // crear: bloquea vincular como hermano a un educador UNIDAD de otra rama
+      mockPrisma.usuario.findFirst.mockResolvedValueOnce({
+        id: 22,
+        dni: '40999111',
+        activo: true,
+        asignaciones: [
+          {
+            unidadId: 999,
+            rol: { alcancePorDefecto: AlcanceRol.UNIDAD, permisos: [] },
+          },
+        ],
+      });
+      await expect(
+        service.crear(actorUnidad, alcanceUnidad, {
+          dni: '50111222',
+          copiarDatosHermano: false,
+          soloEnviarPorCorreo: false,
+          nombre: 'Hijo',
+          apellido: 'Prueba',
+          fechaNacimiento: '2016-01-01',
+          unidadId: 1,
+          rolId: 2,
+          hermanoDni: '40999111',
+        }),
+      ).rejects.toThrow(ForbiddenException);
+
+      // crear: sí permite vincular a un protagonista de otra rama sin copiar datos privados
+      mockPrisma.usuario.findFirst.mockResolvedValueOnce({
+        id: 23,
+        dni: '40999222',
+        apellido: 'OtraRama',
+        activo: true,
+        grupoFamiliarId: null,
+        emailContacto: 'privado@test.com',
+        telefonoContacto: '3511234567',
+        datosFijosJson: { domicilio: 'Privado 123' },
+        asignaciones: [
+          {
+            unidadId: 999,
+            rol: { alcancePorDefecto: AlcanceRol.PROPIO, permisos: [] },
+          },
+        ],
+      });
+      await expect(
+        service.crear(actorUnidad, alcanceUnidad, {
+          dni: '50111222',
+          copiarDatosHermano: true,
+          soloEnviarPorCorreo: false,
+          nombre: 'Hijo',
+          apellido: 'Prueba',
+          fechaNacimiento: '2016-01-01',
+          unidadId: 1,
+          rolId: 2,
+          hermanoDni: '40999222',
+        }),
+      ).resolves.toMatchObject({ id: 500 });
+      expect(mockPrisma.usuario.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            emailContacto: null,
+            telefonoContacto: null,
+            grupoFamiliarId: 77,
+          }),
+        }),
+      );
     });
 
     it('bloquea registrarGasto y registrarIngreso de UNIDAD sobre CuentaFinanciera global aunque el rubro sea de su unidad', async () => {

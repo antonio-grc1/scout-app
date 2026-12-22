@@ -10,7 +10,11 @@ import {
   TipoRecursoBiblioteca,
 } from '@prisma/client';
 import { assertUnidadEnAlcance, resolverAlcance } from '../common/scope/alcance.util.js';
-import { StorageService } from '../common/storage/storage.service.js';
+import {
+  LIMITE_PDF_BYTES,
+  MIMES_ADJUNTOS_PERMITIDOS,
+  StorageService,
+} from '../common/storage/storage.service.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type {
@@ -235,6 +239,83 @@ export class BibliotecaService {
     return this.storage.obtener(recurso.archivoId);
   }
 
+  obtenerConfig() {
+    const limitePdfBytes =
+      typeof this.storage.obtenerLimitePdfBytes === 'function'
+        ? this.storage.obtenerLimitePdfBytes()
+        : LIMITE_PDF_BYTES;
+    const storageExterno =
+      typeof this.storage.esStorageExternoActivo === 'function'
+        ? this.storage.esStorageExternoActivo()
+        : false;
+    return { limitePdfBytes, storageExterno };
+  }
+
+  async subirArchivoMultipart(
+    user: AuthUser,
+    alcance: AlcanceAcceso,
+    file:
+      | { originalname: string; mimetype: string; size: number; buffer: Buffer }
+      | undefined,
+  ) {
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('No tiene permisos para cargar recursos en la biblioteca');
+    }
+    if (!file || !file.buffer || file.buffer.length === 0) {
+      throw new BadRequestException('Adjuntá un archivo PDF o imagen válido');
+    }
+    const mime = (file.mimetype || '').trim().toLowerCase();
+    if (!(MIMES_ADJUNTOS_PERMITIDOS as readonly string[]).includes(mime)) {
+      throw new BadRequestException('Formato no permitido. Usá PDF, JPG, PNG o WebP.');
+    }
+    return this.storage.guardarBuffer({
+      nombreOriginal: file.originalname || 'archivo',
+      mimeType: mime,
+      contenido: file.buffer,
+      subidoPorId: user.sub,
+      permitirPdfGrande: true,
+    });
+  }
+
+  private async validarArchivoPreSubido(
+    archivoId: number,
+    userId: number,
+    db: Prisma.TransactionClient | PrismaService = this.prisma,
+  ): Promise<void> {
+    if ('$queryRaw' in db && typeof db.$queryRaw === 'function') {
+      await db.$queryRaw`SELECT id FROM archivos_adjuntos WHERE id = ${archivoId} FOR UPDATE`;
+    }
+    const archivo = await db.archivoAdjunto.findUnique({
+      where: { id: archivoId },
+      select: {
+        id: true,
+        subidoPorId: true,
+        _count: {
+          select: {
+            comprobantes: true,
+            recursosBiblioteca: true,
+          },
+        },
+        fotoDeUsuario: { select: { id: true } },
+        comprobanteDeGasto: { select: { id: true } },
+      },
+    });
+    if (!archivo) {
+      throw new NotFoundException('El archivo adjunto no existe o ya fue eliminado');
+    }
+    if (archivo.subidoPorId !== userId) {
+      throw new ForbiddenException('No podés usar un archivo subido por otro usuario');
+    }
+    const yaUsado =
+      archivo._count.comprobantes > 0 ||
+      archivo._count.recursosBiblioteca > 0 ||
+      Boolean(archivo.fotoDeUsuario) ||
+      Boolean(archivo.comprobanteDeGasto);
+    if (yaUsado) {
+      throw new BadRequestException('El archivo seleccionado ya está asociado a otro registro');
+    }
+  }
+
   async crear(user: AuthUser, alcance: AlcanceAcceso, dto: CrearRecursoBibliotecaDto) {
     if (alcance.tipo === 'PROPIO') {
       throw new ForbiddenException('No tiene permisos para cargar recursos en la biblioteca');
@@ -265,17 +346,45 @@ export class BibliotecaService {
     }
 
     let archivoId: number | null = null;
+    if (dto.tipo === TipoRecursoBiblioteca.ARCHIVO && dto.archivoId) {
+      const preSubidoId = dto.archivoId;
+      const ejecutar = async (tx: Prisma.TransactionClient | PrismaService) => {
+        await this.validarArchivoPreSubido(preSubidoId, user.sub, tx);
+        const creado = await tx.recursoBiblioteca.create({
+          data: {
+            titulo: dto.titulo,
+            descripcion: dto.descripcion?.trim() || null,
+            categoria: dto.categoria,
+            tipo: dto.tipo,
+            archivoId: preSubidoId,
+            urlExterna: null,
+            unidadId,
+            destinatarioTipo: dto.destinatarioTipo,
+            destacadoOffline: dto.destacadoOffline,
+            creadoPorId: user.sub,
+            activo: true,
+          },
+          include: RECURSO_INCLUDE,
+        });
+        return { ...creado, puedeEditar: true };
+      };
+      return this.prisma.$transaction
+        ? this.prisma.$transaction((tx) => ejecutar(tx))
+        : ejecutar(this.prisma);
+    }
+
     if (dto.tipo === TipoRecursoBiblioteca.ARCHIVO) {
-      if (!dto.archivo) {
+      if (dto.archivo) {
+        const guardado = await this.storage.guardarBase64({
+          nombreOriginal: dto.archivo.nombreOriginal,
+          mimeType: dto.archivo.mimeType,
+          contenidoBase64: dto.archivo.contenidoBase64,
+          subidoPorId: user.sub,
+        });
+        archivoId = guardado.id;
+      } else {
         throw new BadRequestException('Adjuntá un archivo PDF o imagen');
       }
-      const guardado = await this.storage.guardarBase64({
-        nombreOriginal: dto.archivo.nombreOriginal,
-        mimeType: dto.archivo.mimeType,
-        contenidoBase64: dto.archivo.contenidoBase64,
-        subidoPorId: user.sub,
-      });
-      archivoId = guardado.id;
     }
 
     try {
@@ -358,7 +467,38 @@ export class BibliotecaService {
     }
 
     let nuevoArchivoId: number | undefined;
-    if (dto.archivo) {
+    if (dto.archivoId) {
+      if (existente.tipo !== TipoRecursoBiblioteca.ARCHIVO) {
+        throw new BadRequestException('No se puede adjuntar un archivo a un recurso de tipo enlace');
+      }
+      const preSubidoId = dto.archivoId;
+      const archivoAnteriorId = existente.archivoId;
+      const ejecutar = async (tx: Prisma.TransactionClient | PrismaService) => {
+        await this.validarArchivoPreSubido(preSubidoId, user.sub, tx);
+        const actualizado = await tx.recursoBiblioteca.update({
+          where: { id },
+          data: {
+            ...(dto.titulo !== undefined ? { titulo: dto.titulo } : {}),
+            ...(dto.descripcion !== undefined ? { descripcion: dto.descripcion?.trim() || null } : {}),
+            ...(dto.categoria !== undefined ? { categoria: dto.categoria } : {}),
+            ...(dto.urlExterna !== undefined ? { urlExterna: dto.urlExterna?.trim() || null } : {}),
+            archivoId: preSubidoId,
+            unidadId,
+            ...(dto.destinatarioTipo !== undefined ? { destinatarioTipo: dto.destinatarioTipo } : {}),
+            ...(dto.destacadoOffline !== undefined ? { destacadoOffline: dto.destacadoOffline } : {}),
+          },
+          include: RECURSO_INCLUDE,
+        });
+        return { ...actualizado, puedeEditar: true };
+      };
+      const actualizado = await (this.prisma.$transaction
+        ? this.prisma.$transaction((tx) => ejecutar(tx))
+        : ejecutar(this.prisma));
+      if (archivoAnteriorId && archivoAnteriorId !== preSubidoId) {
+        await this.storage.eliminar(archivoAnteriorId);
+      }
+      return actualizado;
+    } else if (dto.archivo) {
       if (existente.tipo !== TipoRecursoBiblioteca.ARCHIVO) {
         throw new BadRequestException('No se puede adjuntar un archivo a un recurso de tipo enlace');
       }

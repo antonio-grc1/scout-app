@@ -9,7 +9,7 @@ import {
   Trash2,
   UploadCloud,
 } from 'lucide-react';
-import { cargosSugeridosParaPagar } from '../../lib/cuotas';
+import { cargosSugeridosParaPagar, hoyArgentinaIso } from '../../lib/cuotas';
 import { Drawer } from '../ui/Drawer';
 import { Input, Textarea } from '../ui/Input';
 import {
@@ -31,16 +31,26 @@ import {
   type ArchivoAdjuntoPreparado,
 } from '../../utils/prepararArchivoAdjunto';
 
+export interface DatosInicialesTransferencia {
+  montoInformado?: number;
+  fechaTransferencia?: string;
+  referencia?: string | null;
+  observaciones?: string | null;
+  cargosIds?: number[];
+}
+
 interface ModalInformarTransferenciaProps {
   abierto: boolean;
   onCerrar: () => void;
   onEnviado?: () => void;
+  datosIniciales?: DatosInicialesTransferencia | null;
 }
 
 export const ModalInformarTransferencia: React.FC<ModalInformarTransferenciaProps> = ({
   abierto,
   onCerrar,
   onEnviado,
+  datosIniciales = null,
 }) => {
   const queryClient = useQueryClient();
   const mostrarToast = useToastStore((s) => s.mostrarToast);
@@ -94,36 +104,49 @@ export const ModalInformarTransferencia: React.FC<ModalInformarTransferenciaProp
     }
   };
 
-  // Al llegar las cuotas (una vez por apertura) se marcan las vencidas propias o la próxima.
+  // Primero se resetean/precargan campos al abrir; recién después se aplican cargos sugeridos.
   const sugerenciaAplicadaRef = useRef(false);
   useEffect(() => {
+    const recienAbierto = abierto && !abiertoPrevRef.current;
+    abiertoPrevRef.current = abierto;
     if (!abierto) {
       sugerenciaAplicadaRef.current = false;
       return;
     }
-    if (sugerenciaAplicadaRef.current || !datosQuery.isSuccess || datosQuery.isFetching) return;
-    sugerenciaAplicadaRef.current = true;
-    const iniciales = cargosSugeridosParaPagar(cargos);
-    setCargosSeleccionados(iniciales);
-    setMonto((prev) => prev || sumar(iniciales));
-  }, [abierto, datosQuery.isSuccess, datosQuery.isFetching, cargos]);
-
-  useEffect(() => {
-    const recienAbierto = abierto && !abiertoPrevRef.current;
-    abiertoPrevRef.current = abierto;
     if (!recienAbierto) return;
     setCargosSeleccionados([]);
-    setMonto('');
-    setMontoEditadoManual(false);
-    setFechaTransferencia(obtenerHoyLocalISO());
-    setReferencia('');
-    setObservaciones('');
+    if (datosIniciales?.montoInformado && datosIniciales.montoInformado > 0) {
+      setMonto(String(datosIniciales.montoInformado));
+      setMontoEditadoManual(true);
+    } else {
+      setMonto('');
+      setMontoEditadoManual(false);
+    }
+    setFechaTransferencia(
+      datosIniciales?.fechaTransferencia
+        ? String(datosIniciales.fechaTransferencia).slice(0, 10)
+        : hoyArgentinaIso(),
+    );
+    setReferencia(datosIniciales?.referencia ?? '');
+    setObservaciones(datosIniciales?.observaciones ?? '');
     setArchivo(null);
     setPreviewUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev);
       return null;
     });
-  }, [abierto]);
+  }, [abierto, datosIniciales]);
+
+  useEffect(() => {
+    if (!abierto || sugerenciaAplicadaRef.current || !datosQuery.isSuccess || datosQuery.isFetching) {
+      return;
+    }
+    sugerenciaAplicadaRef.current = true;
+    const validosSet = new Set(cargos.map((c) => c.id));
+    const preCargos = (datosIniciales?.cargosIds ?? []).filter((id) => validosSet.has(id));
+    const iniciales = preCargos.length > 0 ? preCargos : cargosSugeridosParaPagar(cargos);
+    setCargosSeleccionados(iniciales);
+    setMonto((prev) => prev || sumar(iniciales));
+  }, [abierto, datosQuery.isSuccess, datosQuery.isFetching, cargos, datosIniciales]);
 
   useEffect(() => {
     return () => {

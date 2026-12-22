@@ -41,8 +41,13 @@ import {
 } from 'lucide-react';
 import { PestanaMiAsistencia } from '../../components/PestanaMiAsistencia';
 import { VistaProgresionMiembro } from '../../components/progresion/VistaProgresionMiembro';
-import { ModalInformarTransferencia } from '../../components/tesoreria/ModalInformarTransferencia';
 import {
+  ModalInformarTransferencia,
+  type DatosInicialesTransferencia,
+} from '../../components/tesoreria/ModalInformarTransferencia';
+import {
+  cancelarComprobanteMio,
+  invalidarComprobantesQueries,
   listarMisComprobantes,
   obtenerBlobArchivoComprobante,
   type ComprobanteMioItem,
@@ -195,6 +200,9 @@ export const MiEspacioPage: React.FC = () => {
     'cargando',
   );
   const [modalComprobanteAbierto, setModalComprobanteAbierto] = useState(false);
+  const [datosReenvioComprobante, setDatosReenvioComprobante] =
+    useState<DatosInicialesTransferencia | null>(null);
+  const [cancelandoCompId, setCancelandoCompId] = useState<number | null>(null);
   const [misComprobantes, setMisComprobantes] = useState<ComprobanteMioItem[]>([]);
   const [abriendoArchivoCompId, setAbriendoArchivoCompId] = useState<number | null>(null);
 
@@ -1361,6 +1369,7 @@ export const MiEspacioPage: React.FC = () => {
                       );
                       return;
                     }
+                    setDatosReenvioComprobante(null);
                     setModalComprobanteAbierto(true);
                   }}
                   className="s-btn-brand min-h-[38px] px-3.5 rounded-xl text-xs sm:text-[13px] font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
@@ -1537,13 +1546,58 @@ export const MiEspacioPage: React.FC = () => {
                           </button>
                         )}
 
+                        {comp.estado === 'PENDIENTE' && !esHistorico && (
+                          <button
+                            type="button"
+                            disabled={cancelandoCompId === comp.id}
+                            onClick={() =>
+                              pedirConfirmacion(
+                                {
+                                  titulo: 'Cancelar comprobante enviado',
+                                  mensaje: 'El comprobante dejará de estar en revisión y podrás subir otro si te equivocaste de archivo o monto.',
+                                  textoConfirmar: 'Cancelar envío',
+                                  peligroso: true,
+                                },
+                                async () => {
+                                  setCancelandoCompId(comp.id);
+                                  try {
+                                    await cancelarComprobanteMio(comp.id);
+                                    await recargarMisComprobantes();
+                                    invalidarComprobantesQueries(queryClient);
+                                    mostrarToast('Comprobante cancelado.');
+                                  } catch (err) {
+                                    mostrarToast(traducirErrorAmigable(err, 'No se pudo cancelar el comprobante.'), 'error');
+                                  } finally {
+                                    setCancelandoCompId(null);
+                                  }
+                                },
+                              )
+                            }
+                            className="text-xs font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer disabled:opacity-50"
+                          >
+                            {cancelandoCompId === comp.id ? 'Cancelando…' : 'Cancelar envío'}
+                          </button>
+                        )}
+
                         {comp.estado === 'RECHAZADO' && !esHistorico && (
                           <button
                             type="button"
-                            onClick={() => setModalComprobanteAbierto(true)}
+                            onClick={() => {
+                              setDatosReenvioComprobante({
+                                montoInformado: Number(comp.montoInformado),
+                                fechaTransferencia: comp.fechaTransferencia,
+                                referencia: comp.referencia,
+                                observaciones: comp.observaciones,
+                                cargosIds: Array.isArray(comp.cargosSugeridosIds)
+                                  ? comp.cargosSugeridosIds
+                                  : undefined,
+                              });
+                              setDatosReenvioComprobante(null);
+                    setModalComprobanteAbierto(true);
+                            }}
                             className="text-xs font-bold text-brand hover:underline cursor-pointer"
                           >
-                            Enviar nuevo
+                            Corregir y reenviar
                           </button>
                         )}
                       </div>
@@ -2461,7 +2515,11 @@ export const MiEspacioPage: React.FC = () => {
       </Drawer>
       <ModalInformarTransferencia
         abierto={modalComprobanteAbierto}
-        onCerrar={() => setModalComprobanteAbierto(false)}
+        datosIniciales={datosReenvioComprobante}
+        onCerrar={() => {
+          setModalComprobanteAbierto(false);
+          setDatosReenvioComprobante(null);
+        }}
         onEnviado={() => void recargarMisComprobantes()}
       />
       {perfil && (
@@ -2474,6 +2532,7 @@ export const MiEspacioPage: React.FC = () => {
             setPerfil((prev: any) => (prev ? { ...prev, fotoArchivoId } : prev));
             // El cartel de Inicio que invita a sumar la foto lee esta consulta.
             void queryClient.invalidateQueries({ queryKey: ['mi-perfil-foto'] });
+            void useAuthStore.getState().refrescarSesionDesdeServidor();
           }}
         />
       )}

@@ -911,4 +911,126 @@ describe('Fase 4: campamentoSync.ts y bloqueo de mutaciones offline en api/clien
       if (!prevWindow) delete (globalThis as any).window;
     }
   });
+
+  it('resuelve listados /miembros y /legajos/entregas desde la caché de 15 días del modo campamento', async () => {
+    const { useAuthStore } = await vite.ssrLoadModule('/src/store/authStore.ts');
+    const { DURACION_SIN_CONEXION_MS, guardarEnCache, limpiarCacheApi, obtenerDeCache } =
+      await vite.ssrLoadModule('/src/lib/offlineCache.ts');
+
+    useAuthStore.setState({
+      autenticado: true,
+      usuario: { id: 303, dni: '303', nombre: 'Jefe', apellido: 'Camp' },
+      asignaciones: [],
+    });
+    limpiarCacheApi();
+
+    guardarEnCache(
+      '/miembros',
+      null,
+      {
+        items: [
+          { id: 1, activo: true, asignaciones: [{ activo: true, unidadId: 10 }] },
+          { id: 2, activo: false, asignaciones: [{ activo: true, unidadId: 10 }] },
+          { id: 3, activo: true, asignaciones: [{ activo: true, unidadId: 20 }] },
+        ],
+        total: 3,
+      },
+      { duracionMs: DURACION_SIN_CONEXION_MS },
+    );
+    guardarEnCache(
+      '/legajos/entregas',
+      null,
+      [
+        { id: 100, usuarioId: 1, cicloAnio: 2026 },
+        { id: 101, usuarioId: 3, cicloAnio: 2025 },
+      ],
+      { duracionMs: DURACION_SIN_CONEXION_MS },
+    );
+
+    const resMiembros = obtenerDeCache('/miembros', {
+      pagina: 1,
+      porPagina: 200,
+      incluirInactivos: false,
+    });
+    assert.deepEqual(
+      resMiembros?.data?.items.map((m: any) => m.id),
+      [1, 3],
+    );
+
+    const resUnidad = obtenerDeCache('/miembros?pagina=1&porPagina=200&incluirInactivos=false&unidadId=10');
+    assert.deepEqual(
+      resUnidad?.data?.items.map((m: any) => m.id),
+      [1],
+    );
+
+    const resEntregas = obtenerDeCache('/legajos/entregas', { cicloAnio: 2026 });
+    assert.deepEqual(
+      resEntregas?.data?.map((e: any) => e.id),
+      [100],
+    );
+
+    // Fallbacks para campamentos, calendario, avisos y biblioteca
+    guardarEnCache(
+      '/campamentos',
+      null,
+      [
+        { id: 1, cicloAnio: 2026, unidadId: 10 },
+        { id: 2, cicloAnio: 2025, unidadId: 20 },
+      ],
+      { duracionMs: DURACION_SIN_CONEXION_MS },
+    );
+    assert.deepEqual(
+      obtenerDeCache('/campamentos', { cicloAnio: 2026, incluirPosteriores: true, unidadId: 10 })?.data?.map((c: any) => c.id),
+      [1],
+    );
+
+    guardarEnCache(
+      '/calendario',
+      null,
+      {
+        items: [
+          { id: 10, fechaInicio: '2026-12-10T10:00:00Z', fechaFin: '2026-12-10T12:00:00Z', unidadId: 10 },
+          { id: 11, fechaInicio: '2026-11-01T10:00:00Z', fechaFin: '2026-11-01T12:00:00Z', unidadId: 10 },
+        ],
+      },
+      { duracionMs: DURACION_SIN_CONEXION_MS },
+    );
+    assert.deepEqual(
+      obtenerDeCache('/calendario', { desde: '2026-12-01', hasta: '2026-12-31' })?.data?.items?.map((i: any) => i.id),
+      [10],
+    );
+
+    guardarEnCache(
+      '/avisos/bandeja',
+      null,
+      {
+        items: [
+          { id: 1, leido: false },
+          { id: 2, leido: true },
+          { id: 3, leido: false },
+        ],
+        total: 3,
+      },
+      { duracionMs: DURACION_SIN_CONEXION_MS },
+    );
+    assert.deepEqual(
+      obtenerDeCache('/avisos/bandeja', { soloNoLeidos: true, porPagina: 1 })?.data?.items?.map((a: any) => a.id),
+      [1],
+    );
+
+    guardarEnCache(
+      '/biblioteca',
+      null,
+      [
+        { id: 50, titulo: 'Global', unidadId: null, categoria: 'REGLAMENTO' },
+        { id: 51, titulo: 'Manada', unidadId: 10, categoria: 'PEDAGOGICO' },
+        { id: 52, titulo: 'Scout', unidadId: 20, categoria: 'PEDAGOGICO' },
+      ],
+      { duracionMs: DURACION_SIN_CONEXION_MS },
+    );
+    assert.deepEqual(
+      obtenerDeCache('/biblioteca', { unidadId: 10 })?.data?.map((r: any) => r.id),
+      [50, 51],
+    );
+  });
 });

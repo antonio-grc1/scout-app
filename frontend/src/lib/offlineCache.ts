@@ -394,16 +394,62 @@ function resolverFallbackInteligente<T>(
       }
     }
 
-    // Fallback: /legajos/entregas?usuarioId=:id
+    // Fallback: /legajos/entregas?usuarioId=:id o /legajos/entregas?cicloAnio=:anio
     if (url.includes('/legajos/entregas')) {
       const paramUsuarioId = params?.usuarioId || extraerParametroUrl(url, 'usuarioId');
+      const listaEntregas = buscarListaEnCache<any[]>('/legajos/entregas');
       if (paramUsuarioId) {
         const usuarioId = Number(paramUsuarioId);
-        const listaEntregas = buscarListaEnCache<any[]>('/legajos/entregas');
         if (Array.isArray(listaEntregas?.data)) {
           const entregasDelUsuario = listaEntregas.data.filter((e: any) => e.usuarioId === usuarioId);
           return { data: entregasDelUsuario as T, timestamp: listaEntregas.timestamp };
         }
+      } else if (Array.isArray(listaEntregas?.data)) {
+        const paramCiclo = params?.cicloAnio ?? extraerParametroUrl(url, 'cicloAnio');
+        const filtradas =
+          paramCiclo !== undefined && paramCiclo !== null && String(paramCiclo) !== ''
+            ? listaEntregas.data.filter((e: any) => Number(e.cicloAnio) === Number(paramCiclo))
+            : listaEntregas.data;
+        return { data: filtradas as T, timestamp: listaEntregas.timestamp };
+      }
+    }
+
+    // Fallback: listado /miembros (p. ej. /miembros?pagina=1&porPagina=200&incluirInactivos=false)
+    if (url === '/miembros' || url.startsWith('/miembros?')) {
+      const listaMiembros = buscarListaEnCache<{ items?: any[]; total?: number }>('/miembros');
+      if (Array.isArray(listaMiembros?.data?.items)) {
+        const paramIncluirInactivos =
+          params?.incluirInactivos ?? extraerParametroUrl(url, 'incluirInactivos');
+        const excluirInactivos =
+          paramIncluirInactivos === false || paramIncluirInactivos === 'false';
+        const paramUnidadId = params?.unidadId ?? extraerParametroUrl(url, 'unidadId');
+        const unidadIdFiltro =
+          paramUnidadId !== undefined && paramUnidadId !== null && String(paramUnidadId) !== ''
+            ? Number(paramUnidadId)
+            : null;
+        const filtrados = listaMiembros.data.items.filter((item: any) => {
+          if (excluirInactivos && item.activo === false) return false;
+          if (unidadIdFiltro !== null && !Number.isNaN(unidadIdFiltro)) {
+            const asigs: any[] = Array.isArray(item.asignaciones) ? item.asignaciones : [];
+            const enUnidad = asigs.some(
+              (a) =>
+                a?.activo !== false &&
+                (Number(a?.unidadId) === unidadIdFiltro ||
+                  Number(a?.unidad?.id) === unidadIdFiltro),
+            );
+            if (!enUnidad) return false;
+          }
+          return true;
+        });
+        return {
+          data: {
+            items: filtrados,
+            total: filtrados.length,
+            pagina: 1,
+            porPagina: filtrados.length,
+          } as T,
+          timestamp: listaMiembros.timestamp,
+        };
       }
     }
 
@@ -656,6 +702,121 @@ function resolverFallbackInteligente<T>(
       const listaFamilias = buscarListaEnCache<any[]>('/tesoreria/familias');
       if (Array.isArray(listaFamilias?.data) && listaFamilias.data.length > 0) {
         return listaFamilias as ItemCache<T>;
+      }
+    }
+
+    // Fallback: /campamentos (con cicloAnio / incluirPosteriores / unidadId)
+    if (url.includes('/campamentos') && !url.includes('/campamentos/mios') && !url.match(/\/campamentos\/\d+/)) {
+      const listaCamp = buscarListaEnCache<any[]>('/campamentos');
+      if (Array.isArray(listaCamp?.data)) {
+        let items = listaCamp.data;
+        const cicloStr = params?.cicloAnio ?? extraerParametroUrl(url, 'cicloAnio');
+        const incluirPost = String(params?.incluirPosteriores ?? extraerParametroUrl(url, 'incluirPosteriores')) === 'true';
+        const unidadStr = params?.unidadId ?? extraerParametroUrl(url, 'unidadId');
+        if (cicloStr && Number.isFinite(Number(cicloStr))) {
+          const cicloNum = Number(cicloStr);
+          items = items.filter((c: any) => {
+            const cAnio = Number(c?.cicloAnio ?? (typeof c?.fechaInicio === 'string' ? c.fechaInicio.slice(0, 4) : 0));
+            return incluirPost ? cAnio >= cicloNum : cAnio === cicloNum;
+          });
+        }
+        if (unidadStr && unidadStr !== 'ALL' && Number.isFinite(Number(unidadStr))) {
+          const uid = Number(unidadStr);
+          items = items.filter(
+            (c: any) =>
+              c?.unidadId == null ||
+              Number(c.unidadId) === uid ||
+              (Array.isArray(c?.unidades) && c.unidades.some((u: any) => Number(u?.id ?? u?.unidadId) === uid)),
+          );
+        }
+        return { data: items as T, timestamp: listaCamp.timestamp };
+      }
+    }
+
+    // Fallback: /calendario (con desde / hasta / unidadId)
+    if (url.includes('/calendario')) {
+      const cachedCal = buscarListaEnCache<any>('/calendario');
+      if (cachedCal?.data) {
+        const desde = String(params?.desde ?? extraerParametroUrl(url, 'desde') ?? '');
+        const hasta = String(params?.hasta ?? extraerParametroUrl(url, 'hasta') ?? '');
+        const unidadStr = params?.unidadId ?? extraerParametroUrl(url, 'unidadId');
+        const rawItems = Array.isArray(cachedCal.data?.items)
+          ? cachedCal.data.items
+          : Array.isArray(cachedCal.data)
+            ? cachedCal.data
+            : null;
+        if (rawItems) {
+          let items = rawItems;
+          if (desde || hasta) {
+            items = items.filter((it: any) => {
+              const ini = typeof it?.fechaInicio === 'string' ? it.fechaInicio.slice(0, 10) : '';
+              const fin = typeof it?.fechaFin === 'string' ? it.fechaFin.slice(0, 10) : ini;
+              if (desde && fin && fin < desde) return false;
+              if (hasta && ini && ini > hasta) return false;
+              return true;
+            });
+          }
+          if (unidadStr && unidadStr !== 'ALL' && Number.isFinite(Number(unidadStr))) {
+            const uid = Number(unidadStr);
+            items = items.filter((it: any) => it?.unidadId == null || Number(it.unidadId) === uid);
+          }
+          const payload = Array.isArray(cachedCal.data)
+            ? items
+            : { ...cachedCal.data, items };
+          return { data: payload as T, timestamp: cachedCal.timestamp };
+        }
+        return cachedCal as ItemCache<T>;
+      }
+    }
+
+    // Fallback: /avisos/bandeja (con soloNoLeidos / porPagina)
+    if (url.includes('/avisos/bandeja')) {
+      const cachedAvisos = buscarListaEnCache<any>('/avisos/bandeja');
+      if (cachedAvisos?.data) {
+        const soloNoLeidos = String(params?.soloNoLeidos ?? extraerParametroUrl(url, 'soloNoLeidos')) === 'true';
+        const porPaginaStr = params?.porPagina ?? extraerParametroUrl(url, 'porPagina');
+        const rawItems = Array.isArray(cachedAvisos.data?.items)
+          ? cachedAvisos.data.items
+          : Array.isArray(cachedAvisos.data)
+            ? cachedAvisos.data
+            : null;
+        if (rawItems) {
+          let items = soloNoLeidos ? rawItems.filter((a: any) => !a?.leido) : rawItems;
+          if (porPaginaStr && Number.isFinite(Number(porPaginaStr)) && Number(porPaginaStr) > 0) {
+            items = items.slice(0, Number(porPaginaStr));
+          }
+          const payload = Array.isArray(cachedAvisos.data)
+            ? items
+            : { ...cachedAvisos.data, items };
+          return { data: payload as T, timestamp: cachedAvisos.timestamp };
+        }
+        return cachedAvisos as ItemCache<T>;
+      }
+    }
+
+    // Fallback: /biblioteca (con unidadId / categoria / q)
+    if (url.includes('/biblioteca') && !url.includes('/biblioteca/config') && !url.match(/\/biblioteca\/\d+/)) {
+      const listaBib = buscarListaEnCache<any[]>('/biblioteca');
+      if (Array.isArray(listaBib?.data)) {
+        let items = listaBib.data;
+        const unidadStr = params?.unidadId ?? extraerParametroUrl(url, 'unidadId');
+        const cat = params?.categoria ?? extraerParametroUrl(url, 'categoria');
+        const q = String(params?.q ?? extraerParametroUrl(url, 'q') ?? '').trim().toLowerCase();
+        if (unidadStr && unidadStr !== 'ALL' && Number.isFinite(Number(unidadStr))) {
+          const uid = Number(unidadStr);
+          items = items.filter((r: any) => r?.unidadId == null || Number(r.unidadId) === uid);
+        }
+        if (cat && cat !== 'TODAS') {
+          items = items.filter((r: any) => r?.categoria === cat);
+        }
+        if (q) {
+          items = items.filter((r: any) =>
+            `${r?.titulo ?? ''} ${r?.descripcion ?? ''} ${r?.archivo?.nombreOriginal ?? ''}`
+              .toLowerCase()
+              .includes(q),
+          );
+        }
+        return { data: items as T, timestamp: listaBib.timestamp };
       }
     }
   } catch {

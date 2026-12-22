@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Bell,
@@ -114,6 +114,7 @@ export const ModalCampamento: React.FC<ModalCampamentoProps> = ({
   const [notificarAviso, setNotificarAviso] = useState(false);
   const [notificarPush, setNotificarPush] = useState(true);
   const [notificarEmail, setNotificarEmail] = useState(false);
+  const pushModificadoPorUsuarioRef = useRef(false);
 
   const [busqueda, setBusqueda] = useState('');
   const [resultados, setResultados] = useState<MiembroResumen[]>([]);
@@ -140,7 +141,18 @@ export const ModalCampamento: React.FC<ModalCampamentoProps> = ({
       setFechaFin(String(campamentoAEditar.fechaFin).slice(0, 10));
       setFechaLimite(
         campamentoAEditar.fechaLimiteConfirmacion
-          ? String(campamentoAEditar.fechaLimiteConfirmacion).slice(0, 10)
+          ? (() => {
+              const raw = String(campamentoAEditar.fechaLimiteConfirmacion);
+              if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+              const fecha = new Date(raw);
+              if (Number.isNaN(fecha.getTime())) return raw.slice(0, 10);
+              return new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'America/Argentina/Buenos_Aires',
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+              }).format(fecha);
+            })()
           : '',
       );
       setEstado(campamentoAEditar.estado);
@@ -197,12 +209,20 @@ export const ModalCampamento: React.FC<ModalCampamentoProps> = ({
       setUsuariosSeleccionados([]);
       setNotificarAviso(true);
     }
+    pushModificadoPorUsuarioRef.current = false;
     setNotificarPush(canales?.pushHabilitado ?? true);
     setNotificarEmail(false);
     setBusqueda('');
     setResultados([]);
     setErrorForm(null);
-  }, [abierto, campamentoAEditar, esGlobal, unidadesPermitidas, canales?.pushHabilitado]);
+  }, [abierto, campamentoAEditar, esGlobal, unidadesPermitidas]);
+
+  useEffect(() => {
+    if (!abierto || pushModificadoPorUsuarioRef.current) return;
+    if (canales?.pushHabilitado !== undefined) {
+      setNotificarPush(canales.pushHabilitado);
+    }
+  }, [abierto, canales?.pushHabilitado]);
 
   useEffect(() => {
     if (!abierto || esGlobal || destinatarioTipo === 'USUARIOS') return;
@@ -809,7 +829,10 @@ export const ModalCampamento: React.FC<ModalCampamentoProps> = ({
                     type="checkbox"
                     disabled={!pushHabilitado}
                     checked={pushHabilitado && notificarPush}
-                    onChange={(e) => setNotificarPush(e.target.checked)}
+                    onChange={(e) => {
+                      pushModificadoPorUsuarioRef.current = true;
+                      setNotificarPush(e.target.checked);
+                    }}
                     className="w-4 h-4 rounded accent-brand"
                   />
                   <BellRing className="w-3.5 h-3.5 text-brand" />

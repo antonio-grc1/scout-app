@@ -116,6 +116,10 @@ api.interceptors.request.use((config) => {
     return Promise.reject(offlineMutationErr);
   }
 
+  if (config.data instanceof FormData) {
+    config.headers.delete('Content-Type');
+  }
+
   if (config.timeout === ESPERA_LECTURA_MS && (esMutacion || config.responseType === 'blob')) {
     config.timeout = ESPERA_GUARDADO_MS;
   }
@@ -188,7 +192,10 @@ api.interceptors.response.use(
       }
     }
 
-    if (error.response?.status === 401) {
+    const esCuentaObjetivoInvalida =
+      error.response?.data?.code === 'CUENTA_OBJETIVO_INVALIDA' ||
+      /\/auth\/login\/?(\?|$)/.test(String(config?.url ?? ''));
+    if (error.response?.status === 401 && !esCuentaObjetivoInvalida) {
       if (!isHandlingAuthError) {
         isHandlingAuthError = true;
         // try/finally: si algo de la limpieza falla (p. ej. localStorage bloqueado en Safari

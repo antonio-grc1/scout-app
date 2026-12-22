@@ -701,7 +701,7 @@ export class CampamentosService {
     actor?: AuthUser,
   ) {
     this.assertGestionPermitida(alcance, 'No posee permiso para gestionar campamentos');
-    const puedeVerDni = actor ? resolverAlcance(actor, 'padron.ver') !== null : false;
+    const alcancePadron = actor ? resolverAlcance(actor, 'padron.ver') : null;
 
     if (query.unidadId !== undefined) {
       assertUnidadEnAlcance(alcance, query.unidadId);
@@ -751,7 +751,15 @@ export class CampamentosService {
           where: this.filtroInscripcionesVisibles(alcance),
           select: {
             estado: true,
-            usuario: { select: { id: true, nombre: true, apellido: true, dni: true } },
+            usuario: {
+              select: {
+                id: true,
+                nombre: true,
+                apellido: true,
+                dni: true,
+                asignaciones: { where: { activo: true }, select: { unidadId: true } },
+              },
+            },
             cargo: { select: { montoFinal: true, montoPagado: true, estado: true } },
           },
         },
@@ -782,14 +790,22 @@ export class CampamentosService {
       const usuariosInvitados =
         c.destinatarioTipo === 'USUARIOS'
           ? c.inscripciones
-              .map((i) =>
-                i.usuario
-                  ? {
-                      ...i.usuario,
-                      dni: puedeVerDni ? i.usuario.dni : null,
-                    }
-                  : null,
-              )
+              .map((i) => {
+                if (!i.usuario) return null;
+                const puedeVerDniMiembro =
+                  i.usuario.id === actorId ||
+                  alcancePadron?.tipo === 'GLOBAL' ||
+                  (alcancePadron?.tipo === 'UNIDAD' &&
+                    (i.usuario.asignaciones ?? []).some((a) =>
+                      alcancePadron.unidadIds.includes(a.unidadId),
+                    ));
+                return {
+                  id: i.usuario.id,
+                  nombre: i.usuario.nombre,
+                  apellido: i.usuario.apellido,
+                  dni: puedeVerDniMiembro ? i.usuario.dni : null,
+                };
+              })
               .filter(
                 (u): u is { id: number; nombre: string; apellido: string; dni: string | null } =>
                   Boolean(u),
@@ -841,7 +857,8 @@ export class CampamentosService {
     actor?: AuthUser,
   ) {
     this.assertGestionPermitida(alcance, 'No posee permiso para consultar el detalle del campamento');
-    const puedeVerDni = actor ? resolverAlcance(actor, 'padron.ver') !== null : false;
+    const alcancePadron = actor ? resolverAlcance(actor, 'padron.ver') : null;
+    const alcanceLegajos = actor ? resolverAlcance(actor, 'legajos.ver') : null;
 
     const camp = await this.prisma.campamento.findUnique({
       where: { id: campamentoId },
@@ -859,6 +876,8 @@ export class CampamentosService {
                 nombre: true,
                 apellido: true,
                 dni: true,
+                telefonoContacto: true,
+                datosFijosJson: true,
                 tipoMiembro: true,
                 asignaciones: {
                   where: { activo: true },
@@ -895,15 +914,55 @@ export class CampamentosService {
       usuarioIds.length > 0
         ? await this.prisma.entregaFormulario.findMany({
             where: { usuarioId: { in: usuarioIds }, cicloAnio: camp.cicloAnio },
-            select: { usuarioId: true, estado: true },
+            orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
+            select: {
+              usuarioId: true,
+              estado: true,
+              ...(alcanceLegajos !== null
+                ? {
+                    respuestasSnapshotJson: true,
+                    plantilla: { select: { esquemaCamposJson: true } },
+                  }
+                : {}),
+            },
           })
         : [];
     const fichaPorUsuario = new Map<number, string>();
-    for (const ent of entregas) {
+    const snapshotSaludPorUsuario = new Map<number, Record<string, unknown>>();
+    const prioridadPorUsuario = new Map<number, number>();
+    for (const ent of entregas as Array<{
+      usuarioId: number;
+      estado: string;
+      respuestasSnapshotJson?: unknown;
+      plantilla?: { esquemaCamposJson?: unknown } | null;
+    }>) {
       const actual = fichaPorUsuario.get(ent.usuarioId);
-      if (actual === 'VALIDADO_FISICAMENTE') continue;
-      if (ent.estado === 'VALIDADO_FISICAMENTE' || !actual) {
-        fichaPorUsuario.set(ent.usuarioId, ent.estado);
+      if (actual !== 'VALIDADO_FISICAMENTE') {
+        if (ent.estado === 'VALIDADO_FISICAMENTE' || !actual) {
+          fichaPorUsuario.set(ent.usuarioId, ent.estado);
+        }
+      }
+      if (
+        alcanceLegajos !== null &&
+        ent.respuestasSnapshotJson &&
+        typeof ent.respuestasSnapshotJson === 'object' &&
+        !Array.isArray(ent.respuestasSnapshotJson)
+      ) {
+        const esPrincipal =
+          ent.plantilla?.esquemaCamposJson &&
+          typeof ent.plantilla.esquemaCamposJson === 'object' &&
+          !Array.isArray(ent.plantilla.esquemaCamposJson) &&
+          (ent.plantilla.esquemaCamposJson as Record<string, unknown>).esPrincipal === true;
+        const puntaje =
+          (esPrincipal ? 10 : 0) + (ent.estado === 'VALIDADO_FISICAMENTE' ? 5 : 1);
+        const previo = prioridadPorUsuario.get(ent.usuarioId) ?? -1;
+        if (puntaje >= previo) {
+          prioridadPorUsuario.set(ent.usuarioId, puntaje);
+          snapshotSaludPorUsuario.set(
+            ent.usuarioId,
+            ent.respuestasSnapshotJson as Record<string, unknown>,
+          );
+        }
       }
     }
 
@@ -927,6 +986,15 @@ export class CampamentosService {
       }
 
       const estadoFicha = fichaPorUsuario.get(ins.usuarioId) ?? 'SIN_FICHA';
+      const puedeVerPadronMiembro =
+        ins.usuarioId === actorId ||
+        alcancePadron?.tipo === 'GLOBAL' ||
+        (alcancePadron?.tipo === 'UNIDAD' &&
+          ins.usuario.asignaciones.some((a) => alcancePadron.unidadIds.includes(a.unidad.id)));
+      const puedeVerSalud =
+        alcanceLegajos?.tipo === 'GLOBAL' ||
+        (alcanceLegajos?.tipo === 'UNIDAD' &&
+          ins.usuario.asignaciones.some((a) => alcanceLegajos.unidadIds.includes(a.unidad.id)));
       return {
         id: ins.id,
         usuarioId: ins.usuarioId,
@@ -939,7 +1007,10 @@ export class CampamentosService {
           id: ins.usuario.id,
           nombre: ins.usuario.nombre,
           apellido: ins.usuario.apellido,
-          dni: puedeVerDni ? ins.usuario.dni : null,
+          dni: puedeVerPadronMiembro ? ins.usuario.dni : null,
+          telefonoContacto: puedeVerPadronMiembro ? ins.usuario.telefonoContacto : null,
+          datosFijosJson: puedeVerSalud ? ins.usuario.datosFijosJson : null,
+          snapshotLegajo: puedeVerSalud ? (snapshotSaludPorUsuario.get(ins.usuarioId) ?? null) : null,
           tipoMiembro: ins.usuario.tipoMiembro,
           unidadNombre: ins.usuario.asignaciones[0]?.unidad?.nombre ?? null,
         },

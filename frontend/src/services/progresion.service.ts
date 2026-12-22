@@ -365,6 +365,32 @@ export async function eliminarHitoProgresion(id: number) {
   return data;
 }
 
+export interface PendienteValidacionProgresionItem {
+  tipo: 'DESAFIO_CARTA' | 'ACCION_PROPIA' | 'EXPERIENCIA' | 'META_ROVER';
+  id: number;
+  usuarioId: number;
+  nombre: string;
+  apellido: string;
+  unidadNombre: string | null;
+  ramaNombre: string | null;
+  mazo?: MazoCartas;
+  cartaNumero?: number;
+  desafioCodigo?: string;
+  titulo: string;
+  subtitulo: string;
+  fecha: string;
+}
+
+export async function obtenerPendientesDetalleProgresion(
+  unidadId?: number,
+): Promise<PendienteValidacionProgresionItem[]> {
+  const qs = unidadId ? `?unidadId=${unidadId}` : '';
+  const { data } = await api.get<PendienteValidacionProgresionItem[]>(
+    `/progresion/pendientes-detalle${qs}`,
+  );
+  return Array.isArray(data) ? data : [];
+}
+
 // ---------------- Mazos interactivos (Lobatos · Scout · Caminantes) ----------------
 
 export async function obtenerCartasMiembro(
@@ -632,6 +658,7 @@ export async function eliminarInsigniaMiembro(usuarioId: number, insigniaId: num
 export function invalidarProgresionQueries(queryClient: QueryClient, usuarioId?: number) {
   void queryClient.invalidateQueries({ queryKey: ['progresion-catalogo'] });
   void queryClient.invalidateQueries({ queryKey: ['progresion-panel'] });
+  void queryClient.invalidateQueries({ queryKey: ['progresion-pendientes-detalle'] });
   if (usuarioId) {
     void queryClient.invalidateQueries({ queryKey: ['progresion-miembro', usuarioId] });
     void queryClient.invalidateQueries({ queryKey: ['progresion-cartas', usuarioId] });

@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional, Inject, forwardRef } from '@nestjs/common';
 import { AlcanceRol, EstadoSolicitudPase, TipoUnidad, type Prisma } from '@prisma/client';
+import { invalidarCacheUsuarioAuth } from '../common/guards/jwt-auth.guard.js';
 import {
   alcanceEfectivo,
   assertActorDominaObjetivo,
@@ -162,6 +163,9 @@ export class PasesService {
   /** Ejecuta un pase en una transacción (o crea solicitud pendiente si destino multi-sección queda fuera de alcance). */
   async ejecutar(alcance: AlcanceAcceso, dto: PaseDto, actor: AuthUser) {
     const [resultado] = await this.prisma.$transaction((tx) => this.aplicarPases(tx, alcance, [dto], actor));
+    if (resultado && !resultado.pendienteAprobacion && typeof resultado.usuarioId === 'number') {
+      invalidarCacheUsuarioAuth(resultado.usuarioId);
+    }
     await this.notificarSolicitudesNuevas(actor, [resultado]);
     return resultado;
   }
@@ -171,6 +175,11 @@ export class PasesService {
     const resultados = await this.prisma.$transaction((tx) => this.aplicarPases(tx, alcance, dto.pases, actor), {
       timeout: 30_000,
     });
+    for (const r of resultados) {
+      if (r && !r.pendienteAprobacion && typeof r.usuarioId === 'number') {
+        invalidarCacheUsuarioAuth(r.usuarioId);
+      }
+    }
     await this.notificarSolicitudesNuevas(actor, resultados);
     const pendientesAprobacion = resultados.filter((r: any) => Boolean(r.pendienteAprobacion)).length;
     return {
@@ -884,6 +893,7 @@ export class PasesService {
 
       return { solicitudId, aprobada: true, ...pase };
     });
+    invalidarCacheUsuarioAuth(resultado.usuarioId);
     await this.notificarResolucion(actorId, solicitudId);
     return resultado;
   }

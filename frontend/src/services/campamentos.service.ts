@@ -102,7 +102,10 @@ export interface CampamentoInscripcionDetalle {
     id: number;
     nombre: string;
     apellido: string;
-    dni: string;
+    dni: string | null;
+    telefonoContacto?: string | null;
+    datosFijosJson?: Record<string, unknown> | null;
+    snapshotLegajo?: Record<string, unknown> | null;
     tipoMiembro: string;
     unidadNombre: string | null;
   };

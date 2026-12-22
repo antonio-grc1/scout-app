@@ -66,6 +66,7 @@ import {
   crearUrlPdfBlob,
   descargarPdfBlob,
   generarFichaPdf,
+  PREFIJO_HASH_BORRADOR,
   type MapeoPdf,
 } from '../../services/pdfGenerator';
 import {
@@ -924,10 +925,16 @@ export const LegajosPage: React.FC = () => {
         ramaNombre: rolP?.unidad?.nombre || '',
         telefonoContacto: miembro.telefonoContacto,
       };
+      const usarHashOficial =
+        Boolean(entrega?.hashVerificacion) &&
+        entrega?.estado !== 'BORRADOR' &&
+        entrega?.estado !== 'DESACTUALIZADO_REQUIERE_REIMPRESION';
       const bytes = await generarFichaPdf(
         mapeo,
         entrega?.respuestasSnapshotJson || miembro.datosFijosJson || {},
-        entrega?.hashVerificacion || `FICHA-${miembro.dni}-${cicloAnio}`,
+        usarHashOficial
+          ? entrega!.hashVerificacion
+          : `${PREFIJO_HASH_BORRADOR}${miembro.dni}-${cicloAnio}`,
         usuarioPdf,
         entrega?.versionImpresion || 1,
         plantilla?.esquemaCamposJson,

@@ -8,6 +8,14 @@ export interface ArchivoAdjuntoPreparado {
   fueComprimida: boolean;
 }
 
+export interface ArchivoBinarioPreparado {
+  nombreOriginal: string;
+  mimeType: MimeAdjunto;
+  tamanoBytes: number;
+  blob: Blob;
+  fueComprimida: boolean;
+}
+
 export const MAX_BYTES_IMAGEN_OBJETIVO = 400 * 1024; // 400 KB objetivo en cliente
 export const MAX_BYTES_IMAGEN_DURO = 512 * 1024; // 512 KB tope del servidor
 export const MAX_BYTES_PDF = 2 * 1024 * 1024; // 2 MB
@@ -159,6 +167,70 @@ export async function prepararArchivoAdjunto(file: File): Promise<ArchivoAdjunto
       mimeType: mime,
       tamanoBytes: blob.size,
       contenidoBase64,
+      fueComprimida: true,
+    };
+  }
+
+  throw new Error('Formato no soportado. Subí una foto (JPG, PNG, WebP) o un PDF.');
+}
+
+/**
+ * Valida y prepara un archivo (imagen o PDF) como Blob binario para subir por multipart/form-data
+ * sin convertirlo a base64 (ideal para PDFs grandes de hasta 15 MB con Cloudflare R2).
+ */
+export async function prepararArchivoBinario(
+  file: File,
+  opciones?: { maxBytesPdf?: number },
+): Promise<ArchivoBinarioPreparado> {
+  const tipo = (file.type || '').toLowerCase();
+  const maxBytesPdf = opciones?.maxBytesPdf ?? MAX_BYTES_PDF;
+
+  if (tipo === 'application/pdf') {
+    if (file.size === 0) {
+      throw new Error('El archivo PDF está vacío.');
+    }
+    if (file.size > maxBytesPdf) {
+      const mb = Math.round(maxBytesPdf / (1024 * 1024));
+      throw new Error(
+        `El PDF supera el máximo de ${mb} MB (pesa ${formatearTamanoArchivo(file.size)}).`,
+      );
+    }
+    return {
+      nombreOriginal: file.name || 'documento.pdf',
+      mimeType: 'application/pdf',
+      tamanoBytes: file.size,
+      blob: file,
+      fueComprimida: false,
+    };
+  }
+
+  if (tipo === 'image/jpeg' || tipo === 'image/png' || tipo === 'image/webp') {
+    if (file.size === 0) {
+      throw new Error('La imagen está vacía.');
+    }
+    if (file.size <= MAX_BYTES_IMAGEN_OBJETIVO) {
+      return {
+        nombreOriginal: file.name || 'imagen.jpg',
+        mimeType: tipo,
+        tamanoBytes: file.size,
+        blob: file,
+        fueComprimida: false,
+      };
+    }
+
+    const { blob, mime } = await comprimirImagen(file);
+    if (blob.size > MAX_BYTES_IMAGEN_DURO) {
+      throw new Error(
+        `La imagen sigue pesando demasiado tras comprimirla (${formatearTamanoArchivo(blob.size)}). Sacá una captura más liviana.`,
+      );
+    }
+    const ext = mime === 'image/webp' ? 'webp' : 'jpg';
+    const base = (file.name || 'imagen').replace(/\.[^.]+$/, '');
+    return {
+      nombreOriginal: `${base}.${ext}`,
+      mimeType: mime,
+      tamanoBytes: blob.size,
+      blob,
       fueComprimida: true,
     };
   }

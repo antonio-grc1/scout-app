@@ -1,34 +1,47 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
+  Bell,
   CheckCircle2,
   Clock,
   CreditCard,
   ExternalLink,
+  HeartPulse,
   Loader2,
+  Phone,
+  Send,
   UserCheck,
   UserX,
 } from 'lucide-react';
 import { useCapabilities } from '../../core/capabilities';
 import { invalidarCampamentosQueries } from '../../hooks/useCampamentos';
 import { useConfirmar } from '../../hooks/useConfirmar';
+import { invalidarAvisosQueries, useCanalesAvisosEstado } from '../../hooks/useAvisos';
+import { extraerInfoMedicaMiembro } from '../../lib/alertasMedicas';
 import {
   ESTADO_CARGO_CONFIG,
   formatearFechaLargaUTC,
   formatearMoneda,
+  obtenerHoyLocalISO,
   traducirErrorAmigable,
 } from '../../lib/formatters';
+import { crearAviso, type PrioridadAviso } from '../../services/avisos.service';
 import {
   gestionarInscripcionCampamento,
   obtenerDetalleCampamento,
   type CampamentoInscripcionDetalle,
 } from '../../services/campamentos.service';
+import {
+  exportarACSV,
+  exportarAExcel,
+  type ColumnaExportacion,
+} from '../../utils/exportadorPlanillas';
 import { useCicloActivo } from '../../store/cicloStore';
 import { useAuthStore } from '../../store/authStore';
 import { useToastStore } from '../../store/toastStore';
-import { Drawer } from '../../components/ui/Drawer';
+import { BotonExportar, Button, Drawer, Input, Select, Textarea } from '../../components/ui';
 
 interface DrawerDetalleCampamentoProps {
   campamentoId: number | null;
@@ -41,7 +54,8 @@ type FiltroDetalle =
   | 'PENDIENTE'
   | 'NO_ASISTE'
   | 'SIN_FICHA'
-  | 'CON_DEUDA';
+  | 'CON_DEUDA'
+  | 'CON_ALERTAS';
 
 export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = ({
   campamentoId,
@@ -56,6 +70,29 @@ export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = (
 
   const [filtro, setFiltro] = useState<FiltroDetalle>('TODOS');
   const [procesandoUsuarioId, setProcesandoUsuarioId] = useState<number | null>(null);
+  const [panelAvisoAbierto, setPanelAvisoAbierto] = useState(false);
+  const [avisoTitulo, setAvisoTitulo] = useState('');
+  const [avisoMensaje, setAvisoMensaje] = useState('');
+  const [avisoPrioridad, setAvisoPrioridad] = useState<PrioridadAviso>('NORMAL');
+  const [avisoPush, setAvisoPush] = useState(true);
+  const [enviandoAviso, setEnviandoAviso] = useState(false);
+
+  const { data: canalesAviso } = useCanalesAvisosEstado(panelAvisoAbierto);
+
+  useEffect(() => {
+    setFiltro('TODOS');
+    setPanelAvisoAbierto(false);
+    setAvisoTitulo('');
+    setAvisoMensaje('');
+    setAvisoPrioridad('NORMAL');
+    setAvisoPush(true);
+  }, [campamentoId]);
+
+  useEffect(() => {
+    if (canalesAviso && !canalesAviso.pushHabilitado) {
+      setAvisoPush(false);
+    }
+  }, [canalesAviso]);
 
   const query = useQuery({
     queryKey: ['campamentos-detalle', campamentoId],
@@ -63,6 +100,32 @@ export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = (
     staleTime: 10_000,
     queryFn: () => obtenerDetalleCampamento(campamentoId!),
   });
+
+  const infoMedicaPorUsuario = useMemo(() => {
+    const mapa = new Map<number, ReturnType<typeof extraerInfoMedicaMiembro>>();
+    for (const ins of query.data?.inscripciones ?? []) {
+      if (ins.usuario.datosFijosJson || ins.usuario.snapshotLegajo) {
+        mapa.set(
+          ins.usuarioId,
+          extraerInfoMedicaMiembro(
+            { datosFijosJson: ins.usuario.datosFijosJson ?? {} },
+            ins.usuario.snapshotLegajo
+              ? { respuestasSnapshotJson: ins.usuario.snapshotLegajo }
+              : undefined,
+          ),
+        );
+      }
+    }
+    return mapa;
+  }, [query.data?.inscripciones]);
+
+  const totalConAlertas = useMemo(() => {
+    let count = 0;
+    for (const info of infoMedicaPorUsuario.values()) {
+      if (info.tieneAlertas) count += 1;
+    }
+    return count;
+  }, [infoMedicaPorUsuario]);
 
   const inscripcionesFiltradas = useMemo(() => {
     const lista = query.data?.inscripciones ?? [];
@@ -79,8 +142,121 @@ export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = (
         (i) => i.cargo && i.cargo.estado !== 'PAGADO' && i.cargo.estado !== 'ANULADO',
       );
     }
+    if (filtro === 'CON_ALERTAS') {
+      return lista.filter((i) => infoMedicaPorUsuario.get(i.usuarioId)?.tieneAlertas);
+    }
     return lista;
-  }, [query.data?.inscripciones, filtro]);
+  }, [query.data?.inscripciones, filtro, infoMedicaPorUsuario]);
+
+  const construirExportCampamento = () => {
+    type FilaCamp = {
+      apellido: string;
+      nombre: string;
+      dni: string;
+      unidad: string;
+      estado: string;
+      ficha: string;
+      pago: string;
+      saldo: number;
+      observaciones: string;
+      telefono: string;
+      alertas: string;
+      dieta: string;
+      alergias: string;
+      medicacion: string;
+      telEmergencia: string;
+    };
+    const filas: FilaCamp[] = inscripcionesFiltradas.map((ins) => {
+      const info = infoMedicaPorUsuario.get(ins.usuarioId);
+      const snap = (ins.usuario.snapshotLegajo ?? {}) as Record<string, unknown>;
+      const telEmerg = String(
+        info?.telEmergencia1 ||
+          snap.tel_emergencia_1 ||
+          snap.emergencia_telefono ||
+          snap.madre_telefono ||
+          snap.padre_telefono ||
+          '',
+      );
+      const saldo = ins.cargo
+        ? Math.max(0, Number(ins.cargo.montoFinal) - Number(ins.cargo.montoPagado))
+        : 0;
+      return {
+        apellido: ins.usuario.apellido,
+        nombre: ins.usuario.nombre,
+        dni: ins.usuario.dni ?? '',
+        unidad: ins.usuario.unidadNombre ?? '',
+        estado: ins.estado,
+        ficha: ins.fichaValidada ? 'Validada' : 'Pendiente',
+        pago: ins.cargo ? ins.cargo.estado : 'Sin cargo',
+        saldo,
+        observaciones: ins.observaciones ?? '',
+        telefono: ins.usuario.telefonoContacto ?? '',
+        alertas: info?.resumenAlertas ?? '',
+        dieta: info?.dietasLabels?.join(', ') ?? '',
+        alergias: info?.alergiasLabels?.join(', ') ?? '',
+        medicacion: info?.tomaMedicacion ? (info.medicacionDetalle || 'Sí') : '',
+        telEmergencia: telEmerg,
+      };
+    });
+    const columnas: ColumnaExportacion<FilaCamp>[] = [
+      { header: 'Apellido', clave: 'apellido', ancho: 18 },
+      { header: 'Nombre', clave: 'nombre', ancho: 18 },
+      { header: 'DNI', clave: 'dni', ancho: 14 },
+      { header: 'Unidad', clave: 'unidad', ancho: 20 },
+      { header: 'Estado', clave: 'estado', ancho: 14 },
+      { header: 'Ficha', clave: 'ficha', ancho: 14 },
+      { header: 'Pago', clave: 'pago', ancho: 14 },
+      { header: 'Saldo', clave: 'saldo', ancho: 12 },
+      { header: 'Observaciones', clave: 'observaciones', ancho: 28 },
+      { header: 'Teléfono', clave: 'telefono', ancho: 18 },
+      { header: 'Alertas médicas', clave: 'alertas', ancho: 30 },
+      { header: 'Dieta', clave: 'dieta', ancho: 20 },
+      { header: 'Alergias', clave: 'alergias', ancho: 22 },
+      { header: 'Medicación', clave: 'medicacion', ancho: 22 },
+      { header: 'Tel. emergencia', clave: 'telEmergencia', ancho: 18 },
+    ];
+    return {
+      nombreArchivo: `Campamento_${(query.data?.campamento.titulo ?? 'planilla').replace(/[^a-zA-Z0-9]+/g, '_')}_${obtenerHoyLocalISO()}`,
+      nombreHoja: 'Inscriptos',
+      columnas,
+      filas,
+      resumenSuperior: [
+        { etiqueta: 'Campamento', valor: query.data?.campamento.titulo ?? '' },
+        { etiqueta: 'Filtro', valor: filtro },
+        { etiqueta: 'Cantidad', valor: filas.length },
+      ],
+    };
+  };
+
+  const handleEnviarAvisoGrupo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!campamentoId || inscripcionesFiltradas.length === 0) return;
+    if (!avisoTitulo.trim() || !avisoMensaje.trim()) {
+      mostrarToast('Completá título y mensaje para enviar el aviso.', 'advertencia');
+      return;
+    }
+    setEnviandoAviso(true);
+    try {
+      const creado = await crearAviso({
+        titulo: avisoTitulo.trim(),
+        mensaje: avisoMensaje.trim(),
+        prioridad: avisoPrioridad,
+        destinatarioTipo: 'USUARIOS',
+        usuariosIds: inscripcionesFiltradas.map((i) => i.usuarioId),
+        enviarPush: avisoPush && (canalesAviso?.pushHabilitado ?? true),
+        enviarEmail: false,
+      });
+      invalidarAvisosQueries(queryClient);
+      const total = creado?.totalDestinatarios ?? inscripcionesFiltradas.length;
+      mostrarToast(`Aviso enviado a ${total} destinatarios.`, 'exito');
+      setPanelAvisoAbierto(false);
+      setAvisoMensaje('');
+    } catch (err) {
+      mostrarToast(traducirErrorAmigable(err, 'No se pudo enviar el aviso.'), 'error');
+    } finally {
+      setEnviandoAviso(false);
+    }
+  };
 
   const handleConfirmarPorEducador = async (ins: CampamentoInscripcionDetalle) => {
     if (!campamentoId) return;
@@ -219,34 +395,139 @@ export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = (
             </div>
           )}
 
-          {/* Filtros */}
-          <div className="flex flex-wrap gap-1.5">
-            {(
-              [
-                { id: 'TODOS', label: `Todos (${query.data?.inscripciones.length ?? 0})` },
-                { id: 'CONFIRMADO', label: `Confirmados (${res?.confirmados ?? 0})` },
-                { id: 'PENDIENTE', label: `Pendientes (${res?.pendientes ?? 0})` },
-                {
-                  id: 'NO_ASISTE',
-                  label: `No asisten (${(res?.noAsisten ?? 0) + (res?.cancelados ?? 0)})`,
-                },
-                { id: 'SIN_FICHA', label: 'Confirmados sin ficha' },
-                { id: 'CON_DEUDA', label: 'Con deuda' },
-              ] as const
-            ).map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setFiltro(f.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
-                  filtro === f.id
-                    ? 'bg-brand text-brand-contrast border-brand'
-                    : 'bg-surface text-ink-2 border-rule hover:bg-paper-2'
-                }`}
+          {/* Filtros y acciones de planilla / aviso */}
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  { id: 'TODOS', label: `Todos (${query.data?.inscripciones.length ?? 0})` },
+                  { id: 'CONFIRMADO', label: `Confirmados (${res?.confirmados ?? 0})` },
+                  { id: 'PENDIENTE', label: `Pendientes (${res?.pendientes ?? 0})` },
+                  {
+                    id: 'NO_ASISTE',
+                    label: `No asisten (${(res?.noAsisten ?? 0) + (res?.cancelados ?? 0)})`,
+                  },
+                  { id: 'SIN_FICHA', label: 'Confirmados sin ficha' },
+                  { id: 'CON_DEUDA', label: 'Con deuda' },
+                  ...(totalConAlertas > 0
+                    ? [{ id: 'CON_ALERTAS' as const, label: `Alertas médicas (${totalConAlertas})` }]
+                    : []),
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setFiltro(f.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
+                    filtro === f.id
+                      ? 'bg-brand text-brand-contrast border-brand'
+                      : 'bg-surface text-ink-2 border-rule hover:bg-paper-2'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            {inscripcionesFiltradas.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <BotonExportar
+                  size="sm"
+                  tituloSeccionPrincipal="Planilla de campamento"
+                  onExportarExcel={() => exportarAExcel(construirExportCampamento())}
+                  onExportarCSV={() => exportarACSV(construirExportCampamento())}
+                  tituloTooltip="Exportar planilla filtrada (incluye alertas médicas si tenés permiso)"
+                />
+                {caps.canSendAvisos && !esHistorico && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      if (!panelAvisoAbierto && !avisoTitulo && camp?.titulo) {
+                        setAvisoTitulo(`Campamento: ${camp.titulo}`);
+                      }
+                      setPanelAvisoAbierto((v) => !v);
+                    }}
+                  >
+                    <Bell className="w-4 h-4 text-brand" />
+                    <span>Avisar a este grupo ({inscripcionesFiltradas.length})</span>
+                  </Button>
+                )}
+              </div>
+            )}
+
+            {panelAvisoAbierto && (
+              <form
+                onSubmit={(e) => void handleEnviarAvisoGrupo(e)}
+                className="s-panel rounded-2xl p-3.5 space-y-2.5"
               >
-                {f.label}
-              </button>
-            ))}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="sm:col-span-2">
+                    <Input
+                      label="Título del aviso"
+                      value={avisoTitulo}
+                      onChange={(e) => setAvisoTitulo(e.target.value)}
+                      maxLength={150}
+                      required
+                    />
+                  </div>
+                  <Select
+                    label="Prioridad"
+                    value={avisoPrioridad}
+                    onChange={(e) => setAvisoPrioridad(e.target.value as PrioridadAviso)}
+                  >
+                    <option value="NORMAL">Normal</option>
+                    <option value="IMPORTANTE">Importante</option>
+                    <option value="URGENTE">Urgente</option>
+                  </Select>
+                </div>
+                <Textarea
+                  label={`Mensaje para ${inscripcionesFiltradas.length} destinatarios`}
+                  rows={2}
+                  value={avisoMensaje}
+                  onChange={(e) => setAvisoMensaje(e.target.value)}
+                  maxLength={2000}
+                  required
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    className={`inline-flex items-center gap-2 text-xs font-semibold ${
+                      canalesAviso && !canalesAviso.pushHabilitado
+                        ? 'text-ink-muted cursor-not-allowed opacity-60'
+                        : 'text-ink-2 cursor-pointer'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={avisoPush && (canalesAviso?.pushHabilitado ?? true)}
+                      disabled={canalesAviso ? !canalesAviso.pushHabilitado : false}
+                      onChange={(e) => setAvisoPush(e.target.checked)}
+                      className="w-4 h-4 rounded accent-brand"
+                    />
+                    <span>
+                      {canalesAviso && !canalesAviso.pushHabilitado
+                        ? 'Push no disponible en el servidor'
+                        : 'Enviar notificación push'}
+                    </span>
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setPanelAvisoAbierto(false)}
+                    >
+                      Cancelar
+                    </Button>
+                    <Button type="submit" variant="primary" size="sm" loading={enviandoAviso}>
+                      <Send className="w-3.5 h-3.5" />
+                      <span>Enviar</span>
+                    </Button>
+                  </div>
+                </div>
+              </form>
+            )}
           </div>
 
           {inscripcionesFiltradas.length === 0 ? (
@@ -260,6 +541,14 @@ export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = (
                   ? ESTADO_CARGO_CONFIG[ins.cargo.estado] ?? ESTADO_CARGO_CONFIG.PENDIENTE
                   : null;
                 const ocupado = procesandoUsuarioId === ins.usuarioId;
+                const infoMedica = infoMedicaPorUsuario.get(ins.usuarioId);
+                const snap = (ins.usuario.snapshotLegajo ?? {}) as Record<string, unknown>;
+                const telLlamar =
+                  ins.usuario.telefonoContacto ||
+                  infoMedica?.telEmergencia1 ||
+                  (typeof snap.tel_emergencia_1 === 'string' && snap.tel_emergencia_1) ||
+                  (typeof snap.emergencia_telefono === 'string' && snap.emergencia_telefono) ||
+                  null;
                 return (
                   <div key={ins.id} className="s-panel rounded-2xl p-3.5 space-y-2">
                     <div className="flex flex-wrap items-start justify-between gap-2">
@@ -285,7 +574,41 @@ export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = (
                           {ins.usuario.unidadNombre && (
                             <span>{ins.usuario.dni ? `· ${ins.usuario.unidadNombre}` : ins.usuario.unidadNombre}</span>
                           )}
+                          {telLlamar && (
+                            <a
+                              href={`tel:${telLlamar}`}
+                              className="inline-flex items-center gap-1 font-bold text-brand hover:underline"
+                            >
+                              <Phone className="w-3 h-3" />
+                              <span>{telLlamar}</span>
+                            </a>
+                          )}
                         </div>
+                        {ins.observaciones && (
+                          <p className="text-xs text-ink-2 mt-1">
+                            <span className="font-bold">Obs.:</span> {ins.observaciones}
+                          </p>
+                        )}
+                        {infoMedica && (infoMedica.tieneAlertas || infoMedica.grupoSanguineo) && (
+                          <div className="flex flex-wrap gap-1 mt-1.5">
+                            {infoMedica.grupoSanguineo && (
+                              <span className="px-2 py-0.5 rounded-md bg-paper-2 border border-rule text-[11px] font-bold text-ink-2">
+                                Grupo {infoMedica.grupoSanguineo}
+                              </span>
+                            )}
+                            {infoMedica.alertas.slice(0, 4).map((al, idx) => (
+                              <span
+                                key={`${ins.usuarioId}-al-${idx}`}
+                                className={`px-2 py-0.5 rounded-md text-[11px] font-bold inline-flex items-center gap-1 ${
+                                  al.critico ? 's-badge-err' : 's-badge-warn'
+                                }`}
+                              >
+                                <HeartPulse className="w-3 h-3" />
+                                <span>{al.titulo}</span>
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-1.5 flex-wrap">

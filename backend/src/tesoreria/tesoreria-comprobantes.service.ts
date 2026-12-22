@@ -93,6 +93,9 @@ export class TesoreriaComprobantesService {
   }
 
   async informar(actor: AuthUser, dto: InformarComprobanteDto) {
+    if (dto.fechaTransferencia > fechaIsoArgentinaHoy()) {
+      throw new BadRequestException('La fecha de la transferencia no puede ser futura');
+    }
     const { anio, mes, dia } = validarFechaCalendarioIso(dto.fechaTransferencia);
     const fechaTransferencia = new Date(Date.UTC(anio, mes - 1, dia));
 
@@ -606,6 +609,12 @@ export class TesoreriaComprobantesService {
     // falla no queda ninguno (antes podía quedar APROBADO sin pago, o un pago sin comprobante).
     // El updateMany condicionado a PENDIENTE toma la fila: de dos aprobaciones simultáneas, la
     // segunda espera a la primera, ya no encuentra el comprobante pendiente y se deshace entera.
+    const fechaPago =
+      dto.fechaPago ??
+      (comp.fechaTransferencia instanceof Date
+        ? comp.fechaTransferencia.toISOString().slice(0, 10)
+        : String(comp.fechaTransferencia).slice(0, 10));
+
     const pagoCreado: { id: number; repetido?: boolean; [key: string]: unknown } =
       await this.cuotas.registrarPago(
         actor,
@@ -615,6 +624,7 @@ export class TesoreriaComprobantesService {
           cuentaId: dto.cuentaId,
           montoTotal: montoAprobado,
           metodoPago: MetodoPago.TRANSFERENCIA,
+          fechaPago,
           referenciaComprobante: referencia,
           observaciones,
           imputaciones,
@@ -724,5 +734,49 @@ export class TesoreriaComprobantesService {
       estado: EstadoComprobanteTransferencia.RECHAZADO,
       motivoRechazo: dto.motivoRechazo.trim(),
     };
+  }
+
+  async cancelarMio(actor: AuthUser, id: number) {
+    const comp = await this.prisma.comprobanteTransferencia.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        usuarioId: true,
+        enviadoPorUsuarioId: true,
+        archivoId: true,
+        estado: true,
+      },
+    });
+    if (!comp) {
+      throw new NotFoundException('Comprobante no encontrado');
+    }
+    if (comp.enviadoPorUsuarioId !== actor.sub && comp.usuarioId !== actor.sub) {
+      throw new ForbiddenException('No podés cancelar un comprobante ajeno');
+    }
+    if (comp.estado !== EstadoComprobanteTransferencia.PENDIENTE) {
+      throw new BadRequestException('Solo podés cancelar comprobantes que todavía están en revisión');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      const borrado = await tx.comprobanteTransferencia.deleteMany({
+        where: { id, estado: EstadoComprobanteTransferencia.PENDIENTE },
+      });
+      if (borrado.count === 0) {
+        throw new ConflictException('Este comprobante ya fue procesado anteriormente');
+      }
+      if (!this.storage && comp.archivoId && tx.archivoAdjunto?.deleteMany) {
+        await tx.archivoAdjunto.deleteMany({ where: { id: comp.archivoId } });
+      }
+    });
+
+    if (this.storage && comp.archivoId) {
+      await this.storage.eliminar(comp.archivoId).catch((e: unknown) => {
+        this.logger.warn(
+          `No se pudo eliminar archivo del comprobante cancelado #${id}: ${(e as Error).message}`,
+        );
+      });
+    }
+
+    return { ok: true, id };
   }
 }

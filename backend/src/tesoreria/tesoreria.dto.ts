@@ -187,6 +187,10 @@ export const ListarCargosQuerySchema = z.object({
   conceptoId: z.coerce.number().int().positive().optional(),
   planCuotaMensualId: z.coerce.number().int().positive().optional(),
   estado: z.enum(EstadoCargo).optional(),
+  soloImpagos: z
+    .union([z.boolean(), z.enum(['true', 'false'])])
+    .transform((v) => v === true || v === 'true')
+    .optional(),
   cicloAnio: z.coerce.number().int().min(2000).max(2100).optional(),
 });
 export type ListarCargosQueryDto = z.infer<typeof ListarCargosQuerySchema>;
@@ -205,6 +209,7 @@ export const RegistrarPagoSchema = z
     usarSaldoAFavor: z.boolean().default(false).optional(),
     montoSaldoAFavor: montoNoNegativo.optional(),
     metodoPago: z.enum(MetodoPago),
+    fechaPago: z.iso.date('Fecha de pago inválida (AAAA-MM-DD)').optional(),
     referenciaComprobante: referenciaComprobanteSchema.optional(),
     observaciones: z.string().trim().max(500).optional(),
     imputaciones: z.array(ImputacionItemSchema).default([]),
@@ -569,6 +574,7 @@ export const ValidarTicketQrSchema = z.object({
     )
     .min(1, 'Elegí al menos un producto para entregar')
     .optional(),
+  confirmarEntregaSinPago: z.boolean().optional(),
 });
 export type ValidarTicketQrDto = z.infer<typeof ValidarTicketQrSchema>;
 

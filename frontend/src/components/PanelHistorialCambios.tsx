@@ -45,6 +45,23 @@ const NOMBRE_ENTIDAD: Record<string, string> = {
   Miembro: 'Miembro',
   Usuario: 'Contraseña',
   FotoMiembro: 'Foto de perfil',
+  ConfiguracionCorreo: 'Configuración de correo',
+  ConfiguracionRecordatorios: 'Recordatorios automáticos',
+  ConfiguracionCalendario: 'Configuración de calendario',
+  NotaMiembro: 'Nota de miembro',
+  RecursoBiblioteca: 'Recurso de biblioteca',
+  ActividadCalendario: 'Actividad de calendario',
+  Campamento: 'Campamento',
+  Aviso: 'Aviso',
+  ComprobanteTransferencia: 'Comprobante de transferencia',
+  ReunionAsistencia: 'Reunión de asistencia',
+  SolicitudPase: 'Solicitud de pase',
+  UnidadOrganizativa: 'Unidad / Sección',
+  Rama: 'Rama',
+  CartaExploracion: 'Carta de exploración',
+  MetaProgresion: 'Meta de progresión',
+  PlanPersonalRover: 'Plan personal Rover',
+  InsigniaProgresion: 'Insignia de progresión',
 };
 
 const ACCION: Record<string, { texto: string; variante: 'success' | 'warning' | 'danger' | 'brand' | 'neutral' }> = {
