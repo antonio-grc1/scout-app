@@ -727,7 +727,7 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
                             <div className="flex items-center gap-1.5 justify-end">
                               <Button
                                 type="button"
-                                variant="secondary"
+                                variant="ghost"
                                 size="sm"
                                 onClick={() => setNotaEditandoHitoId(null)}
                               >
@@ -735,6 +735,7 @@ export const VistaProgresionMiembro: React.FC<VistaProgresionMiembroProps> = ({
                               </Button>
                               <Button
                                 type="button"
+                                variant="primary"
                                 size="sm"
                                 loading={estaGuardando}
                                 onClick={() => void guardarNota(hito)}

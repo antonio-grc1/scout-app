@@ -246,7 +246,7 @@ export const ModalNuevoAviso: React.FC<ModalNuevoAvisoProps> = ({
             type="button"
             disabled={enviando}
             onClick={onCerrar}
-            className="s-btn-sec s-touch px-4 py-2.5 rounded-xl text-sm font-bold cursor-pointer disabled:opacity-60"
+            className="s-btn-ghost s-touch px-4 py-2 rounded-[11px] text-sm cursor-pointer disabled:opacity-45"
           >
             Cancelar
           </button>

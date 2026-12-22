@@ -413,7 +413,7 @@ export const ModalCrearRubro: React.FC<ModalCrearRubroProps> = ({
               {esModoEdicion ? (
                 <Button
                   type="button"
-                  variant="danger"
+                  variant="danger-ghost"
                   size="sm"
                   onClick={() => setModalConfirmarEliminar(true)}
                   disabled={guardando || eliminando}
@@ -429,7 +429,7 @@ export const ModalCrearRubro: React.FC<ModalCrearRubroProps> = ({
               <div className="flex items-center gap-2">
                 <Button
                   type="button"
-                  variant="secondary"
+                  variant="ghost"
                   onClick={onCerrar}
                   disabled={guardando || eliminando}
                 >

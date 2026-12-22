@@ -556,7 +556,7 @@ export const BibliotecaPage: React.FC = () => {
                               type="button"
                               disabled={ocupado}
                               onClick={() => void handleVerArchivo(recurso)}
-                              className="s-btn-brand min-h-[38px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer flex-1 justify-center disabled:opacity-60"
+                              className="s-btn-tonal min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-3 rounded-[10px] text-xs inline-flex items-center gap-1.5 cursor-pointer flex-1 justify-center disabled:opacity-45"
                             >
                               {ocupado ? (
                                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -607,7 +607,7 @@ export const BibliotecaPage: React.FC = () => {
                             href={recurso.urlExterna!.trim()}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="s-btn-brand min-h-[38px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 flex-1"
+                            className="s-btn-tonal min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-3 rounded-[10px] text-xs inline-flex items-center justify-center gap-1.5 flex-1"
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
                             <span>Abrir enlace</span>

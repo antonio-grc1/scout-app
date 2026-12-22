@@ -607,7 +607,7 @@ export const CompletarLegajoPage: React.FC = () => {
                   size="sm"
                   loading={generandoPreview}
                   onClick={() => void handleVistaPreviaPdf()}
-                  leftIcon={<Eye className="w-4 h-4 text-brand-ink" />}
+                  leftIcon={<Eye className="w-4 h-4 text-ink-muted" />}
                 >
                   Vista previa PDF
                 </Button>

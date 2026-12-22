@@ -824,12 +824,39 @@ export const TesoreriaPage: React.FC = () => {
           </div>
 
           <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 shrink-0">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              loading={cargando}
+              onClick={() => void cargarDatos()}
+              aria-label="Actualizar"
+              title="Actualizar"
+              className="min-w-9 [@media(pointer:coarse)]:min-w-11 sm:min-w-0 order-3 sm:order-1"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span className="hidden sm:inline">Actualizar</span>
+            </Button>
+            {caps.canGestionarRubros && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setModalGestionRubrosAbierto(true)}
+                aria-label="Rubros contables"
+                title="Rubros contables"
+                className="min-w-9 [@media(pointer:coarse)]:min-w-11 sm:min-w-0 order-2"
+              >
+                <Tag className="w-4 h-4" />
+                <span className="hidden sm:inline">Rubros contables</span>
+              </Button>
+            )}
             {puedeCobrarEnCiclo && puedeBuscarMiembros && (
               <Button
                 type="button"
                 variant="primary"
                 size="sm"
-                className="flex-1 sm:flex-initial min-h-11 sm:min-h-10"
+                className="flex-1 sm:flex-initial order-1 sm:order-3"
                 onClick={() => {
                   if (subTab !== 'cobranzas') cambiarSubTab('cobranzas');
                   setEnfocarBusquedaCobro(true);
@@ -839,33 +866,6 @@ export const TesoreriaPage: React.FC = () => {
                 <span>Cobrar a…</span>
               </Button>
             )}
-            {caps.canGestionarRubros && (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => setModalGestionRubrosAbierto(true)}
-                aria-label="Rubros contables"
-                title="Rubros contables"
-                className="min-h-11 min-w-11 sm:min-h-10 sm:min-w-0"
-              >
-                <Tag className="w-4 h-4 text-brand" />
-                <span className="hidden sm:inline">Rubros contables</span>
-              </Button>
-            )}
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              loading={cargando}
-              onClick={() => void cargarDatos()}
-              aria-label="Actualizar"
-              title="Actualizar"
-              className="min-h-11 min-w-11 sm:min-h-10 sm:min-w-0"
-            >
-              <RefreshCw className="w-4 h-4" />
-              <span className="hidden sm:inline">Actualizar</span>
-            </Button>
           </div>
         </div>
 
@@ -945,6 +945,7 @@ export const TesoreriaPage: React.FC = () => {
           {puedeVerMorosidad && (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <SegmentedTabs
+                variant="underline"
                 items={[
                   { id: 'familias', label: 'Familias y búsqueda' },
                   { id: 'morosidad', label: 'Estado de morosidad' },
@@ -1043,7 +1044,7 @@ export const TesoreriaPage: React.FC = () => {
                             tienePermisoSobreMiembro(asignaciones, ['cobranzas.editar', 'caja.editar'], m) && (
                             <Button
                               type="button"
-                              variant="primary"
+                              variant="tonal"
                               size="sm"
                               onClick={() => void abrirCobroMiembro(m)}
                             >
@@ -1155,7 +1156,7 @@ export const TesoreriaPage: React.FC = () => {
                                   onClick={() => void abrirCobroMiembro(m)}
                                   className="shrink-0"
                                 >
-                                  <CreditCard className="w-4 h-4 text-brand" />
+                                  <CreditCard className="w-4 h-4" />
                                   <span>Cobrar</span>
                                 </Button>
                               ) : (
@@ -1182,7 +1183,7 @@ export const TesoreriaPage: React.FC = () => {
                       ).length > 1 && (
                       <Button
                         type="button"
-                        variant="primary"
+                        variant="tonal"
                         size="sm"
                         className="w-full"
                         onClick={() => void abrirCobroFamilia(fam)}
@@ -1194,7 +1195,7 @@ export const TesoreriaPage: React.FC = () => {
                     {puedeEditarFamilia ? (
                       <Button
                         type="button"
-                        variant="secondary"
+                        variant="ghost"
                         size="sm"
                         className="w-full"
                         onClick={() => {
@@ -1241,6 +1242,7 @@ export const TesoreriaPage: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-3">
               {proximoCiclo !== null ? (
                 <SegmentedTabs
+                  variant="underline"
                   items={[
                     { id: 'actual', label: `Ciclo ${cicloActual}` },
                     { id: 'proximo', label: `Ciclo ${proximoCiclo}` },
@@ -1281,7 +1283,7 @@ export const TesoreriaPage: React.FC = () => {
               {puedeCrearConceptosYPlanes && (
                 <Button
                   type="button"
-                  variant="primary"
+                  variant="tonal"
                   size="sm"
                   onClick={() => {
                     setPlanAEditar(null);
@@ -1431,7 +1433,7 @@ export const TesoreriaPage: React.FC = () => {
                           </Button>
                           <Button
                             type="button"
-                            variant="danger"
+                            variant="danger-ghost"
                             size="sm"
                             aria-label={`Eliminar plan ${plan.nombre}`}
                             onClick={() => solicitarEliminarPlan(plan)}
@@ -1468,7 +1470,7 @@ export const TesoreriaPage: React.FC = () => {
               {puedeCrearConceptosYPlanes && (
                 <Button
                   type="button"
-                  variant="primary"
+                  variant="tonal"
                   size="sm"
                   onClick={() => {
                     setConceptoAEditar(null);
@@ -1597,7 +1599,7 @@ export const TesoreriaPage: React.FC = () => {
 
                         <Button
                           type="button"
-                          variant="danger"
+                          variant="danger-ghost"
                           size="sm"
                           aria-label={`Eliminar concepto ${con.nombre}`}
                           onClick={() => solicitarEliminarConcepto(con)}
@@ -1631,6 +1633,7 @@ export const TesoreriaPage: React.FC = () => {
           {caps.canSeeCajaContabilidad && caps.canRegistrarGastos && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <SegmentedTabs
+                variant="underline"
                 items={[
                   {
                     id: 'caja',

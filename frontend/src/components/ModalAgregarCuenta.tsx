@@ -162,14 +162,14 @@ export const ModalAgregarCuenta: React.FC<ModalAgregarCuentaProps> = ({
               type="button"
               disabled={enviando}
               onClick={onCerrar}
-              className="s-btn-sec min-h-[42px] px-4 rounded-xl text-sm font-bold cursor-pointer disabled:opacity-50"
+              className="s-btn-ghost min-h-[38px] [@media(pointer:coarse)]:min-h-[44px] px-4 rounded-[11px] text-sm cursor-pointer disabled:opacity-45"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={enviando}
-              className="s-btn-brand min-h-[42px] px-5 rounded-xl text-sm font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
+              className="s-btn-brand min-h-[38px] [@media(pointer:coarse)]:min-h-[44px] px-5 rounded-[11px] text-sm inline-flex items-center gap-2 cursor-pointer disabled:opacity-45"
             >
               {enviando && <Loader2 className="w-4 h-4 animate-spin" />}
               <span>Agregar e ingresar</span>

@@ -1072,7 +1072,7 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
                   limpiarEstado();
                   onCerrar();
                 }}
-                className="min-h-[44px] px-4 py-2 rounded-xl border border-rule hover:bg-paper-3 text-ink font-semibold text-sm transition cursor-pointer disabled:opacity-50"
+                className="s-btn-ghost min-h-[38px] [@media(pointer:coarse)]:min-h-[44px] px-4 py-2 rounded-[11px] text-sm cursor-pointer disabled:opacity-45"
               >
                 Cancelar
               </button>

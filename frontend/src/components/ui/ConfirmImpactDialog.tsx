@@ -53,7 +53,7 @@ export const ConfirmImpactDialog: React.FC<ConfirmImpactDialogProps> = ({
         <>
           <Button
             type="button"
-            variant="secondary"
+            variant="ghost"
             size="md"
             disabled={cargando}
             onClick={onCerrar}

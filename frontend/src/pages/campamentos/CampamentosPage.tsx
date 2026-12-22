@@ -326,14 +326,14 @@ export const CampamentosPage: React.FC = () => {
                 disabled={sincronizandoOffline}
                 onClick={() => void handleGuardarOfflineCampamento()}
                 title="Descargar padrón y fichas médicas en este dispositivo antes de salir de campamento"
-                className="s-btn-sec s-touch px-3.5 py-2.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer disabled:opacity-60"
+                className="s-btn-sec min-h-[38px] [@media(pointer:coarse)]:min-h-[44px] px-3.5 py-2 rounded-[11px] text-[13.5px] inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer disabled:opacity-45"
               >
                 {sincronizandoOffline ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-brand" />
+                  <Loader2 className="w-4 h-4 animate-spin text-ink-muted" />
                 ) : !isOnline ? (
                   <WifiOff className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                 ) : (
-                  <DownloadCloud className="w-4 h-4 text-brand" />
+                  <DownloadCloud className="w-4 h-4 text-ink-muted" />
                 )}
                 <span>{sincronizandoOffline ? 'Guardando…' : 'Guardar sin conexión'}</span>
               </button>
@@ -610,7 +610,7 @@ export const CampamentosPage: React.FC = () => {
                             type="button"
                             disabled={ocupado}
                             onClick={() => handleConfirmarAsistencia(item)}
-                            className="s-btn-brand s-touch flex-1 px-4 py-2.5 rounded-xl text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                            className="s-btn-tonal s-touch flex-1 px-4 py-2 rounded-[11px] text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45"
                           >
                             {ocupado ? (
                               <Loader2 className="w-4 h-4 animate-spin" />
@@ -648,7 +648,7 @@ export const CampamentosPage: React.FC = () => {
                               type="button"
                               disabled={ocupado}
                               onClick={() => handleNoAsiste(item)}
-                              className="s-btn-sec min-h-[38px] px-3.5 rounded-xl text-xs font-bold ml-auto cursor-pointer disabled:opacity-60"
+                              className="s-btn-ghost min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-3 rounded-[10px] text-xs ml-auto cursor-pointer disabled:opacity-45"
                             >
                               Cancelar asistencia
                             </button>
@@ -735,7 +735,7 @@ export const CampamentosPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setDetalleCampId(c.id)}
-                          className="s-btn-brand min-h-[38px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                          className="s-btn-tonal min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-3 rounded-[10px] text-xs inline-flex items-center gap-1.5 cursor-pointer"
                         >
                           <Users className="w-3.5 h-3.5" />
                           <span>
@@ -760,7 +760,7 @@ export const CampamentosPage: React.FC = () => {
                               type="button"
                               onClick={() => handleEliminarCampamento(c)}
                               aria-label={`Eliminar ${c.titulo}`}
-                              className="s-btn-danger min-h-[38px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                              className="s-btn-danger-ghost min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-2.5 rounded-[10px] text-xs inline-flex items-center gap-1 cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>

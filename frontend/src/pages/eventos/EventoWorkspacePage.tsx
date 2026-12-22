@@ -1547,7 +1547,7 @@ export const EventoWorkspacePage: React.FC = () => {
                         disabled={posBloqueado}
                         onClick={() => setPosMetodoPago(op.id)}
                         className={`min-h-[44px] px-1.5 rounded-xl text-[13px] font-bold leading-tight cursor-pointer border transition ${
-                          active ? 's-btn-brand border-brand' : 's-btn-sec text-ink-2'
+                          active ? 's-btn-tonal' : 's-btn-sec text-ink-2'
                         }`}
                       >
                         {op.label}
@@ -1646,7 +1646,7 @@ export const EventoWorkspacePage: React.FC = () => {
                           ? 'bg-rose-600 text-white border-rose-600'
                           : 's-badge-err'
                         : active
-                          ? 's-btn-brand border-brand'
+                          ? 's-btn-tonal'
                           : 's-btn-sec text-ink-2'
                     }`}
                   >
@@ -1902,7 +1902,7 @@ export const EventoWorkspacePage: React.FC = () => {
                                 !p.gananciaAcreditada && (
                                   <Button
                                     type="button"
-                                    variant="danger"
+                                    variant="danger-ghost"
                                     size="sm"
                                     aria-label={`Eliminar pedido #${p.id}`}
                                     onClick={() => setPedidoAEliminar(p)}
@@ -2050,7 +2050,7 @@ export const EventoWorkspacePage: React.FC = () => {
                             !p.gananciaAcreditada && (
                               <Button
                                 type="button"
-                                variant="danger"
+                                variant="danger-ghost"
                                 size="sm"
                                 aria-label="Eliminar pedido"
                                 onClick={() => setPedidoAEliminar(p)}

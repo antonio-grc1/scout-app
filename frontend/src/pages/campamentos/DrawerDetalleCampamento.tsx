@@ -336,7 +336,7 @@ export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = (
           <button
             type="button"
             onClick={onCerrar}
-            className="s-btn-sec s-touch px-4 py-2.5 rounded-xl text-sm font-bold cursor-pointer"
+            className="s-btn-ghost s-touch px-4 py-2 rounded-[11px] text-sm cursor-pointer"
           >
             Cerrar
           </button>
@@ -708,7 +708,7 @@ export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = (
                               type="button"
                               disabled={ocupado}
                               onClick={() => handleBajaPorEducador(ins)}
-                              className="s-btn-danger px-2.5 py-1 rounded-lg text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                              className="s-btn-danger-ghost px-2.5 py-1 rounded-lg text-xs inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
                             >
                               <UserX className="w-3.5 h-3.5" />
                               <span>Dar de baja</span>

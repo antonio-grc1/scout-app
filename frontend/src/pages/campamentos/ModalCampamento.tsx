@@ -413,7 +413,7 @@ export const ModalCampamento: React.FC<ModalCampamentoProps> = ({
             type="button"
             disabled={guardando}
             onClick={onCerrar}
-            className="s-btn-sec s-touch px-4 py-2.5 rounded-xl text-sm font-bold cursor-pointer disabled:opacity-60"
+            className="s-btn-ghost s-touch px-4 py-2 rounded-[11px] text-sm cursor-pointer disabled:opacity-45"
           >
             Cancelar
           </button>

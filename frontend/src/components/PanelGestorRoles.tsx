@@ -721,6 +721,7 @@ export const PanelGestorRoles: React.FC<Props> = ({
           {puedeGestionarRoles && (
             <Button
               type="button"
+              variant="primary"
               onClick={abrirNuevoRol}
               className="shrink-0"
             >
@@ -862,7 +863,7 @@ export const PanelGestorRoles: React.FC<Props> = ({
                               ? `Protegido: único rol con ${capacidades.join(', ')}`
                               : 'Eliminar o archivar este rol'
                       }
-                      className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/40 text-rose-700 dark:text-rose-300 border border-rose-200/70 dark:border-rose-800/60 font-bold text-[13px] flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                      className="s-btn-danger-ghost min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-3 py-1.5 rounded-[10px] text-[13px] flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
                     >
                       {eliminando ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -875,6 +876,8 @@ export const PanelGestorRoles: React.FC<Props> = ({
 
                   <Button
                     type="button"
+                    variant="secondary"
+                    size="sm"
                     disabled={!puedeOperarEsteRol}
                     onClick={() => abrirEditarRol(r)}
                     title={
@@ -1148,12 +1151,13 @@ export const PanelGestorRoles: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={cerrarModal}
-                  className="min-h-[46px] px-5 py-2.5 rounded-xl bg-paper-3 text-ink-2 text-sm font-bold cursor-pointer"
+                  className="s-btn-ghost min-h-[38px] [@media(pointer:coarse)]:min-h-[44px] px-4 py-2 rounded-[11px] text-sm cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <Button
                   type="submit"
+                  variant="primary"
                   form="form-gestor-rol"
                   disabled={guardando}
                 >

@@ -298,7 +298,7 @@ export const PestanaPaseRol: React.FC<PestanaPaseRolProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setAsigACerrarId(null)}
-                                className="min-h-[34px] px-2.5 py-1 text-xs font-bold text-ink-2 rounded-lg border border-rule hover:bg-paper-2 transition cursor-pointer"
+                                className="s-btn-ghost min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-2.5 py-1 text-xs rounded-lg cursor-pointer"
                               >
                                 Cancelar
                               </button>

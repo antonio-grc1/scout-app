@@ -705,7 +705,7 @@ export const QrScannerUniversalModal: React.FC = () => {
               <span>Modo puerta continuo</span>
             </label>
 
-            <Button type="button" variant="secondary" size="md" onClick={cerrarQr}>
+            <Button type="button" variant="ghost" size="md" onClick={cerrarQr}>
               Cerrar
             </Button>
           </div>
@@ -1225,7 +1225,7 @@ export const QrScannerUniversalModal: React.FC = () => {
                 >
                   {unidadesAEntregar === 1 ? 'Entregar 1 unidad' : `Entregar ${unidadesAEntregar} unidades`}
                 </Button>
-                <Button type="button" variant="secondary" size="md" onClick={handleReintentar} disabled={cargando}>
+                <Button type="button" variant="ghost" size="md" onClick={handleReintentar} disabled={cargando}>
                   Cancelar
                 </Button>
               </div>

@@ -28,6 +28,8 @@
   --color-brand-hover: #d97706;
   --color-brand-contrast: #090a0f;            /* High-contrast dark charcoal on amber */
   --color-brand-soft: #fef3c7;
+  --color-brand-soft-hover: #fde68a;
+  --color-brand-soft-border: rgba(217, 119, 6, 0.28);
   --color-brand-soft-ink: #78350f;
   --color-brand-ink: #92400e;                  /* Amber 800 — >= 6:1 sobre papel/superficies claras */
   --color-paper: #f6f6f2;                     /* Base application canvas */
@@ -45,7 +47,11 @@
   --color-ink-muted: #52525b;                 /* Muted text >= 7:1 contrast on light canvas */
   --color-muted: var(--color-ink-muted);
   --color-rule: rgba(24, 24, 27, 0.11);       /* Crisp subtle hairline divider */
+  --color-rule-btn: rgba(24, 24, 27, 0.16);   /* Borde neutro de botones secundarios */
   --color-rule-strong: rgba(24, 24, 27, 0.24); /* Borde legible para inputs y controles táctiles */
+  --shadow-btn-primary: 0 1px 2px rgba(24, 24, 27, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  --shadow-btn-sec: 0 1px 1px rgba(24, 24, 27, 0.04);
+  --shadow-tab-active: 0 1px 3px rgba(24, 24, 27, 0.09), 0 1px 1px rgba(24, 24, 27, 0.05);
   --color-accent: var(--color-brand);
   --color-accent-ink: var(--color-brand-contrast);
   /* Foco: el ámbar de marca da ~2.1:1 sobre blanco (WCAG pide 3:1 para indicadores); en claro
@@ -68,8 +74,11 @@
   --s-warn-ink: #78350f;
   --s-warn-border: #fcd34d;
   --s-err-bg: #fee2e2;
+  --s-err-bg-hover: #fecaca;
   --s-err-ink: #7f1d1d;
   --s-err-border: #fca5a5;
+  --s-err-solid: #dc2626;
+  --s-err-solid-hover: #b91c1c;
   --s-info-bg: #e0f2fe;
   --s-info-ink: #0c4a6e;
   --s-info-border: #7dd3fc;
@@ -88,6 +97,8 @@
   --color-brand-hover: #f59e0b;
   --color-brand-contrast: #09090b;
   --color-brand-soft: rgba(251, 191, 36, 0.16);
+  --color-brand-soft-hover: rgba(251, 191, 36, 0.24);
+  --color-brand-soft-border: rgba(251, 191, 36, 0.30);
   --color-brand-soft-ink: #fde68a;
   --color-brand-ink: #fbbf24;                  /* Amber 400 — >= 10:1 sobre superficies oscuras */
   --color-paper: #0c0e13;                     /* Deep charcoal canvas */
@@ -105,7 +116,11 @@
   --color-ink-muted: #a1a1aa;                 /* Zinc 400 muted text */
   --color-muted: var(--color-ink-muted);
   --color-rule: rgba(255, 255, 255, 0.10);
+  --color-rule-btn: rgba(255, 255, 255, 0.16);
   --color-rule-strong: rgba(255, 255, 255, 0.22);
+  --shadow-btn-primary: 0 1px 2px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --shadow-btn-sec: 0 1px 1px rgba(0, 0, 0, 0.22);
+  --shadow-tab-active: 0 1px 3px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --color-accent: var(--color-brand);
   --color-accent-ink: var(--color-brand-contrast);
   --color-focus: var(--color-brand);
@@ -120,8 +135,11 @@
   --s-warn-ink: #fde68a;
   --s-warn-border: rgba(245, 158, 11, 0.45);
   --s-err-bg: rgba(239, 68, 68, 0.18);
+  --s-err-bg-hover: rgba(239, 68, 68, 0.28);
   --s-err-ink: #fca5a5;
   --s-err-border: rgba(239, 68, 68, 0.45);
+  --s-err-solid: #dc2626;
+  --s-err-solid-hover: #ef4444;
   --s-info-bg: rgba(56, 189, 248, 0.16);
   --s-info-ink: #bae6fd;
   --s-info-border: rgba(56, 189, 248, 0.40);

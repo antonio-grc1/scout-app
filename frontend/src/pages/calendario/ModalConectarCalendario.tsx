@@ -287,7 +287,7 @@ export const ModalConectarCalendario: React.FC<ModalConectarCalendarioProps> = (
             <button
               type="button"
               onClick={onCerrar}
-              className="s-btn-sec min-h-[40px] px-4 rounded-xl text-xs sm:text-sm font-bold cursor-pointer"
+              className="s-btn-ghost min-h-[36px] [@media(pointer:coarse)]:min-h-[44px] px-4 rounded-[10px] text-xs sm:text-sm cursor-pointer"
             >
               Cerrar
             </button>

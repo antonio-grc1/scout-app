@@ -382,7 +382,7 @@ export const ProgresionPage: React.FC = () => {
                     }
                     aria-label="Protagonista anterior"
                     title="Protagonista anterior"
-                    className="s-btn-sec min-h-11 min-w-11 px-2.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-1 disabled:opacity-35 cursor-pointer"
+                    className="s-btn-ghost min-h-9 min-w-9 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 px-2.5 rounded-[10px] text-sm inline-flex items-center justify-center gap-1 disabled:opacity-35 cursor-pointer"
                   >
                     <ChevronLeft className="w-5 h-5" />
                     <span className="hidden @4xl/main:inline">Anterior</span>
@@ -398,7 +398,7 @@ export const ProgresionPage: React.FC = () => {
                     }
                     aria-label="Protagonista siguiente"
                     title="Protagonista siguiente"
-                    className="s-btn-sec min-h-11 min-w-11 px-2.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-1 disabled:opacity-35 cursor-pointer"
+                    className="s-btn-ghost min-h-9 min-w-9 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 px-2.5 rounded-[10px] text-sm inline-flex items-center justify-center gap-1 disabled:opacity-35 cursor-pointer"
                   >
                     <span className="hidden @4xl/main:inline">Siguiente</span>
                     <ChevronRight className="w-5 h-5" />

@@ -615,7 +615,7 @@ export const AsistenciaPage: React.FC = () => {
         subtitulo="Elegí qué sección y qué sábados ver."
         footer={
           <div className="flex justify-end">
-            <Button type="button" onClick={() => setFiltrosAbiertos(false)}>
+            <Button type="button" variant="primary" onClick={() => setFiltrosAbiertos(false)}>
               Listo
             </Button>
           </div>
@@ -633,10 +633,10 @@ export const AsistenciaPage: React.FC = () => {
         subtitulo="Una salida, un campamento o una reunión fuera del sábado."
         footer={
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={cerrarDiaExtra}>
+            <Button type="button" variant="ghost" onClick={cerrarDiaExtra}>
               Cancelar
             </Button>
-            <Button type="submit" form={formDiaExtraId} disabled={!fechaExtra}>
+            <Button type="submit" variant="primary" form={formDiaExtraId} disabled={!fechaExtra}>
               Agregar
             </Button>
           </div>
@@ -740,6 +740,7 @@ export const AsistenciaPage: React.FC = () => {
                   <div className="flex flex-wrap gap-2">
                     <Button
                       type="button"
+                      variant="tonal"
                       size="sm"
                       disabled={!isOnline || enviarPendienteM.isPending}
                       onClick={() => enviarPendienteM.mutate(p)}

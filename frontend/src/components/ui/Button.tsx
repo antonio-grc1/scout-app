@@ -3,7 +3,7 @@ import { Loader2 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: 'primary' | 'secondary' | 'danger' | 'ghost' | 'pill';
+  variant?: 'primary' | 'tonal' | 'secondary' | 'ghost' | 'danger' | 'danger-ghost' | 'pill';
   size?: 'sm' | 'md' | 'lg';
   loading?: boolean;
   loadingText?: string;
@@ -16,7 +16,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   (
     {
       className,
-      variant = 'primary',
+      variant = 'secondary',
       size = 'md',
       loading = false,
       loadingText,
@@ -34,27 +34,31 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
 
     // Base ergonomic styling (flat crisp controls, zero glow/halo)
     const baseClasses =
-      'inline-flex items-center justify-center font-bold transition-[transform,background-color,border-color,color,opacity] duration-150 cursor-pointer select-none outline-none disabled:opacity-45 disabled:pointer-events-none disabled:cursor-not-allowed';
+      'inline-flex items-center justify-center transition-[transform,background-color,border-color,color,box-shadow,opacity] duration-150 cursor-pointer select-none outline-none disabled:opacity-45 disabled:pointer-events-none disabled:cursor-not-allowed';
 
-    // Variant mapping using dynamic CSS tokens
+    // Variant mapping using dynamic CSS tokens (5-level hierarchy)
     const variantClasses = {
       primary:
-        'bg-brand text-brand-contrast hover:bg-[var(--color-brand-hover)] active:scale-[0.975] shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus)] border border-transparent font-extrabold',
+        'bg-brand text-brand-contrast border border-amber-700/25 dark:border-amber-400/30 hover:bg-[var(--color-brand-hover)] active:scale-[0.975] shadow-[var(--shadow-btn-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus)] font-bold',
+      tonal:
+        'bg-[var(--color-brand-soft)] text-[var(--color-brand-soft-ink)] border border-[var(--color-brand-soft-border)] hover:bg-[var(--color-brand-soft-hover)] active:scale-[0.975] shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus)] font-bold',
       secondary:
-        'bg-surface text-ink border border-rule hover:bg-paper-2 active:bg-paper-3 active:scale-[0.985] shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus)]',
-      danger:
-        'bg-[var(--s-err-bg)] text-[var(--s-err-ink)] border border-[var(--s-err-border)] hover:brightness-95 dark:hover:brightness-110 active:scale-[0.975] shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-500 font-bold',
+        'bg-surface text-ink border border-[var(--color-rule-btn)] hover:bg-paper-2 hover:border-rule-strong active:bg-paper-3 active:scale-[0.985] shadow-[var(--shadow-btn-sec)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus)] font-semibold [&>svg:not([class*="text-"])]:text-ink-muted',
       ghost:
-        'text-ink-muted hover:text-ink hover:bg-paper-2 active:bg-paper-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus)] font-semibold shadow-none',
+        'bg-transparent text-ink-2 border border-transparent hover:text-ink hover:bg-paper-2 active:bg-paper-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus)] font-semibold shadow-none [&>svg:not([class*="text-"])]:text-ink-muted',
+      danger:
+        'bg-[var(--s-err-solid)] text-white border border-red-900/25 hover:bg-[var(--s-err-solid-hover)] active:scale-[0.975] shadow-[0_1px_2px_rgba(0,0,0,0.16),inset_0_1px_0_rgba(255,255,255,0.18)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-500 font-bold',
+      'danger-ghost':
+        'bg-transparent text-[var(--s-err-ink)] border border-transparent hover:bg-[var(--s-err-bg)] hover:border-[var(--s-err-border)] active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-500 font-semibold shadow-none',
       pill:
-        'rounded-full border border-rule bg-surface text-ink hover:bg-paper-2 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus)] shadow-none',
+        'rounded-full border border-[var(--color-rule-btn)] bg-surface text-ink hover:bg-paper-2 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus)] font-semibold shadow-none',
     };
 
-    // Size mapping with guaranteed WCAG touch targets & Google Workspace proportions
+    // Size mapping: compact on desktop, guaranteed >=44px touch targets on coarse pointers
     const sizeClasses = {
-      sm: 'min-h-[38px] px-3.5 py-2 text-[13px] gap-1.5 rounded-xl',
-      md: 'min-h-[44px] px-4.5 py-2.5 text-sm gap-2 rounded-xl',
-      lg: 'min-h-[50px] px-6 py-3 text-base gap-2.5 rounded-2xl',
+      sm: 'min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-3 py-1.5 text-[12.5px] gap-1.5 rounded-[10px]',
+      md: 'min-h-[38px] [@media(pointer:coarse)]:min-h-[44px] px-3.5 py-2 text-[13.5px] gap-2 rounded-[11px]',
+      lg: 'min-h-[46px] px-5 py-2.5 text-[15px] gap-2.5 rounded-[13px]',
     };
 
     const combinedClassName = cn(

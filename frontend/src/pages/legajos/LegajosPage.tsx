@@ -1194,7 +1194,7 @@ export const LegajosPage: React.FC = () => {
                 variant="secondary"
                 size="sm"
                 onClick={() => abrirQr('legajo')}
-                leftIcon={<Camera className="w-4 h-4 text-brand" />}
+                leftIcon={<Camera className="w-4 h-4 text-ink-muted" />}
               >
                 Validar QR
               </Button>
@@ -1280,7 +1280,7 @@ export const LegajosPage: React.FC = () => {
                       aria-pressed={filtroEstado === f.id}
                       onClick={() => setFiltroEstado(f.id)}
                       className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-[13px] font-bold border cursor-pointer transition ${
-                        filtroEstado === f.id ? 's-btn-brand border-brand' : 's-btn-sec text-ink-2'
+                        filtroEstado === f.id ? 's-btn-tonal' : 's-btn-sec text-ink-2'
                       }`}
                     >
                       {f.label}
@@ -1555,7 +1555,7 @@ export const LegajosPage: React.FC = () => {
                   type="button"
                   onClick={() => setFiltroDietaSalud('TODAS')}
                   className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-bold border cursor-pointer transition ${
-                    filtroDietaSalud === 'TODAS' ? 's-btn-brand border-brand' : 's-btn-sec text-ink-2'
+                    filtroDietaSalud === 'TODAS' ? 's-btn-tonal' : 's-btn-sec text-ink-2'
                   }`}
                 >
                   Todas
@@ -1566,7 +1566,7 @@ export const LegajosPage: React.FC = () => {
                   onClick={() => setFiltroDietaSalud('CUALQUIERA')}
                   className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-bold border cursor-pointer transition ${
                     filtroDietaSalud === 'CUALQUIERA'
-                      ? 's-btn-brand border-brand'
+                      ? 's-btn-tonal'
                       : 's-btn-sec text-ink-2'
                   }`}
                 >
@@ -1584,7 +1584,7 @@ export const LegajosPage: React.FC = () => {
                       }
                       className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-bold border cursor-pointer transition ${
                         filtroDietaSalud === op.value
-                          ? 's-btn-brand border-brand'
+                          ? 's-btn-tonal'
                           : 's-btn-sec text-ink-2'
                       }`}
                     >

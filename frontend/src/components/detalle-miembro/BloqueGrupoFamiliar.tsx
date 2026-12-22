@@ -51,7 +51,7 @@ export const BloqueGrupoFamiliar: React.FC<BloqueGrupoFamiliarProps> = ({
             <button
               type="button"
               onClick={onEditarFamilia}
-              className="min-h-[40px] px-3.5 rounded-xl border border-brand/40 bg-surface text-brand font-bold text-[13px] cursor-pointer"
+              className="s-btn-ghost min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-3 rounded-[10px] text-[13px] cursor-pointer"
             >
               Editar familia ({pctDesc}%)
             </button>
@@ -59,6 +59,7 @@ export const BloqueGrupoFamiliar: React.FC<BloqueGrupoFamiliarProps> = ({
           {habilitarVincularHermano && (
             <Button
               type="button"
+              variant="tonal"
               onClick={onVincularHermano}
               size="sm"
             >

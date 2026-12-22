@@ -119,7 +119,7 @@ export const ModalConfirmacion: React.FC<ModalConfirmacionProps> = ({
               <Button
                 type="button"
                 disabled={cargando}
-                variant="secondary"
+                variant="ghost"
                 size="md"
                 onClick={onCerrar}
               >

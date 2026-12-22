@@ -350,7 +350,7 @@ export const AvisosPage: React.FC = () => {
                           type="button"
                           disabled={marcandoId === aviso.id}
                           onClick={() => void handleMarcarLeido(aviso.id)}
-                          className="s-btn-brand min-h-[38px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60"
+                          className="s-btn-tonal min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-3 rounded-[10px] text-xs inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-45"
                         >
                           {marcandoId === aviso.id ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -473,7 +473,7 @@ export const AvisosPage: React.FC = () => {
                             onClick={() => handleEliminarAviso(aviso.id, aviso.titulo)}
                             aria-label={`Eliminar aviso ${aviso.titulo}`}
                             title="Eliminar aviso"
-                            className="s-btn-danger min-h-[38px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                            className="s-btn-danger-ghost min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-3 rounded-[10px] text-xs inline-flex items-center gap-1.5 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             <span className="hidden sm:inline">Eliminar</span>

@@ -108,6 +108,7 @@ export const BotonInstalarPwa: React.FC<Props> = ({
       {variante === 'navbar' ? (
         <Button
           type="button"
+          variant="tonal"
           onClick={handleClickInstalar}
           title="Instalar la App en este dispositivo"
           size="sm"
@@ -133,6 +134,7 @@ export const BotonInstalarPwa: React.FC<Props> = ({
           </div>
           <Button
             type="button"
+            variant="primary"
             onClick={handleClickInstalar}
             className="shrink-0"
           >
@@ -245,6 +247,7 @@ export const BotonInstalarPwa: React.FC<Props> = ({
 
                 <Button
                   type="button"
+                  variant="primary"
                   onClick={() => setModalGuiaAbierto(false)}
                   className="w-full"
                 >

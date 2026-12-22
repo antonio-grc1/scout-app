@@ -361,7 +361,7 @@ export const PanelMorosidadTesoreria: React.FC<PanelMorosidadTesoreriaProps> = (
                     puedeCobrarFila({ id: d.usuarioId, asignaciones: d.asignaciones })) && (
                   <Button
                     type="button"
-                    variant="primary"
+                    variant="tonal"
                     size="sm"
                     onClick={() =>
                       onCobrarMiembro({

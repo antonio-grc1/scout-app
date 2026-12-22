@@ -741,7 +741,7 @@ export const ModalHistorialSeccion: React.FC<ModalHistorialSeccionProps> = ({
           <button
             type="button"
             onClick={onCerrar}
-            className="min-h-[44px] px-5 py-2.5 rounded-xl bg-surface hover:bg-paper-3 text-ink-2 hover:text-ink border border-rule font-bold text-sm cursor-pointer transition shadow-2xs"
+            className="s-btn-ghost min-h-[38px] [@media(pointer:coarse)]:min-h-[44px] px-4 py-2 rounded-[11px] text-sm cursor-pointer"
           >
             Cerrar
           </button>

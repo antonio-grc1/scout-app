@@ -350,7 +350,7 @@ export const PanelCatalogoProgresion: React.FC = () => {
           <div className="flex justify-end gap-2">
             <Button
               type="button"
-              variant="secondary"
+              variant="ghost"
               disabled={guardandoHito}
               onClick={() => setNuevoHitoEtapaId(null)}
             >
@@ -358,6 +358,7 @@ export const PanelCatalogoProgresion: React.FC = () => {
             </Button>
             <Button
               type="submit"
+              variant="primary"
               form={formNuevoHitoId}
               loading={guardandoHito}
               disabled={!hitoTitulo.trim()}
@@ -443,12 +444,12 @@ export const PanelCatalogoProgresion: React.FC = () => {
               />
               <span>Mostrar archivadas</span>
             </label>
-            <Button type="button" variant="secondary" size="sm" onClick={() => void refetch()}>
+            <Button type="button" variant="ghost" size="sm" onClick={() => void refetch()}>
               <RefreshCw className="w-4 h-4" />
               Actualizar
             </Button>
             {puedeEditarRama && (
-              <Button type="button" size="sm" onClick={abrirFormNuevaEtapa}>
+              <Button type="button" variant="primary" size="sm" onClick={abrirFormNuevaEtapa}>
                 <Plus className="w-4 h-4" />
                 Nueva etapa
               </Button>
@@ -543,13 +544,13 @@ export const PanelCatalogoProgresion: React.FC = () => {
           <div className="flex items-center justify-end gap-2">
             <Button
               type="button"
-              variant="secondary"
+              variant="ghost"
               size="sm"
               onClick={() => setMostrandoNuevaEtapa(false)}
             >
               Cancelar
             </Button>
-            <Button type="submit" size="sm" loading={guardandoEtapa}>
+            <Button type="submit" variant="primary" size="sm" loading={guardandoEtapa}>
               Crear etapa
             </Button>
           </div>
@@ -563,7 +564,7 @@ export const PanelCatalogoProgresion: React.FC = () => {
             La rama {ramaActiva.nombre} todavía no tiene etapas cargadas.
           </p>
           {puedeEditarRama && (
-            <Button type="button" size="sm" onClick={abrirFormNuevaEtapa}>
+            <Button type="button" variant="primary" size="sm" onClick={abrirFormNuevaEtapa}>
               <Plus className="w-4 h-4" />
               Crear primera etapa
             </Button>
@@ -609,7 +610,7 @@ export const PanelCatalogoProgresion: React.FC = () => {
                     <div className="flex items-center justify-end gap-2">
                       <Button
                         type="button"
-                        variant="secondary"
+                        variant="ghost"
                         size="sm"
                         onClick={() => setEditandoEtapaId(null)}
                       >
@@ -617,6 +618,7 @@ export const PanelCatalogoProgresion: React.FC = () => {
                       </Button>
                       <Button
                         type="button"
+                        variant="primary"
                         size="sm"
                         loading={guardandoEtapa}
                         onClick={() => void handleGuardarEdicionEtapa(etapa.id)}
@@ -746,7 +748,7 @@ export const PanelCatalogoProgresion: React.FC = () => {
                             <div className="flex items-center justify-end gap-2">
                               <Button
                                 type="button"
-                                variant="secondary"
+                                variant="ghost"
                                 size="sm"
                                 onClick={() => setEditandoHitoId(null)}
                               >
@@ -754,6 +756,7 @@ export const PanelCatalogoProgresion: React.FC = () => {
                               </Button>
                               <Button
                                 type="button"
+                                variant="primary"
                                 size="sm"
                                 loading={guardandoHito}
                                 onClick={() => void handleGuardarEdicionHito(hito.id)}

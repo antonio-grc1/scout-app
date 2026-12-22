@@ -215,7 +215,7 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
               type="button"
               variant="secondary"
               onClick={onAbrirModalGenerarDeuda}
-              leftIcon={<PlusCircle className="w-4 h-4 text-blue-600 dark:text-blue-400" />}
+              leftIcon={<PlusCircle className="w-4 h-4" />}
             >
               + Cargo
             </Button>
@@ -224,6 +224,7 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
           {puedeCobrarCuotas && (
             <Button
               type="button"
+              variant="primary"
               onClick={() => onCobrarCargo(null)}
             >
               <CreditCard className="w-4 h-4" />
@@ -308,7 +309,7 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
             <button
               type="button"
               onClick={() => setAjustandoSaldo(false)}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl border border-rule text-[13px] font-semibold text-ink-2 cursor-pointer"
+              className="s-btn-ghost min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-3.5 py-1.5 rounded-[10px] text-[13px] cursor-pointer"
             >
               Cancelar
             </button>
@@ -434,6 +435,7 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
                       {puedeCobrar && (
                         <Button
                           type="button"
+                          variant="tonal"
                           onClick={() => onCobrarCargo(c.id)}
                           size="sm"
                         >
@@ -537,12 +539,13 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
                         <button
                           type="button"
                           onClick={() => setCargoEditando(null)}
-                          className="min-h-[42px] px-3.5 py-2 rounded-xl border border-rule text-[13px] font-semibold cursor-pointer"
+                          className="s-btn-ghost min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-3 py-1.5 rounded-[10px] text-[13px] cursor-pointer"
                         >
                           Cancelar
                         </button>
                         <Button
                           type="submit"
+                          variant="primary"
                           disabled={procesandoAccionCuota}
                           size="sm"
                         >
@@ -568,7 +571,7 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
                   variant="secondary"
                   size="sm"
                   onClick={onAbrirModalGenerarDeuda}
-                  leftIcon={<PlusCircle className="w-4 h-4 text-brand" />}
+                  leftIcon={<PlusCircle className="w-4 h-4 text-ink-muted" />}
                 >
                   Generar cargo individual
                 </Button>
@@ -793,6 +796,7 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
                         />
                         <Button
                           type="submit"
+                          variant="primary"
                           disabled={procesandoAccionCuota}
                           size="sm"
                         >

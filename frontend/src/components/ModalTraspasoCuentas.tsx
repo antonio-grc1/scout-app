@@ -317,7 +317,7 @@ export const ModalTraspasoCuentas: React.FC<ModalTraspasoCuentasProps> = ({
             <div className="pt-2 flex items-center justify-end gap-2.5">
               <Button
                 type="button"
-                variant="secondary"
+                variant="ghost"
                 size="md"
                 onClick={onCerrar}
                 disabled={enviando}

@@ -210,7 +210,7 @@ export const ModalActividadCalendario: React.FC<ModalActividadCalendarioProps> =
             type="button"
             disabled={guardando}
             onClick={onCerrar}
-            className="s-btn-sec min-h-[44px] px-4 rounded-xl text-sm font-bold cursor-pointer disabled:opacity-50"
+            className="s-btn-ghost min-h-[38px] [@media(pointer:coarse)]:min-h-[44px] px-4 rounded-[11px] text-sm cursor-pointer disabled:opacity-45"
           >
             Cancelar
           </button>

@@ -141,7 +141,7 @@ export const ModalFotoMiembro: React.FC<ModalFotoMiembroProps> = ({
       bloqueado={guardando}
       footer={
         <>
-          <Button type="button" variant="secondary" size="md" disabled={guardando} onClick={onCerrar}>
+          <Button type="button" variant="ghost" size="md" disabled={guardando} onClick={onCerrar}>
             Cancelar
           </Button>
           <Button

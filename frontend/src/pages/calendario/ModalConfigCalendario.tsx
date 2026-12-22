@@ -232,7 +232,7 @@ export const ModalConfigCalendario: React.FC<ModalConfigCalendarioProps> = ({
           <div className="flex items-center gap-2 ml-auto">
             <Button
               type="button"
-              variant="secondary"
+              variant="ghost"
               size="sm"
               disabled={guardando}
               onClick={onCerrar}
@@ -241,6 +241,7 @@ export const ModalConfigCalendario: React.FC<ModalConfigCalendarioProps> = ({
             </Button>
             <Button
               type="submit"
+              variant="primary"
               form={esPersonal ? 'form-preferencia-cumpleanos' : 'form-config-calendario'}
               size="sm"
               loading={guardando}

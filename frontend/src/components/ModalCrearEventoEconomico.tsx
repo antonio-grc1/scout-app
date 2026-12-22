@@ -674,7 +674,7 @@ export const ModalCrearEventoEconomico: React.FC<ModalCrearEventoEconomicoProps>
             {esModoEdicion ? (
               <Button
                 type="button"
-                variant="danger"
+                variant="danger-ghost"
                 size="sm"
                 onClick={() => setModalConfirmarEliminar(true)}
                 disabled={guardando || eliminando}
@@ -686,7 +686,7 @@ export const ModalCrearEventoEconomico: React.FC<ModalCrearEventoEconomicoProps>
             ) : <div />}
 
             <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-              <Button type="button" variant="secondary" onClick={onCerrar} disabled={guardando || eliminando}>
+              <Button type="button" variant="ghost" onClick={onCerrar} disabled={guardando || eliminando}>
                 Cancelar
               </Button>
               <Button type="submit" variant="primary" disabled={guardando || eliminando} className="gap-1.5">

@@ -522,7 +522,7 @@ export const CalendarioPage: React.FC = () => {
               type="button"
               onClick={() => cambiarMes(-1)}
               aria-label="Mes anterior"
-              className="s-btn-sec w-10 h-10 rounded-xl inline-flex items-center justify-center cursor-pointer"
+              className="s-btn-ghost w-9 h-9 [@media(pointer:coarse)]:w-11 [@media(pointer:coarse)]:h-11 rounded-[10px] inline-flex items-center justify-center cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -533,14 +533,14 @@ export const CalendarioPage: React.FC = () => {
               type="button"
               onClick={() => cambiarMes(1)}
               aria-label="Mes siguiente"
-              className="s-btn-sec w-10 h-10 rounded-xl inline-flex items-center justify-center cursor-pointer"
+              className="s-btn-ghost w-9 h-9 [@media(pointer:coarse)]:w-11 [@media(pointer:coarse)]:h-11 rounded-[10px] inline-flex items-center justify-center cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
             <button
               type="button"
               onClick={irAHoy}
-              className="s-btn-sec min-h-[40px] px-3 rounded-xl text-xs font-bold cursor-pointer ml-1"
+              className="s-btn-ghost min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-3 rounded-[10px] text-xs cursor-pointer ml-1"
             >
               Hoy
             </button>

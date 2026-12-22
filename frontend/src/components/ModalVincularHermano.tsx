@@ -281,12 +281,13 @@ export const ModalVincularHermano: React.FC<Props> = ({
           <button
             type="button"
             onClick={onCerrar}
-            className="min-h-[44px] px-4 py-2.5 rounded-xl border border-rule text-ink-2 hover:bg-paper-2 font-bold text-sm transition cursor-pointer"
+            className="s-btn-ghost min-h-[38px] [@media(pointer:coarse)]:min-h-[44px] px-4 py-2 rounded-[11px] text-sm cursor-pointer"
           >
             Cancelar
           </button>
           <Button
             type="button"
+            variant="primary"
             onClick={handleConfirmar}
             disabled={!grupoSeleccionado || guardando}
           >
