@@ -890,14 +890,14 @@ export const DynamicFormRenderer: React.FC<Props> = ({
             <div
               role="tablist"
               aria-label="Categoría de materiales"
-              className="flex bg-paper-3 p-1 rounded-xl border border-rule"
+              className="flex overflow-x-auto no-scrollbar max-w-full bg-paper-3 p-1 rounded-xl border border-rule"
             >
               <button
                 type="button"
                 role="tab"
                 aria-selected={catMateriales === 'campamento'}
                 onClick={() => setCatMateriales('campamento')}
-                className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-[13px] font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                className={`whitespace-nowrap shrink-0 min-h-[38px] px-3.5 py-1.5 rounded-lg text-[13px] font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
                   catMateriales === 'campamento'
                     ? 'bg-surface text-brand-ink shadow-xs'
                     : 'text-ink-muted hover:text-ink'
@@ -911,7 +911,7 @@ export const DynamicFormRenderer: React.FC<Props> = ({
                 role="tab"
                 aria-selected={catMateriales === 'construccion'}
                 onClick={() => setCatMateriales('construccion')}
-                className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-[13px] font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                className={`whitespace-nowrap shrink-0 min-h-[38px] px-3.5 py-1.5 rounded-lg text-[13px] font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
                   catMateriales === 'construccion'
                     ? 'bg-surface text-brand-ink shadow-xs'
                     : 'text-ink-muted hover:text-ink'
@@ -1104,7 +1104,7 @@ export const DynamicFormRenderer: React.FC<Props> = ({
               <div
                 role="tablist"
                 aria-label="Familiares del protagonista"
-                className="flex bg-paper-3 p-1 rounded-xl border border-rule w-full @lg/form:w-auto"
+                className="flex overflow-x-auto no-scrollbar max-w-full bg-paper-3 p-1 rounded-xl border border-rule w-full @lg/form:w-auto"
               >
                 {(
                   [
@@ -1123,7 +1123,7 @@ export const DynamicFormRenderer: React.FC<Props> = ({
                       role="tab"
                       aria-selected={esTabActiva}
                       onClick={() => setFamiliarTab(t.id)}
-                      className={`flex-1 @lg/form:flex-initial min-h-[42px] px-4 py-1.5 rounded-lg text-[13px] font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${
+                      className={`whitespace-nowrap shrink-0 flex-1 @lg/form:flex-initial min-h-[42px] px-4 py-1.5 rounded-lg text-[13px] font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${
                         esTabActiva
                           ? 'bg-surface text-brand-ink shadow-xs'
                           : tieneErrores

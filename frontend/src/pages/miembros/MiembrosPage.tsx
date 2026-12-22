@@ -2893,7 +2893,7 @@ export const MiembrosPage: React.FC = () => {
         titulo="Importar padrón desde hoja de cálculo"
         subtitulo="Soporta Excel (.xlsx) y CSV con vista previa"
         mode="sheet"
-        maxWidthClass="sm:max-w-3xl"
+        maxWidthClass="sm:max-w-4xl"
       >
         <ModalImportarMiembros
           abierto={modalImportarAbierto}

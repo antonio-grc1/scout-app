@@ -30,7 +30,7 @@ import { PASOS_PROGRESION_ROVER } from '../../data/competenciasRovers';
 import { PanelCatalogoProgresion } from '../../components/progresion/PanelCatalogoProgresion';
 import { PanelPendientesValidacion } from '../../components/progresion/PanelPendientesValidacion';
 import { VistaProgresionMiembro } from '../../components/progresion/VistaProgresionMiembro';
-import { Button } from '../../components/ui';
+import { Button, SegmentedTabs, type SegmentedTabItem } from '../../components/ui';
 import { useTextoFiltroUrl } from '../../hooks/useTextoFiltroUrl';
 import {
   actualizarSearchParams,
@@ -256,42 +256,40 @@ export const ProgresionPage: React.FC = () => {
           </div>
 
           {(puedeEditarCatalogo || puedeVerPendientes) && (
-            <div
-              className={`grid ${puedeEditarCatalogo && puedeVerPendientes ? 'grid-cols-3' : 'grid-cols-2'} rounded-xl border border-rule bg-paper-2 p-1 gap-1 shrink-0 w-full @3xl/main:w-auto`}
-              role="tablist"
-              aria-label="Secciones de progresión"
-            >
-              {(
+            <SegmentedTabs
+              items={(
                 [
-                  { id: 'seguimiento' as const, label: 'Seguimiento', corto: 'Seguimiento', icon: Users, show: true },
                   {
-                    id: 'pendientes' as const,
-                    label: resumen.totalPendientes > 0 ? `Por validar (${resumen.totalPendientes})` : 'Por validar',
-                    corto: resumen.totalPendientes > 0 ? `Validar (${resumen.totalPendientes})` : 'Validar',
-                    icon: Clock,
-                    show: puedeVerPendientes,
+                    id: 'seguimiento' as const,
+                    label: 'Seguimiento',
+                    icon: <Users className="w-4 h-4" />,
                   },
-                  { id: 'catalogo' as const, label: 'Catálogo', corto: 'Catálogo', icon: Layers, show: puedeEditarCatalogo },
-                ].filter((t) => t.show)
-              ).map(({ id, label, corto, icon: Icono }) => (
-                <button
-                  key={id}
-                  type="button"
-                  role="tab"
-                  aria-selected={tabActiva === id}
-                  onClick={() => cambiarTab(id)}
-                  className={`min-h-11 px-4 rounded-lg text-sm font-extrabold transition-colors inline-flex items-center justify-center gap-2 cursor-pointer ${
-                    tabActiva === id
-                      ? 'bg-brand text-brand-contrast shadow-xs'
-                      : 'text-ink-2 hover:text-ink hover:bg-paper-3'
-                  }`}
-                >
-                  <Icono className="w-4 h-4 shrink-0" />
-                  <span className="truncate @sm/main:hidden">{corto}</span>
-                  <span className="truncate hidden @sm/main:inline">{label}</span>
-                </button>
-              ))}
-            </div>
+                  ...(puedeVerPendientes
+                    ? [
+                        {
+                          id: 'pendientes' as const,
+                          label: 'Por validar',
+                          icon: <Clock className="w-4 h-4" />,
+                          badge: resumen.totalPendientes > 0 ? resumen.totalPendientes : undefined,
+                        },
+                      ]
+                    : []),
+                  ...(puedeEditarCatalogo
+                    ? [
+                        {
+                          id: 'catalogo' as const,
+                          label: 'Catálogo',
+                          icon: <Layers className="w-4 h-4" />,
+                        },
+                      ]
+                    : []),
+                ] satisfies SegmentedTabItem<'seguimiento' | 'pendientes' | 'catalogo'>[]
+              )}
+              activeId={tabActiva}
+              onChange={cambiarTab}
+              ariaLabel="Secciones de progresión"
+              className="max-w-full @3xl/main:shrink-0"
+            />
           )}
         </section>
       )}
@@ -488,7 +486,7 @@ export const ProgresionPage: React.FC = () => {
           <section className="s-card rounded-2xl p-3 sm:p-4 space-y-3">
             <div className="flex flex-col @3xl/main:flex-row @3xl/main:items-center justify-between gap-2.5">
               <div
-                className="grid grid-cols-3 rounded-xl border border-rule bg-paper-2 p-1 gap-1 w-full @3xl/main:w-auto"
+                className="flex overflow-x-auto no-scrollbar max-w-full w-fit rounded-[13px] border border-rule bg-paper-2 p-1 gap-1"
                 role="group"
                 aria-label="Filtrar protagonistas"
               >
@@ -504,13 +502,13 @@ export const ProgresionPage: React.FC = () => {
                     type="button"
                     aria-pressed={filtroLista === opt.id}
                     onClick={() => setFiltroLista(opt.id)}
-                    className={`min-h-12 px-2 @3xl/main:px-4 rounded-lg text-sm font-bold transition-colors cursor-pointer inline-flex flex-col @xl/main:flex-row items-center justify-center gap-0.5 @xl/main:gap-1.5 leading-tight ${
+                    className={`min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-3.5 py-1.5 rounded-[9px] text-[13px] whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 ${
                       filtroLista === opt.id
-                        ? 'bg-surface text-ink shadow-xs'
-                        : 'text-ink-muted hover:text-ink'
+                        ? 'bg-surface text-ink font-bold shadow-[var(--shadow-tab-active)]'
+                        : 'text-ink-muted hover:text-ink font-semibold'
                     }`}
                   >
-                    <span className="truncate">{opt.label}</span>
+                    <span>{opt.label}</span>
                     <span className="s-tabular min-w-5 px-1.5 rounded-full bg-paper-3 text-xs leading-5">{opt.cant}</span>
                   </button>
                 ))}

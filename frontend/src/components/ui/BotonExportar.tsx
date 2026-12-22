@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { Download, ChevronDown, FileSpreadsheet, FileText, Loader2 } from 'lucide-react';
 import { useMenuKeyboard } from '../../hooks/useMenuKeyboard';
 import { useToastStore } from '../../store/toastStore';
@@ -43,7 +44,68 @@ export const BotonExportar: React.FC<BotonExportarProps> = ({
 }) => {
   const [menuAbierto, setMenuAbierto] = useState(false);
   const [procesando, setProcesando] = useState<string | null>(null);
+  const [posicionMenu, setPosicionMenu] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    maxHeight: number;
+  } | null>(null);
   const contenedorRef = useRef<HTMLDivElement>(null);
+  const botonRef = useRef<HTMLButtonElement>(null);
+
+  const { menuRef: menuTecladoRef, onKeyDown: onKeyDownMenu } = useMenuKeyboard(menuAbierto, () =>
+    setMenuAbierto(false),
+  );
+
+  const actualizarPosicion = useCallback(() => {
+    const boton = botonRef.current;
+    if (!boton || typeof window === 'undefined') return;
+    const rect = boton.getBoundingClientRect();
+    const margen = 12;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const anchoDeseado = seccionesExtra?.length ? 288 : 256;
+    const width = Math.min(anchoDeseado, vw - margen * 2);
+
+    let left: number;
+    if (rect.right - width >= margen) {
+      left = rect.right - width;
+    } else if (rect.left + width <= vw - margen) {
+      left = rect.left;
+    } else {
+      left = Math.max(margen, Math.min(rect.left, vw - width - margen));
+    }
+
+    const altoMenu = menuTecladoRef.current?.offsetHeight || 220;
+    const espacioAbajo = vh - rect.bottom - margen - 6;
+    const espacioArriba = rect.top - margen - 6;
+
+    let top: number;
+    let maxHeight: number;
+    if (espacioAbajo < altoMenu && espacioArriba > espacioAbajo) {
+      maxHeight = Math.max(120, Math.min(vh - margen * 2, espacioArriba));
+      top = Math.max(margen, rect.top - Math.min(altoMenu, espacioArriba) - 6);
+    } else {
+      maxHeight = Math.max(120, Math.min(vh - margen * 2, espacioAbajo));
+      top = rect.bottom + 6;
+    }
+
+    setPosicionMenu({ top, left, width, maxHeight });
+  }, [seccionesExtra, menuTecladoRef]);
+
+  useLayoutEffect(() => {
+    if (!menuAbierto) {
+      setPosicionMenu(null);
+      return;
+    }
+    actualizarPosicion();
+    window.addEventListener('resize', actualizarPosicion);
+    window.addEventListener('scroll', actualizarPosicion, true);
+    return () => {
+      window.removeEventListener('resize', actualizarPosicion);
+      window.removeEventListener('scroll', actualizarPosicion, true);
+    };
+  }, [menuAbierto, actualizarPosicion]);
 
   // Cierre al presionar tecla Escape o hacer clic afuera
   useEffect(() => {
@@ -56,7 +118,11 @@ export const BotonExportar: React.FC<BotonExportarProps> = ({
     };
 
     const handleClickFuera = (e: MouseEvent) => {
-      if (contenedorRef.current && !contenedorRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        !contenedorRef.current?.contains(target) &&
+        !menuTecladoRef.current?.contains(target)
+      ) {
         setMenuAbierto(false);
       }
     };
@@ -67,7 +133,7 @@ export const BotonExportar: React.FC<BotonExportarProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('mousedown', handleClickFuera);
     };
-  }, [menuAbierto]);
+  }, [menuAbierto, menuTecladoRef]);
 
   const ejecutarDescarga = async (clave: string, accion: () => Promise<void> | void) => {
     try {
@@ -92,10 +158,6 @@ export const BotonExportar: React.FC<BotonExportarProps> = ({
   const handleDescargar = (tipo: 'excel' | 'csv') =>
     ejecutarDescarga(tipo, tipo === 'excel' ? onExportarExcel : onExportarCSV);
 
-  const { menuRef: menuTecladoRef, onKeyDown: onKeyDownMenu } = useMenuKeyboard(menuAbierto, () =>
-    setMenuAbierto(false),
-  );
-
   const padClasses =
     size === 'sm'
       ? 'min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-3 py-1.5 text-[12.5px] gap-1.5 rounded-[10px]'
@@ -106,6 +168,7 @@ export const BotonExportar: React.FC<BotonExportarProps> = ({
   return (
     <div ref={contenedorRef} className="relative inline-block text-left">
       <button
+        ref={botonRef}
         type="button"
         disabled={disabled || procesando !== null}
         onClick={() => setMenuAbierto(!menuAbierto)}
@@ -127,16 +190,25 @@ export const BotonExportar: React.FC<BotonExportarProps> = ({
         />
       </button>
 
-      {menuAbierto && (
-        <div
-          role="menu"
-          ref={menuTecladoRef}
-          onKeyDown={onKeyDownMenu}
-          aria-orientation="vertical"
-          className={`absolute right-0 top-full mt-1.5 z-40 ${
-            seccionesExtra?.length ? 'w-72 max-w-[calc(100vw-2rem)]' : 'w-64'
-          } bg-surface border border-rule rounded-2xl shadow-lg p-1.5 motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95 motion-reduce:animate-none`}
-        >
+      {menuAbierto &&
+        createPortal(
+          <div
+            role="menu"
+            ref={menuTecladoRef}
+            onKeyDown={onKeyDownMenu}
+            aria-orientation="vertical"
+            style={
+              posicionMenu
+                ? {
+                    top: posicionMenu.top,
+                    left: posicionMenu.left,
+                    width: posicionMenu.width,
+                    maxHeight: posicionMenu.maxHeight,
+                  }
+                : { visibility: 'hidden' }
+            }
+            className="fixed z-[60] overflow-y-auto bg-surface border border-rule rounded-2xl shadow-lg p-1.5 motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95 motion-reduce:animate-none"
+          >
           <div className="px-3 py-2 border-b border-rule/50 mb-1">
             <span className="text-xs font-bold text-ink-muted uppercase tracking-wider block">
               {tituloSeccionPrincipal}
@@ -215,8 +287,9 @@ export const BotonExportar: React.FC<BotonExportarProps> = ({
               ))}
             </div>
           ))}
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 };

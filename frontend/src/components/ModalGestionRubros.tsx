@@ -195,15 +195,15 @@ export const ModalGestionRubros: React.FC<ModalGestionRubrosProps> = ({
           <div className="p-4 border-b border-rule space-y-3 bg-paper-2/40 shrink-0">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               {/* Filtro por Tipo */}
-              <div className="grid grid-cols-3 sm:flex items-center gap-1 bg-paper rounded-xl p-1 border border-rule w-full sm:w-fit">
+              <div className="flex overflow-x-auto no-scrollbar max-w-full items-center gap-1 bg-paper-2 rounded-[13px] p-1 border border-rule w-fit">
                 <button
                   aria-pressed={filtroTipo === 'TODOS'}
                   type="button"
                   onClick={() => setFiltroTipo('TODOS')}
-                  className={`min-h-[38px] px-3 py-1.5 rounded-lg text-[13px] font-bold transition cursor-pointer text-center ${
+                  className={`whitespace-nowrap shrink-0 min-h-[34px] [@media(pointer:coarse)]:min-h-[42px] px-3.5 py-1.5 rounded-[9px] text-[13px] transition cursor-pointer text-center ${
                     filtroTipo === 'TODOS'
-                      ? 'bg-brand text-brand-contrast shadow-xs'
-                      : 'text-ink-muted hover:text-ink'
+                      ? 'bg-surface text-ink font-bold shadow-[var(--shadow-tab-active)]'
+                      : 'text-ink-muted hover:text-ink font-semibold'
                   }`}
                 >
                   Todos
@@ -212,10 +212,10 @@ export const ModalGestionRubros: React.FC<ModalGestionRubrosProps> = ({
                   aria-pressed={filtroTipo === 'EGRESO'}
                   type="button"
                   onClick={() => setFiltroTipo('EGRESO')}
-                  className={`min-h-[38px] px-3 py-1.5 rounded-lg text-[13px] font-bold transition cursor-pointer text-center ${
+                  className={`whitespace-nowrap shrink-0 min-h-[34px] [@media(pointer:coarse)]:min-h-[42px] px-3.5 py-1.5 rounded-[9px] text-[13px] transition cursor-pointer text-center ${
                     filtroTipo === 'EGRESO'
-                      ? 'bg-rose-600 text-white shadow-xs'
-                      : 'text-ink-muted hover:text-ink'
+                      ? 'bg-rose-600 text-white font-bold shadow-xs'
+                      : 'text-ink-muted hover:text-ink font-semibold'
                   }`}
                 >
                   Egresos
@@ -224,10 +224,10 @@ export const ModalGestionRubros: React.FC<ModalGestionRubrosProps> = ({
                   aria-pressed={filtroTipo === 'INGRESO'}
                   type="button"
                   onClick={() => setFiltroTipo('INGRESO')}
-                  className={`min-h-[38px] px-3 py-1.5 rounded-lg text-[13px] font-bold transition cursor-pointer text-center ${
+                  className={`whitespace-nowrap shrink-0 min-h-[34px] [@media(pointer:coarse)]:min-h-[42px] px-3.5 py-1.5 rounded-[9px] text-[13px] transition cursor-pointer text-center ${
                     filtroTipo === 'INGRESO'
-                      ? 'bg-emerald-700 text-white shadow-xs'
-                      : 'text-ink-muted hover:text-ink'
+                      ? 'bg-emerald-700 text-white font-bold shadow-xs'
+                      : 'text-ink-muted hover:text-ink font-semibold'
                   }`}
                 >
                   Ingresos

@@ -752,7 +752,7 @@ export const VistaCartasExploracion: React.FC<VistaCartasExploracionProps> = ({
         <div className="space-y-2.5 pt-2 border-t border-rule">
           <div className="flex flex-col @xl:flex-row @xl:items-center justify-between gap-2.5">
             <div
-              className="grid grid-cols-3 @xl:inline-flex w-full @xl:w-auto rounded-xl border border-rule bg-paper-2 p-1 gap-1 self-start"
+              className="flex overflow-x-auto no-scrollbar max-w-full w-fit rounded-[13px] border border-rule bg-paper-2 p-1 gap-1 self-start"
               role="group"
               aria-label={`Filtrar ${cfg.plural.toLowerCase()} por estado`}
             >
@@ -775,10 +775,10 @@ export const VistaCartasExploracion: React.FC<VistaCartasExploracionProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setFiltroEstado(tab.id)}
-                  className={`min-h-10 px-3.5 rounded-lg text-sm font-bold transition-colors cursor-pointer ${
+                  className={`whitespace-nowrap shrink-0 min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-3.5 py-1.5 rounded-[9px] text-[13px] transition-colors cursor-pointer ${
                     filtroEstado === tab.id
-                      ? 'bg-surface text-ink shadow-xs'
-                      : 'text-ink-muted hover:text-ink'
+                      ? 'bg-surface text-ink font-bold shadow-[var(--shadow-tab-active)]'
+                      : 'text-ink-muted hover:text-ink font-semibold'
                   }`}
                 >
                   {tab.label}

@@ -946,12 +946,12 @@ export const QrScannerUniversalModal: React.FC = () => {
         <div className="space-y-3.5">
           {/* Selector de alcance (si tiene permisos de Legajos y Eventos) */}
           {tieneAmbos && (
-            <div className="grid grid-cols-3 gap-1.5 p-1.5 rounded-xl s-panel">
+            <div className="flex overflow-x-auto no-scrollbar max-w-full gap-1 p-1 rounded-[13px] bg-paper-2 border border-rule">
               {(
                 [
-                  { id: 'auto', label: 'Auto-detectar', icon: <QrCode className="w-4 h-4" /> },
-                  { id: 'legajo', label: 'Legajo', icon: <FileText className="w-4 h-4" /> },
-                  { id: 'evento', label: 'Evento', icon: <Ticket className="w-4 h-4" /> },
+                  { id: 'auto', label: 'Auto-detectar', icon: <QrCode className="w-4 h-4 shrink-0" /> },
+                  { id: 'legajo', label: 'Legajo', icon: <FileText className="w-4 h-4 shrink-0" /> },
+                  { id: 'evento', label: 'Evento', icon: <Ticket className="w-4 h-4 shrink-0" /> },
                 ] as const
               ).map((item) => (
                 <button
@@ -961,12 +961,14 @@ export const QrScannerUniversalModal: React.FC = () => {
                     setScope(item.id);
                     setError(null);
                   }}
-                  className={`min-h-[40px] px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
-                    scope === item.id ? 's-btn-brand' : 'text-ink-2 hover:text-ink'
+                  className={`whitespace-nowrap shrink-0 sm:flex-1 min-h-[36px] [@media(pointer:coarse)]:min-h-[44px] px-3 rounded-[9px] text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                    scope === item.id
+                      ? 'bg-surface text-ink font-bold shadow-[var(--shadow-tab-active)]'
+                      : 'text-ink-muted hover:text-ink font-semibold'
                   }`}
                 >
                   {item.icon}
-                  <span className="truncate">{item.label}</span>
+                  <span>{item.label}</span>
                 </button>
               ))}
             </div>

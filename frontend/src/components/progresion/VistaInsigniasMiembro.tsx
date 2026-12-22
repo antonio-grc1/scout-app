@@ -330,7 +330,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
 
             {/* Selector de rama para consultar también otras ramas sin mezclarlas */}
             <div
-              className="inline-flex rounded-xl border border-rule bg-surface p-0.5 gap-0.5 self-start shrink-0 flex-wrap"
+              className="flex overflow-x-auto no-scrollbar max-w-full w-fit rounded-[13px] border border-rule bg-paper-2 p-1 gap-1 self-start"
               role="tablist"
               aria-label="Seleccionar rama del catálogo de insignias"
             >
@@ -345,10 +345,10 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                     role="tab"
                     aria-selected={activa}
                     onClick={() => setRamaGuiaClave(clave)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                    className={`whitespace-nowrap shrink-0 min-h-[32px] [@media(pointer:coarse)]:min-h-[42px] px-3 py-1 rounded-[9px] text-xs transition-colors cursor-pointer ${
                       activa
-                        ? 'bg-brand text-brand-contrast shadow-xs'
-                        : 'text-ink-muted hover:text-ink hover:bg-paper-2'
+                        ? 'bg-surface text-ink font-bold shadow-[var(--shadow-tab-active)]'
+                        : 'text-ink-muted hover:text-ink font-semibold'
                     }`}
                   >
                     {clave === 'LOBATOS' ? 'Lobatos' : info.nombre}
