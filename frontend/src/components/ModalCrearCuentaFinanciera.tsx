@@ -439,7 +439,7 @@ export const ModalCrearCuentaFinanciera: React.FC<ModalCrearCuentaFinancieraProp
                   <div className="flex flex-col gap-1 min-w-0">
                     <Button
                       type="button"
-                      variant="danger"
+                      variant="danger-ghost"
                       size="sm"
                       onClick={() => setModalConfirmarEliminar(true)}
                       disabled={guardando || eliminando || tieneSaldo}
@@ -462,7 +462,7 @@ export const ModalCrearCuentaFinanciera: React.FC<ModalCrearCuentaFinancieraProp
                 <div className="flex items-center gap-2">
                   <Button
                     type="button"
-                    variant="secondary"
+                    variant="ghost"
                     size="md"
                     onClick={onCerrar}
                     disabled={guardando || eliminando}

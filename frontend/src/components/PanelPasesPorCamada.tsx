@@ -330,6 +330,7 @@ export const PanelPasesPorCamada: React.FC<Props> = ({
 
                       <Button
                         type="button"
+                        variant="tonal"
                         disabled={ejecutandoLote || g.miembros.every((m) => Boolean(m.solicitudPendiente))}
                         onClick={() => solicitarPaseCamada(g)}
                         size="sm"

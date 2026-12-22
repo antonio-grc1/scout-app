@@ -856,6 +856,7 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                           />
                           <Button
                             type="submit"
+                            variant="tonal"
                             size="sm"
                             disabled={!nuevaAccionTexto.trim()}
                             loading={guardandoAccionPropiaId === 'nueva'}
@@ -922,6 +923,7 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                       {puedeEditar && (
                         <Button
                           type="button"
+                          variant="primary"
                           size="sm"
                           disabled={!notasConCambios}
                           loading={guardandoCarta}

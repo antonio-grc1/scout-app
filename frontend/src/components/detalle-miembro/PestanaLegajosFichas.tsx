@@ -179,6 +179,7 @@ export const PestanaLegajosFichas: React.FC<PestanaLegajosFichasProps> = ({
           {esPendiente && puedeValidarFisico && (
             <Button
               type="button"
+              variant="primary"
               disabled={validandoFichaId === ent?.id}
               onClick={() => onValidarFisicoDirecto(ent)}
               className="col-span-2 sm:flex-1"
@@ -194,7 +195,7 @@ export const PestanaLegajosFichas: React.FC<PestanaLegajosFichasProps> = ({
             type="button"
             disabled={generandoVistaPrevia}
             onClick={() => onVerPdfEducador(ent)}
-            className="min-h-[46px] px-4 rounded-xl bg-brand-soft/70 hover:bg-brand-soft text-brand-ink border border-brand/40 font-extrabold text-[13px] flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+            className="s-btn-tonal min-h-[38px] [@media(pointer:coarse)]:min-h-[44px] px-4 rounded-[11px] text-[13px] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45"
           >
             {generandoVistaPrevia ? (
               <Loader2 className="w-4 h-4 animate-spin" />

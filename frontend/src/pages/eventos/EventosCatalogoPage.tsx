@@ -258,7 +258,7 @@ export const EventosCatalogoPage: React.FC = () => {
               variant="secondary"
               size="sm"
               onClick={() => abrirQr('evento')}
-              leftIcon={<Camera className="w-4 h-4 text-brand" />}
+              leftIcon={<Camera className="w-4 h-4 text-ink-muted" />}
             >
               Escáner QR
             </Button>

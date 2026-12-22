@@ -589,7 +589,7 @@ export const ModalRegistrarGasto: React.FC<ModalRegistrarGastoProps> = ({
             <div className="pt-3 flex justify-end gap-2.5 border-t border-rule">
               <Button
                 type="button"
-                variant="secondary"
+                variant="ghost"
                 onClick={onCerrar}
                 disabled={guardando}
               >

@@ -471,9 +471,9 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
                       <button
                         type="button"
                         onClick={() => void descargarReciboPago(comp.pagoId!)}
-                        className="s-btn-sec min-h-[36px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                        className="s-btn-sec min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-3 rounded-[10px] text-xs inline-flex items-center gap-1 cursor-pointer"
                       >
-                        <FileDown className="w-3.5 h-3.5 text-brand" />
+                        <FileDown className="w-3.5 h-3.5 text-ink-muted" />
                         <span>Recibo</span>
                       </button>
                     )}
@@ -481,7 +481,7 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
                       type="button"
                       onClick={() => setSeleccionado(comp)}
                       className={`${
-                        comp.estado === 'PENDIENTE' && puedeCobrar ? 's-btn-brand' : 's-btn-sec'
+                        comp.estado === 'PENDIENTE' && puedeCobrar ? 's-btn-tonal' : 's-btn-sec'
                       } min-h-[36px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer`}
                     >
                       <Eye className="w-3.5 h-3.5" />
@@ -545,7 +545,7 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
                   type="button"
                   disabled={procesando}
                   onClick={() => setModoRechazo(false)}
-                  className="s-btn-sec min-h-[42px] px-4 rounded-xl text-sm font-bold cursor-pointer"
+                  className="s-btn-ghost min-h-[38px] [@media(pointer:coarse)]:min-h-[44px] px-4 rounded-[11px] text-sm cursor-pointer"
                 >
                   Volver
                 </button>
@@ -553,7 +553,7 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
                   type="button"
                   disabled={procesando || motivoRechazo.trim().length < 3}
                   onClick={() => void handleRechazar()}
-                  className="min-h-[42px] px-4 rounded-xl text-sm font-bold inline-flex items-center gap-2 bg-rose-600 text-white hover:bg-rose-700 cursor-pointer disabled:opacity-50"
+                  className="s-btn-danger min-h-[38px] [@media(pointer:coarse)]:min-h-[44px] px-4 rounded-[11px] text-sm inline-flex items-center gap-2 cursor-pointer disabled:opacity-45"
                 >
                   {procesando && <Loader2 className="w-4 h-4 animate-spin" />}
                   <span>Confirmar rechazo</span>

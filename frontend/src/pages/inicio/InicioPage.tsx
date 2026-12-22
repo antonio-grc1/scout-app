@@ -1199,6 +1199,7 @@ export const InicioPage: React.FC = () => {
           {isOnline && (
             <Button
               type="button"
+              variant="tonal"
               size="sm"
               onClick={() =>
                 // Lo que se puede enviar sin riesgo ya sale solo (useEnviarBorradoresLegajo): lo que
@@ -1710,22 +1711,22 @@ export const InicioPage: React.FC = () => {
               <span>Volver al listado médico</span>
             </button>
           ) : (
-            <div className="flex items-center justify-between gap-2.5 flex-wrap">
+            <div className="flex items-center justify-end gap-2.5 flex-wrap w-full">
+              <button
+                type="button"
+                onClick={() => setDrawerAlertasAbierto(false)}
+                className="s-btn-ghost s-touch px-4 py-2 rounded-[11px] text-sm cursor-pointer"
+              >
+                Cerrar
+              </button>
               <Link
                 to="/miembros?filtro=ALERTA_MEDICA"
                 onClick={() => setDrawerAlertasAbierto(false)}
-                className="s-btn-brand s-touch px-4 py-2.5 rounded-xl text-sm inline-flex items-center gap-1.5"
+                className="s-btn-brand s-touch px-4 py-2 rounded-[11px] text-sm inline-flex items-center gap-1.5"
               >
                 <span>Ver en padrón</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
-              <button
-                type="button"
-                onClick={() => setDrawerAlertasAbierto(false)}
-                className="s-btn-sec s-touch px-4 py-2.5 rounded-xl text-sm font-bold cursor-pointer"
-              >
-                Cerrar
-              </button>
             </div>
           )
         }

@@ -864,7 +864,7 @@ export const ModalCargarPedidoEvento: React.FC<ModalCargarPedidoEventoProps> = (
                   <div className="flex items-center gap-2 ml-auto">
                     <Button
                       type="button"
-                      variant="secondary"
+                      variant="ghost"
                       size="sm"
                       onClick={() => setModalConfirmarEliminar(false)}
                       disabled={eliminando}
@@ -885,7 +885,7 @@ export const ModalCargarPedidoEvento: React.FC<ModalCargarPedidoEventoProps> = (
               ) : (
                 <Button
                   type="button"
-                  variant="danger"
+                  variant="danger-ghost"
                   size="sm"
                   onClick={() => setModalConfirmarEliminar(true)}
                   disabled={guardando || eliminando || valesRetirados}
@@ -902,7 +902,7 @@ export const ModalCargarPedidoEvento: React.FC<ModalCargarPedidoEventoProps> = (
 
             {!modalConfirmarEliminar && (
               <div className="flex items-center gap-2 ml-auto">
-                <Button type="button" variant="secondary" onClick={onCerrar} disabled={guardando || eliminando}>
+                <Button type="button" variant="ghost" onClick={onCerrar} disabled={guardando || eliminando}>
                   Cancelar
                 </Button>
                 <Button

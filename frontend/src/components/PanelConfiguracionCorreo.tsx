@@ -384,6 +384,7 @@ export const PanelConfiguracionCorreo: React.FC<PanelConfiguracionCorreoProps> =
             </p>
             <Button
               type="submit"
+              variant="primary"
               disabled={guardando}
             >
               {guardando && <Loader2 className="w-4 h-4 animate-spin" />}

@@ -2297,7 +2297,7 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
                       setConfirmInline(null);
                       setSubVista(null);
                     }}
-                    className="s-btn-sec s-touch px-4 py-2.5 rounded-xl text-sm font-bold cursor-pointer disabled:opacity-50"
+                    className="s-btn-ghost s-touch px-4 py-2 rounded-[11px] text-sm cursor-pointer disabled:opacity-45"
                   >
                     {confirmInline.textoCancelar}
                   </button>

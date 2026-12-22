@@ -180,8 +180,8 @@ export const MiembroCard: React.FC<MiembroCardProps> = ({
         {esPendienteFirma && puedeValidarFisico && onValidarFichaDirecto && (
           <Button
             type="button"
+            variant="tonal"
             size="sm"
-            className="min-h-10"
             disabled={validandoDirecto}
             onClick={() => onValidarFichaDirecto(entrega)}
           >
@@ -195,7 +195,7 @@ export const MiembroCard: React.FC<MiembroCardProps> = ({
         )}
 
         {tienePaseSugerido && puedeEjecutarPases && (
-          <Button type="button" size="sm" className="min-h-10" onClick={() => onAbrirDetalle('pase')}>
+          <Button type="button" variant="tonal" size="sm" onClick={() => onAbrirDetalle('pase')}>
             <Sparkles className="w-4 h-4" />
             <span>Pasar de rama</span>
           </Button>

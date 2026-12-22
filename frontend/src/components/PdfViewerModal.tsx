@@ -383,6 +383,7 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
           {onDescargar && (
             <Button
               type="button"
+              variant="primary"
               onClick={onDescargar}
               aria-label="Descargar PDF"
               title="Descargar PDF"
@@ -426,6 +427,7 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
             {onDescargar && (
               <Button
                 type="button"
+                variant="primary"
                 onClick={onDescargar}
                 size="sm"
               >

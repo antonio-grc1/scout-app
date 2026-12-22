@@ -99,7 +99,7 @@ export const ModalPrepararPlanesCiclo: React.FC<Props> = ({ abierto, ciclo, onCe
       subtitulo={`Copia los cobros mensuales de ${ciclo - 1} con los montos nuevos.`}
       footer={
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={cerrar} disabled={guardando}>
+          <Button type="button" variant="ghost" onClick={cerrar} disabled={guardando}>
             Cancelar
           </Button>
           <Button

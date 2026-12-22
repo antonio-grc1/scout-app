@@ -1460,10 +1460,10 @@ export const AppShell: React.FC<AppShellProps> = ({
               setMobileMoreOpen(false);
               openCustomizer();
             }}
-            className="w-full s-btn-sec s-touch px-4 py-3 rounded-xl text-sm font-bold flex items-center justify-between cursor-pointer"
+            className="w-full s-btn-sec s-touch px-4 py-2.5 rounded-[11px] text-sm flex items-center justify-between cursor-pointer"
           >
             <span className="flex items-center gap-2.5">
-              <Palette className="w-[18px] h-[18px] text-brand" />
+              <Palette className="w-[18px] h-[18px] text-ink-muted" />
               <span>Apariencia (claro / oscuro)</span>
             </span>
             <span className="text-ink-muted text-xs">Ajustar →</span>
@@ -1475,7 +1475,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 type="button"
                 disabled={saliendoCuenta}
                 onClick={() => void handleSalirDeEstaCuenta()}
-                className="w-full s-btn-danger s-touch px-4 py-3 rounded-xl text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                className="w-full s-btn-danger-ghost s-touch px-4 py-2.5 rounded-[11px] text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45"
               >
                 <LogOut className="w-[18px] h-[18px]" />
                 <span>Salir de esta cuenta</span>
@@ -1483,7 +1483,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               <button
                 type="button"
                 onClick={handleLogout}
-                className="w-full s-btn-sec min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 cursor-pointer"
+                className="w-full s-btn-ghost min-h-[36px] [@media(pointer:coarse)]:min-h-[44px] px-4 py-2 rounded-[10px] text-xs text-rose-600 dark:text-rose-400 cursor-pointer"
               >
                 Cerrar todas las cuentas ({cuentasGuardadas.length})
               </button>
@@ -1491,7 +1491,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 type="button"
                 disabled={!isOnline}
                 onClick={() => void handleLogoutTodosLosDispositivos()}
-                className="w-full s-btn-sec min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold text-ink-muted hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full s-btn-ghost min-h-[36px] [@media(pointer:coarse)]:min-h-[44px] px-4 py-2 rounded-[10px] text-xs text-ink-muted hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 Cerrar sesión en todos los dispositivos
               </button>
@@ -1501,7 +1501,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               <button
                 type="button"
                 onClick={handleLogout}
-                className="w-full s-btn-danger s-touch px-4 py-3 rounded-xl text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full s-btn-danger-ghost s-touch px-4 py-2.5 rounded-[11px] text-sm flex items-center justify-center gap-2 cursor-pointer"
               >
                 <LogOut className="w-[18px] h-[18px]" />
                 <span>Cerrar sesión</span>
@@ -1510,7 +1510,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 type="button"
                 disabled={!isOnline}
                 onClick={() => void handleLogoutTodosLosDispositivos()}
-                className="w-full s-btn-sec min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold text-ink-muted hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full s-btn-ghost min-h-[36px] [@media(pointer:coarse)]:min-h-[44px] px-4 py-2 rounded-[10px] text-xs text-ink-muted hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 Cerrar sesión en todos los dispositivos
               </button>

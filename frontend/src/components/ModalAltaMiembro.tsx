@@ -722,10 +722,10 @@ export const ModalAltaMiembro: React.FC<Props> = ({
           </div>
 
           <div className="flex justify-end gap-2.5 pt-3 border-t border-rule">
-            <Button type="button" variant="secondary" onClick={cerrarModal}>
+            <Button type="button" variant="ghost" onClick={cerrarModal}>
               Cancelar
             </Button>
-            <Button type="submit" loading={cargando} loadingText="Guardando...">
+            <Button type="submit" variant="primary" loading={cargando} loadingText="Guardando...">
               Guardar miembro
             </Button>
           </div>

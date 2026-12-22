@@ -16,6 +16,8 @@ export interface SegmentedTabsProps<T extends string = string> {
   onChange: (id: T) => void;
   ariaLabel?: string;
   className?: string;
+  /** 'rail': riel contenedor con pastilla activa (nivel 1). 'underline': subrayado limpio (nivel 2). */
+  variant?: 'rail' | 'underline';
 }
 
 export function SegmentedTabs<T extends string = string>({
@@ -24,6 +26,7 @@ export function SegmentedTabs<T extends string = string>({
   onChange,
   ariaLabel = 'Secciones',
   className,
+  variant = 'rail',
 }: SegmentedTabsProps<T>) {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -118,10 +121,16 @@ export function SegmentedTabs<T extends string = string>({
           ? 'linear-gradient(to right, #000, #000 calc(100% - 18px), transparent)'
           : undefined;
 
+  const esUnderline = variant === 'underline';
+
   return (
     <div
       ref={wrapperRef}
-      className={cn('relative flex items-center gap-1.5 min-w-0 max-w-full', className)}
+      className={cn(
+        'relative flex items-center gap-1 min-w-0 max-w-full',
+        !esUnderline && 'w-fit',
+        className,
+      )}
     >
       {scrollState.hasOverflow && (
         <button
@@ -130,7 +139,7 @@ export function SegmentedTabs<T extends string = string>({
           aria-label="Desplazar pestañas hacia la izquierda"
           disabled={!scrollState.canScrollLeft}
           onClick={() => desplazar(-1)}
-          className="hidden sm:inline-flex s-btn-sec w-9 h-[42px] rounded-xl items-center justify-center shrink-0 cursor-pointer disabled:opacity-35 disabled:cursor-default"
+          className="hidden sm:inline-flex s-btn-ghost w-8 h-9 rounded-lg items-center justify-center shrink-0 cursor-pointer disabled:opacity-30 disabled:cursor-default"
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
@@ -143,7 +152,12 @@ export function SegmentedTabs<T extends string = string>({
         onKeyDown={onKeyDown}
         onScroll={actualizarScroll}
         style={maskImage ? { WebkitMaskImage: maskImage, maskImage } : undefined}
-        className="flex flex-nowrap overflow-x-auto min-w-0 flex-1 no-scrollbar gap-1.5 pb-0.5"
+        className={cn(
+          'flex flex-nowrap overflow-x-auto min-w-0 flex-1 no-scrollbar',
+          esUnderline
+            ? 'border-b border-rule gap-5'
+            : 'bg-paper-2 border border-rule p-1 rounded-[13px] gap-1',
+        )}
       >
         {items.map((item) => {
           const active = item.id === activeId;
@@ -160,19 +174,40 @@ export function SegmentedTabs<T extends string = string>({
               disabled={item.disabled}
               onClick={() => onChange(item.id)}
               className={cn(
-                'min-h-[42px] px-4 py-2 rounded-xl text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap cursor-pointer select-none transition-colors shrink-0 disabled:opacity-45 disabled:cursor-not-allowed',
-                active
-                  ? 's-btn-brand'
-                  : 's-btn-sec text-ink-2 hover:text-ink',
+                'inline-flex items-center gap-2 whitespace-nowrap cursor-pointer select-none transition-[background-color,color,box-shadow,border-color] duration-150 shrink-0 disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus)]',
+                esUnderline
+                  ? cn(
+                      'relative min-h-[38px] [@media(pointer:coarse)]:min-h-[44px] px-0.5 py-2 text-[13.5px]',
+                      active
+                        ? 'text-ink font-bold after:content-[""] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:rounded-full after:bg-brand'
+                        : 'text-ink-muted hover:text-ink font-semibold',
+                    )
+                  : cn(
+                      'min-h-[34px] [@media(pointer:coarse)]:min-h-[42px] px-3.5 py-1.5 rounded-[9px] text-[13px]',
+                      active
+                        ? 'bg-surface text-ink font-bold shadow-[var(--shadow-tab-active)]'
+                        : 'bg-transparent text-ink-muted hover:text-ink font-semibold',
+                    ),
               )}
             >
-              {item.icon && <span className="shrink-0 inline-flex">{item.icon}</span>}
+              {item.icon && (
+                <span
+                  className={cn(
+                    'shrink-0 inline-flex',
+                    active && 'text-[var(--color-brand-ink)]',
+                  )}
+                >
+                  {item.icon}
+                </span>
+              )}
               <span>{item.label}</span>
               {item.badge !== undefined && item.badge !== null && (
                 <span
                   className={cn(
-                    'px-2 py-0.5 rounded-full text-xs font-extrabold s-tabular leading-none',
-                    active ? 'bg-black/15 text-inherit' : 'bg-paper-2 text-ink-muted',
+                    'px-1.5 py-0.5 rounded-full text-[11px] font-extrabold s-tabular leading-none',
+                    active
+                      ? 'bg-[var(--color-brand-soft)] text-[var(--color-brand-soft-ink)]'
+                      : 'bg-paper-3 text-ink-2',
                   )}
                 >
                   {item.badge}
@@ -190,7 +225,7 @@ export function SegmentedTabs<T extends string = string>({
           aria-label="Desplazar pestañas hacia la derecha"
           disabled={!scrollState.canScrollRight}
           onClick={() => desplazar(1)}
-          className="hidden sm:inline-flex s-btn-sec w-9 h-[42px] rounded-xl items-center justify-center shrink-0 cursor-pointer disabled:opacity-35 disabled:cursor-default"
+          className="hidden sm:inline-flex s-btn-ghost w-8 h-9 rounded-lg items-center justify-center shrink-0 cursor-pointer disabled:opacity-30 disabled:cursor-default"
         >
           <ChevronRight className="w-4 h-4" />
         </button>

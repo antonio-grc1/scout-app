@@ -301,6 +301,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
           {puedeEditar && (
             <Button
               type="button"
+              variant="primary"
               onClick={() => setMostrandoForm(true)}
               className="self-start shrink-0 w-full sm:w-auto"
             >
@@ -505,13 +506,13 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
             <div className="flex justify-end gap-2">
               <Button
                 type="button"
-                variant="secondary"
+                variant="ghost"
                 disabled={guardando}
                 onClick={() => setMostrandoForm(false)}
               >
                 Cancelar
               </Button>
-              <Button type="submit" form={formAltaId} loading={guardando} disabled={!nombre.trim()}>
+              <Button type="submit" variant="primary" form={formAltaId} loading={guardando} disabled={!nombre.trim()}>
                 Guardar
               </Button>
             </div>

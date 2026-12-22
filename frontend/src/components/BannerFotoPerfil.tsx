@@ -86,7 +86,7 @@ export const BannerFotoPerfil: React.FC = () => {
               <X className="w-3.5 h-3.5" aria-hidden="true" />
               Ahora no
             </button>
-            <Button type="button" size="sm" onClick={() => setModalAbierto(true)}>
+            <Button type="button" variant="primary" size="sm" onClick={() => setModalAbierto(true)}>
               <Camera className="w-3.5 h-3.5" aria-hidden="true" />
               Agregar foto
             </Button>

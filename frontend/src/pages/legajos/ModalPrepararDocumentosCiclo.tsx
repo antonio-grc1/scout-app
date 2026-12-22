@@ -89,7 +89,7 @@ export const ModalPrepararDocumentosCiclo: React.FC<Props> = ({
       subtitulo={`Copia los documentos activos de ${ciclo - 1}, con sus mismas preguntas.`}
       footer={
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={cerrar} disabled={guardando}>
+          <Button type="button" variant="ghost" onClick={cerrar} disabled={guardando}>
             Cancelar
           </Button>
           <Button

@@ -1212,7 +1212,7 @@ export const MiEspacioPage: React.FC = () => {
                         type="button"
                         disabled={sincronizandoBorrador}
                         onClick={() => void handleSincronizarBorradorLocal()}
-                        className="s-btn-brand min-h-[38px] px-3.5 py-2 rounded-xl text-[13px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        className="s-btn-tonal min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-3 rounded-[10px] text-[13px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
                       >
                         <UploadCloud className="w-4 h-4" />
                         <span>Sincronizar ahora</span>
@@ -1374,7 +1374,7 @@ export const MiEspacioPage: React.FC = () => {
                     setDatosReenvioComprobante(null);
                     setModalComprobanteAbierto(true);
                   }}
-                  className="s-btn-brand min-h-[38px] px-3.5 rounded-xl text-xs sm:text-[13px] font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                  className="s-btn-tonal min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-3 rounded-[10px] text-xs sm:text-[13px] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
                 >
                   <UploadCloud className="w-4 h-4 shrink-0" />
                   <span>Informar transferencia</span>
@@ -1988,10 +1988,10 @@ export const MiEspacioPage: React.FC = () => {
                                     },
                                   });
                                 }}
-                                className={`min-h-[40px] px-3 py-1.5 rounded-xl text-[13px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                                className={`min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-3 py-1.5 rounded-[10px] text-[13px] inline-flex items-center gap-1.5 cursor-pointer ${
                                   t.estado === 'UTILIZADO'
                                     ? 's-btn-sec line-through opacity-70'
-                                    : 's-btn-brand'
+                                    : 's-btn-tonal'
                                 }`}
                               >
                                 <QrCode className="w-4 h-4" />
@@ -2522,7 +2522,7 @@ export const MiEspacioPage: React.FC = () => {
                         },
                       )
                     }
-                    className="s-btn-danger s-touch px-5 py-2.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="s-btn-danger-ghost s-touch px-4 py-2 rounded-[11px] text-sm inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     <LogOut className="w-4 h-4 shrink-0" />
                     <span>Cerrar sesión en todos los dispositivos</span>

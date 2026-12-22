@@ -441,6 +441,7 @@ export const PestanaDatosMiembro: React.FC<PestanaDatosMiembroProps> = ({
 
           <Button
             type="submit"
+            variant="primary"
             loading={guardando}
             disabled={guardando}
             leftIcon={<Save className="w-4 h-4" />}
@@ -474,6 +475,7 @@ export const PestanaDatosMiembro: React.FC<PestanaDatosMiembroProps> = ({
             )}
             <Button
               type="submit"
+              variant="primary"
               size="sm"
               loading={guardando}
               disabled={guardando}
@@ -538,7 +540,7 @@ export const PestanaDatosMiembro: React.FC<PestanaDatosMiembroProps> = ({
             </div>
             <Button
               type="button"
-              variant="danger"
+              variant="danger-ghost"
               disabled={eliminandoDefinitivo || guardando}
               loading={eliminandoDefinitivo}
               onClick={onSolicitarEliminarDefinitivo}

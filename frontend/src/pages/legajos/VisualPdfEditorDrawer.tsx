@@ -1229,7 +1229,7 @@ export const VisualPdfEditorDrawer: React.FC<VisualPdfEditorDrawerProps> = ({
       bloqueado={guardando}
       footer={
         mostrarPickerInicial ? (
-          <Button type="button" variant="secondary" onClick={cerrarEditor}>
+          <Button type="button" variant="ghost" onClick={cerrarEditor}>
             Cancelar
           </Button>
         ) : (
@@ -1239,12 +1239,12 @@ export const VisualPdfEditorDrawer: React.FC<VisualPdfEditorDrawerProps> = ({
               variant="secondary"
               disabled={!previewBytes}
               onClick={handleAbrirPreviewPestana}
-              leftIcon={<ExternalLink className="w-4 h-4 text-brand" />}
+              leftIcon={<ExternalLink className="w-4 h-4" />}
             >
               Abrir PDF en pestaña
             </Button>
             <div className="flex-1" />
-            <Button type="button" variant="secondary" onClick={cerrarEditor} disabled={guardando}>
+            <Button type="button" variant="ghost" onClick={cerrarEditor} disabled={guardando}>
               Cancelar
             </Button>
             <Button
@@ -1343,7 +1343,7 @@ export const VisualPdfEditorDrawer: React.FC<VisualPdfEditorDrawerProps> = ({
               variant="secondary"
               size="sm"
               onClick={() => fileInputRef.current?.click()}
-              leftIcon={<Upload className="w-4 h-4 text-brand" />}
+              leftIcon={<Upload className="w-4 h-4 text-ink-muted" />}
             >
               Importar PDF externo
             </Button>
@@ -1663,7 +1663,7 @@ export const VisualPdfEditorDrawer: React.FC<VisualPdfEditorDrawerProps> = ({
                         }}
                         className={`min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition ${
                           idx === seccionActivaIdx
-                            ? 's-btn-brand border-brand'
+                            ? 's-btn-tonal'
                             : 's-btn-sec text-ink-2'
                         }`}
                       >
@@ -1837,7 +1837,7 @@ export const VisualPdfEditorDrawer: React.FC<VisualPdfEditorDrawerProps> = ({
                         }}
                         className={`min-h-[32px] px-2.5 py-1 rounded-xl text-xs font-bold border cursor-pointer transition ${
                           idx === seccionActivaIdx
-                            ? 's-btn-brand border-brand'
+                            ? 's-btn-tonal'
                             : 's-btn-sec text-ink-2'
                         }`}
                       >
@@ -2096,7 +2096,7 @@ export const VisualPdfEditorDrawer: React.FC<VisualPdfEditorDrawerProps> = ({
                   type="button"
                   onClick={() => setVistaEnBlanco(false)}
                   className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer transition ${
-                    !vistaEnBlanco ? 's-btn-brand border-brand' : 's-btn-sec text-ink-2'
+                    !vistaEnBlanco ? 's-btn-tonal' : 's-btn-sec text-ink-2'
                   }`}
                 >
                   Con datos ejemplo
@@ -2106,7 +2106,7 @@ export const VisualPdfEditorDrawer: React.FC<VisualPdfEditorDrawerProps> = ({
                   type="button"
                   onClick={() => setVistaEnBlanco(true)}
                   className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer transition ${
-                    vistaEnBlanco ? 's-btn-brand border-brand' : 's-btn-sec text-ink-2'
+                    vistaEnBlanco ? 's-btn-tonal' : 's-btn-sec text-ink-2'
                   }`}
                 >
                   En blanco (p/ imprimir)

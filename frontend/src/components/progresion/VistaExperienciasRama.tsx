@@ -271,6 +271,7 @@ export const VistaExperienciasRama: React.FC<VistaExperienciasRamaProps> = ({
           {puedeEditar && (
             <Button
               type="button"
+              variant="primary"
               onClick={() => setMostrandoForm(true)}
               className="self-start shrink-0 w-full sm:w-auto"
             >
@@ -347,13 +348,13 @@ export const VistaExperienciasRama: React.FC<VistaExperienciasRamaProps> = ({
             <div className="flex justify-end gap-2">
               <Button
                 type="button"
-                variant="secondary"
+                variant="ghost"
                 disabled={guardando}
                 onClick={() => setMostrandoForm(false)}
               >
                 Cancelar
               </Button>
-              <Button type="submit" form={formAltaId} loading={guardando} disabled={!titulo.trim()}>
+              <Button type="submit" variant="primary" form={formAltaId} loading={guardando} disabled={!titulo.trim()}>
                 Guardar experiencia
               </Button>
             </div>

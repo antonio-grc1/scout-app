@@ -462,6 +462,7 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
               </span>
               <Button
                 type="button"
+                variant="tonal"
                 size="sm"
                 disabled={!planConCambios}
                 loading={guardandoPlan}
@@ -508,7 +509,7 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
                 <span className="sm:hidden">Competencias</span>
                 <span className="hidden sm:inline">Explorar 36 competencias</span>
               </Button>
-              <Button type="button" onClick={abrirNuevaMeta}>
+              <Button type="button" variant="primary" onClick={abrirNuevaMeta}>
                 <Plus className="w-4.5 h-4.5" />
                 Nueva meta
               </Button>
@@ -618,7 +619,7 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
             <div className="flex justify-end gap-2">
               <Button
                 type="button"
-                variant="secondary"
+                variant="ghost"
                 disabled={creandoMeta}
                 onClick={() => setMostrandoNuevaMeta(false)}
               >
@@ -626,6 +627,7 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
               </Button>
               <Button
                 type="submit"
+                variant="primary"
                 form={formNuevaMetaId}
                 loading={creandoMeta}
                 disabled={!metaTitulo.trim()}
@@ -880,7 +882,7 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
                       <div className="flex justify-end gap-2">
                         <Button
                           type="button"
-                          variant="secondary"
+                          variant="ghost"
                           size="sm"
                           onClick={() => setMetaEditandoId(null)}
                         >
@@ -888,6 +890,7 @@ export const VistaProgresionRover: React.FC<VistaProgresionRoverProps> = ({
                         </Button>
                         <Button
                           type="button"
+                          variant="primary"
                           size="sm"
                           loading={cargando}
                           onClick={() => void handleGuardarEvaluacion(meta)}

@@ -103,6 +103,7 @@ export const BloqueNotasMiembro: React.FC<BloqueNotasMiembroProps> = ({
               </span>
               <Button
                 type="submit"
+                variant="primary"
                 size="sm"
                 disabled={!contenidoLimpio || guardandoNota}
               >

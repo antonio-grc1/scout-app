@@ -460,6 +460,7 @@ export const PanelAdminRamas: React.FC<Props> = ({
             {puedeGestionar && (
               <Button
                 type="button"
+                variant="tonal"
                 onClick={abrirCrearRama}
                 size="sm"
               >
@@ -574,6 +575,7 @@ export const PanelAdminRamas: React.FC<Props> = ({
             {puedeGestionar && (
               <Button
                 type="button"
+                variant="tonal"
                 onClick={abrirCrearUnidad}
                 size="sm"
               >
@@ -823,12 +825,13 @@ export const PanelAdminRamas: React.FC<Props> = ({
                     setCreandoRama(false);
                     setEditandoRama(null);
                   }}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-surface hover:bg-paper-2 text-ink-2 border border-rule font-bold text-sm cursor-pointer disabled:opacity-50 transition-colors"
+                  className="s-btn-ghost min-h-[38px] [@media(pointer:coarse)]:min-h-[44px] px-4 py-2 rounded-[11px] text-sm cursor-pointer disabled:opacity-45"
                 >
                   Cancelar
                 </button>
                 <Button
                   type="submit"
+                  variant="primary"
                   disabled={guardandoRama}
                 >
                   {guardandoRama ? (
@@ -958,12 +961,13 @@ export const PanelAdminRamas: React.FC<Props> = ({
                     setCreandoUnidad(false);
                     setEditandoUnidad(null);
                   }}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-surface hover:bg-paper-2 text-ink-2 border border-rule font-bold text-sm cursor-pointer disabled:opacity-50 transition-colors"
+                  className="s-btn-ghost min-h-[38px] [@media(pointer:coarse)]:min-h-[44px] px-4 py-2 rounded-[11px] text-sm cursor-pointer disabled:opacity-45"
                 >
                   Cancelar
                 </button>
                 <Button
                   type="submit"
+                  variant="primary"
                   disabled={guardandoUnidad}
                 >
                   {guardandoUnidad ? (

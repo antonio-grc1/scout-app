@@ -1402,7 +1402,7 @@ export const MiembrosPage: React.FC = () => {
       key: 'familias',
       texto: 'Familias',
       titulo: 'Ver familias voluntarias y oficios',
-      icono: <HeartHandshake className="w-4 h-4 text-rose-500 shrink-0" />,
+      icono: <HeartHandshake className="w-4 h-4 shrink-0" />,
       onClick: () => void handleAbrirFamiliasVoluntarias(),
     },
   ].filter(Boolean) as {
@@ -1468,7 +1468,7 @@ export const MiembrosPage: React.FC = () => {
               title={accion.titulo}
               className={`${
                 agruparAccionesEnMovil ? 'hidden sm:inline-flex' : 'inline-flex'
-              } s-btn-sec min-h-[44px] px-3.5 rounded-xl text-[13px] sm:text-sm items-center justify-center gap-2 whitespace-nowrap`}
+              } s-btn-ghost min-h-[38px] [@media(pointer:coarse)]:min-h-[44px] px-3 rounded-[11px] text-[13px] sm:text-[13.5px] items-center justify-center gap-2 whitespace-nowrap`}
             >
               {accion.icono}
               <span>{accion.texto}</span>
@@ -1526,6 +1526,7 @@ export const MiembrosPage: React.FC = () => {
 
           <BotonExportar
             size="md"
+            variant="ghost"
             disabled={miembrosFiltrados.length === 0}
             tituloSeccionPrincipal="Padrón filtrado"
             onExportarExcel={handleExportarPadronExcel}
@@ -1537,10 +1538,10 @@ export const MiembrosPage: React.FC = () => {
             <button
               type="button"
               onClick={abrirImportar}
-              className="s-btn-sec hidden sm:inline-flex min-h-[44px] px-3.5 rounded-xl text-sm items-center justify-center gap-2 whitespace-nowrap"
+              className="s-btn-sec hidden sm:inline-flex min-h-[38px] [@media(pointer:coarse)]:min-h-[44px] px-3.5 rounded-[11px] text-[13.5px] items-center justify-center gap-2 whitespace-nowrap"
               title="Importar miembros desde hoja de cálculo Excel o CSV"
             >
-              <Upload className="w-4 h-4 text-brand shrink-0" />
+              <Upload className="w-4 h-4 text-ink-muted shrink-0" />
               <span>Importar</span>
             </button>
           )}
@@ -1555,7 +1556,7 @@ export const MiembrosPage: React.FC = () => {
                 }
                 setModalAltaAbierto(true);
               }}
-              className="s-btn-brand flex-1 sm:flex-initial min-h-[44px] px-4 rounded-xl text-[13px] sm:text-sm inline-flex items-center justify-center gap-2 whitespace-nowrap"
+              className="s-btn-brand flex-1 sm:flex-initial min-h-[38px] [@media(pointer:coarse)]:min-h-[44px] px-4 rounded-[11px] text-[13px] sm:text-[13.5px] inline-flex items-center justify-center gap-2 whitespace-nowrap"
             >
               <UserPlus className="w-4 h-4 shrink-0" />
               <span>
@@ -1768,7 +1769,7 @@ export const MiembrosPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setMenuSeccionesAbierto(false)}
-                    className="s-btn-brand w-full min-h-[40px] py-2 rounded-xl text-[13px]"
+                    className="s-btn-tonal w-full min-h-[36px] [@media(pointer:coarse)]:min-h-[44px] py-2 rounded-[10px] text-[12.5px]"
                   >
                     Listo
                   </button>
@@ -2000,7 +2001,7 @@ export const MiembrosPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setMenuCamadasAbierto(false)}
-                    className="s-btn-brand w-full min-h-[40px] py-2 rounded-xl text-[13px]"
+                    className="s-btn-tonal w-full min-h-[36px] [@media(pointer:coarse)]:min-h-[44px] py-2 rounded-[10px] text-[12.5px]"
                   >
                     Listo
                   </button>
@@ -2459,6 +2460,7 @@ export const MiembrosPage: React.FC = () => {
                 {caps.canCreateMiembros && !esHistorico && (
                   <Button
                     type="button"
+                    variant="primary"
                     onClick={() => {
                       if (!isOnline) {
                         mostrarToast('Sin conexión. Conectate para registrar un miembro.', 'advertencia');
@@ -2741,7 +2743,7 @@ export const MiembrosPage: React.FC = () => {
                               type="button"
                               disabled={Boolean(validandoId)}
                               onClick={() => void handleValidarFichaDirecto(entrega)}
-                              className="s-btn-brand min-h-[38px] min-w-[38px] px-2.5 @6xl/padron:px-3 rounded-xl text-[13px] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50"
+                              className="s-btn-tonal min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] min-w-[34px] px-2.5 @6xl/padron:px-3 rounded-[10px] text-[12.5px] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-45"
                               title="Confirmar que entregó la ficha en papel firmada"
                               aria-label="Recibir ficha"
                             >
@@ -2760,7 +2762,7 @@ export const MiembrosPage: React.FC = () => {
                               onClick={() => abrirMiembro(m.id, 'pase')}
                               title="Pasar de rama"
                               aria-label="Pasar de rama"
-                              className="s-btn-brand min-h-[38px] min-w-[38px] px-2.5 @6xl/padron:px-3 rounded-xl text-[13px] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                              className="s-btn-tonal min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] min-w-[34px] px-2.5 @6xl/padron:px-3 rounded-[10px] text-[12.5px] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
                             >
                               <Sparkles className="w-3.5 h-3.5 shrink-0" />
                               <span className="hidden @6xl/padron:inline">Pasar de rama</span>

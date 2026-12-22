@@ -375,7 +375,7 @@ export const ModalGestionRubros: React.FC<ModalGestionRubrosProps> = ({
 
           {/* Pie */}
           <div className="p-3 border-t border-rule bg-paper-2/30 flex justify-end shrink-0">
-            <Button type="button" variant="secondary" size="sm" onClick={onCerrar}>
+            <Button type="button" variant="ghost" size="sm" onClick={onCerrar}>
               Cerrar
             </Button>
           </div>

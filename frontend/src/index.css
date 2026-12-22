@@ -52,15 +52,22 @@
   }
 }
 
-/* Espacios de trabajo táctiles (Progresión): ningún control queda por debajo de 40px de alto y los
-   botones de solo ícono (con aria-label) tampoco de ancho. En la capa components: una clase
-   utilitaria explícita (p. ej. min-h-0) sigue mandando donde haga falta. */
+/* Espacios de trabajo táctiles (Progresión): compacto en escritorio (36px) y ≥44px en pantallas
+   táctiles. En la capa components: una clase utilitaria explícita (p. ej. min-h-0) sigue mandando. */
 @layer components {
   .s-zona-tactil :where(button, select, a.s-btn-sec, input:not([type='checkbox'], [type='radio'], [type='range'])) {
-    min-height: 2.5rem;
+    min-height: 2.25rem;
   }
   .s-zona-tactil :where(button[aria-label]) {
-    min-width: 2.5rem;
+    min-width: 2.25rem;
+  }
+  @media (pointer: coarse) {
+    .s-zona-tactil :where(button, select, a.s-btn-sec, input:not([type='checkbox'], [type='radio'], [type='range'])) {
+      min-height: 2.75rem;
+    }
+    .s-zona-tactil :where(button[aria-label]) {
+      min-width: 2.75rem;
+    }
   }
 }
 
@@ -126,47 +133,104 @@
   -webkit-backdrop-filter: blur(14px) saturate(140%);
 }
 
-/* Crisp Buttons WITHOUT Glow */
-.s-btn-brand,
-.s-btn-sec,
-.s-btn-danger,
-.s-btn-press {
-  transition: transform 140ms var(--ease-out), background-color 160ms ease, border-color 160ms ease, filter 160ms ease, opacity 160ms ease;
-}
+/* Crisp Buttons — 5-level Hierarchy WITHOUT Glow (en @layer components para que utilidades
+   explícitas como text-rose-600, text-ink-muted o border-brand puedan sobrescribir sin conflicto) */
+@layer components {
+  .s-btn-brand,
+  .s-btn-tonal,
+  .s-btn-sec,
+  .s-btn-ghost,
+  .s-btn-danger,
+  .s-btn-danger-ghost,
+  .s-btn-press {
+    transition: transform 140ms var(--ease-out), background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease, filter 160ms ease, opacity 160ms ease;
+  }
 
-.s-btn-brand {
-  background-color: var(--color-brand);
-  color: var(--color-brand-contrast);
-  font-weight: 700;
-  box-shadow: none;
-}
+  .s-btn-brand {
+    background-color: var(--color-brand);
+    color: var(--color-brand-contrast);
+    border: 1px solid rgba(180, 83, 9, 0.28);
+    font-weight: 700;
+    box-shadow: var(--shadow-btn-primary);
+  }
 
-.s-btn-brand:hover:not(:disabled) {
-  background-color: var(--color-brand-hover);
-}
+  .dark .s-btn-brand {
+    border-color: rgba(251, 191, 36, 0.32);
+  }
 
-.s-btn-sec {
-  background-color: var(--color-surface);
-  color: var(--color-ink);
-  border: var(--s-border-width) solid var(--color-rule);
-}
+  .s-btn-brand:hover:not(:disabled) {
+    background-color: var(--color-brand-hover);
+  }
 
-.s-btn-sec:hover:not(:disabled) {
-  background-color: var(--color-paper-2);
-}
+  .s-btn-tonal {
+    background-color: var(--color-brand-soft);
+    color: var(--color-brand-soft-ink);
+    border: 1px solid var(--color-brand-soft-border);
+    font-weight: 700;
+  }
 
-.s-btn-danger {
-  background-color: var(--s-err-bg);
-  color: var(--s-err-ink);
-  border: 1px solid var(--s-err-border);
-  font-weight: 700;
-}
+  .s-btn-tonal:hover:not(:disabled) {
+    background-color: var(--color-brand-soft-hover);
+  }
 
-.s-btn-brand:active:not(:disabled),
-.s-btn-sec:active:not(:disabled),
-.s-btn-danger:active:not(:disabled),
-.s-btn-press:active:not(:disabled) {
-  transform: scale(0.975);
+  .s-btn-sec {
+    background-color: var(--color-surface);
+    color: var(--color-ink);
+    border: var(--s-border-width) solid var(--color-rule-btn);
+    font-weight: 600;
+    box-shadow: var(--shadow-btn-sec);
+  }
+
+  .s-btn-sec:hover:not(:disabled) {
+    background-color: var(--color-paper-2);
+    border-color: var(--color-rule-strong);
+  }
+
+  .s-btn-ghost {
+    background-color: transparent;
+    color: var(--color-ink-2);
+    border: 1px solid transparent;
+    font-weight: 600;
+  }
+
+  .s-btn-ghost:hover:not(:disabled) {
+    background-color: var(--color-paper-2);
+    color: var(--color-ink);
+  }
+
+  .s-btn-danger {
+    background-color: var(--s-err-solid);
+    color: #ffffff;
+    border: 1px solid rgba(127, 29, 29, 0.25);
+    font-weight: 700;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  }
+
+  .s-btn-danger:hover:not(:disabled) {
+    background-color: var(--s-err-solid-hover);
+  }
+
+  .s-btn-danger-ghost {
+    background-color: transparent;
+    color: var(--s-err-ink);
+    border: 1px solid transparent;
+    font-weight: 600;
+  }
+
+  .s-btn-danger-ghost:hover:not(:disabled) {
+    background-color: var(--s-err-bg);
+    border-color: var(--s-err-border);
+  }
+
+  .s-btn-brand:active:not(:disabled),
+  .s-btn-tonal:active:not(:disabled),
+  .s-btn-sec:active:not(:disabled),
+  .s-btn-ghost:active:not(:disabled),
+  .s-btn-danger:active:not(:disabled),
+  .s-btn-danger-ghost:active:not(:disabled),
+  .s-btn-press:active:not(:disabled) {
+    transform: scale(0.975);
+  }
 }
 
 .s-input {
@@ -222,7 +286,10 @@
 }
 
 .s-tabular { font-variant-numeric: tabular-nums; }
-.s-touch { min-height: 46px; }
+.s-touch { min-height: 40px; }
+@media (pointer: coarse) {
+  .s-touch { min-height: 46px; }
+}
 /* B5-13: botones de solo ícono. 32px con mouse (WCAG 2.5.8 pide ≥24) y 44px en pantallas táctiles. */
 .s-touch-icon {
   min-width: 32px;
@@ -239,7 +306,11 @@
 .s-badge-warn { background: var(--s-warn-bg); color: var(--s-warn-ink); border: 1px solid var(--s-warn-border); }
 .s-badge-err { background: var(--s-err-bg); color: var(--s-err-ink); border: 1px solid var(--s-err-border); }
 .s-badge-info { background: var(--s-info-bg); color: var(--s-info-ink); border: 1px solid var(--s-info-border); }
-.s-badge-brand { background: var(--color-brand-soft); color: var(--color-brand-soft-ink); border: 1px solid var(--color-brand); }
+.s-badge-brand {
+  background: color-mix(in oklab, var(--color-brand) 12%, transparent);
+  color: var(--color-brand-ink);
+  border: 1px solid color-mix(in oklab, var(--color-brand) 22%, transparent);
+}
 
 /* Mobile helpers */
 .s-scroll-strip {
@@ -370,8 +441,11 @@
   .s-card,
   .s-card-hover,
   .s-btn-brand,
+  .s-btn-tonal,
   .s-btn-sec,
+  .s-btn-ghost,
   .s-btn-danger,
+  .s-btn-danger-ghost,
   .s-btn-press,
   .s-input,
   .s-nav-item,

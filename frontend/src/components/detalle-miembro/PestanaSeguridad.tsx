@@ -63,6 +63,7 @@ export const PestanaSeguridad: React.FC<PestanaSeguridadProps> = ({
       <div className="flex flex-wrap items-center gap-2.5">
         <Button
           type="button"
+          variant="primary"
           onClick={() => onResetClave(false)}
           disabled={reseteandoClave}
         >

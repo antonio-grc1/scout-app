@@ -50,7 +50,7 @@ export const DrawerLecturasAviso: React.FC<DrawerLecturasAvisoProps> = ({ avisoI
           <button
             type="button"
             onClick={onCerrar}
-            className="s-btn-sec s-touch px-4 py-2.5 rounded-xl text-sm font-bold cursor-pointer"
+            className="s-btn-ghost s-touch px-4 py-2 rounded-[11px] text-sm cursor-pointer"
           >
             Cerrar
           </button>

@@ -261,12 +261,13 @@ export const ModalGenerarDeudaManual: React.FC<Props> = ({
           <button
             type="button"
             onClick={onCerrar}
-            className="min-h-[44px] px-4 py-2 rounded-xl border border-rule text-ink-2 font-semibold text-sm hover:bg-paper-2 transition cursor-pointer"
+            className="s-btn-ghost min-h-[38px] [@media(pointer:coarse)]:min-h-[44px] px-4 py-2 rounded-[11px] text-sm cursor-pointer"
           >
             Cancelar
           </button>
           <Button
             type="submit"
+            variant="primary"
             disabled={guardando || montoFinal <= 0}
           >
             <CheckCircle2 className="w-4 h-4" />
