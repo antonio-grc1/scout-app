@@ -26,6 +26,7 @@ interface DatosRecibo {
   montoTotal: string | number;
   metodoPago: string;
   referenciaComprobante: string | null;
+  concepto?: string | null;
   observaciones: string | null;
   usuario: PersonaRecibo | null;
   registradoPor: PersonaRecibo | null;
@@ -141,7 +142,9 @@ export async function generarReciboPagoPdf(datos: DatosRecibo): Promise<Uint8Arr
   const imputado = filas.reduce((acc, f) => acc + f.importe, 0);
   const excedente = Math.round((montoTotal - imputado) * 100) / 100;
   if (excedente > 0) {
-    filas.push({ concepto: 'Saldo a favor de la cuenta', integrante: '', importe: excedente });
+    const conceptoExcedente =
+      filas.length === 0 ? datos.concepto?.trim() || 'Adelanto' : 'Saldo a favor de la cuenta';
+    filas.push({ concepto: conceptoExcedente, integrante: '', importe: excedente });
   }
 
   for (const f of filas) {
@@ -259,9 +262,13 @@ export function numeroWhatsApp(telefono: string): string | null {
 /** Abre WhatsApp con el mensaje del recibo para ese teléfono (o para elegir contacto si no se entiende el número). */
 export function abrirWhatsAppRecibo(datos: DatosRecibo, telefono: TelefonoContacto): void {
   const numero = String(datos.id).padStart(6, '0');
-  const conceptos = [
+  const conceptosImputados = [
     ...new Set(datos.imputaciones.map((i) => i.cargo?.concepto?.nombre).filter(Boolean)),
-  ].join(', ');
+  ];
+  const conceptos =
+    conceptosImputados.length > 0
+      ? conceptosImputados.join(', ')
+      : datos.concepto?.trim() || 'Adelanto';
   const texto = [
     `¡Hola! Te enviamos el recibo N° ${numero} del ${NOMBRE_GRUPO} por ${formatearMoneda(Number(datos.montoTotal))}${
       conceptos ? ` (${conceptos})` : ''
@@ -272,12 +279,12 @@ export function abrirWhatsAppRecibo(datos: DatosRecibo, telefono: TelefonoContac
   window.open(`https://wa.me/${wa ?? ''}?text=${encodeURIComponent(texto)}`, '_blank', 'noopener');
 }
 
-/** Aviso de cobro registrado con el botón para descargar el recibo. */
+/** Aviso de cobro registrado con opciones directas para descargar o enviar el recibo (PDF, WhatsApp o Mail). */
 export function avisarCobroConRecibo(mensaje: string, pagoId: number | undefined): void {
-  const { mostrarToast, mostrarToastAccion } = useToastStore.getState();
+  const { mostrarToast, mostrarToastRecibo } = useToastStore.getState();
   if (!pagoId) {
     mostrarToast(mensaje);
     return;
   }
-  mostrarToastAccion(mensaje, 'Descargar recibo', () => descargarReciboPago(pagoId), 10000);
+  mostrarToastRecibo(mensaje, pagoId, 15000);
 }

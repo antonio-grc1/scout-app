@@ -35,6 +35,40 @@ import { Button } from '../ui';
 
 const LIMITE_INICIAL = 40;
 
+const ChipsConceptos: React.FC<{
+  conceptos: string[];
+  max: number;
+  proximo?: boolean;
+}> = ({ conceptos, max, proximo = false }) => {
+  if (conceptos.length === 0) return null;
+  const visibles = conceptos.slice(0, max);
+  const restantes = conceptos.length - visibles.length;
+  return (
+    <span className="flex flex-wrap gap-1 pt-1">
+      {visibles.map((nombre) => (
+        <span
+          key={nombre}
+          className={`px-2 py-0.5 rounded-lg border text-[11px] font-semibold ${
+            proximo
+              ? 'bg-paper-2/70 border-rule text-ink-muted'
+              : 'bg-paper-2 border-rule text-ink-2'
+          }`}
+        >
+          {nombre}
+        </span>
+      ))}
+      {restantes > 0 && (
+        <span
+          title={conceptos.join(', ')}
+          className="px-2 py-0.5 rounded-lg bg-paper-2 text-[11px] font-semibold text-ink-muted"
+        >
+          +{restantes} más
+        </span>
+      )}
+    </span>
+  );
+};
+
 function formatearHoraAR(fechaIso: string): string {
   try {
     return new Intl.DateTimeFormat('es-AR', {
@@ -566,6 +600,19 @@ export const PanelMostradorCobranzas: React.FC<PanelMostradorCobranzasProps> = (
                                 </span>
                               )}
                             </span>
+                            {puedeVerMontos && resumen && (resumen.conceptosVencidos?.length ?? 0) > 0 && (
+                              <ChipsConceptos conceptos={resumen.conceptosVencidos!} max={3} />
+                            )}
+                            {puedeVerMontos &&
+                              resumen &&
+                              (resumen.conceptosVencidos?.length ?? 0) === 0 &&
+                              (resumen.conceptosProximos?.length ?? 0) > 0 && (
+                                <ChipsConceptos
+                                  conceptos={resumen.conceptosProximos!}
+                                  max={2}
+                                  proximo
+                                />
+                              )}
                           </button>
 
                           {puedeCobrar &&
@@ -698,6 +745,15 @@ export const PanelMostradorCobranzas: React.FC<PanelMostradorCobranzasProps> = (
                   )}
                 </div>
                 )}
+
+                {puedeVerMontos && item.conceptosVencidos.length > 0 && (
+                  <ChipsConceptos conceptos={item.conceptosVencidos} max={4} />
+                )}
+                {puedeVerMontos &&
+                  item.conceptosVencidos.length === 0 &&
+                  item.conceptosProximos.length > 0 && (
+                    <ChipsConceptos conceptos={item.conceptosProximos} max={3} proximo />
+                  )}
               </div>
 
               {puedeCobrarEste && (

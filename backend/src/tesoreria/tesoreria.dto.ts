@@ -214,6 +214,7 @@ export const RegistrarPagoSchema = z
     metodoPago: z.enum(MetodoPago),
     fechaPago: z.iso.date('Fecha de pago inválida (AAAA-MM-DD)').optional(),
     referenciaComprobante: referenciaComprobanteSchema.optional(),
+    concepto: z.string().trim().max(120).optional(),
     observaciones: z.string().trim().max(500).optional(),
     imputaciones: z.array(ImputacionItemSchema).default([]),
     /** Una por intento de cobro (la genera el navegador): reintentar con la misma no duplica el pago. */

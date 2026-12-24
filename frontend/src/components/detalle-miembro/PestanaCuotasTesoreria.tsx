@@ -671,7 +671,9 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
                 p.imputaciones
                   ?.map((imp: any) => imp.cargo?.concepto?.nombre)
                   .filter(Boolean)
-                  .join(', ') || 'Pago a cuenta / Saldo a favor';
+                  .join(', ') ||
+                p.concepto?.trim() ||
+                'Adelanto';
 
               return (
                 <div

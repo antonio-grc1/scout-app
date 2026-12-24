@@ -3196,15 +3196,16 @@ export class TesoreriaCuotasService {
 
       // 3. Crear el registro de pago de caja (si montoTotalRedondeado > 0 o si no hubo uso de saldo)
       if (montoTotalCts > 0 || !pagoSaldoCreado) {
+        const esAdelantoPuro = imputacionesCaja.length === 0 && excedenteCts > 0;
+        const conceptoLimpio = dto.concepto?.trim() || null;
+        const conceptoPago = esAdelantoPuro ? (conceptoLimpio || 'Adelanto') : conceptoLimpio;
         const pago = await tx.pago.create({
           data: {
             montoTotal: centavosADecimal(montoTotalCts),
             metodoPago: dto.metodoPago,
             referenciaComprobante: dto.referenciaComprobante,
-            observaciones:
-              imputacionesCaja.length === 0 && excedenteCts > 0
-                ? dto.observaciones || 'Pago a cuenta (Adelanto a Saldo a Favor)'
-                : dto.observaciones,
+            ...(conceptoPago ? { concepto: conceptoPago } : {}),
+            observaciones: dto.observaciones,
             registradoPorUsuarioId: actor.sub,
             usuarioId: targetUsuarioId ?? null,
             ...(fechaPagoEfectiva ? { fechaPago: fechaPagoEfectiva } : {}),
@@ -3274,7 +3275,7 @@ export class TesoreriaCuotasService {
             const detalleConcepto =
               nombresConceptos.length > 0
                 ? `Cobro: ${nombresConceptos.join(', ')}`
-                : 'Cobro cuota';
+                : conceptoPago || 'Adelanto';
 
             const titularTexto = nombreMiembro ? ` - ${nombreMiembro}` : '';
             const refTexto = dto.referenciaComprobante ? ` - Ref: ${dto.referenciaComprobante}` : '';
@@ -4062,6 +4063,7 @@ export class TesoreriaCuotasService {
         montoTotal: true,
         metodoPago: true,
         referenciaComprobante: true,
+        concepto: true,
         observaciones: true,
         usuario: {
           select: {
@@ -4120,9 +4122,13 @@ export class TesoreriaCuotasService {
     }
 
     const numero = String(recibo.id).padStart(6, '0');
-    const conceptos = [
+    const conceptosImputados = [
       ...new Set(recibo.imputaciones.map((i) => i.cargo?.concepto?.nombre).filter(Boolean)),
-    ].join(', ');
+    ];
+    const conceptos =
+      conceptosImputados.length > 0
+        ? conceptosImputados.join(', ')
+        : recibo.concepto?.trim() || 'Adelanto';
     const enviado = await this.mailer.enviarReciboPago({
       destinatario: email,
       nombre: `${recibo.usuario.nombre} ${recibo.usuario.apellido}`,
@@ -4236,11 +4242,12 @@ export class TesoreriaCuotasService {
               usuarioId: { in: usuarioIds },
               estado: { in: [EstadoCargo.PENDIENTE, EstadoCargo.PARCIAL] },
             },
+            orderBy: [{ concepto: { fechaVencimiento: 'asc' } }, { id: 'asc' }],
             select: {
               usuarioId: true,
               montoFinal: true,
               montoPagado: true,
-              concepto: { select: { fechaVencimiento: true } },
+              concepto: { select: { nombre: true, fechaVencimiento: true } },
             },
           }),
       usuarioIds.length === 0
@@ -4280,6 +4287,8 @@ export class TesoreriaCuotasService {
         proximaCts: number;
         cantidadCargosVencidos: number;
         cantidadCargosProximos: number;
+        conceptosVencidos: string[];
+        conceptosProximos: string[];
         comprobantesPendientes: number;
       }
     >();
@@ -4292,6 +4301,8 @@ export class TesoreriaCuotasService {
           proximaCts: 0,
           cantidadCargosVencidos: 0,
           cantidadCargosProximos: 0,
+          conceptosVencidos: [],
+          conceptosProximos: [],
           comprobantesPendientes: 0,
         };
         acumuladorPorUsuario.set(id, acc);
@@ -4303,12 +4314,19 @@ export class TesoreriaCuotasService {
       const pendienteCts = Math.max(0, aCentavos(c.montoFinal) - aCentavos(c.montoPagado));
       if (pendienteCts <= 0) continue;
       const acc = obtenerAcum(c.usuarioId);
+      const nombreConcepto = c.concepto?.nombre?.trim() || '';
       if (esCuotaVencida(c.concepto?.fechaVencimiento, hoyIso)) {
         acc.vencidaCts += pendienteCts;
         acc.cantidadCargosVencidos += 1;
+        if (nombreConcepto && !acc.conceptosVencidos.includes(nombreConcepto)) {
+          acc.conceptosVencidos.push(nombreConcepto);
+        }
       } else {
         acc.proximaCts += pendienteCts;
         acc.cantidadCargosProximos += 1;
+        if (nombreConcepto && !acc.conceptosProximos.includes(nombreConcepto)) {
+          acc.conceptosProximos.push(nombreConcepto);
+        }
       }
     }
 
@@ -4334,6 +4352,8 @@ export class TesoreriaCuotasService {
         cuotasProximas: deCentavos(acc?.proximaCts ?? 0),
         cantidadCargosVencidos: acc?.cantidadCargosVencidos ?? 0,
         cantidadCargosProximos: acc?.cantidadCargosProximos ?? 0,
+        conceptosVencidos: acc?.conceptosVencidos ?? [],
+        conceptosProximos: acc?.conceptosProximos ?? [],
         comprobantesPendientes: acc?.comprobantesPendientes ?? 0,
       };
     });
@@ -4363,13 +4383,17 @@ export class TesoreriaCuotasService {
         }
       }
 
-      const conceptos = Array.from(
+      const conceptosRaw = Array.from(
         new Set(
           p.imputaciones
             .map((imp) => imp.cargo?.concepto?.nombre?.trim())
             .filter((n): n is string => Boolean(n)),
         ),
       );
+      const conceptos =
+        conceptosRaw.length === 0 && !esAplicacion
+          ? [p.concepto?.trim() || 'Adelanto']
+          : conceptosRaw;
       const integrantes = Array.from(
         new Set(
           p.imputaciones

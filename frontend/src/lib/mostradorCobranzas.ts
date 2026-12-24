@@ -20,6 +20,8 @@ export interface MiembroMostrador {
   cuotasProximas: number;
   cantidadCargosVencidos: number;
   cantidadCargosProximos: number;
+  conceptosVencidos?: string[];
+  conceptosProximos?: string[];
   comprobantesPendientes: number;
 }
 
@@ -69,6 +71,8 @@ export type ItemMostrador =
       deudaVencida: number;
       cuotasProximas: number;
       saldoAFavor: number;
+      conceptosVencidos: string[];
+      conceptosProximos: string[];
       comprobantesPendientes: number;
       tieneHermanosFueraAlcance: boolean;
     }
@@ -80,6 +84,8 @@ export type ItemMostrador =
       deudaVencida: number;
       cuotasProximas: number;
       saldoAFavor: number;
+      conceptosVencidos: string[];
+      conceptosProximos: string[];
       comprobantesPendientes: number;
     };
 
@@ -140,6 +146,8 @@ export function construirItemsMostrador(params: {
     let saldoAFavorCts = 0;
     let comprobantesPendientes = 0;
     let tieneHermanosFueraAlcance = false;
+    const conceptosVencidosSet = new Set<string>();
+    const conceptosProximosSet = new Set<string>();
 
     const hermanos: HermanoMostrador[] = integrantes.map((m) => {
       miembrosEnFamilias.add(m.id);
@@ -149,6 +157,8 @@ export function construirItemsMostrador(params: {
         cuotasProximasCts += aCentavosLocal(resumen.cuotasProximas);
         saldoAFavorCts += aCentavosLocal(resumen.saldoAFavor);
         comprobantesPendientes += resumen.comprobantesPendientes;
+        for (const c of resumen.conceptosVencidos ?? []) conceptosVencidosSet.add(c);
+        for (const c of resumen.conceptosProximos ?? []) conceptosProximosSet.add(c);
       } else if (m.activo !== false) {
         tieneHermanosFueraAlcance = true;
       }
@@ -165,6 +175,8 @@ export function construirItemsMostrador(params: {
       deudaVencida: deCentavosLocal(deudaVencidaCts),
       cuotasProximas: deCentavosLocal(cuotasProximasCts),
       saldoAFavor: deCentavosLocal(saldoAFavorCts),
+      conceptosVencidos: Array.from(conceptosVencidosSet),
+      conceptosProximos: Array.from(conceptosProximosSet),
       comprobantesPendientes,
       tieneHermanosFueraAlcance,
     });
@@ -188,6 +200,8 @@ export function construirItemsMostrador(params: {
       deudaVencida: deCentavosLocal(aCentavosLocal(m.deudaVencida)),
       cuotasProximas: deCentavosLocal(aCentavosLocal(m.cuotasProximas)),
       saldoAFavor: deCentavosLocal(aCentavosLocal(m.saldoAFavor)),
+      conceptosVencidos: Array.isArray(m.conceptosVencidos) ? m.conceptosVencidos : [],
+      conceptosProximos: Array.isArray(m.conceptosProximos) ? m.conceptosProximos : [],
       comprobantesPendientes: m.comprobantesPendientes,
     });
   }
@@ -199,6 +213,8 @@ export function construirItemsMostrador(params: {
         if (item.tipo === 'FAMILIA') {
           const textos = [
             item.etiqueta,
+            ...item.conceptosVencidos,
+            ...item.conceptosProximos,
             ...item.hermanos.map(({ miembro, resumen }) => {
               const rama =
                 resumen?.unidadNombre ??
@@ -211,7 +227,11 @@ export function construirItemsMostrador(params: {
         }
         const m = item.miembro;
         const rama = m.unidadNombre || '';
-        const texto = `${m.apellido} ${m.nombre} ${m.nombre} ${m.apellido} ${m.dni} ${m.grupoFamiliarNombre || ''} ${rama}`;
+        const texto = [
+          `${m.apellido} ${m.nombre} ${m.nombre} ${m.apellido} ${m.dni} ${m.grupoFamiliarNombre || ''} ${rama}`,
+          ...item.conceptosVencidos,
+          ...item.conceptosProximos,
+        ].join(' ');
         return normalizarTextoBusqueda(texto).includes(q);
       });
 

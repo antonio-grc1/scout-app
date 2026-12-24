@@ -1,24 +1,42 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useToastStore } from '../../store/toastStore';
 import { RotateCcw, X, CheckCircle2, AlertTriangle, AlertCircle, Info } from 'lucide-react';
+import { BotonesEnvioRecibo } from '../BotonesEnvioRecibo';
 
 export const ToastGlobal: React.FC = () => {
   const { toast, cerrarToast, ejecutarAccion, pausarToast, reanudarToast } = useToastStore();
   const [ejecutando, setEjecutando] = useState(false);
-  const [pausado, setPausado] = useState(false);
-  const pausar = () => {
-    setPausado(true);
-    pausarToast();
-  };
-  const reanudar = () => {
-    setPausado(false);
-    reanudarToast();
-  };
+  const [pausadoPorUsuario, setPausadoPorUsuario] = useState(false);
+  const [pausadoPorRecibo, setPausadoPorRecibo] = useState(false);
+  const estabaPausadoRef = useRef(false);
+
+  const estaPausado = pausadoPorUsuario || pausadoPorRecibo;
+
+  useEffect(() => {
+    setPausadoPorRecibo(false);
+    setPausadoPorUsuario(false);
+    estabaPausadoRef.current = false;
+  }, [toast?.id]);
+
+  useEffect(() => {
+    if (!toast) return;
+    if (estaPausado && !estabaPausadoRef.current) {
+      estabaPausadoRef.current = true;
+      pausarToast();
+    } else if (!estaPausado && estabaPausadoRef.current) {
+      estabaPausadoRef.current = false;
+      reanudarToast();
+    }
+  }, [estaPausado, toast, pausarToast, reanudarToast]);
+
+  const pausar = () => setPausadoPorUsuario(true);
+  const reanudar = () => setPausadoPorUsuario(false);
 
   if (!toast) return null;
 
   const duracion = toast.duracionMs || 4000;
+  const tieneRecibo = toast.reciboPagoId !== undefined;
 
   const handleAccion = async () => {
     setEjecutando(true);
@@ -68,7 +86,9 @@ export const ToastGlobal: React.FC = () => {
   return createPortal(
     <div
       key={toast.id}
-      className="s-anim-toast-in fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] md:bottom-5 left-3 right-3 sm:left-auto sm:right-5 sm:w-full sm:max-w-sm z-[600] pointer-events-none"
+      className={`s-anim-toast-in fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] md:bottom-5 left-3 right-3 sm:left-auto sm:right-5 sm:w-full ${
+        tieneRecibo ? 'sm:max-w-md' : 'sm:max-w-sm'
+      } z-[600] pointer-events-none`}
       role={esError ? 'alert' : 'status'}
       aria-live={esError ? 'assertive' : 'polite'}
       onMouseEnter={pausar}
@@ -77,7 +97,7 @@ export const ToastGlobal: React.FC = () => {
       onBlur={reanudar}
     >
       <div
-        className={`pointer-events-auto relative overflow-hidden rounded-xl bg-surface text-ink border shadow-xl ${borderToneClass}`}
+        className={`pointer-events-auto relative rounded-xl bg-surface text-ink border shadow-xl ${borderToneClass}`}
       >
         <div className="p-3.5 sm:p-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -113,10 +133,22 @@ export const ToastGlobal: React.FC = () => {
           </div>
         </div>
 
-        <div className="h-1 w-full bg-paper-2 overflow-hidden">
+        {toast.reciboPagoId !== undefined && (
+          <div className="px-3.5 sm:px-4 pb-3 pt-2 border-t border-rule/70">
+            <BotonesEnvioRecibo
+              pagoId={toast.reciboPagoId}
+              incluirDescarga
+              direccionMenu="arriba"
+              variante="boton"
+              onInteraccionChange={setPausadoPorRecibo}
+            />
+          </div>
+        )}
+
+        <div className="h-1 w-full bg-paper-2 overflow-hidden rounded-b-xl">
           <div
             className={`h-full w-full s-toast-progress ${barToneClass}`}
-            style={{ animationDuration: `${duracion}ms`, animationPlayState: pausado ? 'paused' : 'running' }}
+            style={{ animationDuration: `${duracion}ms`, animationPlayState: estaPausado ? 'paused' : 'running' }}
           />
         </div>
       </div>

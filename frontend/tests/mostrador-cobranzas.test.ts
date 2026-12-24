@@ -107,6 +107,8 @@ describe('Mostrador de cobranzas — construirItemsMostrador', () => {
         deudaVencida: 1000.25,
         cuotasProximas: 500,
         saldoAFavor: 200,
+        conceptosVencidos: ['Afiliación 2026'],
+        conceptosProximos: ['Cuota 2026 - Diciembre'],
         comprobantesPendientes: 1,
       }),
       miembroBase({
@@ -119,6 +121,8 @@ describe('Mostrador de cobranzas — construirItemsMostrador', () => {
         deudaVencida: 2500.5,
         cuotasProximas: 0,
         saldoAFavor: 50.25,
+        conceptosVencidos: ['Afiliación 2026', 'Cuota 2026 - Noviembre'],
+        conceptosProximos: [],
         comprobantesPendientes: 0,
       }),
       miembroBase({
@@ -127,6 +131,7 @@ describe('Mostrador de cobranzas — construirItemsMostrador', () => {
         apellido: 'Gómez',
         dni: '40333444',
         deudaVencida: 800,
+        conceptosVencidos: ['Campamento Verano'],
         comprobantesPendientes: 2,
       }),
       miembroBase({
@@ -161,6 +166,21 @@ describe('Mostrador de cobranzas — construirItemsMostrador', () => {
     assert.equal(famItem.cuotasProximas, 500);
     assert.equal(famItem.saldoAFavor, 250.25);
     assert.equal(famItem.comprobantesPendientes, 1);
+    assert.deepEqual(famItem.conceptosVencidos, ['Afiliación 2026', 'Cuota 2026 - Noviembre']);
+    assert.deepEqual(famItem.conceptosProximos, ['Cuota 2026 - Diciembre']);
+
+    // Búsqueda por nombre de concepto (sin tildes)
+    const porConcepto = construirItemsMostrador({
+      familias,
+      miembrosMostrador,
+      busqueda: 'afiliacion',
+      filtro: 'TODOS',
+      activeUnitId: 'ALL',
+    });
+    assert.deepEqual(
+      porConcepto.items.map((i: any) => i.clave),
+      ['fam-10'],
+    );
 
     // Búsqueda insensible a tildes y mayúsculas
     const porBusqueda = construirItemsMostrador({
@@ -268,5 +288,65 @@ describe('Padrón discreto — MiembroCard', () => {
     assert.equal(html.includes('Debe'), false);
     assert.equal(html.includes('12.500'), false);
     assert.equal(html.includes('aria-label="Ver cuotas y pagos"'), true);
+  });
+});
+
+describe('Cartel de cobro con opciones de recibo', () => {
+  it('avisarCobroConRecibo setea reciboPagoId, tipo éxito y duración extendida; sin pagoId usa toast simple', async () => {
+    const { useToastStore } = await vite.ssrLoadModule('/src/store/toastStore.ts');
+    const { avisarCobroConRecibo } = await vite.ssrLoadModule('/src/lib/reciboPago.ts');
+
+    useToastStore.setState({ toast: null });
+    avisarCobroConRecibo('Pago registrado.', 42);
+    const conRecibo = useToastStore.getState().toast;
+    assert.ok(conRecibo);
+    assert.equal(conRecibo.reciboPagoId, 42);
+    assert.equal(conRecibo.tipo, 'exito');
+    assert.equal(conRecibo.duracionMs, 15000);
+    assert.equal(conRecibo.texto, 'Pago registrado.');
+
+    useToastStore.setState({ toast: null });
+    avisarCobroConRecibo('Operación sin recibo.', undefined);
+    const sinRecibo = useToastStore.getState().toast;
+    assert.ok(sinRecibo);
+    assert.equal(sinRecibo.reciboPagoId, undefined);
+    assert.equal(sinRecibo.texto, 'Operación sin recibo.');
+
+    useToastStore.getState().cerrarToast();
+  });
+
+  it('BotonesEnvioRecibo renderiza Descargar, WhatsApp y Mail cuando incluirDescarga es true', async () => {
+    const { BotonesEnvioRecibo } = await vite.ssrLoadModule('/src/components/BotonesEnvioRecibo.tsx');
+    const html = renderToStaticMarkup(
+      React.createElement(BotonesEnvioRecibo, {
+        pagoId: 42,
+        incluirDescarga: true,
+        direccionMenu: 'arriba',
+        variante: 'boton',
+      }),
+    );
+
+    assert.equal(html.includes('Descargar'), true);
+    assert.equal(html.includes('WhatsApp'), true);
+    assert.equal(html.includes('Mail'), true);
+  });
+});
+
+describe('Concepto editable para adelantos — ModalCobrarDeuda', () => {
+  it('sin cargos pendientes muestra el campo Concepto del adelanto con valor por defecto Adelanto', async () => {
+    const { ModalCobrarDeuda } = await vite.ssrLoadModule('/src/components/ModalCobrarDeuda.tsx');
+    const html = renderToStaticMarkup(
+      React.createElement(ModalCobrarDeuda, {
+        abierto: true,
+        embedded: true,
+        miembro: { id: 1, nombre: 'Ana', apellido: 'Pérez', dni: '40111222', saldoAFavor: 0 },
+        cargosPendientes: [],
+        onCerrar: () => {},
+        onPagoExitoso: () => {},
+      }),
+    );
+
+    assert.equal(html.includes('Concepto del adelanto'), true);
+    assert.equal(html.includes('value="Adelanto"'), true);
   });
 });

@@ -10,6 +10,8 @@ export interface ToastItem {
   texto: string;
   tipo: 'exito' | 'error' | 'info' | 'advertencia';
   accion?: ToastAccion;
+  /** Cuando está presente, el cartel ofrece descargar o enviar el recibo de este pago. */
+  reciboPagoId?: number;
   duracionMs: number;
   creadoEn: number;
 }
@@ -32,6 +34,7 @@ interface ToastState {
     onEjecutar: () => void | Promise<void>,
     duracionMs?: number,
   ) => void;
+  mostrarToastRecibo: (texto: string, pagoId: number, duracionMs?: number) => void;
   cerrarToast: () => void;
   /** Pausa el cierre automático (hover/foco): WCAG 2.2.1, el usuario necesita tiempo para leer. */
   pausarToast: () => void;
@@ -118,6 +121,29 @@ export const useToastStore = create<ToastState>((set, get) => ({
     get().mostrarToastAccion(texto, 'Deshacer', onDeshacer, duracionMs);
   },
 
+  mostrarToastRecibo: (texto, pagoId, duracionMs = 15000) => {
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+    }
+    const id = Math.random().toString(36).substring(2, 9);
+    set({
+      toast: {
+        id,
+        texto,
+        tipo: 'exito',
+        reciboPagoId: pagoId,
+        duracionMs,
+        creadoEn: Date.now(),
+      },
+    });
+
+    programarCierre(duracionMs, () => {
+      if (get().toast?.id === id) {
+        set({ toast: null });
+      }
+    });
+  },
+
   cerrarToast: () => {
     if (timeoutId) {
       clearTimeout(timeoutId);
@@ -173,3 +199,6 @@ export const mostrarToastConDeshacer = (
   onDeshacer: () => void | Promise<void>,
   duracionMs?: number,
 ) => useToastStore.getState().mostrarToastConDeshacer(texto, onDeshacer, duracionMs);
+
+export const mostrarToastRecibo = (texto: string, pagoId: number, duracionMs?: number) =>
+  useToastStore.getState().mostrarToastRecibo(texto, pagoId, duracionMs);
