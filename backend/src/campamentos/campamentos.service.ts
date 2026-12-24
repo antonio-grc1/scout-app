@@ -914,7 +914,7 @@ export class CampamentosService {
       usuarioIds.length > 0
         ? await this.prisma.entregaFormulario.findMany({
             where: { usuarioId: { in: usuarioIds }, cicloAnio: camp.cicloAnio },
-            orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
+            orderBy: { id: 'asc' } satisfies Prisma.EntregaFormularioOrderByWithRelationInput,
             select: {
               usuarioId: true,
               estado: true,
