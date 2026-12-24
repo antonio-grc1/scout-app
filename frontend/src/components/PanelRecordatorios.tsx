@@ -1,10 +1,31 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlarmClock, AlertTriangle, BellRing, Mail, Play } from 'lucide-react';
+import { AlarmClock, AlertTriangle, Bell, BellRing, Mail, Play } from 'lucide-react';
 import { api } from '../api/client';
+import { useCanalesAvisosEstado } from '../hooks/useAvisos';
 import { formatearFechaHora, traducirErrorAmigable } from '../lib/formatters';
 import { useToastStore } from '../store/toastStore';
 import { Button, ConfirmImpactDialog, Input } from './ui';
+
+const TIPOS_RECORDATORIO = [
+  'cuotas',
+  'cuotasVencidas',
+  'legajos',
+  'campamentos',
+  'comprobantes',
+  'actividades',
+  'cumpleanos',
+  'asistencia',
+] as const;
+
+type TipoRecordatorioClave = (typeof TIPOS_RECORDATORIO)[number];
+
+interface CanalesRecordatorio {
+  enviarPush: boolean;
+  enviarEmail: boolean;
+}
+
+type CanalesPorTipo = Record<TipoRecordatorioClave, CanalesRecordatorio>;
 
 interface ConfigRecordatorios {
   cuotasActivo: boolean;
@@ -22,6 +43,7 @@ interface ConfigRecordatorios {
   asistenciaFaltasSeguidas: number;
   enviarPush: boolean;
   enviarEmail: boolean;
+  canalesPorTipo?: CanalesPorTipo;
   ultimaEjecucion: string | null;
   ultimoResultadoJson: {
     omitido?: string;
@@ -52,10 +74,25 @@ const CAMPOS_EDITABLES = [
   'cumpleanosActivo',
   'asistenciaActivo',
   'asistenciaFaltasSeguidas',
-  'enviarPush',
-  'enviarEmail',
 ] as const;
-type Editable = Pick<ConfigRecordatorios, (typeof CAMPOS_EDITABLES)[number]>;
+
+type Editable = Pick<ConfigRecordatorios, (typeof CAMPOS_EDITABLES)[number]> & {
+  canalesPorTipo: CanalesPorTipo;
+};
+
+function normalizarCanales(config: ConfigRecordatorios): CanalesPorTipo {
+  const resultado = {} as CanalesPorTipo;
+  for (const tipo of TIPOS_RECORDATORIO) {
+    const item = config.canalesPorTipo?.[tipo];
+    resultado[tipo] = {
+      enviarPush:
+        typeof item?.enviarPush === 'boolean' ? item.enviarPush : Boolean(config.enviarPush),
+      enviarEmail:
+        typeof item?.enviarEmail === 'boolean' ? item.enviarEmail : Boolean(config.enviarEmail),
+    };
+  }
+  return resultado;
+}
 
 /** El cron corre una vez por día: si pasó más de esto sin ejecución, algo lo está frenando. */
 const HORAS_SIN_EJECUTAR = 36;
@@ -106,11 +143,59 @@ const Interruptor: React.FC<{
   </label>
 );
 
+const SelectorCanalesRecordatorio: React.FC<{
+  activo: boolean;
+  canales: CanalesRecordatorio;
+  onChange: (canal: keyof CanalesRecordatorio, valor: boolean) => void;
+}> = ({ activo, canales, onChange }) => (
+  <div
+    className={`pt-2.5 mt-auto border-t border-rule/70 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs ${
+      activo ? 'text-ink-2' : 'text-ink-muted opacity-60'
+    }`}
+  >
+    <span className="inline-flex items-center gap-1 font-semibold text-ink-muted">
+      <Bell className="w-3.5 h-3.5 shrink-0" />
+      <span>Campana (siempre)</span>
+    </span>
+    <label
+      className={`inline-flex items-center gap-1.5 select-none ${
+        activo ? 'cursor-pointer' : 'cursor-not-allowed'
+      }`}
+    >
+      <input
+        type="checkbox"
+        disabled={!activo}
+        checked={canales.enviarPush}
+        onChange={(e) => onChange('enviarPush', e.target.checked)}
+        className="rounded border-rule accent-brand w-3.5 h-3.5 shrink-0"
+      />
+      <BellRing className="w-3.5 h-3.5 text-brand shrink-0" />
+      <span className="font-semibold">Celular</span>
+    </label>
+    <label
+      className={`inline-flex items-center gap-1.5 select-none ${
+        activo ? 'cursor-pointer' : 'cursor-not-allowed'
+      }`}
+    >
+      <input
+        type="checkbox"
+        disabled={!activo}
+        checked={canales.enviarEmail}
+        onChange={(e) => onChange('enviarEmail', e.target.checked)}
+        className="rounded border-rule accent-brand w-3.5 h-3.5 shrink-0"
+      />
+      <Mail className="w-3.5 h-3.5 text-brand shrink-0" />
+      <span className="font-semibold">Correo</span>
+    </label>
+  </div>
+);
+
 export const PanelRecordatorios: React.FC = () => {
   const mostrarToast = useToastStore((s) => s.mostrarToast);
   const queryClient = useQueryClient();
   const [form, setForm] = useState<Editable | null>(null);
   const [confirmarEjecucion, setConfirmarEjecucion] = useState(false);
+  const canalesEstadoQ = useCanalesAvisosEstado(true);
 
   const configQ = useQuery({
     queryKey: ['config-recordatorios'],
@@ -120,11 +205,28 @@ export const PanelRecordatorios: React.FC = () => {
   useEffect(() => {
     if (!configQ.data) return;
     const datos = configQ.data;
-    setForm(Object.fromEntries(CAMPOS_EDITABLES.map((k) => [k, datos[k]])) as Editable);
+    const base = Object.fromEntries(CAMPOS_EDITABLES.map((k) => [k, datos[k]])) as Pick<
+      ConfigRecordatorios,
+      (typeof CAMPOS_EDITABLES)[number]
+    >;
+    setForm({
+      ...base,
+      canalesPorTipo: normalizarCanales(datos),
+    });
   }, [configQ.data]);
 
   const guardarM = useMutation({
-    mutationFn: async (datos: Editable) => (await api.put('/configuracion/recordatorios', datos)).data,
+    mutationFn: async (datos: Editable) => {
+      const enviarPush = TIPOS_RECORDATORIO.some((t) => datos.canalesPorTipo[t].enviarPush);
+      const enviarEmail = TIPOS_RECORDATORIO.some((t) => datos.canalesPorTipo[t].enviarEmail);
+      return (
+        await api.put('/configuracion/recordatorios', {
+          ...datos,
+          enviarPush,
+          enviarEmail,
+        })
+      ).data;
+    },
     onSuccess: (data) => {
       queryClient.setQueryData(['config-recordatorios'], data);
       mostrarToast('Configuración de recordatorios guardada.', 'exito');
@@ -157,9 +259,45 @@ export const PanelRecordatorios: React.FC = () => {
     return <div className="s-card rounded-2xl p-8 text-center text-sm text-ink-muted">Cargando…</div>;
   }
 
-  const cambiar = <K extends keyof Editable>(k: K, v: Editable[K]) => setForm((f) => (f ? { ...f, [k]: v } : f));
+  const cambiar = <K extends keyof Omit<Editable, 'canalesPorTipo'>>(k: K, v: Editable[K]) =>
+    setForm((f) => (f ? { ...f, [k]: v } : f));
+  const cambiarCanal = (
+    tipo: TipoRecordatorioClave,
+    canal: keyof CanalesRecordatorio,
+    valor: boolean,
+  ) =>
+    setForm((f) =>
+      f
+        ? {
+            ...f,
+            canalesPorTipo: {
+              ...f.canalesPorTipo,
+              [tipo]: { ...f.canalesPorTipo[tipo], [canal]: valor },
+            },
+          }
+        : f,
+    );
+
   const config = configQ.data;
-  const hayCambios = (Object.keys(form) as (keyof Editable)[]).some((k) => form[k] !== config[k]);
+  const canalesOriginales = normalizarCanales(config);
+  const hayCambios =
+    CAMPOS_EDITABLES.some((k) => form[k] !== config[k]) ||
+    TIPOS_RECORDATORIO.some(
+      (t) =>
+        form.canalesPorTipo[t].enviarPush !== canalesOriginales[t].enviarPush ||
+        form.canalesPorTipo[t].enviarEmail !== canalesOriginales[t].enviarEmail,
+    );
+
+  const activosForm: Array<[TipoRecordatorioClave, boolean]> = [
+    ['cuotas', form.cuotasActivo],
+    ['cuotasVencidas', form.cuotasVencidasActivo],
+    ['legajos', form.legajosActivo],
+    ['campamentos', form.campamentosActivo],
+    ['comprobantes', form.comprobantesActivo],
+    ['actividades', form.actividadesActivo],
+    ['cumpleanos', form.cumpleanosActivo],
+    ['asistencia', form.asistenciaActivo],
+  ];
   const algunoActivo =
     config.cuotasActivo ||
     config.cuotasVencidasActivo ||
@@ -169,6 +307,10 @@ export const PanelRecordatorios: React.FC = () => {
     config.actividadesActivo ||
     config.cumpleanosActivo ||
     config.asistenciaActivo;
+  const algunoUsaPushForm = activosForm.some(([k, on]) => on && form.canalesPorTipo[k].enviarPush);
+  const algunoUsaEmailForm = activosForm.some(
+    ([k, on]) => on && form.canalesPorTipo[k].enviarEmail,
+  );
   const sinEjecutarHace =
     algunoActivo && config.ultimaEjecucion
       ? (Date.now() - new Date(config.ultimaEjecucion).getTime()) / 3_600_000
@@ -182,13 +324,15 @@ export const PanelRecordatorios: React.FC = () => {
           Recordatorios automáticos
         </h2>
         <p className="text-sm text-ink-muted">
-          Se revisan todos los días a las 9:00 y se envían como aviso a cada persona. Nadie recibe el mismo
-          recordatorio dos veces (los que se repiten respetan el intervalo configurado).
+          Se revisan todos los días a las 9:00. Siempre aparecen en la campana de avisos de la app y
+          podés elegir uno por uno si además se envían por notificación en el celular o por correo
+          electrónico. Nadie recibe el mismo recordatorio dos veces (los que se repiten respetan el
+          intervalo configurado).
         </p>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
-        <div className="s-panel rounded-xl p-4 space-y-3">
+        <div className="s-panel rounded-xl p-4 flex flex-col gap-3">
           <Interruptor
             checked={form.cuotasActivo}
             onChange={(v) => cambiar('cuotasActivo', v)}
@@ -205,8 +349,13 @@ export const PanelRecordatorios: React.FC = () => {
             onChange={(e) => cambiar('cuotasDiasAntes', Math.min(30, Math.max(0, Number(e.target.value) || 0)))}
             helperText="0 = el mismo día del vencimiento."
           />
+          <SelectorCanalesRecordatorio
+            activo={form.cuotasActivo}
+            canales={form.canalesPorTipo.cuotas}
+            onChange={(c, v) => cambiarCanal('cuotas', c, v)}
+          />
         </div>
-        <div className="s-panel rounded-xl p-4 space-y-3">
+        <div className="s-panel rounded-xl p-4 flex flex-col gap-3">
           <Interruptor
             checked={form.legajosActivo}
             onChange={(v) => cambiar('legajosActivo', v)}
@@ -222,8 +371,13 @@ export const PanelRecordatorios: React.FC = () => {
             disabled={!form.legajosActivo}
             onChange={(e) => cambiar('legajosCadaDias', Math.min(90, Math.max(1, Number(e.target.value) || 1)))}
           />
+          <SelectorCanalesRecordatorio
+            activo={form.legajosActivo}
+            canales={form.canalesPorTipo.legajos}
+            onChange={(c, v) => cambiarCanal('legajos', c, v)}
+          />
         </div>
-        <div className="s-panel rounded-xl p-4 space-y-3">
+        <div className="s-panel rounded-xl p-4 flex flex-col gap-3">
           <Interruptor
             checked={form.cuotasVencidasActivo}
             onChange={(v) => cambiar('cuotasVencidasActivo', v)}
@@ -241,8 +395,13 @@ export const PanelRecordatorios: React.FC = () => {
               cambiar('cuotasVencidasDiasDespues', Math.min(60, Math.max(1, Number(e.target.value) || 1)))
             }
           />
+          <SelectorCanalesRecordatorio
+            activo={form.cuotasVencidasActivo}
+            canales={form.canalesPorTipo.cuotasVencidas}
+            onChange={(c, v) => cambiarCanal('cuotasVencidas', c, v)}
+          />
         </div>
-        <div className="s-panel rounded-xl p-4 space-y-3">
+        <div className="s-panel rounded-xl p-4 flex flex-col gap-3">
           <Interruptor
             checked={form.campamentosActivo}
             onChange={(v) => cambiar('campamentosActivo', v)}
@@ -259,32 +418,52 @@ export const PanelRecordatorios: React.FC = () => {
             onChange={(e) => cambiar('campamentosDiasAntes', Math.min(30, Math.max(0, Number(e.target.value) || 0)))}
             helperText="0 = el mismo día de la fecha límite."
           />
+          <SelectorCanalesRecordatorio
+            activo={form.campamentosActivo}
+            canales={form.canalesPorTipo.campamentos}
+            onChange={(c, v) => cambiarCanal('campamentos', c, v)}
+          />
         </div>
-        <div className="s-panel rounded-xl p-4 space-y-3 md:col-span-2">
+        <div className="s-panel rounded-xl p-4 flex flex-col gap-3 md:col-span-2">
           <Interruptor
             checked={form.comprobantesActivo}
             onChange={(v) => cambiar('comprobantesActivo', v)}
             titulo="Resumen de comprobantes para revisar"
             descripcion="Una vez por día, a quienes aprueban transferencias: cuántos comprobantes esperan revisión en su alcance. Solo si hay pendientes."
           />
+          <SelectorCanalesRecordatorio
+            activo={form.comprobantesActivo}
+            canales={form.canalesPorTipo.comprobantes}
+            onChange={(c, v) => cambiarCanal('comprobantes', c, v)}
+          />
         </div>
-        <div className="s-panel rounded-xl p-4 space-y-3">
+        <div className="s-panel rounded-xl p-4 flex flex-col gap-3">
           <Interruptor
             checked={form.actividadesActivo}
             onChange={(v) => cambiar('actividadesActivo', v)}
             titulo="Recordar actividades del calendario"
             descripcion="El día anterior, a quienes reciben cada actividad (su unidad o todo el grupo). Una sola vez por actividad."
           />
+          <SelectorCanalesRecordatorio
+            activo={form.actividadesActivo}
+            canales={form.canalesPorTipo.actividades}
+            onChange={(c, v) => cambiarCanal('actividades', c, v)}
+          />
         </div>
-        <div className="s-panel rounded-xl p-4 space-y-3">
+        <div className="s-panel rounded-xl p-4 flex flex-col gap-3">
           <Interruptor
             checked={form.cumpleanosActivo}
             onChange={(v) => cambiar('cumpleanosActivo', v)}
             titulo="Cumpleaños"
             descripcion="Saludo al cumpleañero y resumen «Hoy cumple…» a los educadores de su unidad (salvo a quien eligió no ver cumpleaños)."
           />
+          <SelectorCanalesRecordatorio
+            activo={form.cumpleanosActivo}
+            canales={form.canalesPorTipo.cumpleanos}
+            onChange={(c, v) => cambiarCanal('cumpleanos', c, v)}
+          />
         </div>
-        <div className="s-panel rounded-xl p-4 space-y-3 md:col-span-2">
+        <div className="s-panel rounded-xl p-4 flex flex-col gap-3 md:col-span-2">
           <Interruptor
             checked={form.asistenciaActivo}
             onChange={(v) => cambiar('asistenciaActivo', v)}
@@ -302,27 +481,29 @@ export const PanelRecordatorios: React.FC = () => {
               cambiar('asistenciaFaltasSeguidas', Math.min(10, Math.max(2, Number(e.target.value) || 2)))
             }
           />
+          <SelectorCanalesRecordatorio
+            activo={form.asistenciaActivo}
+            canales={form.canalesPorTipo.asistencia}
+            onChange={(c, v) => cambiarCanal('asistencia', c, v)}
+          />
         </div>
       </div>
 
-      <div className="space-y-2.5">
-        <div className="text-sm font-bold text-ink">Canales</div>
-        <p className="text-xs text-ink-muted">Siempre aparecen en la campana de avisos de la app.</p>
-        <Interruptor
-          checked={form.enviarPush}
-          onChange={(v) => cambiar('enviarPush', v)}
-          titulo="Notificación en el celular"
-          descripcion="A quienes activaron las alertas push en su dispositivo."
-          icono={<BellRing className="w-3.5 h-3.5 text-brand" />}
-        />
-        <Interruptor
-          checked={form.enviarEmail}
-          onChange={(v) => cambiar('enviarEmail', v)}
-          titulo="Correo electrónico"
-          descripcion="Al mail de contacto del miembro (requiere el correo institucional configurado)."
-          icono={<Mail className="w-3.5 h-3.5 text-brand" />}
-        />
-      </div>
+      {canalesEstadoQ.data &&
+        ((algunoUsaPushForm && !canalesEstadoQ.data.pushHabilitado) ||
+          (algunoUsaEmailForm && !canalesEstadoQ.data.emailHabilitado)) && (
+          <div role="status" className="s-badge-warn rounded-xl p-3.5 text-[13px] font-semibold flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>
+              {algunoUsaEmailForm && !canalesEstadoQ.data.emailHabilitado
+                ? 'El correo institucional no está configurado: los recordatorios con «Correo» saldrán solo por los otros canales activos. '
+                : ''}
+              {algunoUsaPushForm && !canalesEstadoQ.data.pushHabilitado
+                ? 'Las notificaciones en el celular no están configuradas en el servidor.'
+                : ''}
+            </span>
+          </div>
+        )}
 
       {sinEjecutarHace > HORAS_SIN_EJECUTAR && (
         <div role="alert" className="s-badge-warn rounded-xl p-3.5 text-[13px] font-semibold flex items-start gap-2">

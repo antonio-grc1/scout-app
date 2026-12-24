@@ -2170,22 +2170,6 @@ export const MiembrosPage: React.FC = () => {
           </button>
         )}
 
-        {puedeVerCuotas && conteos.conDeuda > 0 && (
-          <button
-            type="button"
-            onClick={() => seleccionarChip(chipActivo === 'CON_DEUDA' ? 'TODOS' : 'CON_DEUDA')}
-            aria-pressed={chipActivo === 'CON_DEUDA'}
-            className={`min-h-[42px] px-4 py-1.5 rounded-full text-[13px] font-bold whitespace-nowrap inline-flex items-center gap-1.5 transition cursor-pointer border ${
-              chipActivo === 'CON_DEUDA'
-                ? 'bg-rose-600 text-white border-rose-600'
-                : 'bg-surface text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-900/60 hover:bg-paper-2'
-            }`}
-          >
-            <CreditCard className="w-4 h-4" />
-            <span>Con deuda ({conteos.conDeuda})</span>
-          </button>
-        )}
-
         {puedeVerFichas && (conteos.conAlertaMedica > 0 || chipActivo === 'ALERTA_MEDICA') && (
           <button
             type="button"
@@ -2606,7 +2590,6 @@ export const MiembrosPage: React.FC = () => {
                   const estadoKey = entrega?.estado || 'SIN_FICHA';
                   const cfgFicha = ESTADO_FICHA_CONFIG[estadoKey] || ESTADO_FICHA_CONFIG.SIN_FICHA;
                   const esPendienteFirma = entrega?.estado === 'PENDIENTE_FIRMA_FISICA';
-                  const deudaMiembro = calcularDeudaMiembro(m);
                   const estaSeleccionado = miembroDrawerId === m.id;
 
                   return (
@@ -2789,24 +2772,11 @@ export const MiembrosPage: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => abrirMiembro(m.id, 'cuotas')}
-                              className={`min-h-[38px] px-3 rounded-xl font-bold text-[13px] inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 ${
-                                deudaMiembro > 0
-                                  ? 'bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-950/80 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-900/60'
-                                  : 'bg-paper-2 hover:bg-surface text-ink border border-rule'
-                              }`}
+                              title="Ver cuotas y pagos"
+                              aria-label="Ver cuotas y pagos"
+                              className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl bg-paper-2 hover:bg-surface text-ink inline-flex items-center justify-center transition cursor-pointer border border-rule shrink-0"
                             >
-                              <CreditCard
-                                className={`w-4 h-4 shrink-0 ${
-                                  deudaMiembro > 0
-                                    ? 'text-rose-600 dark:text-rose-400'
-                                    : 'text-brand'
-                                }`}
-                              />
-                              <span>
-                                {deudaMiembro > 0
-                                  ? `Debe $${deudaMiembro.toLocaleString('es-AR')}`
-                                  : 'Cuotas al día'}
-                              </span>
+                              <CreditCard className="w-4 h-4 text-brand shrink-0" />
                             </button>
                           )}
 

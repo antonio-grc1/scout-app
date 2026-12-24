@@ -19,7 +19,38 @@ import {
 } from '../common/utils/fechas.util.js';
 import { StorageService } from '../common/storage/storage.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import type { GuardarConfigRecordatoriosDto } from './recordatorios.dto.js';
+import {
+  TIPOS_RECORDATORIO,
+  type CanalesPorTipo,
+  type CanalesRecordatorio,
+  type GuardarConfigRecordatoriosDto,
+  type TipoRecordatorioClave,
+} from './recordatorios.dto.js';
+
+function normalizarCanalesPorTipo(
+  raw: unknown,
+  fallback: CanalesRecordatorio,
+): CanalesPorTipo {
+  const fuente =
+    raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {};
+  const resultado = {} as CanalesPorTipo;
+  for (const tipo of TIPOS_RECORDATORIO) {
+    const item = fuente[tipo];
+    const obj =
+      item && typeof item === 'object' && !Array.isArray(item)
+        ? (item as Record<string, unknown>)
+        : {};
+    resultado[tipo] = {
+      enviarPush:
+        typeof obj.enviarPush === 'boolean' ? obj.enviarPush : fallback.enviarPush,
+      enviarEmail:
+        typeof obj.enviarEmail === 'boolean' ? obj.enviarEmail : fallback.enviarEmail,
+    };
+  }
+  return resultado;
+}
 
 const TIPO_CUOTA = 'CUOTA_POR_VENCER';
 const TIPO_LEGAJO = 'LEGAJO_PENDIENTE';
@@ -79,14 +110,38 @@ export class RecordatoriosService {
       create: { id: 1 },
       update: {},
     });
-    return config;
+    const canalesPorTipo = normalizarCanalesPorTipo(
+      (config as { canalesPorTipoJson?: unknown }).canalesPorTipoJson,
+      {
+        enviarPush: Boolean(config.enviarPush),
+        enviarEmail: Boolean(config.enviarEmail),
+      },
+    );
+    return {
+      ...config,
+      canalesPorTipo,
+    };
   }
 
   async guardarConfig(dto: GuardarConfigRecordatoriosDto) {
+    const fallback: CanalesRecordatorio = {
+      enviarPush: dto.enviarPush ?? true,
+      enviarEmail: dto.enviarEmail ?? false,
+    };
+    const canalesPorTipo = normalizarCanalesPorTipo(dto.canalesPorTipo, fallback);
+    const enviarPush = TIPOS_RECORDATORIO.some((t) => canalesPorTipo[t].enviarPush);
+    const enviarEmail = TIPOS_RECORDATORIO.some((t) => canalesPorTipo[t].enviarEmail);
+    const { canalesPorTipo: _omit, enviarPush: _ep, enviarEmail: _ee, ...resto } = dto;
+    const data = {
+      ...resto,
+      enviarPush,
+      enviarEmail,
+      canalesPorTipoJson: canalesPorTipo as unknown as Prisma.InputJsonObject,
+    };
     await this.prisma.configuracionRecordatorios.upsert({
       where: { id: 1 },
-      create: { id: 1, ...dto },
-      update: dto,
+      create: { id: 1, ...data },
+      update: data,
     });
     return this.obtenerConfig();
   }
@@ -127,71 +182,93 @@ export class RecordatoriosService {
       return { ...resultado, omitido: 'Ya se ejecutaron hace menos de 5 minutos.' };
     }
 
-    const canales = { enviarPush: config.enviarPush, enviarEmail: config.enviarEmail };
+    const canalesPorTipo = config.canalesPorTipo;
+    const activos: Array<[TipoRecordatorioClave, boolean]> = [
+      ['cuotas', config.cuotasActivo],
+      ['cuotasVencidas', config.cuotasVencidasActivo],
+      ['legajos', config.legajosActivo],
+      ['campamentos', config.campamentosActivo],
+      ['comprobantes', config.comprobantesActivo],
+      ['actividades', config.actividadesActivo],
+      ['cumpleanos', config.cumpleanosActivo],
+      ['asistencia', config.asistenciaActivo],
+    ];
+    const algunoUsaPush = activos.some(([k, on]) => on && canalesPorTipo[k].enviarPush);
+    const algunoUsaEmail = activos.some(([k, on]) => on && canalesPorTipo[k].enviarEmail);
+
     const errores: string[] = [];
     const advertencias: string[] = [];
-    if (config.enviarPush || config.enviarEmail) {
+    if (algunoUsaPush || algunoUsaEmail) {
       const disponibles = await this.avisos.canalesDisponibles();
-      if (config.enviarEmail && !disponibles.email) {
+      if (algunoUsaEmail && !disponibles.email) {
         advertencias.push('El correo está elegido como canal pero no está configurado: los recordatorios no salen por mail.');
       }
-      if (config.enviarPush && !disponibles.push) {
+      if (algunoUsaPush && !disponibles.push) {
         advertencias.push('Las notificaciones al celular están elegidas pero no están configuradas en el servidor.');
       }
     }
 
     if (config.cuotasActivo) {
       try {
-        resultado.cuotas = await this.recordarCuotasPorVencer(canales, config.cuotasDiasAntes);
+        resultado.cuotas = await this.recordarCuotasPorVencer(canalesPorTipo.cuotas, config.cuotasDiasAntes);
       } catch (e) {
         errores.push(`Cuotas: ${(e as Error).message}`);
       }
     }
     if (config.cuotasVencidasActivo) {
       try {
-        resultado.cuotasVencidas = await this.recordarCuotasVencidas(canales, config.cuotasVencidasDiasDespues);
+        resultado.cuotasVencidas = await this.recordarCuotasVencidas(
+          canalesPorTipo.cuotasVencidas,
+          config.cuotasVencidasDiasDespues,
+        );
       } catch (e) {
         errores.push(`Cuotas vencidas: ${(e as Error).message}`);
       }
     }
     if (config.legajosActivo) {
       try {
-        resultado.legajos = await this.recordarLegajosPendientes(canales, config.legajosCadaDias);
+        resultado.legajos = await this.recordarLegajosPendientes(canalesPorTipo.legajos, config.legajosCadaDias);
       } catch (e) {
         errores.push(`Legajos: ${(e as Error).message}`);
       }
     }
     if (config.campamentosActivo) {
       try {
-        resultado.campamentos = await this.recordarCampamentosSinConfirmar(canales, config.campamentosDiasAntes);
+        resultado.campamentos = await this.recordarCampamentosSinConfirmar(
+          canalesPorTipo.campamentos,
+          config.campamentosDiasAntes,
+        );
       } catch (e) {
         errores.push(`Campamentos: ${(e as Error).message}`);
       }
     }
     if (config.comprobantesActivo) {
       try {
-        resultado.comprobantes = await this.resumirComprobantesPendientes(canales);
+        resultado.comprobantes = await this.resumirComprobantesPendientes(canalesPorTipo.comprobantes);
       } catch (e) {
         errores.push(`Comprobantes: ${(e as Error).message}`);
       }
     }
     if (config.actividadesActivo) {
       try {
-        resultado.actividades = await this.recordarActividadesDeManiana(canales);
+        resultado.actividades = await this.recordarActividadesDeManiana(canalesPorTipo.actividades);
       } catch (e) {
         errores.push(`Actividades: ${(e as Error).message}`);
       }
     }
     if (config.cumpleanosActivo) {
       try {
-        resultado.cumpleanos = await this.avisarCumpleanos(canales);
+        resultado.cumpleanos = await this.avisarCumpleanos(canalesPorTipo.cumpleanos);
       } catch (e) {
         errores.push(`Cumpleaños: ${(e as Error).message}`);
       }
     }
     if (config.asistenciaActivo) {
       try {
-        resultado.asistencia = await this.avisarFaltasSeguidas(canales, config.asistenciaFaltasSeguidas);
+        resultado.asistencia = await this.avisarFaltasSeguidas(
+          canalesPorTipo.asistencia,
+          config.asistenciaFaltasSeguidas,
+        );
       } catch (e) {
         errores.push(`Asistencia: ${(e as Error).message}`);
       }

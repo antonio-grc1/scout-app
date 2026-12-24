@@ -82,6 +82,7 @@ model UnidadOrganizativa {
   rama         Rama?               @relation(fields: [ramaId], references: [id], onDelete: SetNull)
   asignaciones AsignacionMiembro[]
   conceptos    ConceptoCuota[]
+  conceptosUnidades ConceptoCuotaUnidad[]
   planesCuota  PlanCuotaMensual[]
   rubros       RubroContable[]
   cuentasFinancieras     CuentaFinanciera[]
@@ -355,12 +356,25 @@ model ConceptoCuota {
   planCuotaMensual            PlanCuotaMensual?   @relation(fields: [planCuotaMensualId], references: [id], onDelete: Cascade)
   cargos                      CargoMiembro[]
   excepciones                 ConceptoExcepcion[]
+  unidades                    ConceptoCuotaUnidad[]
   campamento                  Campamento?
 
   @@index([planCuotaMensualId, mes])
   @@index([cicloAnio])
   @@index([unidadId])
   @@map("conceptos_cuota")
+}
+
+model ConceptoCuotaUnidad {
+  conceptoId Int @map("concepto_id")
+  unidadId   Int @map("unidad_id")
+
+  concepto ConceptoCuota      @relation(fields: [conceptoId], references: [id], onDelete: Cascade)
+  unidad   UnidadOrganizativa @relation(fields: [unidadId], references: [id], onDelete: Cascade)
+
+  @@id([conceptoId, unidadId])
+  @@index([unidadId])
+  @@map("concepto_cuota_unidades")
 }
 
 model ConceptoExcepcion {
@@ -1007,6 +1021,8 @@ model ConfiguracionRecordatorios {
   asistenciaFaltasSeguidas  Int       @default(3) @map("asistencia_faltas_seguidas")
   enviarPush               Boolean   @default(true) @map("enviar_push")
   enviarEmail               Boolean   @default(false) @map("enviar_email")
+  /// Canales por tipo de recordatorio ({ [tipo]: { enviarPush, enviarEmail } }). La campana in-app siempre queda activa.
+  canalesPorTipoJson        Json      @default("{}") @map("canales_por_tipo_json")
   ultimaEjecucion           DateTime? @map("ultima_ejecucion")
   ultimoResultadoJson       Json      @default("{}") @map("ultimo_resultado_json")
   updatedAt                 DateTime  @updatedAt @map("updated_at")

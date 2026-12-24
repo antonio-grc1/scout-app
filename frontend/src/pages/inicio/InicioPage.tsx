@@ -1507,9 +1507,9 @@ export const InicioPage: React.FC = () => {
               </Link>
             )}
 
-            {caps.canViewMiembros && caps.canViewCuotas && (
+            {caps.canViewMiembros && caps.canViewCuotas && caps.canSeeTesoreriaGestion && (
               <Link
-                to="/miembros?filtro=CON_DEUDA"
+                to="/tesoreria?sub=cobranzas"
                 className="s-card s-card-hover rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-2.5 min-w-0"
               >
                 <div className="flex items-center justify-between gap-2">
@@ -1523,10 +1523,16 @@ export const InicioPage: React.FC = () => {
                 </div>
                 <div className="text-xs sm:text-[13px] text-ink-muted flex items-center justify-between gap-2">
                   <span className="truncate">
-                    Total: {formatearMoneda(statsGestion.deudaAcumulada)}
+                    {caps.canCobrar
+                      ? `Total: ${formatearMoneda(statsGestion.deudaAcumulada)}`
+                      : 'Ver estado en Tesorería'}
                   </span>
-                  {statsGestion.miembrosConDeuda > 0 && (
-                    <span className="font-bold text-brand shrink-0">Cobrar →</span>
+                  {caps.canCobrar ? (
+                    statsGestion.miembrosConDeuda > 0 && (
+                      <span className="font-bold text-brand shrink-0">Cobrar →</span>
+                    )
+                  ) : (
+                    <span className="font-bold text-brand shrink-0">Ver →</span>
                   )}
                 </div>
               </Link>

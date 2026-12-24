@@ -76,6 +76,8 @@ export const CrearConceptoSchema = z.object({
   rubroId: z.number().int().positive().nullable().optional(),
   /** Si se especifica, el concepto es exclusivo para miembros de esa unidad; si no, es para todo el grupo */
   unidadId: z.number().int().positive().nullable().optional(),
+  /** Si se especifica, el concepto aplica a las unidades indicadas (vacío = todo el grupo). Tiene prioridad sobre unidadId. */
+  unidadesIds: z.array(z.number().int().positive()).optional(),
   /** Si es true, genera automáticamente los cargos a los destinatarios al crear el concepto */
   generarCargosInmediatos: z.boolean().default(true).optional(),
 });
@@ -96,6 +98,7 @@ export const EditarConceptoSchema = z.object({
   planCuotaMensualId: z.number().int().positive().nullable().optional(),
   rubroId: z.number().int().positive().nullable().optional(),
   unidadId: z.number().int().positive().nullable().optional(),
+  unidadesIds: z.array(z.number().int().positive()).optional(),
   sincronizarCargos: z.boolean().default(true).optional(),
 });
 export type EditarConceptoDto = z.infer<typeof EditarConceptoSchema>;
@@ -583,6 +586,12 @@ export const AcreditarGananciasEventoSchema = z.object({
   soloRetirados: z.boolean().default(true).optional(),
 });
 export type AcreditarGananciasEventoDto = z.infer<typeof AcreditarGananciasEventoSchema>;
+
+export const ConsultaMostradorQuerySchema = z.object({
+  unidadId: z.coerce.number().int().positive().optional(),
+  fecha: z.iso.date().optional(),
+});
+export type ConsultaMostradorQueryDto = z.infer<typeof ConsultaMostradorQuerySchema>;
 
 
 

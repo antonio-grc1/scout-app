@@ -15,6 +15,7 @@ import type {
   AplicarSaldoAFavorDto,
   ConsultaCuadroResultadosQueryDto,
   ConsultaLibroDiarioQueryDto,
+  ConsultaMostradorQueryDto,
   CrearConceptoDto,
   CrearCuentaFinancieraDto,
   CrearEventoDto,
@@ -140,6 +141,10 @@ export class TesoreriaService {
 
   listarGruposFamiliares(alcance?: AlcanceAcceso) {
     return this.cuotas.listarGruposFamiliares(alcance);
+  }
+
+  obtenerMostradorCobranzas(alcance: AlcanceAcceso, q: ConsultaMostradorQueryDto = {}) {
+    return this.cuotas.obtenerMostradorCobranzas(alcance, q);
   }
 
   actualizarDescuentoFamilia(alcance: AlcanceAcceso, id: number, dto: ActualizarDescuentoFamiliaDto) {
