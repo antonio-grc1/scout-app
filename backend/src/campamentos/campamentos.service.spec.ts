@@ -1206,5 +1206,91 @@ describe('CampamentosService', () => {
         regimen_dietario_tipos: ['VEGETARIANA'],
       });
     });
+
+    it('consulta entregaFormulario.findMany solo con campos válidos en Prisma DMMF y ordena por id asc', async () => {
+      const { Prisma } = await import('@prisma/client');
+      const modelos = new Map(Prisma.dmmf.datamodel.models.map((m) => [m.name, m]));
+
+      const revisarCampos = (modelo: string, obj: Record<string, unknown>, ruta: string) => {
+        const def = modelos.get(modelo);
+        expect(def, `modelo ${modelo}`).toBeTruthy();
+        for (const [campo, valor] of Object.entries(obj)) {
+          const f = def!.fields.find((x) => x.name === campo);
+          expect(f, `${ruta}.${campo} no existe en ${modelo}`).toBeTruthy();
+          const subSelect = (valor as { select?: Record<string, unknown> } | null)?.select;
+          if (subSelect) {
+            revisarCampos(f!.type, subSelect, `${ruta}.${campo}`);
+          }
+        }
+      };
+
+      const prisma = crearMockPrisma();
+      const service = new CampamentosService(prisma);
+      const actorConLegajos: AuthUser = {
+        ...actorGlobal,
+        asignaciones: [
+          {
+            unidadId: 1,
+            unidadNombre: 'Jefatura',
+            rol: 'Jefe de Grupo',
+            alcance: 'GLOBAL',
+            permisos: ['padron.ver', 'legajos.ver', 'campamentos.ver'],
+          },
+        ],
+      };
+
+      prisma.campamento.findUnique.mockResolvedValueOnce({
+        ...campamentoPublicado(),
+        rubro: null,
+        creadoPor: null,
+        unidad: { id: 2, nombre: 'Manada' },
+        unidades: [{ unidadId: 2, unidad: { id: 2, nombre: 'Manada' } }],
+        inscripciones: [
+          {
+            id: 100,
+            usuarioId: 10,
+            estado: 'CONFIRMADO',
+            observaciones: null,
+            confirmadoAt: null,
+            cargo: null,
+            usuario: {
+              id: 10,
+              nombre: 'Ana',
+              apellido: 'Scout',
+              dni: '40123456',
+              telefonoContacto: '3515551234',
+              datosFijosJson: {},
+              tipoMiembro: 'PROTAGONISTA',
+              asignaciones: [{ unidad: { id: 2, nombre: 'Manada' } }],
+            },
+          },
+        ],
+      });
+      prisma.entregaFormulario.findMany.mockResolvedValueOnce([]);
+
+      await service.obtenerDetalle({ tipo: 'GLOBAL' }, actorConLegajos.sub, 9, actorConLegajos);
+
+      expect(prisma.entregaFormulario.findMany).toHaveBeenCalledTimes(1);
+      const args = prisma.entregaFormulario.findMany.mock.calls[0][0] as {
+        where?: Record<string, unknown>;
+        orderBy?: Record<string, unknown> | Array<Record<string, unknown>>;
+        select?: Record<string, unknown>;
+      };
+
+      expect(args.orderBy).toEqual({ id: 'asc' });
+
+      if (args.where) {
+        revisarCampos('EntregaFormulario', args.where, 'EntregaFormulario.where');
+      }
+      if (args.orderBy) {
+        const orderByItems = Array.isArray(args.orderBy) ? args.orderBy : [args.orderBy];
+        for (const item of orderByItems) {
+          revisarCampos('EntregaFormulario', item, 'EntregaFormulario.orderBy');
+        }
+      }
+      if (args.select) {
+        revisarCampos('EntregaFormulario', args.select, 'EntregaFormulario.select');
+      }
+    });
   });
 });
