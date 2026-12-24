@@ -110,4 +110,92 @@ describe('Endpoint del cron de recordatorios', () => {
       vi.useRealTimers();
     }
   });
+
+  it('canalesPorTipo: obtenerConfig completa claves faltantes y ejecutar envía por canal individual y solo advierte por activos', async () => {
+    const { RecordatoriosService } = await import('./recordatorios.service.js');
+    const crearDelSistema = vi.fn().mockResolvedValue({});
+    const canalesDisponibles = vi.fn().mockResolvedValue({ push: true, email: false });
+    const avisosMock = { crearDelSistema, canalesDisponibles };
+
+    const configBase = {
+      id: 1,
+      cuotasActivo: true,
+      cuotasDiasAntes: 3,
+      cuotasVencidasActivo: false,
+      cuotasVencidasDiasDespues: 3,
+      legajosActivo: false,
+      legajosCadaDias: 7,
+      campamentosActivo: false,
+      campamentosDiasAntes: 2,
+      comprobantesActivo: false,
+      actividadesActivo: true,
+      cumpleanosActivo: false,
+      asistenciaActivo: false,
+      asistenciaFaltasSeguidas: 3,
+      enviarPush: true,
+      enviarEmail: false,
+      canalesPorTipoJson: {
+        cuotas: { enviarPush: true, enviarEmail: false },
+        actividades: { enviarPush: false, enviarEmail: false },
+        cumpleanos: { enviarPush: false, enviarEmail: true }, // inactivo: no debe disparar advertencia de mail
+      },
+      ultimaEjecucion: null,
+      ultimoResultadoJson: {},
+    };
+
+    const prisma: any = {
+      configuracionRecordatorios: {
+        upsert: vi.fn().mockResolvedValue(configBase),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        update: vi.fn().mockResolvedValue({}),
+      },
+      recordatorioEnviado: {
+        findMany: vi.fn().mockResolvedValue([]),
+        createManyAndReturn: vi.fn().mockResolvedValue([{ id: 1 }]),
+        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
+      cargoMiembro: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            usuarioId: 10,
+            montoFinal: 1000,
+            montoPagado: 0,
+            concepto: { id: 99, nombre: 'Cuota Abril', fechaVencimiento: new Date('2026-12-25T00:00:00.000Z') },
+          },
+        ]),
+      },
+      actividadCalendario: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: 7,
+            titulo: 'Fogón',
+            descripcion: null,
+            fechaInicio: new Date('2026-12-25T18:00:00.000Z'),
+            todoElDia: false,
+            lugar: 'Sede',
+            unidadId: null,
+            destinatarioTipo: 'TODOS',
+          },
+        ]),
+      },
+      usuario: {
+        findMany: vi.fn().mockResolvedValue([{ id: 10 }]),
+      },
+    };
+
+    const service = new RecordatoriosService(prisma, avisosMock as any);
+
+    const cfg = await service.obtenerConfig();
+    expect(cfg.canalesPorTipo.cuotas).toEqual({ enviarPush: true, enviarEmail: false });
+    expect(cfg.canalesPorTipo.actividades).toEqual({ enviarPush: false, enviarEmail: false });
+    expect(cfg.canalesPorTipo.cumpleanos).toEqual({ enviarPush: false, enviarEmail: true });
+    // Clave ausente cae al fallback global (enviarPush: true, enviarEmail: false)
+    expect(cfg.canalesPorTipo.legajos).toEqual({ enviarPush: true, enviarEmail: false });
+
+    const res = await service.ejecutar();
+    expect(res.advertencias).toBeUndefined();
+    expect(crearDelSistema).toHaveBeenCalledTimes(2);
+    expect(crearDelSistema.mock.calls[0][0]).toMatchObject({ enviarPush: true, enviarEmail: false });
+    expect(crearDelSistema.mock.calls[1][0]).toMatchObject({ enviarPush: false, enviarEmail: false });
+  });
 });

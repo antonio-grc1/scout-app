@@ -161,6 +161,14 @@ export const AppShell: React.FC<AppShellProps> = ({
 
   const { cicloAnio, cicloActual, esHistorico, setCicloAnio, resetCicloAnio } = useCicloActivo();
   const ciclosDisponibles = useMemo(() => obtenerCiclosDisponibles(cicloActual), [cicloActual]);
+  const mostrarSelectorCiclo = !caps.esPropio;
+
+  // Perfiles solo propios (protagonistas/familias) operan siempre en el ciclo actual.
+  useEffect(() => {
+    if (caps.esPropio && esHistorico) {
+      resetCicloAnio();
+    }
+  }, [caps.esPropio, esHistorico, resetCicloAnio]);
 
   const handleCambiarCiclo = async (nuevoAnio: number) => {
     if (nuevoAnio === cicloAnio) return;
@@ -1088,25 +1096,27 @@ export const AppShell: React.FC<AppShellProps> = ({
               </select>
             )}
 
-            <select
-              aria-label="Ciclo operativo"
-              value={String(cicloAnio)}
-              onChange={(e) => {
-                void handleCambiarCiclo(Number(e.target.value));
-              }}
-              className={`hidden md:block min-h-[42px] px-2.5 sm:px-3 py-2 rounded-xl text-xs sm:text-sm font-bold shrink-0 w-[132px] @6xl/topbar:w-auto cursor-pointer border transition-colors ${
-                esHistorico
-                  ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/50'
-                  : 's-input'
-              }`}
-            >
-              {ciclosDisponibles.map((y) => (
-                <option key={y} value={String(y)}>
-                  Ciclo {y}
-                  {y < cicloActual ? ' (histórico)' : ''}
-                </option>
-              ))}
-            </select>
+            {mostrarSelectorCiclo && (
+              <select
+                aria-label="Ciclo operativo"
+                value={String(cicloAnio)}
+                onChange={(e) => {
+                  void handleCambiarCiclo(Number(e.target.value));
+                }}
+                className={`hidden md:block min-h-[42px] px-2.5 sm:px-3 py-2 rounded-xl text-xs sm:text-sm font-bold shrink-0 w-[132px] @6xl/topbar:w-auto cursor-pointer border transition-colors ${
+                  esHistorico
+                    ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/50'
+                    : 's-input'
+                }`}
+              >
+                {ciclosDisponibles.map((y) => (
+                  <option key={y} value={String(y)}>
+                    Ciclo {y}
+                    {y < cicloActual ? ' (histórico)' : ''}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           {/* Derecha: Offline Pill, Search Mobile, PWA, Tema, QR Universal */}
@@ -1417,42 +1427,44 @@ export const AppShell: React.FC<AppShellProps> = ({
 
         {/* B7-09: "Instalar app" queda en la barra superior y en Mi perfil. */}
         <div className="pt-3 border-t border-rule space-y-2.5">
-          <div className="w-full bg-surface border border-rule px-4 py-2.5 rounded-xl flex items-center justify-between gap-3">
-            <label
-              htmlFor="mobile-ciclo-select"
-              className="flex items-center gap-2.5 text-sm font-bold text-ink min-w-0"
-            >
-              <History
-                className={`w-[18px] h-[18px] shrink-0 ${
-                  esHistorico ? 'text-amber-600 dark:text-amber-400' : 'text-brand'
+          {mostrarSelectorCiclo && (
+            <div className="w-full bg-surface border border-rule px-4 py-2.5 rounded-xl flex items-center justify-between gap-3">
+              <label
+                htmlFor="mobile-ciclo-select"
+                className="flex items-center gap-2.5 text-sm font-bold text-ink min-w-0"
+              >
+                <History
+                  className={`w-[18px] h-[18px] shrink-0 ${
+                    esHistorico ? 'text-amber-600 dark:text-amber-400' : 'text-brand'
+                  }`}
+                />
+                <span className="truncate">Ciclo operativo</span>
+              </label>
+              <select
+                id="mobile-ciclo-select"
+                aria-label="Ciclo operativo"
+                value={String(cicloAnio)}
+                onChange={(e) => {
+                  const nuevoAnio = Number(e.target.value);
+                  if (nuevoAnio === cicloAnio) return;
+                  setMobileMoreOpen(false);
+                  void handleCambiarCiclo(nuevoAnio);
+                }}
+                className={`min-h-[38px] px-2.5 py-1.5 rounded-lg text-sm font-bold shrink-0 cursor-pointer border transition-colors ${
+                  esHistorico
+                    ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/50'
+                    : 's-input'
                 }`}
-              />
-              <span className="truncate">Ciclo operativo</span>
-            </label>
-            <select
-              id="mobile-ciclo-select"
-              aria-label="Ciclo operativo"
-              value={String(cicloAnio)}
-              onChange={(e) => {
-                const nuevoAnio = Number(e.target.value);
-                if (nuevoAnio === cicloAnio) return;
-                setMobileMoreOpen(false);
-                void handleCambiarCiclo(nuevoAnio);
-              }}
-              className={`min-h-[38px] px-2.5 py-1.5 rounded-lg text-sm font-bold shrink-0 cursor-pointer border transition-colors ${
-                esHistorico
-                  ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/50'
-                  : 's-input'
-              }`}
-            >
-              {ciclosDisponibles.map((y) => (
-                <option key={y} value={String(y)}>
-                  Ciclo {y}
-                  {y < cicloActual ? ' (histórico)' : ''}
-                </option>
-              ))}
-            </select>
-          </div>
+              >
+                {ciclosDisponibles.map((y) => (
+                  <option key={y} value={String(y)}>
+                    Ciclo {y}
+                    {y < cicloActual ? ' (histórico)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <button
             type="button"

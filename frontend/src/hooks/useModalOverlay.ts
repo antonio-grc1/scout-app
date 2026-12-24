@@ -16,7 +16,7 @@ interface ModalStackEntry {
 const modalStack: ModalStackEntry[] = [];
 let nextModalId = 1;
 let scrollLockCount = 0;
-let originalBodyOverflow = '';
+let originalHtmlOverflow = '';
 let pendingProgrammaticBacks = 0;
 
 export function shouldIgnorePopstateForTopModal(
@@ -30,20 +30,24 @@ export function shouldIgnorePopstateForTopModal(
   );
 }
 
-function lockScroll() {
-  if (typeof document === 'undefined') return;
+// Bloqueamos el scroll en <html> (documentElement) y no en <body>: como html declara
+// `overflow-x: clip` en base.css, asignar `overflow: hidden` a <body> lo convertiría en un
+// scroll container propio (scrollTop = 0) y rompería `position: sticky` en la barra lateral y header.
+export function lockScroll() {
+  if (typeof document === 'undefined' || !document.documentElement) return;
   if (scrollLockCount === 0) {
-    originalBodyOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    originalHtmlOverflow = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = 'hidden';
   }
   scrollLockCount++;
 }
 
-function unlockScroll() {
-  if (typeof document === 'undefined') return;
-  scrollLockCount = Math.max(0, scrollLockCount - 1);
+export function unlockScroll() {
+  if (typeof document === 'undefined' || !document.documentElement) return;
+  if (scrollLockCount === 0) return;
+  scrollLockCount--;
   if (scrollLockCount === 0) {
-    document.body.style.overflow = originalBodyOverflow;
+    document.documentElement.style.overflow = originalHtmlOverflow;
   }
 }
 

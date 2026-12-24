@@ -10,18 +10,15 @@ import {
   Landmark,
   Layers,
   Loader2,
-  Lock,
   Pencil,
   PlusCircle,
   Receipt,
   RefreshCw,
   Scale,
-  Search,
   Tag,
   Tent,
   Trash2,
   Users,
-  X,
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useActiveUnitStore, useCapabilities } from '../../core/capabilities';
@@ -31,7 +28,6 @@ import { mostrarToastConDeshacer, useToastStore } from '../../store/toastStore';
 import { avisarCobroConRecibo } from '../../lib/reciboPago';
 import {
   filtrarUnidadesPorAlcance,
-  puedeEditarFamiliaPorAlcance,
   puedeModificarPorAlcanceUnidad,
   tienePermisoConAlcance,
   tienePermisoSobreMiembro,
@@ -42,10 +38,9 @@ import {
   esErrorOffline,
   formatearFecha,
   formatearMoneda,
-  normalizarTextoBusqueda,
-  obtenerRolPrincipal,
   traducirErrorAmigable,
 } from '../../lib/formatters';
+import type { RespuestaMostrador } from '../../lib/mostradorCobranzas';
 import { ModalCobrarDeuda } from '../../components/ModalCobrarDeuda';
 import { ModalEditarFamilia } from '../../components/ModalEditarFamilia';
 import { ModalPlanCuotaMensual } from '../../components/ModalPlanCuotaMensual';
@@ -57,6 +52,11 @@ import { PanelGastosTesoreria } from '../../components/PanelGastosTesoreria';
 import { PanelCuadroResultados } from '../../components/PanelCuadroResultados';
 import { PanelComprobantesTesoreria } from '../../components/tesoreria/PanelComprobantesTesoreria';
 import { PanelMorosidadTesoreria } from '../../components/tesoreria/PanelMorosidadTesoreria';
+import { PanelMostradorCobranzas } from '../../components/tesoreria/PanelMostradorCobranzas';
+import {
+  DrawerDetalleCobro,
+  type CobroDetalleTarget,
+} from '../../components/tesoreria/DrawerDetalleCobro';
 import { listarComprobantesGestion } from '../../services/comprobantes.service';
 import {
   Button,
@@ -70,6 +70,40 @@ import { useTextoFiltroUrl } from '../../hooks/useTextoFiltroUrl';
 import { construirUrlLista, crearEstadoRetornoLista } from '../../lib/navegacionLista';
 
 type SubTabTesoreria = 'cobranzas' | 'comprobantes' | 'planes' | 'caja-gastos' | 'balance';
+
+function obtenerUnidadesConcepto(con: any): {
+  unidades: Array<{ id: number; nombre: string }>;
+  unidadesIds: number[];
+} {
+  if (Array.isArray(con?.unidades) && con.unidades.length > 0) {
+    const unidades = con.unidades
+      .map((u: any) =>
+        u?.id && u?.nombre
+          ? { id: Number(u.id), nombre: String(u.nombre) }
+          : u?.unidad?.id && u?.unidad?.nombre
+            ? { id: Number(u.unidad.id), nombre: String(u.unidad.nombre) }
+            : null,
+      )
+      .filter((x: any): x is { id: number; nombre: string } => Boolean(x));
+    const unidadesIds = Array.isArray(con?.unidadesIds) && con.unidadesIds.length > 0
+      ? (con.unidadesIds as number[])
+      : unidades.map((u: { id: number }) => u.id);
+    return { unidades, unidadesIds };
+  }
+  if (Array.isArray(con?.unidadesIds) && con.unidadesIds.length > 0) {
+    return { unidades: [], unidadesIds: con.unidadesIds as number[] };
+  }
+  if (con?.unidad?.id) {
+    return {
+      unidades: [{ id: Number(con.unidad.id), nombre: String(con.unidad.nombre) }],
+      unidadesIds: [Number(con.unidad.id)],
+    };
+  }
+  if (typeof con?.unidadId === 'number') {
+    return { unidades: [], unidadesIds: [con.unidadId] };
+  }
+  return { unidades: [], unidadesIds: [] };
+}
 
 interface ImpactoDialogState {
   titulo: string;
@@ -95,11 +129,12 @@ export const TesoreriaPage: React.FC = () => {
   const esGlobalPlanes = tienePermisoGlobal(['planes.editar', 'caja.editar']);
   const esGlobalFamilias = tienePermisoGlobal(['cobranzas.editar', 'padron.editar', 'caja.editar']);
 
-  const puedeVerMorosidad = tienePermisoConAlcance(
+  const puedeVerDatosCobranzas = tienePermisoConAlcance(
     asignaciones,
     ['cobranzas.ver', 'cobranzas.editar', 'caja.ver', 'caja.editar'],
     'UNIDAD',
   );
+  const puedeVerMorosidad = puedeVerDatosCobranzas;
   const puedeVerCobranzas =
     caps.canViewFamiliasTesoreria || caps.canViewCuotas || caps.canCobrar;
   const puedeBuscarMiembros = caps.canViewMiembros || caps.canCobrar;
@@ -119,7 +154,7 @@ export const TesoreriaPage: React.FC = () => {
   const unidadFiltroComprobantes = activeUnitId !== 'ALL' ? activeUnitId : undefined;
   const comprobantesBadgeQuery = useQuery({
     queryKey: ['comprobantes-gestion', 'PENDIENTE', unidadFiltroComprobantes ?? 'ALL'],
-    enabled: puedeVerCobranzas && !esHistorico,
+    enabled: puedeVerDatosCobranzas && !esHistorico,
     staleTime: 20_000,
     queryFn: () =>
       listarComprobantesGestion({
@@ -131,6 +166,28 @@ export const TesoreriaPage: React.FC = () => {
 
   const tabsDisponibles = useMemo<SegmentedTabItem<SubTabTesoreria>[]>(() => {
     const items: SegmentedTabItem<SubTabTesoreria>[] = [];
+    if (puedeVerCobranzas) {
+      items.push({
+        id: 'cobranzas',
+        label: 'Cobranzas',
+        icon: <CreditCard className="w-3.5 h-3.5" />,
+      });
+    }
+    if (puedeVerDatosCobranzas) {
+      items.push({
+        id: 'comprobantes',
+        label: 'Comprobantes',
+        icon: <Receipt className="w-3.5 h-3.5" />,
+        badge: comprobantesPendientesCount > 0 ? comprobantesPendientesCount : undefined,
+      });
+    }
+    if (puedeVerPlanesYConceptos) {
+      items.push({
+        id: 'planes',
+        label: 'Planes y conceptos',
+        icon: <Layers className="w-3.5 h-3.5" />,
+      });
+    }
     if (puedeVerCajaOGastos) {
       items.push({
         id: 'caja-gastos',
@@ -145,29 +202,10 @@ export const TesoreriaPage: React.FC = () => {
         icon: <Scale className="w-3.5 h-3.5" />,
       });
     }
-    if (puedeVerPlanesYConceptos) {
-      items.push({
-        id: 'planes',
-        label: 'Planes y conceptos',
-        icon: <Layers className="w-3.5 h-3.5" />,
-      });
-    }
-    if (puedeVerCobranzas) {
-      items.push({
-        id: 'cobranzas',
-        label: 'Cobranzas y familias',
-        icon: <Users className="w-3.5 h-3.5" />,
-      });
-      items.push({
-        id: 'comprobantes',
-        label: 'Comprobantes',
-        icon: <Receipt className="w-3.5 h-3.5" />,
-        badge: comprobantesPendientesCount > 0 ? comprobantesPendientesCount : undefined,
-      });
-    }
     return items;
   }, [
     puedeVerCobranzas,
+    puedeVerDatosCobranzas,
     puedeVerPlanesYConceptos,
     puedeVerCajaOGastos,
     puedeVerBalance,
@@ -219,7 +257,24 @@ export const TesoreriaPage: React.FC = () => {
 
   // "Cobrar a…": lleva a Cobranzas desde cualquier pestaña y deja el cursor en el buscador.
   const busquedaCobranzasRef = useRef<HTMLInputElement>(null);
+  const pagoRealizadoEnDrawerRef = useRef(false);
   const [enfocarBusquedaCobro, setEnfocarBusquedaCobro] = useState(false);
+  const [busquedaComprobantesState, setBusquedaComprobantesState] = useState<{
+    query: string;
+    nonce: number;
+  }>({ query: '', nonce: 0 });
+
+  const enfocarBuscadorMostradorSiCorresponde = useCallback(() => {
+    const esPunteroFino =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: fine)').matches;
+    if (!esPunteroFino) return;
+    window.requestAnimationFrame(() => {
+      busquedaCobranzasRef.current?.focus();
+    });
+  }, []);
+
   useEffect(() => {
     if (!enfocarBusquedaCobro || subTab !== 'cobranzas') return;
     busquedaCobranzasRef.current?.focus();
@@ -260,6 +315,17 @@ export const TesoreriaPage: React.FC = () => {
     ...opcionesTesoreria,
     queryFn: async () => listaDe(await api.get('/tesoreria/familias')),
   });
+  const mostradorQuery = useQuery({
+    queryKey: ['tesoreria-mostrador', usuarioId, activeUnitId],
+    enabled: hayTabs && puedeVerDatosCobranzas,
+    ...opcionesTesoreria,
+    queryFn: async () =>
+      (
+        await api.get('/tesoreria/mostrador', {
+          params: activeUnitId !== 'ALL' ? { unidadId: activeUnitId } : {},
+        })
+      ).data as RespuestaMostrador,
+  });
   // Misma clave que el selector de unidad del AppShell e Inicio.
   const unidadesQuery = useQuery({
     queryKey: ['unidades-org', usuarioId],
@@ -285,6 +351,7 @@ export const TesoreriaPage: React.FC = () => {
     { nombre: 'planes', q: planesQuery },
     { nombre: 'conceptos', q: conceptosQuery },
     { nombre: 'familias', q: familiasQuery },
+    { nombre: 'mostrador', q: mostradorQuery },
     { nombre: 'unidades', q: unidadesQuery },
     { nombre: 'cuentas', q: cuentasQuery },
   ];
@@ -319,8 +386,10 @@ export const TesoreriaPage: React.FC = () => {
             'tesoreria-planes',
             'tesoreria-conceptos',
             'tesoreria-familias',
+            'tesoreria-mostrador',
             'tesoreria-cuentas-precarga',
             'tesoreria-morosidad',
+            'tesoreria-detalle-cobro',
           ].includes(String(query.queryKey[0])),
       }),
     [queryClient],
@@ -329,14 +398,18 @@ export const TesoreriaPage: React.FC = () => {
   // Buscador de Cobranzas y Miembros (persistido en URL ?q=)
   const [busquedaCobranzas, setBusquedaCobranzas, { onBlur: onBlurBusquedaCobranzas }] =
     useTextoFiltroUrl('q');
-  const [miembrosBuscados, setMiembrosBuscados] = useState<any[]>([]);
-  const [buscandoMiembros, setBuscandoMiembros] = useState(false);
 
   // Drawer de Cobro
   const [cobroDrawerAbierto, setCobroDrawerAbierto] = useState(false);
   const [cobroEnCurso, setCobroEnCurso] = useState(false);
   const [cargandoEstadoCuenta, setCargandoEstadoCuenta] = useState(false);
   const [vistaCobranzas, setVistaCobranzas] = useState<'familias' | 'morosidad'>('familias');
+
+  // Foco automático en el buscador al entrar al mostrador en escritorio
+  useEffect(() => {
+    if (subTab !== 'cobranzas' || vistaCobranzas !== 'familias') return;
+    enfocarBuscadorMostradorSiCorresponde();
+  }, [subTab, vistaCobranzas, enfocarBuscadorMostradorSiCorresponde]);
   const [estadoCuentaCobro, setEstadoCuentaCobro] = useState<{
     miembro: any;
     cargos: any[];
@@ -346,6 +419,9 @@ export const TesoreriaPage: React.FC = () => {
   // Drawer Editar Familia
   const [familiaDrawerAbierta, setFamiliaDrawerAbierta] = useState(false);
   const [familiaAEditar, setFamiliaAEditar] = useState<any | null>(null);
+
+  // Drawer de detalle / pendientes de un cobro mensual o puntual
+  const [detalleCobroTarget, setDetalleCobroTarget] = useState<CobroDetalleTarget | null>(null);
 
   // Modales de Planes, Campamentos y Rubros
   const [modalPlanAbierto, setModalPlanAbierto] = useState(false);
@@ -360,55 +436,6 @@ export const TesoreriaPage: React.FC = () => {
   const [impactoDialog, setImpactoDialog] = useState<ImpactoDialogState | null>(null);
   const [ejecutandoImpacto, setEjecutandoImpacto] = useState(false);
 
-
-  // Buscador instantáneo de miembros individuales para cobro directo
-  useEffect(() => {
-    if (subTab !== 'cobranzas' || !puedeBuscarMiembros) {
-      setMiembrosBuscados([]);
-      return;
-    }
-    const q = busquedaCobranzas.trim();
-    if (q.length < 2) {
-      setMiembrosBuscados([]);
-      setBuscandoMiembros(false);
-      return;
-    }
-
-    let cancelado = false;
-    setBuscandoMiembros(true);
-    const timer = window.setTimeout(async () => {
-      try {
-        // Sin permiso de padrón (p. ej. tesorero), se usa la búsqueda acotada al alcance de quien cobra
-        const res = caps.canViewMiembros
-          ? await api.get('/miembros', {
-              params: {
-                q,
-                porPagina: 10,
-                ...(activeUnitId !== 'ALL' ? { unidadId: activeUnitId } : {}),
-              },
-            })
-          : await api.get('/miembros/hermanos/buscar', { params: { q } });
-        if (!cancelado) {
-          // GET /miembros responde { items, total, pagina, porPagina }
-          const lista = Array.isArray(res.data?.items)
-            ? res.data.items
-            : Array.isArray(res.data)
-              ? res.data
-              : [];
-          setMiembrosBuscados(lista);
-        }
-      } catch {
-        if (!cancelado) setMiembrosBuscados([]);
-      } finally {
-        if (!cancelado) setBuscandoMiembros(false);
-      }
-    }, 220);
-
-    return () => {
-      cancelado = true;
-      window.clearTimeout(timer);
-    };
-  }, [busquedaCobranzas, subTab, caps.canViewMiembros, puedeBuscarMiembros, activeUnitId]);
 
   const unidadesEnAlcance = useMemo(
     () => filtrarUnidadesPorAlcance(unidades, { esGlobal: caps.esGlobal, asignaciones }),
@@ -549,29 +576,19 @@ export const TesoreriaPage: React.FC = () => {
     }
   };
 
-  // Filtrado de familias por activeUnitId + texto
-  const familiasFiltradas = useMemo(() => {
-    const q = normalizarTextoBusqueda(busquedaCobranzas);
+  const familiasEnUnidadCount = useMemo(() => {
+    if (activeUnitId === 'ALL') return familias.length;
     return familias.filter((fam) => {
       const miembros: any[] = Array.isArray(fam.miembros) ? fam.miembros : [];
-      if (activeUnitId !== 'ALL') {
-        const tieneEnUnidad = miembros.some((m) =>
-          (m.asignaciones || []).some(
-            (a: any) =>
-              a.activo !== false &&
-              (a.unidadId === activeUnitId || a.unidad?.id === activeUnitId),
-          ),
-        );
-        if (!tieneEnUnidad) return false;
-      }
-      if (!q) return true;
-      const target = [
-        fam.nombreFamilia || '',
-        ...miembros.map((m) => `${m.nombre || ''} ${m.apellido || ''} ${m.dni || ''}`),
-      ].join(' ');
-      return normalizarTextoBusqueda(target).includes(q);
-    });
-  }, [familias, activeUnitId, busquedaCobranzas]);
+      return miembros.some((m) =>
+        (m.asignaciones || []).some(
+          (a: any) =>
+            a.activo !== false &&
+            (a.unidadId === activeUnitId || a.unidad?.id === activeUnitId),
+        ),
+      );
+    }).length;
+  }, [familias, activeUnitId]);
 
   // Filtrado de planes y conceptos por activeUnitId
   const planesFiltrados = useMemo(() => {
@@ -584,9 +601,10 @@ export const TesoreriaPage: React.FC = () => {
   const conceptosPuntuales = useMemo(() => {
     const soloPuntuales = conceptos.filter((c) => !c.planCuotaMensualId);
     if (activeUnitId === 'ALL') return soloPuntuales;
-    return soloPuntuales.filter(
-      (c) => c.unidadId == null || c.unidadId === activeUnitId,
-    );
+    return soloPuntuales.filter((c) => {
+      const { unidadesIds } = obtenerUnidadesConcepto(c);
+      return unidadesIds.length === 0 || unidadesIds.includes(activeUnitId);
+    });
   }, [conceptos, activeUnitId]);
 
   // 1-Tap sincronización de mes en plan anual (con diálogo de impacto si desactiva un mes con pagos)
@@ -774,7 +792,7 @@ export const TesoreriaPage: React.FC = () => {
                       ? conBackup.excepcionesJson
                       : [],
                     rubroId: conBackup.rubroId || undefined,
-                    unidadId: conBackup.unidadId || undefined,
+                    unidadesIds: obtenerUnidadesConcepto(conBackup).unidadesIds,
                     generarCargosInmediatos: true,
                   });
                   await cargarDatos();
@@ -851,7 +869,9 @@ export const TesoreriaPage: React.FC = () => {
                 <span className="hidden sm:inline">Rubros contables</span>
               </Button>
             )}
-            {puedeCobrarEnCiclo && puedeBuscarMiembros && (
+            {puedeCobrarEnCiclo &&
+              puedeBuscarMiembros &&
+              !(subTab === 'cobranzas' && vistaCobranzas === 'familias') && (
               <Button
                 type="button"
                 variant="primary"
@@ -859,6 +879,7 @@ export const TesoreriaPage: React.FC = () => {
                 className="flex-1 sm:flex-initial order-1 sm:order-3"
                 onClick={() => {
                   if (subTab !== 'cobranzas') cambiarSubTab('cobranzas');
+                  if (vistaCobranzas !== 'familias') setVistaCobranzas('familias');
                   setEnfocarBusquedaCobro(true);
                 }}
               >
@@ -877,13 +898,13 @@ export const TesoreriaPage: React.FC = () => {
         />
       </section>
 
-      {/* Resumen compacto de indicadores (familias y planes): solo en las pestañas a las que se refieren */}
-      {(puedeVerCobranzas || puedeVerPlanesYConceptos) && (subTab === 'cobranzas' || subTab === 'planes') && (
+      {/* Resumen compacto de indicadores (solo en Planes y conceptos) */}
+      {(puedeVerCobranzas || puedeVerPlanesYConceptos) && subTab === 'planes' && (
         <section className="grid grid-cols-2 @4xl/main:grid-cols-4 gap-2.5 sm:gap-3">
           {puedeVerCobranzas && (
           <KpiCard
             label="Grupos familiares"
-            value={cargando && familias.length === 0 ? '—' : familiasFiltradas.length}
+            value={cargando && familias.length === 0 ? '—' : familiasEnUnidadCount}
             hint="Con descuento por hermanos"
             icon={<Users className="w-4 h-4" />}
             tone="brand"
@@ -947,7 +968,7 @@ export const TesoreriaPage: React.FC = () => {
               <SegmentedTabs
                 variant="underline"
                 items={[
-                  { id: 'familias', label: 'Familias y búsqueda' },
+                  { id: 'familias', label: 'Mostrador de cobros' },
                   { id: 'morosidad', label: 'Estado de morosidad' },
                 ]}
                 activeId={vistaCobranzas}
@@ -968,269 +989,51 @@ export const TesoreriaPage: React.FC = () => {
               onCobrarMiembro={(m) => void abrirCobroMiembro(m)}
             />
           ) : (
-            <>
-          <div className="s-card rounded-2xl p-4 sm:p-5 space-y-3">
-            <div className="relative">
-              <Search className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                ref={busquedaCobranzasRef}
-                type="text"
-                value={busquedaCobranzas}
-                onChange={(e) => setBusquedaCobranzas(e.target.value)}
-                onBlur={onBlurBusquedaCobranzas}
-                aria-label="Buscar familia, hermano o miembro por nombre, apellido o DNI" placeholder="Buscar familia o miembro..."
-                className="w-full min-h-[46px] pl-10 pr-10 py-2.5 rounded-xl border border-rule bg-paper-2 text-base sm:text-[15px] text-ink placeholder:text-ink-muted focus:border-brand focus:ring-2 focus:ring-brand/20 outline-none transition-colors"
-              />
-              {busquedaCobranzas && (
-                <button
-                  type="button"
-                  onClick={() => setBusquedaCobranzas('')}
-                  aria-label="Limpiar búsqueda"
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-
-            {/* Resultado de búsqueda rápida individual de miembros para cobro directo */}
-            {busquedaCobranzas.trim().length >= 2 && puedeBuscarMiembros && (
-              <div className="pt-2.5 border-t border-rule space-y-2.5">
-                <div className="flex items-center justify-between text-[13px]">
-                  <span className="font-bold text-ink-2">
-                    Cobro rápido a integrante ({miembrosBuscados.length})
-                  </span>
-                  {buscandoMiembros && <Loader2 className="w-4 h-4 animate-spin text-brand" />}
-                </div>
-                {miembrosBuscados.length === 0 && !buscandoMiembros ? (
-                  <p className="text-[13px] text-ink-muted">
-                    No encontramos integrantes que coincidan con &ldquo;{busquedaCobranzas.trim()}&rdquo;.
-                  </p>
-                ) : (
-                  <div className="grid grid-cols-1 @3xl/main:grid-cols-2 @6xl/main:grid-cols-3 gap-2.5">
-                    {miembrosBuscados.map((m) => {
-                      const uNombre = obtenerRolPrincipal(m)?.unidad?.nombre || 'Sin sección';
-                      return (
-                        <div
-                          key={m.id}
-                          className="p-3 rounded-xl bg-paper-2 border border-rule flex items-center justify-between gap-2.5"
-                        >
-                          <button
-                            type="button"
-                            onClick={() =>
-                              caps.canViewMiembros
-                                ? navigate(`/miembros/${m.id}?tab=cuotas`, {
-                                    state: crearEstadoRetornoLista(
-                                      construirUrlLista('/tesoreria', searchParams, {
-                                        sub: subTab,
-                                        q: busquedaCobranzas.trim() || null,
-                                      }),
-                                      'Tesorería',
-                                    ),
-                                  })
-                                : void abrirCobroMiembro(m)
-                            }
-                            className="min-w-0 text-left cursor-pointer group"
-                          >
-                            <span className="text-sm font-bold text-ink group-hover:text-brand group-hover:underline block truncate">
-                              {m.apellido}, {m.nombre}
-                            </span>
-                            <span className="text-xs text-ink-muted block truncate">
-                              DNI {m.dni} • {uNombre}
-                            </span>
-                          </button>
-
-                          {puedeCobrarEnCiclo &&
-                            tienePermisoSobreMiembro(asignaciones, ['cobranzas.editar', 'caja.editar'], m) && (
-                            <Button
-                              type="button"
-                              variant="tonal"
-                              size="sm"
-                              onClick={() => void abrirCobroMiembro(m)}
-                            >
-                              <CreditCard className="w-4 h-4" />
-                              <span>Cobrar</span>
-                            </Button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Grilla de Grupos Familiares */}
-          <div className="grid grid-cols-1 @3xl/main:grid-cols-2 @6xl/main:grid-cols-3 @[100rem]/main:grid-cols-4 gap-3 sm:gap-4">
-            {cargando && familias.length === 0 &&
-              Array.from({ length: 3 }).map((_, i) => (
-                <div
-                  key={`skel-fam-${i}`}
-                  className="s-card rounded-2xl p-4 animate-pulse space-y-3"
-                >
-                  <div className="h-5 w-40 rounded bg-paper-3" />
-                  <div className="h-3.5 w-28 rounded bg-paper-2" />
-                  <div className="h-14 w-full rounded-xl bg-paper-2" />
-                </div>
-              ))}
-
-            {familiasFiltradas.map((fam) => {
-              const pct = Number(fam.porcentajeDescuentoHermanos ?? 0);
-              const miembros: any[] = Array.isArray(fam.miembros) ? fam.miembros : [];
-              const editablePorAlcance = puedeEditarFamiliaPorAlcance(fam, {
-                esGlobal: esGlobalFamilias,
-                unidadesEnAlcanceIds: caps.unidadesAsignadasIds,
-              });
-              const puedeEditarFamilia = puedeEditarDescuentoFamilia && editablePorAlcance;
-
-              return (
-                <article
-                  key={fam.id}
-                  className="s-card rounded-2xl p-5 flex flex-col justify-between gap-4"
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <h3 className="font-extrabold text-ink text-base truncate">
-                          {fam.nombreFamilia}
-                        </h3>
-                        <span className="text-[13px] text-ink-muted">
-                          {miembros.length} {miembros.length === 1 ? 'integrante' : 'hermanos'}
-                        </span>
-                      </div>
-
-                      <span
-                        className={`px-2.5 py-1 rounded-xl text-xs font-black border shrink-0 ${
-                          pct > 0 ? 's-badge-brand' : 'bg-paper-2 text-ink-muted border-rule'
-                        }`}
-                      >
-                        {pct > 0 ? `${pct}% Desc.` : 'Sin desc.'}
-                      </span>
-                    </div>
-
-                    <div className="space-y-2">
-                      {miembros.map((m) => {
-                        const asig = obtenerRolPrincipal(m);
-                        const uId = asig?.unidadId ?? asig?.unidad?.id ?? null;
-                        const uNombre = asig?.unidad?.nombre || 'Sin rama';
-                        const enAlcanceUnidad =
-                          esGlobalCobranzas ||
-                          (typeof uId === 'number' && caps.unidadesAsignadasIds.includes(uId));
-
-                        return (
-                          <div
-                            key={m.id}
-                            className="p-2.5 rounded-xl bg-paper-2 border border-rule/80 flex items-center justify-between gap-2"
-                          >
-                            <button
-                              type="button"
-                              onClick={() =>
-                                navigate(`/miembros/${m.id}?tab=cuotas`, {
-                                  state: crearEstadoRetornoLista(
-                                    construirUrlLista('/tesoreria', searchParams, {
-                                      sub: subTab,
-                                      q: busquedaCobranzas.trim() || null,
-                                    }),
-                                    'Tesorería',
-                                  ),
-                                })
-                              }
-                              className="min-w-0 text-left flex-1 cursor-pointer group"
-                              title="Ver cuenta corriente en ficha"
-                            >
-                              <span className="text-[13px] font-bold text-ink group-hover:text-brand group-hover:underline block truncate">
-                                {m.nombre} {m.apellido}
-                              </span>
-                              <span className="text-xs text-ink-muted font-semibold block truncate">
-                                {uNombre}
-                              </span>
-                            </button>
-
-                            {puedeCobrarEnCiclo &&
-                              (enAlcanceUnidad ? (
-                                <Button
-                                  type="button"
-                                  variant="secondary"
-                                  size="sm"
-                                  onClick={() => void abrirCobroMiembro(m)}
-                                  className="shrink-0"
-                                >
-                                  <CreditCard className="w-4 h-4" />
-                                  <span>Cobrar</span>
-                                </Button>
-                              ) : (
-                                <span
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-paper-3 text-ink-muted text-xs font-semibold shrink-0"
-                                  title="Este integrante pertenece a otra sección"
-                                >
-                                  <Lock className="w-3.5 h-3.5" />
-                                  <span>Otra rama</span>
-                                </span>
-                              ))}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="pt-2.5 border-t border-rule space-y-2">
-                    {puedeCobrarEnCiclo &&
-                      miembros.filter(
-                        (m: any) =>
-                          m?.activo !== false &&
-                          tienePermisoSobreMiembro(asignaciones, ['cobranzas.editar', 'caja.editar'], m),
-                      ).length > 1 && (
-                      <Button
-                        type="button"
-                        variant="tonal"
-                        size="sm"
-                        className="w-full"
-                        onClick={() => void abrirCobroFamilia(fam)}
-                      >
-                        <CreditCard className="w-4 h-4" />
-                        <span>Cobrar a toda la familia</span>
-                      </Button>
-                    )}
-                    {puedeEditarFamilia ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="w-full"
-                        onClick={() => {
-                          setFamiliaAEditar(fam);
-                          setFamiliaDrawerAbierta(true);
-                        }}
-                      >
-                        <Pencil className="w-4 h-4" />
-                        <span>Editar grupo / descuento</span>
-                      </Button>
-                    ) : (
-                      puedeEditarDescuentoFamilia &&
-                      caps.esUnidad && (
-                        <div className="p-3 rounded-xl bg-paper-2 border border-rule text-xs text-ink-muted flex items-start gap-2">
-                          <Lock className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-                          <span>
-                            No podés editar este grupo familiar porque hay hermanos en otras secciones.
-                          </span>
-                        </div>
-                      )
-                    )}
-                  </div>
-                </article>
-              );
-            })}
-
-            {familiasFiltradas.length === 0 && !cargando && (
-              <div className="col-span-full s-card rounded-2xl p-10 text-center text-sm text-ink-muted">
-                {busquedaCobranzas.trim()
-                  ? 'No hay grupos familiares que coincidan con la búsqueda.'
-                  : 'No hay grupos familiares con hermanos registrados aún.'}
-              </div>
-            )}
-          </div>
-            </>
+            <PanelMostradorCobranzas
+              mostrador={mostradorQuery.data}
+              cargandoMostrador={mostradorQuery.isLoading || familiasQuery.isLoading}
+              errorMostrador={mostradorQuery.isError}
+              familias={familias}
+              activeUnitId={activeUnitId}
+              esHistorico={esHistorico}
+              busqueda={busquedaCobranzas}
+              onBusquedaChange={setBusquedaCobranzas}
+              onBusquedaBlur={onBlurBusquedaCobranzas}
+              busquedaInputRef={busquedaCobranzasRef}
+              puedeCobrar={puedeCobrarEnCiclo}
+              puedeVerMontos={puedeVerDatosCobranzas}
+              puedeEditarDescuentoFamilia={puedeEditarDescuentoFamilia}
+              esGlobalCobranzas={esGlobalCobranzas}
+              esGlobalFamilias={esGlobalFamilias}
+              puedeVerMiembros={caps.canViewMiembros}
+              asignaciones={asignaciones}
+              unidadesAsignadasIds={caps.unidadesAsignadasIds}
+              esUnidad={caps.esUnidad}
+              onCobrarMiembro={(m) => void abrirCobroMiembro(m)}
+              onCobrarFamilia={(fam) => void abrirCobroFamilia(fam)}
+              onAbrirFichaCuotas={(miembroId) =>
+                navigate(`/miembros/${miembroId}?tab=cuotas`, {
+                  state: crearEstadoRetornoLista(
+                    construirUrlLista('/tesoreria', searchParams, {
+                      sub: subTab,
+                      q: busquedaCobranzas.trim() || null,
+                    }),
+                    'Tesorería',
+                  ),
+                })
+              }
+              onEditarFamilia={(fam) => {
+                setFamiliaAEditar(fam);
+                setFamiliaDrawerAbierta(true);
+              }}
+              onVerComprobantesDe={(criterio) => {
+                setBusquedaComprobantesState((prev) => ({
+                  query: criterio,
+                  nonce: prev.nonce + 1,
+                }));
+                cambiarSubTab('comprobantes');
+              }}
+            />
           )}
         </div>
       )}
@@ -1379,36 +1182,62 @@ export const TesoreriaPage: React.FC = () => {
                         })}
                       </div>
 
-                      {rec && rec.totalCargos > 0 && (
-                        <div className="p-3.5 rounded-xl bg-surface border border-rule space-y-2 text-[13px]">
-                          <div className="flex items-center justify-between">
-                            <span className="text-ink-muted">
-                              Cobrado:{' '}
-                              <strong className="text-ink s-tabular">
-                                {formatearMoneda(rec.totalRecaudado)}
-                              </strong>
-                            </span>
-                            <span className="text-ink-muted">
-                              Pendiente:{' '}
-                              <strong className="text-rose-600 dark:text-rose-400 s-tabular">
-                                {formatearMoneda(rec.totalPendiente)}
-                              </strong>
-                            </span>
+                      {rec && rec.totalCargos > 0 && (() => {
+                        const pendientesCount =
+                          (rec.cargosPendientes ?? 0) + (rec.cargosParciales ?? 0);
+                        return (
+                          <div className="p-3.5 rounded-xl bg-surface border border-rule space-y-2 text-[13px]">
+                            <div className="flex items-center justify-between">
+                              <span className="text-ink-muted">
+                                Cobrado:{' '}
+                                <strong className="text-ink s-tabular">
+                                  {formatearMoneda(rec.totalRecaudado)}
+                                </strong>
+                              </span>
+                              <span className="text-ink-muted">
+                                Pendiente:{' '}
+                                <strong className="text-rose-600 dark:text-rose-400 s-tabular">
+                                  {formatearMoneda(rec.totalPendiente)}
+                                </strong>
+                              </span>
+                            </div>
+                            <div className="w-full h-1.5 bg-paper-3 rounded-full overflow-hidden">
+                              <div
+                                className="h-full bg-brand rounded-full"
+                                style={{ width: `${Math.min(100, rec.porcentajeCobrado || 0)}%` }}
+                              />
+                            </div>
+                            <div className="flex items-center justify-between text-xs text-ink-muted">
+                              <span>
+                                {rec.cargosPagados} de {rec.totalCargos} cobros al día
+                                {pendientesCount > 0 ? ` · ${pendientesCount} pend.` : ''}
+                              </span>
+                              <span className="font-bold text-ink">{rec.porcentajeCobrado}%</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDetalleCobroTarget({
+                                  tipo: 'PLAN',
+                                  id: plan.id,
+                                  nombre: plan.nombre,
+                                  cicloAnio: plan.cicloAnio,
+                                  montoReferencia: Number(plan.montoMensual),
+                                  subtitulo: plan.unidad ? plan.unidad.nombre : 'Todo el grupo scout',
+                                })
+                              }
+                              className="w-full min-h-[34px] px-3 py-1.5 rounded-lg border border-rule bg-paper-2 hover:bg-paper-3 hover:border-brand/40 text-xs font-bold text-ink flex items-center justify-center gap-1.5 transition cursor-pointer"
+                            >
+                              <Users className="w-3.5 h-3.5 text-brand" />
+                              <span>
+                                {pendientesCount > 0
+                                  ? `Ver pendientes (${pendientesCount})`
+                                  : `Ver pagados (${rec.totalCargos})`}
+                              </span>
+                            </button>
                           </div>
-                          <div className="w-full h-1.5 bg-paper-3 rounded-full overflow-hidden">
-                            <div
-                              className="h-full bg-brand rounded-full"
-                              style={{ width: `${Math.min(100, rec.porcentajeCobrado || 0)}%` }}
-                            />
-                          </div>
-                          <div className="flex items-center justify-between text-xs text-ink-muted">
-                            <span>
-                              {rec.cargosPagados} de {rec.totalCargos} cobros al día
-                            </span>
-                            <span className="font-bold text-ink">{rec.porcentajeCobrado}%</span>
-                          </div>
-                        </div>
-                      )}
+                        );
+                      })()}
                     </div>
 
                     <div className="pt-3 border-t border-rule flex items-center justify-between gap-2">
@@ -1489,14 +1318,32 @@ export const TesoreriaPage: React.FC = () => {
                 const excepciones: number[] = Array.isArray(con.excepcionesJson)
                   ? con.excepcionesJson
                   : [];
+                const { unidades: unidadesCon, unidadesIds: unidadesIdsCon } =
+                  obtenerUnidadesConcepto(con);
+                const etiquetasUnidades =
+                  unidadesCon.length > 0
+                    ? unidadesCon.map((u) => u.nombre)
+                    : unidadesIdsCon
+                        .map((id) => unidades.find((u: any) => u.id === id)?.nombre)
+                        .filter(Boolean) as string[];
+                const textoUnidades =
+                  unidadesIdsCon.length === 0
+                    ? 'Todo el grupo'
+                    : etiquetasUnidades.length <= 2
+                      ? etiquetasUnidades.join(', ') || `${unidadesIdsCon.length} ramas`
+                      : `${etiquetasUnidades.slice(0, 2).join(', ')} +${etiquetasUnidades.length - 2}`;
+                const tituloUnidades =
+                  etiquetasUnidades.length > 0 ? etiquetasUnidades.join(', ') : textoUnidades;
                 const esDeCampamento = con.destinatarioTipo === 'POR_CONFIRMACION';
                 const puedeEditarConcepto =
                   !esDeCampamento &&
                   puedeCrearConceptosYPlanes &&
-                  puedeModificarPorAlcanceUnidad(con.unidadId, {
-                    esGlobal: esGlobalPlanes,
-                    unidadesEnAlcanceIds: caps.unidadesAsignadasIds,
-                  });
+                  (esGlobalPlanes ||
+                    (unidadesIdsCon.length > 0 &&
+                      unidadesIdsCon.every((id) => caps.unidadesAsignadasIds.includes(id))));
+                const pendientesCount = rec
+                  ? (rec.cargosPendientes ?? 0) + (rec.cargosParciales ?? 0)
+                  : 0;
 
                 return (
                   <div
@@ -1508,8 +1355,11 @@ export const TesoreriaPage: React.FC = () => {
                         <div className="min-w-0">
                           <h3 className="font-bold text-ink text-base truncate">{con.nombre}</h3>
                           <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-muted mt-1">
-                            <span className="font-semibold text-ink-2">
-                              {con.unidad ? con.unidad.nombre : 'Todo el grupo'}
+                            <span
+                              className="font-semibold text-ink-2"
+                              title={tituloUnidades}
+                            >
+                              {textoUnidades}
                             </span>
                             <span>•</span>
                             <span>
@@ -1568,9 +1418,33 @@ export const TesoreriaPage: React.FC = () => {
                           <div className="flex items-center justify-between text-xs text-ink-muted">
                             <span>
                               {rec.cargosPagados} de {rec.totalCargos} pagados
+                              {pendientesCount > 0 ? ` · ${pendientesCount} pend.` : ''}
                             </span>
                             <span className="font-bold text-ink">{rec.porcentajeCobrado}%</span>
                           </div>
+                          {rec.totalCargos > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDetalleCobroTarget({
+                                  tipo: 'CONCEPTO',
+                                  id: con.id,
+                                  nombre: con.nombre,
+                                  cicloAnio: con.cicloAnio,
+                                  montoReferencia: Number(con.montoBase),
+                                  subtitulo: tituloUnidades,
+                                })
+                              }
+                              className="w-full min-h-[34px] px-3 py-1.5 rounded-lg border border-rule bg-paper-2 hover:bg-paper-3 hover:border-brand/40 text-xs font-bold text-ink flex items-center justify-center gap-1.5 transition cursor-pointer"
+                            >
+                              <Users className="w-3.5 h-3.5 text-brand" />
+                              <span>
+                                {pendientesCount > 0
+                                  ? `Ver pendientes (${pendientesCount})`
+                                  : `Ver pagados (${rec.totalCargos})`}
+                              </span>
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1673,11 +1547,13 @@ export const TesoreriaPage: React.FC = () => {
       )}
 
       {/* SUB-TAB 5: COMPROBANTES DE TRANSFERENCIA */}
-      {subTab === 'comprobantes' && puedeVerCobranzas && (
+      {subTab === 'comprobantes' && puedeVerDatosCobranzas && (
         <div key="comprobantes" className="s-anim-tab">
           <PanelComprobantesTesoreria
+            key={busquedaComprobantesState.nonce > 0 ? `comp-${busquedaComprobantesState.nonce}` : 'comp-default'}
             unidadIdFiltro={unidadFiltroComprobantes}
             puedeCobrar={puedeCobrarEnCiclo}
+            busquedaInicial={busquedaComprobantesState.query || undefined}
             onPagoAprobado={() => void cargarDatos()}
           />
         </div>
@@ -1690,6 +1566,13 @@ export const TesoreriaPage: React.FC = () => {
         onCerrar={() => {
           setCobroDrawerAbierto(false);
           setEstadoCuentaCobro(null);
+          if (pagoRealizadoEnDrawerRef.current) {
+            pagoRealizadoEnDrawerRef.current = false;
+            if (subTab === 'cobranzas' && vistaCobranzas === 'familias') {
+              setBusquedaCobranzas('');
+              enfocarBuscadorMostradorSiCorresponde();
+            }
+          }
         }}
         titulo="Registrar pago / cobrar cuotas"
         subtitulo={
@@ -1719,16 +1602,40 @@ export const TesoreriaPage: React.FC = () => {
               onCerrar={() => {
                 setCobroDrawerAbierto(false);
                 setEstadoCuentaCobro(null);
+                if (pagoRealizadoEnDrawerRef.current) {
+                  pagoRealizadoEnDrawerRef.current = false;
+                  if (subTab === 'cobranzas' && vistaCobranzas === 'familias') {
+                    setBusquedaCobranzas('');
+                    enfocarBuscadorMostradorSiCorresponde();
+                  }
+                }
               }}
               onPagoExitoso={(mensaje, pagoId) => {
+                pagoRealizadoEnDrawerRef.current = true;
                 avisarCobroConRecibo(mensaje, pagoId);
                 void queryClient.invalidateQueries({ queryKey: ['tesoreria-morosidad'] });
+                void queryClient.invalidateQueries({ queryKey: ['tesoreria-detalle-cobro'] });
+                void queryClient.invalidateQueries({ queryKey: ['tesoreria-mostrador'] });
                 void cargarDatos();
               }}
             />
           )
         )}
       </Drawer>
+
+      {/* Drawer de detalle / pendientes de un cobro */}
+      <DrawerDetalleCobro
+        target={detalleCobroTarget}
+        unidadIdFiltro={activeUnitId !== 'ALL' ? activeUnitId : undefined}
+        puedeCobrar={puedeCobrarEnCiclo}
+        puedeCobrarFila={(m) =>
+          tienePermisoSobreMiembro(asignaciones, ['cobranzas.editar', 'caja.editar'], m)
+        }
+        onCerrar={() => setDetalleCobroTarget(null)}
+        onCobrarMiembro={(m) => {
+          void abrirCobroMiembro(m);
+        }}
+      />
 
       {/* Drawer Editar Familia y % Descuento */}
       <Drawer

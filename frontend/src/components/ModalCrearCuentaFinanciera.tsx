@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useModalOverlay } from '../hooks/useModalOverlay';
 import { api } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import { traducirErrorAmigable, formatearMoneda } from '../lib/formatters';
 import { Button } from './ui/Button';
+import { Drawer } from './ui/Drawer';
 import { Input, Select } from './ui/Input';
 import { ModalConfirmacion } from './ModalConfirmacion';
-import { Landmark, Wallet, X, PlusCircle, Pencil, Trash2, Building2 } from 'lucide-react';
+import { Landmark, Wallet, Trash2, Building2 } from 'lucide-react';
 
 export interface CuentaFinancieraItem {
   id: number;
@@ -136,12 +136,6 @@ export const ModalCrearCuentaFinanciera: React.FC<ModalCrearCuentaFinancieraProp
     setUnidadId((prev) => prev || String(unidadesDisponibles[0].id));
   }, [abierto, cuentaAEditar, esGlobalCuentas, unidadesDisponibles]);
 
-  const { backdropProps, contentProps } = useModalOverlay({
-    abierto,
-    onCerrar,
-    bloqueado: guardando || eliminando,
-  });
-
   if (!abierto) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -244,247 +238,218 @@ export const ModalCrearCuentaFinanciera: React.FC<ModalCrearCuentaFinancieraProp
 
   return (
     <>
-      <div
-        className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 overflow-y-auto motion-safe:animate-in motion-safe:fade-in motion-reduce:animate-none"
-        {...backdropProps}
-      >
-        <div
-          className="bg-surface border border-rule rounded-2xl w-full max-w-md shadow-md overflow-hidden transition-colors my-auto"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="modal-cuenta-title"
-          {...contentProps}
-        >
-          <div className="p-5 sm:p-6">
-            {/* Cabecera */}
-            <div className="flex items-start justify-between gap-4 border-b border-rule pb-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-brand/15 text-brand flex items-center justify-center shrink-0">
-                  {esModoEdicion ? <Pencil className="w-5 h-5" /> : <PlusCircle className="w-5 h-5" />}
-                </div>
-                <div>
-                  <h3 id="modal-cuenta-title" className="text-lg font-bold text-ink leading-snug">
-                    {esModoEdicion ? 'Editar cuenta financiera' : 'Nueva cuenta financiera'}
-                  </h3>
-                  <p className="text-[13px] text-ink-muted">
-                    {esModoEdicion
-                      ? 'Modifica los datos de la cuenta o gestiona su estado.'
-                      : 'Creá una cuenta para registrar movimientos de caja o banco.'}
-                  </p>
-                </div>
-              </div>
-              {!guardando && !eliminando && (
-                <button
+      <Drawer
+        abierto={abierto}
+        onCerrar={onCerrar}
+        bloqueado={guardando || eliminando || modalConfirmarEliminar}
+        mode="sheet"
+        maxWidthClass="sm:max-w-md"
+        titulo={esModoEdicion ? 'Editar cuenta financiera' : 'Nueva cuenta financiera'}
+        subtitulo={
+          esModoEdicion
+            ? 'Modifica los datos de la cuenta o gestiona su estado.'
+            : 'Creá una cuenta para registrar movimientos de caja o banco.'
+        }
+        footer={
+          <div className="flex flex-wrap items-center justify-between gap-2.5 w-full">
+            {esModoEdicion ? (
+              <div className="flex flex-col gap-1 min-w-0">
+                <Button
                   type="button"
-                  onClick={onCerrar}
-                  className="text-ink-muted hover:text-ink transition-colors p-1.5 rounded-lg cursor-pointer hover:bg-paper-2 s-touch-icon"
-                  aria-label="Cerrar ventana"
+                  variant="danger-ghost"
+                  size="sm"
+                  onClick={() => setModalConfirmarEliminar(true)}
+                  disabled={guardando || eliminando || tieneSaldo}
+                  aria-describedby={tieneSaldo ? 'cuenta-eliminar-motivo' : undefined}
+                  className="gap-1.5 self-start"
                 >
-                  <X className="w-5 h-5" />
-                </button>
-              )}
-            </div>
-
-            {/* Formulario */}
-            <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-              <Input
-                label="Nombre de la cuenta"
-                required
-                value={nombre}
-                onChange={(e) => setNombre(e.target.value)}
-                placeholder="Ej. MercadoPago Grupo, Banco Galicia..."
-                disabled={guardando || eliminando}
-                autoFocus
-                helperText="Nombre visible para identificar la cuenta en arqueos y cobros."
-              />
-
-              <Select
-                label="Tipo de cuenta"
-                required
-                value={tipo}
-                onChange={(e) => setTipo(e.target.value as 'CAJA_EFECTIVO' | 'BANCO')}
-                disabled={guardando || eliminando}
-                leftIcon={tipo === 'BANCO' ? <Landmark className="w-4 h-4" /> : <Wallet className="w-4 h-4" />}
-                helperText={
-                  tipo === 'BANCO'
-                    ? 'Cuenta bancaria o billetera virtual (transferencias, depósitos).'
-                    : 'Caja chica física o efectivo en mano para gastos diarios.'
-                }
-              >
-                <option value="BANCO">Cuenta bancaria / billetera virtual</option>
-                <option value="CAJA_EFECTIVO">Caja chica / efectivo físico</option>
-              </Select>
-
-              {tipo === 'BANCO' && (
-                <fieldset className="p-3.5 rounded-xl border border-rule space-y-3.5">
-                  <legend className="px-1 text-xs font-bold text-ink-2">
-                    Para recibir transferencias (opcional)
-                  </legend>
-                  <p className="text-[13px] text-ink-muted">
-                    Las familias ven estos datos en Mis cuotas, con un botón para copiarlos. Si los
-                    dejás vacíos, la cuenta no se muestra.
-                  </p>
-                  <Input
-                    label="Alias"
-                    value={alias}
-                    onChange={(e) => setAlias(e.target.value)}
-                    placeholder="Ej. scouts.juan.xxiii"
-                    maxLength={20}
-                    autoCapitalize="none"
-                    autoComplete="off"
-                    disabled={guardando || eliminando}
-                  />
-                  <Input
-                    label="CBU o CVU"
-                    value={cbu}
-                    onChange={(e) => setCbu(e.target.value)}
-                    placeholder="22 números"
-                    inputMode="numeric"
-                    maxLength={30}
-                    autoComplete="off"
-                    disabled={guardando || eliminando}
-                  />
-                  <Input
-                    label="Titular"
-                    value={titular}
-                    onChange={(e) => setTitular(e.target.value)}
-                    placeholder="A nombre de quién figura al transferir"
-                    maxLength={150}
-                    autoComplete="off"
-                    disabled={guardando || eliminando}
-                  />
-                </fieldset>
-              )}
-
-              {esGlobalCuentas ? (
-                <Select
-                  label="Alcance / rama de la cuenta"
-                  value={unidadId}
-                  onChange={(e) => setUnidadId(e.target.value)}
-                  disabled={guardando || eliminando}
-                  leftIcon={<Building2 className="w-4 h-4" />}
-                  helperText="Indicá si pertenece al grupo general o exclusivamente a una rama."
-                >
-                  <option value="">General del grupo (central)</option>
-                  {unidadesDisponibles.map((u) => (
-                    <option key={u.id} value={String(u.id)}>
-                      {u.nombre}
-                    </option>
-                  ))}
-                </Select>
-              ) : unidadesDisponibles.length > 1 ? (
-                <Select
-                  label="Rama de la cuenta"
-                  required
-                  value={unidadId}
-                  onChange={(e) => setUnidadId(e.target.value)}
-                  disabled={guardando || eliminando}
-                  leftIcon={<Building2 className="w-4 h-4" />}
-                  helperText="Esta cuenta operará exclusivamente en la rama seleccionada."
-                >
-                  {unidadesDisponibles.map((u) => (
-                    <option key={u.id} value={String(u.id)}>
-                      {u.nombre}
-                    </option>
-                  ))}
-                </Select>
-              ) : (
-                unidadesDisponibles.length === 1 && (
-                  <div className="p-3 rounded-xl bg-paper-2 border border-rule text-xs flex items-center justify-between text-ink-2">
-                    <span className="flex items-center gap-1.5 font-semibold">
-                      <Building2 className="w-4 h-4 text-brand" />
-                      <span>Alcance:</span>
-                    </span>
-                    <span className="font-bold text-ink">{unidadesDisponibles[0].nombre}</span>
-                  </div>
-                )
-              )}
-
-              {esModoEdicion && (
-                <Select
-                  label="Estado de la cuenta"
-                  required
-                  value={activa ? 'ACTIVA' : 'INACTIVA'}
-                  onChange={(e) => setActiva(e.target.value === 'ACTIVA')}
-                  disabled={guardando || eliminando}
-                  helperText={
-                    activa
-                      ? 'La cuenta está habilitada para cobros, egresos y transferencias.'
-                      : 'La cuenta no recibirá nuevos movimientos pero conservará su historial contable.'
-                  }
-                >
-                  <option value="ACTIVA">Activa</option>
-                  <option value="INACTIVA">Inactiva (deshabilitada)</option>
-                </Select>
-              )}
-
-              {esModoEdicion && cuentaAEditar && (
-                <div className="p-3.5 rounded-xl bg-paper-2 border border-rule text-sm flex justify-between items-center text-ink-2">
-                  <span>Saldo actual:</span>
-                  <span className="font-bold text-ink">{formatearMoneda(cuentaAEditar.saldoActual)}</span>
-                </div>
-              )}
-
-              {error && (
-                <div
-                  role="alert"
-                  className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-sm text-rose-700 dark:text-rose-300 font-medium"
-                >
-                  {error}
-                </div>
-              )}
-
-              <div className="pt-2 flex items-center justify-between gap-2.5">
-                {esModoEdicion ? (
-                  <div className="flex flex-col gap-1 min-w-0">
-                    <Button
-                      type="button"
-                      variant="danger-ghost"
-                      size="sm"
-                      onClick={() => setModalConfirmarEliminar(true)}
-                      disabled={guardando || eliminando || tieneSaldo}
-                      aria-describedby={tieneSaldo ? 'cuenta-eliminar-motivo' : undefined}
-                      className="gap-1.5 self-start"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                      <span>Eliminar</span>
-                    </Button>
-                    {tieneSaldo && (
-                      <span id="cuenta-eliminar-motivo" className="text-xs text-ink-muted">
-                        Para eliminarla, primero transferí el saldo a otra cuenta.
-                      </span>
-                    )}
-                  </div>
-                ) : (
-                  <div />
+                  <Trash2 className="w-4 h-4" />
+                  <span>Eliminar</span>
+                </Button>
+                {tieneSaldo && (
+                  <span id="cuenta-eliminar-motivo" className="text-xs text-ink-muted">
+                    Para eliminarla, primero transferí el saldo a otra cuenta.
+                  </span>
                 )}
-
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="md"
-                    onClick={onCerrar}
-                    disabled={guardando || eliminando}
-                  >
-                    Cancelar
-                  </Button>
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    size="md"
-                    loading={guardando}
-                    loadingText={esModoEdicion ? 'Guardando...' : 'Creando...'}
-                    disabled={eliminando}
-                  >
-                    {esModoEdicion ? 'Guardar cambios' : 'Crear cuenta'}
-                  </Button>
-                </div>
               </div>
-            </form>
+            ) : (
+              <div />
+            )}
+
+            <div className="flex items-center gap-2 ml-auto">
+              <Button
+                type="button"
+                variant="ghost"
+                size="md"
+                onClick={onCerrar}
+                disabled={guardando || eliminando}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                form="form-cuenta-financiera"
+                variant="primary"
+                size="md"
+                loading={guardando}
+                loadingText={esModoEdicion ? 'Guardando...' : 'Creando...'}
+                disabled={eliminando}
+              >
+                {esModoEdicion ? 'Guardar cambios' : 'Crear cuenta'}
+              </Button>
+            </div>
           </div>
-        </div>
-      </div>
+        }
+      >
+        <form id="form-cuenta-financiera" onSubmit={handleSubmit} className="space-y-4">
+          <Input
+            label="Nombre de la cuenta"
+            required
+            value={nombre}
+            onChange={(e) => setNombre(e.target.value)}
+            placeholder="Ej. MercadoPago Grupo, Banco Galicia..."
+            disabled={guardando || eliminando}
+            autoFocus={!esModoEdicion}
+            helperText="Nombre visible para identificar la cuenta en arqueos y cobros."
+          />
+
+          <Select
+            label="Tipo de cuenta"
+            required
+            value={tipo}
+            onChange={(e) => setTipo(e.target.value as 'CAJA_EFECTIVO' | 'BANCO')}
+            disabled={guardando || eliminando}
+            leftIcon={tipo === 'BANCO' ? <Landmark className="w-4 h-4" /> : <Wallet className="w-4 h-4" />}
+            helperText={
+              tipo === 'BANCO'
+                ? 'Cuenta bancaria o billetera virtual (transferencias, depósitos).'
+                : 'Caja chica física o efectivo en mano para gastos diarios.'
+            }
+          >
+            <option value="BANCO">Cuenta bancaria / billetera virtual</option>
+            <option value="CAJA_EFECTIVO">Caja chica / efectivo físico</option>
+          </Select>
+
+          {tipo === 'BANCO' && (
+            <fieldset className="p-3.5 rounded-xl border border-rule space-y-3.5">
+              <legend className="px-1 text-xs font-bold text-ink-2">
+                Para recibir transferencias (opcional)
+              </legend>
+              <p className="text-[13px] text-ink-muted">
+                Las familias ven estos datos en Mis cuotas, con un botón para copiarlos. Si los
+                dejás vacíos, la cuenta no se muestra.
+              </p>
+              <Input
+                label="Alias"
+                value={alias}
+                onChange={(e) => setAlias(e.target.value)}
+                placeholder="Ej. scouts.juan.xxiii"
+                maxLength={20}
+                autoCapitalize="none"
+                autoComplete="off"
+                disabled={guardando || eliminando}
+              />
+              <Input
+                label="CBU o CVU"
+                value={cbu}
+                onChange={(e) => setCbu(e.target.value)}
+                placeholder="22 números"
+                inputMode="numeric"
+                maxLength={30}
+                autoComplete="off"
+                disabled={guardando || eliminando}
+              />
+              <Input
+                label="Titular"
+                value={titular}
+                onChange={(e) => setTitular(e.target.value)}
+                placeholder="A nombre de quién figura al transferir"
+                maxLength={150}
+                autoComplete="off"
+                disabled={guardando || eliminando}
+              />
+            </fieldset>
+          )}
+
+          {esGlobalCuentas ? (
+            <Select
+              label="Alcance / rama de la cuenta"
+              value={unidadId}
+              onChange={(e) => setUnidadId(e.target.value)}
+              disabled={guardando || eliminando}
+              leftIcon={<Building2 className="w-4 h-4" />}
+              helperText="Indicá si pertenece al grupo general o exclusivamente a una rama."
+            >
+              <option value="">General del grupo (central)</option>
+              {unidadesDisponibles.map((u) => (
+                <option key={u.id} value={String(u.id)}>
+                  {u.nombre}
+                </option>
+              ))}
+            </Select>
+          ) : unidadesDisponibles.length > 1 ? (
+            <Select
+              label="Rama de la cuenta"
+              required
+              value={unidadId}
+              onChange={(e) => setUnidadId(e.target.value)}
+              disabled={guardando || eliminando}
+              leftIcon={<Building2 className="w-4 h-4" />}
+              helperText="Esta cuenta operará exclusivamente en la rama seleccionada."
+            >
+              {unidadesDisponibles.map((u) => (
+                <option key={u.id} value={String(u.id)}>
+                  {u.nombre}
+                </option>
+              ))}
+            </Select>
+          ) : (
+            unidadesDisponibles.length === 1 && (
+              <div className="p-3 rounded-xl bg-paper-2 border border-rule text-xs flex items-center justify-between text-ink-2">
+                <span className="flex items-center gap-1.5 font-semibold">
+                  <Building2 className="w-4 h-4 text-brand" />
+                  <span>Alcance:</span>
+                </span>
+                <span className="font-bold text-ink">{unidadesDisponibles[0].nombre}</span>
+              </div>
+            )
+          )}
+
+          {esModoEdicion && (
+            <Select
+              label="Estado de la cuenta"
+              required
+              value={activa ? 'ACTIVA' : 'INACTIVA'}
+              onChange={(e) => setActiva(e.target.value === 'ACTIVA')}
+              disabled={guardando || eliminando}
+              helperText={
+                activa
+                  ? 'La cuenta está habilitada para cobros, egresos y transferencias.'
+                  : 'La cuenta no recibirá nuevos movimientos pero conservará su historial contable.'
+              }
+            >
+              <option value="ACTIVA">Activa</option>
+              <option value="INACTIVA">Inactiva (deshabilitada)</option>
+            </Select>
+          )}
+
+          {esModoEdicion && cuentaAEditar && (
+            <div className="p-3.5 rounded-xl bg-paper-2 border border-rule text-sm flex justify-between items-center text-ink-2">
+              <span>Saldo actual:</span>
+              <span className="font-bold text-ink">{formatearMoneda(cuentaAEditar.saldoActual)}</span>
+            </div>
+          )}
+
+          {error && (
+            <div
+              role="alert"
+              className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-sm text-rose-700 dark:text-rose-300 font-medium"
+            >
+              {error}
+            </div>
+          )}
+        </form>
+      </Drawer>
 
       {modalConfirmarEliminar && cuentaAEditar && (
         <ModalConfirmacion

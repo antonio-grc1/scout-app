@@ -8,8 +8,14 @@ import { Users, UserX, Search, X, Check } from 'lucide-react';
 export interface SelectorDestinatariosProps {
   destinatarioTipo: 'TODOS' | 'PROTAGONISTAS' | 'EDUCADORES';
   onChangeDestinatarioTipo: (tipo: 'TODOS' | 'PROTAGONISTAS' | 'EDUCADORES') => void;
-  unidadId: number | null;
-  onChangeUnidadId: (unidadId: number | null) => void;
+  unidadId?: number | null;
+  onChangeUnidadId?: (unidadId: number | null) => void;
+  /** Cuando true, reemplaza el select de unidad única por un checklist multi-unidad. */
+  multiUnidad?: boolean;
+  todoElGrupo?: boolean;
+  onChangeTodoElGrupo?: (valor: boolean) => void;
+  unidadesIds?: number[];
+  onChangeUnidadesIds?: (ids: number[]) => void;
   excepcionesIds: number[];
   onChangeExcepcionesIds: (ids: number[]) => void;
   unidades: Array<{ id: number; nombre: string; tipo?: string }>;
@@ -21,13 +27,19 @@ interface MiembroResumen {
   nombre: string;
   apellido: string;
   dni: string;
+  asignaciones?: Array<{ activo?: boolean; unidadId?: number; unidad?: { id: number } | null }>;
 }
 
 export const SelectorDestinatarios: React.FC<SelectorDestinatariosProps> = ({
   destinatarioTipo,
   onChangeDestinatarioTipo,
-  unidadId,
+  unidadId = null,
   onChangeUnidadId,
+  multiUnidad = false,
+  todoElGrupo = false,
+  onChangeTodoElGrupo,
+  unidadesIds = [],
+  onChangeUnidadesIds,
   excepcionesIds,
   onChangeExcepcionesIds,
   unidades,
@@ -55,12 +67,50 @@ export const SelectorDestinatarios: React.FC<SelectorDestinatariosProps> = ({
     [unidades, esGlobal, unidadesConceptosIds],
   );
 
-  // Si el usuario no tiene alcance global, nunca puede quedar seleccionado "Todo el Grupo" (null)
+  // Si el usuario no tiene alcance global, nunca puede quedar seleccionado "Todo el Grupo" (null / vacío)
   useEffect(() => {
-    if (!esGlobal && unidadId === null && unidadesPermitidas.length > 0) {
+    if (multiUnidad) {
+      if (!esGlobal && todoElGrupo && onChangeTodoElGrupo) {
+        onChangeTodoElGrupo(false);
+      }
+      return;
+    }
+    if (!esGlobal && unidadId === null && unidadesPermitidas.length > 0 && onChangeUnidadId) {
       onChangeUnidadId(unidadesPermitidas[0].id);
     }
-  }, [esGlobal, unidadId, unidadesPermitidas, onChangeUnidadId]);
+  }, [
+    multiUnidad,
+    esGlobal,
+    unidadId,
+    todoElGrupo,
+    unidadesPermitidas,
+    onChangeUnidadId,
+    onChangeTodoElGrupo,
+  ]);
+
+  const toggleUnidadChecklist = (id: number) => {
+    if (disabled || !onChangeUnidadesIds) return;
+    if (onChangeTodoElGrupo) onChangeTodoElGrupo(false);
+    onChangeUnidadesIds(
+      unidadesIds.includes(id)
+        ? unidadesIds.filter((x) => x !== id)
+        : [...unidadesIds, id],
+    );
+  };
+
+  const handleToggleTodoElGrupo = (checked: boolean) => {
+    if (disabled) return;
+    onChangeTodoElGrupo?.(checked);
+    if (checked) {
+      onChangeUnidadesIds?.([]);
+    }
+  };
+
+  const claveUnidadesBusqueda = multiUnidad
+    ? todoElGrupo
+      ? 'ALL'
+      : [...unidadesIds].sort((a, b) => a - b).join(',')
+    : String(unidadId ?? 'ALL');
 
   // Buscador de excepciones
   const [busqueda, setBusqueda] = useState('');
@@ -121,13 +171,20 @@ export const SelectorDestinatarios: React.FC<SelectorDestinatariosProps> = ({
     const timer = setTimeout(async () => {
       setBuscando(true);
       try {
+        const filtroUnidadParam = multiUnidad
+          ? !todoElGrupo && unidadesIds.length === 1
+            ? { unidadId: unidadesIds[0] }
+            : {}
+          : unidadId !== null
+            ? { unidadId }
+            : {};
         const res = await api.get('/miembros', {
           params: {
             q: busqueda.trim(),
             busqueda: busqueda.trim(),
             porPagina: 20,
-            // Las excepciones se buscan dentro de la unidad elegida.
-            ...(unidadId !== null ? { unidadId } : {}),
+            // Las excepciones se buscan dentro de la(s) unidad(es) elegida(s).
+            ...filtroUnidadParam,
           },
         });
         if (cancelado) return;
@@ -135,6 +192,14 @@ export const SelectorDestinatarios: React.FC<SelectorDestinatariosProps> = ({
 
         // Filtro estricto sin tildes en memoria: solo incluir si coincide con nombre, apellido o DNI
         const filtrados = items.filter((m) => {
+          if (multiUnidad && !todoElGrupo && unidadesIds.length > 1 && Array.isArray(m.asignaciones)) {
+            const enAlguna = m.asignaciones.some((a) => {
+              if (a.activo === false) return false;
+              const uId = a.unidadId ?? a.unidad?.id;
+              return typeof uId === 'number' && unidadesIds.includes(uId);
+            });
+            if (!enAlguna) return false;
+          }
           const nom = normalizarTextoBusqueda(m.nombre);
           const ape = normalizarTextoBusqueda(m.apellido);
           const completo1 = `${nom} ${ape}`;
@@ -161,7 +226,7 @@ export const SelectorDestinatarios: React.FC<SelectorDestinatariosProps> = ({
       cancelado = true;
       clearTimeout(timer);
     };
-  }, [busqueda, unidadId]);
+  }, [busqueda, claveUnidadesBusqueda, multiUnidad, todoElGrupo]);
 
   const handleAgregarExcepcion = (m: MiembroResumen) => {
     if (!excepcionesIds.includes(m.id)) {
@@ -242,29 +307,110 @@ export const SelectorDestinatarios: React.FC<SelectorDestinatariosProps> = ({
       </div>
 
       {/* Dimensión 2: Rama / Sección Organizativa */}
-      <div>
-        <label className="block text-[13px] font-semibold text-ink-2 mb-1.5">
-          2. ¿En qué Rama o Sección?
-        </label>
-        <select
-          disabled={disabled || (!esGlobal && unidadesPermitidas.length <= 1)}
-          value={unidadId === null ? '' : String(unidadId)}
-          onChange={(e) => {
-            const val = e.target.value;
-            onChangeUnidadId(val === '' ? null : Number(val));
-          }}
-          className="w-full min-h-[44px] rounded-xl border border-rule bg-surface px-3.5 py-2 text-base sm:text-[15px] font-medium text-ink focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand transition-colors disabled:opacity-75"
-        >
-          {esGlobal && (
-            <option value="">Todo el grupo scout (todas las ramas y secciones)</option>
+      {multiUnidad ? (
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <label className="text-[13px] font-semibold text-ink-2">
+              2. ¿A qué ramas o secciones se les cobra?
+            </label>
+            <span className="text-xs font-semibold text-ink-muted">
+              {todoElGrupo
+                ? 'Todo el grupo'
+                : `${unidadesIds.length} ${unidadesIds.length === 1 ? 'seleccionada' : 'seleccionadas'}`}
+            </span>
+          </div>
+
+          {unidadesPermitidas.length > 1 && (
+            <div className="flex items-center gap-2 text-xs">
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => {
+                  onChangeTodoElGrupo?.(false);
+                  onChangeUnidadesIds?.(unidadesPermitidas.map((u) => u.id));
+                }}
+                className="font-bold text-brand hover:underline cursor-pointer disabled:opacity-50"
+              >
+                Todas
+              </button>
+              <span className="text-ink-muted">·</span>
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => {
+                  onChangeTodoElGrupo?.(false);
+                  onChangeUnidadesIds?.([]);
+                }}
+                className="font-bold text-ink-muted hover:text-ink cursor-pointer disabled:opacity-50"
+              >
+                Limpiar
+              </button>
+            </div>
           )}
-          {unidadesPermitidas.map((u) => (
-            <option key={u.id} value={u.id}>
-              {u.nombre}
-            </option>
-          ))}
-        </select>
-      </div>
+
+          {esGlobal && (
+            <label className="flex items-center gap-2.5 p-2.5 rounded-xl border border-rule bg-surface cursor-pointer text-sm font-bold text-ink">
+              <input
+                type="checkbox"
+                disabled={disabled}
+                checked={todoElGrupo}
+                onChange={(e) => handleToggleTodoElGrupo(e.target.checked)}
+                className="w-4 h-4 rounded accent-brand shrink-0"
+              />
+              <span>Todo el grupo scout (todas las ramas y secciones)</span>
+            </label>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {unidadesPermitidas.map((u) => {
+              const marcada = !todoElGrupo && unidadesIds.includes(u.id);
+              return (
+                <label
+                  key={u.id}
+                  className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold cursor-pointer transition-colors ${
+                    marcada
+                      ? 'bg-brand-soft/35 border-brand/50 text-ink'
+                      : 'bg-surface border-rule text-ink-2 hover:bg-paper-3'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    disabled={disabled}
+                    checked={marcada}
+                    onChange={() => toggleUnidadChecklist(u.id)}
+                    className="w-4 h-4 rounded accent-brand shrink-0"
+                  />
+                  <span className="truncate">{u.nombre}</span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        <div>
+          <label className="block text-[13px] font-semibold text-ink-2 mb-1.5">
+            2. ¿En qué Rama o Sección?
+          </label>
+          <select
+            disabled={disabled || (!esGlobal && unidadesPermitidas.length <= 1)}
+            value={unidadId === null ? '' : String(unidadId)}
+            onChange={(e) => {
+              const val = e.target.value;
+              onChangeUnidadId?.(val === '' ? null : Number(val));
+            }}
+            className="w-full min-h-[44px] rounded-xl border border-rule bg-surface px-3.5 py-2 text-base sm:text-[15px] font-medium text-ink focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand transition-colors disabled:opacity-75"
+          >
+            {esGlobal && (
+              <option value="">Todo el grupo scout (todas las ramas y secciones)</option>
+            )}
+            {unidadesPermitidas.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.nombre}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {/* Resumen del Alcance Seleccionado */}
       <div className="p-3 rounded-xl bg-paper-3 border border-rule/70 text-[13px] flex flex-wrap items-center gap-2">
@@ -276,11 +422,24 @@ export const SelectorDestinatarios: React.FC<SelectorDestinatariosProps> = ({
               ? 'Educadores'
               : 'Todos los miembros'}
           {' de '}
-          {unidadId === null
-            ? 'todo el Grupo Scout'
-            : unidadesPermitidas.find((u) => u.id === unidadId)?.nombre ||
-              unidades.find((u) => u.id === unidadId)?.nombre ||
-              'la unidad seleccionada'}
+          {multiUnidad
+            ? todoElGrupo
+              ? 'todo el Grupo Scout'
+              : unidadesIds.length === 0
+                ? 'ninguna rama seleccionada'
+                : unidadesIds
+                    .map(
+                      (id) =>
+                        unidadesPermitidas.find((u) => u.id === id)?.nombre ||
+                        unidades.find((u) => u.id === id)?.nombre,
+                    )
+                    .filter(Boolean)
+                    .join(', ') || 'las ramas seleccionadas'
+            : unidadId === null
+              ? 'todo el Grupo Scout'
+              : unidadesPermitidas.find((u) => u.id === unidadId)?.nombre ||
+                unidades.find((u) => u.id === unidadId)?.nombre ||
+                'la unidad seleccionada'}
         </span>
       </div>
 

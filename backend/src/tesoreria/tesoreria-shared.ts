@@ -133,11 +133,81 @@ export function extraerExcepcionIds(
   return [];
 }
 
+export function normalizarUnidadesIdsConcepto(
+  unidadesIds?: readonly number[],
+  unidadId?: number | null,
+): number[] {
+  if (unidadesIds !== undefined) {
+    return Array.from(new Set(unidadesIds.filter((id) => Number.isInteger(id) && id > 0)));
+  }
+  if (unidadId != null && Number.isInteger(unidadId) && unidadId > 0) {
+    return [unidadId];
+  }
+  return [];
+}
+
+export function extraerUnidadesConcepto(
+  registro:
+    | {
+        unidadId?: number | null;
+        unidad?: { id: number; nombre: string } | null;
+        unidades?: Array<{ unidadId?: number; unidad?: { id: number; nombre: string } | null }> | null;
+        campamento?: {
+          unidades?: Array<{ unidadId?: number; unidad?: { id: number; nombre: string } | null }> | null;
+        } | null;
+      }
+    | null
+    | undefined,
+): { unidades: Array<{ id: number; nombre: string }>; unidadesIds: number[] } {
+  if (!registro) return { unidades: [], unidadesIds: [] };
+
+  const fuenteRelacion =
+    Array.isArray(registro.unidades) && registro.unidades.length > 0
+      ? registro.unidades
+      : Array.isArray(registro.campamento?.unidades) && registro.campamento.unidades.length > 0
+        ? registro.campamento.unidades
+        : null;
+
+  if (fuenteRelacion) {
+    const mapa = new Map<number, string>();
+    const ids = new Set<number>();
+    for (const item of fuenteRelacion) {
+      if (item?.unidad && Number.isInteger(item.unidad.id) && item.unidad.id > 0) {
+        mapa.set(item.unidad.id, item.unidad.nombre);
+        ids.add(item.unidad.id);
+      } else if (typeof item?.unidadId === 'number' && Number.isInteger(item.unidadId) && item.unidadId > 0) {
+        ids.add(item.unidadId);
+      }
+    }
+    const unidades = Array.from(mapa.entries()).map(([id, nombre]) => ({ id, nombre }));
+    const unidadesIds = Array.from(ids);
+    return { unidades, unidadesIds };
+  }
+
+  if (registro.unidad && Number.isInteger(registro.unidad.id) && registro.unidad.id > 0) {
+    return {
+      unidades: [{ id: registro.unidad.id, nombre: registro.unidad.nombre }],
+      unidadesIds: [registro.unidad.id],
+    };
+  }
+
+  if (typeof registro.unidadId === 'number' && Number.isInteger(registro.unidadId) && registro.unidadId > 0) {
+    return { unidades: [], unidadesIds: [registro.unidadId] };
+  }
+
+  return { unidades: [], unidadesIds: [] };
+}
+
 export function serializarConceptoCompat<T extends Record<string, any>>(
   concepto: T,
-): T & { excepcionesJson: number[] } {
+): T & {
+  excepcionesJson: number[];
+  unidades: Array<{ id: number; nombre: string }>;
+  unidadesIds: number[];
+} {
   const excepcionesJson = extraerExcepcionIds(concepto);
-  return { ...concepto, excepcionesJson };
+  const { unidades, unidadesIds } = extraerUnidadesConcepto(concepto);
+  return { ...concepto, excepcionesJson, unidades, unidadesIds };
 }
 
 export function serializarPlanCompat<T extends Record<string, any>>(

@@ -68,6 +68,7 @@ interface CuentaFinancieraOpcion {
 interface PanelComprobantesTesoreriaProps {
   unidadIdFiltro?: number;
   puedeCobrar: boolean;
+  busquedaInicial?: string;
   onPagoAprobado?: () => void;
 }
 
@@ -95,14 +96,22 @@ const ESTADO_BADGE: Record<
 export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProps> = ({
   unidadIdFiltro,
   puedeCobrar,
+  busquedaInicial,
   onPagoAprobado,
 }) => {
   const queryClient = useQueryClient();
   const mostrarToast = useToastStore((s) => s.mostrarToast);
 
   const [filtroEstado, setFiltroEstado] = useState<EstadoComprobante | 'TODOS'>('PENDIENTE');
-  const [busqueda, setBusqueda] = useState('');
+  const [busqueda, setBusqueda] = useState(() => busquedaInicial ?? '');
   const [seleccionado, setSeleccionado] = useState<ComprobanteGestionItem | null>(null);
+
+  useEffect(() => {
+    if (busquedaInicial) {
+      setFiltroEstado('PENDIENTE');
+      setBusqueda(busquedaInicial);
+    }
+  }, [busquedaInicial]);
 
   // Estado del visor de archivo adjunto
   const [archivoBlob, setArchivoBlob] = useState<Blob | null>(null);

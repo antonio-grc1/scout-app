@@ -40,6 +40,7 @@ import {
   AplicarSaldoAFavorSchema,
   ConsultaLibroDiarioQuerySchema,
   ConsultaCuadroResultadosQuerySchema,
+  ConsultaMostradorQuerySchema,
   CrearConceptoSchema,
   CrearCuentaFinancieraSchema,
   CrearEventoSchema,
@@ -77,6 +78,7 @@ import {
   type AplicarSaldoAFavorDto,
   type ConsultaCuadroResultadosQueryDto,
   type ConsultaLibroDiarioQueryDto,
+  type ConsultaMostradorQueryDto,
   type CrearConceptoDto,
   type CrearCuentaFinancieraDto,
   type CrearEventoDto,
@@ -181,6 +183,15 @@ export class TesoreriaController {
     return this.tesoreria.eliminarConcepto(a, id);
   }
 
+  @RequireAnyPermission(CUOTAS_VER, CUOTAS_COBRAR, TESORERIA_CAJA, TESORERIA_GESTIONAR)
+  @Get('mostrador')
+  obtenerMostradorCobranzas(
+    @Alcance() a: AlcanceAcceso,
+    @Query(new ZodValidationPipe(ConsultaMostradorQuerySchema)) q: ConsultaMostradorQueryDto,
+  ) {
+    return this.tesoreria.obtenerMostradorCobranzas(a, q);
+  }
+
   // ---------------- Grupos Familiares ----------------
   @RequireAnyPermission(CUOTAS_VER, TESORERIA_CAJA, 'padron.ver')
   @Get('familias')
@@ -281,7 +292,7 @@ export class TesoreriaController {
     return this.tesoreria.eliminarCargo(a, id);
   }
 
-  @RequireAnyPermission(CUOTAS_VER, TESORERIA_CAJA)
+  @RequireAnyPermission(CUOTAS_VER, TESORERIA_CAJA, PLANES_VER, TESORERIA_CONCEPTOS)
   @Get('cargos')
   listarCargos(
     @Alcance() a: AlcanceAcceso,

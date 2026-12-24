@@ -1,7 +1,6 @@
 import React from 'react';
 import { useAuthStore } from '../store/authStore';
 import { useCicloActivo } from '../store/cicloStore';
-import { separarDeuda } from '../lib/cuotas';
 import { obtenerConfigRama } from '../lib/ramaColors';
 import { puedeVerDatosDeMiembro } from '../lib/permisos';
 import {
@@ -10,7 +9,6 @@ import {
   calcularEdad,
   esRolDeEducador,
   extraerTelefonosMiembro,
-  formatearMoneda,
   obtenerRolPrincipal,
   obtenerRolesSecundarios,
 } from '../lib/formatters';
@@ -72,9 +70,6 @@ export const MiembroCard: React.FC<MiembroCardProps> = ({
 
   const esPendienteFirma = entrega?.estado === 'PENDIENTE_FIRMA_FISICA';
   const esValidada = entrega?.estado === 'VALIDADO_FISICAMENTE';
-
-  // Solo cuenta lo vencido: las cuotas futuras aún no son deuda (consistente con escritorio e Inicio).
-  const deudaTotal = separarDeuda(miembro?.cargos).vencida;
 
   const iconoFicha = esValidada ? (
     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
@@ -201,25 +196,19 @@ export const MiembroCard: React.FC<MiembroCardProps> = ({
           </Button>
         )}
 
-        {puedeVerCuotas && (
-          <button
-            type="button"
-            onClick={() => onAbrirDetalle('cuotas')}
-            title={deudaTotal > 0 ? 'Ver la deuda' : 'Cuotas al día'}
-            className={`min-h-10 px-3 rounded-xl font-bold text-[13px] inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
-              deudaTotal > 0
-                ? 'bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60'
-                : 'bg-paper-2 hover:bg-surface text-ink border border-rule'
-            }`}
-          >
-            <CreditCard
-              className={`w-4 h-4 ${deudaTotal > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-brand'}`}
-            />
-            <span>{deudaTotal > 0 ? `Debe ${formatearMoneda(deudaTotal)}` : 'Al día'}</span>
-          </button>
-        )}
-
         <div className="ml-auto flex items-center gap-1.5">
+          {puedeVerCuotas && (
+            <button
+              type="button"
+              onClick={() => onAbrirDetalle('cuotas')}
+              aria-label="Ver cuotas y pagos"
+              title="Ver cuotas y pagos"
+              className={claseIcono}
+            >
+              <CreditCard className="w-4 h-4 text-brand" />
+            </button>
+          )}
+
           {puedeVerFicha && (
             <button
               type="button"

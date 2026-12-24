@@ -18,10 +18,12 @@ import {
 import {
   anioActual,
   fechaIsoArgentinaHoy,
+  finDelDiaArgentina,
   hoyUtc,
   mesInicioCuotas,
   parsearDiaCalendario,
   parsearFechaOperacion,
+  validarFechaCalendarioIso,
 } from '../common/utils/fechas.util.js';
 import { cicloOrigenDePreparacion, reemplazarAnio } from '../common/utils/ciclo.util.js';
 import {
@@ -38,6 +40,7 @@ import type {
   ActualizarDescuentoFamiliaDto,
   AjustarSaldoAFavorDto,
   AplicarSaldoAFavorDto,
+  ConsultaMostradorQueryDto,
   CrearConceptoDto,
   CrearPlanCuotaMensualDto,
   DesvincularHermanoDto,
@@ -72,8 +75,10 @@ import {
   descontarMontoCargoEnTx,
   esCuotaVencida,
   extraerExcepcionIds,
+  extraerUnidadesConcepto,
   liberarMontoPagadoDeCargoEnTx,
   lockFilasPorIds,
+  normalizarUnidadesIdsConcepto,
   redondearDosDecimales,
   serializarConceptoCompat,
   serializarPlanCompat,
@@ -176,6 +181,70 @@ export class TesoreriaCuotasService {
         data: ids.map((usuarioId) => ({ conceptoId, usuarioId })),
         skipDuplicates: true,
       });
+    }
+  }
+
+  private async reemplazarUnidadesConceptoEnTx(
+    tx: Prisma.TransactionClient,
+    conceptoId: number,
+    unidadesIds: number[],
+  ) {
+    const ids = normalizarUnidadesIdsConcepto(unidadesIds);
+    if ((tx as any).conceptoCuotaUnidad?.deleteMany) {
+      await (tx as any).conceptoCuotaUnidad.deleteMany({ where: { conceptoId } });
+    }
+    if (ids.length > 0 && (tx as any).conceptoCuotaUnidad?.createMany) {
+      await (tx as any).conceptoCuotaUnidad.createMany({
+        data: ids.map((unidadId) => ({ conceptoId, unidadId })),
+        skipDuplicates: true,
+      });
+    }
+  }
+
+  private async obtenerUnidadesIdsConceptoEnTx(
+    tx: Prisma.TransactionClient,
+    concepto: any,
+  ): Promise<number[]> {
+    const desdeObjeto = extraerUnidadesConcepto(concepto).unidadesIds;
+    if (Array.isArray(concepto?.unidades) && concepto.unidades.length > 0) {
+      return desdeObjeto;
+    }
+    if (
+      !Array.isArray(concepto?.unidades) &&
+      (tx as any).conceptoCuotaUnidad?.findMany &&
+      concepto?.id
+    ) {
+      const rows = await (tx as any).conceptoCuotaUnidad.findMany({
+        where: { conceptoId: concepto.id },
+        select: { unidadId: true },
+      });
+      if (Array.isArray(rows) && rows.length > 0) {
+        return Array.from(
+          new Set(rows.map((r: { unidadId: number }) => r.unidadId).filter((id: number) => id > 0)),
+        );
+      }
+    }
+    return desdeObjeto;
+  }
+
+  private assertAccesoTotalConcepto(alcance: AlcanceAcceso, unidadesIds: number[]) {
+    if (alcance.tipo === 'GLOBAL') return;
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('No tiene permisos para gestionar conceptos');
+    }
+    if (unidadesIds.length === 0) {
+      throw new ForbiddenException(
+        'Solo usuarios con alcance global pueden gestionar conceptos generales',
+      );
+    }
+    const fuera = unidadesIds.some((id) => !alcance.unidadIds.includes(id));
+    if (fuera) {
+      if (unidadesIds.length === 1) {
+        assertUnidadEnAlcance(alcance, unidadesIds[0]);
+      }
+      throw new ForbiddenException(
+        'Este cobro incluye otras unidades: editarlo o eliminarlo requiere cubrir todas sus ramas o tener alcance global.',
+      );
     }
   }
 
@@ -318,6 +387,7 @@ export class TesoreriaCuotasService {
     }
 
     const tipoUsuarioFiltro = construirFiltroRol(concepto.destinatarioTipo, concepto.esParaEducadores);
+    const unidadesIds = await this.obtenerUnidadesIdsConceptoEnTx(tx, concepto);
 
     const usuariosWhere: Prisma.UsuarioWhereInput = {
       activo: true,
@@ -326,7 +396,7 @@ export class TesoreriaCuotasService {
       asignaciones: {
         some: {
           activo: true,
-          ...(concepto.unidadId ? { unidadId: concepto.unidadId } : {}),
+          ...(unidadesIds.length > 0 ? { unidadId: { in: unidadesIds } } : {}),
         },
       },
     };
@@ -615,6 +685,7 @@ export class TesoreriaCuotasService {
       },
       include: {
         excepciones: { select: { usuarioId: true } },
+        unidades: { select: { unidadId: true } },
       },
     });
 
@@ -634,7 +705,9 @@ export class TesoreriaCuotasService {
         }
         const tipoDestCargo =
           concepto.destinatarioTipo || (concepto.esParaEducadores ? 'EDUCADORES' : 'TODOS');
-        const fueraDeUnidad = Boolean(concepto.unidadId && !unidadesMiembro.has(concepto.unidadId));
+        const unidadesConcepto = extraerUnidadesConcepto(concepto).unidadesIds;
+        const fueraDeUnidad =
+          unidadesConcepto.length > 0 && !unidadesConcepto.some((uid) => unidadesMiembro.has(uid));
         const fueraDeCategoria =
           (tipoDestCargo === 'EDUCADORES' && !esEducador) ||
           (tipoDestCargo === 'PROTAGONISTAS' && !esProtagonista);
@@ -679,8 +752,9 @@ export class TesoreriaCuotasService {
         continue;
       }
 
-      // Verificar unidad
-      if (concepto.unidadId && !unidadesMiembro.has(concepto.unidadId)) {
+      // Verificar unidad(es)
+      const unidadesConcepto = extraerUnidadesConcepto(concepto).unidadesIds;
+      if (unidadesConcepto.length > 0 && !unidadesConcepto.some((uid) => unidadesMiembro.has(uid))) {
         continue;
       }
 
@@ -1326,7 +1400,25 @@ export class TesoreriaCuotasService {
       ...(cicloAnio ? { cicloAnio } : {}),
       destinatarioTipo: { not: 'INDIVIDUAL' },
       ...(alcance.tipo === 'UNIDAD'
-        ? { OR: [{ unidadId: null }, { unidadId: { in: alcance.unidadIds } }] }
+        ? {
+            OR: [
+              {
+                AND: [
+                  { unidadId: null },
+                  { unidades: { none: {} } },
+                  {
+                    OR: [
+                      { campamento: { is: null } },
+                      { campamento: { unidades: { none: {} } } },
+                    ],
+                  },
+                ],
+              },
+              { unidadId: { in: alcance.unidadIds } },
+              { unidades: { some: { unidadId: { in: alcance.unidadIds } } } },
+              { campamento: { unidades: { some: { unidadId: { in: alcance.unidadIds } } } } },
+            ],
+          }
         : {}),
     };
 
@@ -1340,6 +1432,12 @@ export class TesoreriaCuotasService {
       take: 200,
       include: {
         unidad: { select: { id: true, nombre: true } },
+        unidades: { include: { unidad: { select: { id: true, nombre: true } } } },
+        campamento: {
+          select: {
+            unidades: { include: { unidad: { select: { id: true, nombre: true } } } },
+          },
+        },
         rubro: { select: { id: true, nombre: true } },
         excepciones: { select: { usuarioId: true } },
         _count: { select: { cargos: { where: cargosWhere } } },
@@ -1399,10 +1497,16 @@ export class TesoreriaCuotasService {
     if (alcance.tipo === 'PROPIO') {
       throw new ForbiddenException('No tiene permisos para gestionar conceptos');
     }
-    if (dto.unidadId) {
-      assertUnidadEnAlcance(alcance, dto.unidadId);
-    } else if (alcance.tipo !== 'GLOBAL') {
-      throw new ForbiddenException('Solo usuarios con alcance global pueden crear conceptos generales');
+    const unidadesIds = normalizarUnidadesIdsConcepto(dto.unidadesIds, dto.unidadId);
+    this.assertAccesoTotalConcepto(alcance, unidadesIds);
+    if (unidadesIds.length > 0 && (this.prisma as any).unidadOrganizativa?.findMany) {
+      const validas = await (this.prisma as any).unidadOrganizativa.findMany({
+        where: { id: { in: unidadesIds }, activa: true },
+        select: { id: true },
+      });
+      if (!Array.isArray(validas) || validas.length !== unidadesIds.length) {
+        throw new BadRequestException('Una o más ramas seleccionadas no existen o están inactivas');
+      }
     }
     if (dto.rubroId != null) {
       await this.validarRubroIngresoEnAlcance(this.prisma, alcance, dto.rubroId);
@@ -1420,6 +1524,7 @@ export class TesoreriaCuotasService {
       }
     }
 
+    const unidadIdPrincipal = unidadesIds.length === 1 ? unidadesIds[0] : null;
     const destinatarioTipo = dto.destinatarioTipo ?? (dto.esParaEducadores ? 'EDUCADORES' : 'TODOS');
     const excepcionesIds = this.normalizarIdsExcepcion(dto.excepcionesIds);
     const dataCreacion: Prisma.ConceptoCuotaCreateInput = {
@@ -1437,7 +1542,7 @@ export class TesoreriaCuotasService {
       destinatarioTipo,
       mes: dto.mes ?? null,
       ...(dto.planCuotaMensualId ? { planCuotaMensual: { connect: { id: dto.planCuotaMensualId } } } : {}),
-      ...(dto.unidadId ? { unidad: { connect: { id: dto.unidadId } } } : {}),
+      ...(unidadIdPrincipal ? { unidad: { connect: { id: unidadIdPrincipal } } } : {}),
       ...(dto.rubroId ? { rubro: { connect: { id: dto.rubroId } } } : {}),
       ...(excepcionesIds.length > 0
         ? {
@@ -1446,10 +1551,20 @@ export class TesoreriaCuotasService {
             },
           }
         : {}),
+      ...(unidadesIds.length > 0 && (this.prisma as any).conceptoCuotaUnidad
+        ? {
+            unidades: {
+              create: unidadesIds.map((unidadId) => ({ unidadId })),
+            },
+          }
+        : {}),
     };
     const includeConcepto = {
       unidad: { select: { id: true, nombre: true } },
       excepciones: { select: { usuarioId: true } },
+      ...((this.prisma as any).conceptoCuotaUnidad
+        ? { unidades: { include: { unidad: { select: { id: true, nombre: true } } } } }
+        : {}),
     };
 
     if (this.prisma.$transaction && dto.generarCargosInmediatos !== false && destinatarioTipo !== 'INDIVIDUAL') {
@@ -1485,23 +1600,33 @@ export class TesoreriaCuotasService {
 
   async editarConcepto(alcance: AlcanceAcceso, id: number, dto: EditarConceptoDto) {
     if (alcance.tipo === 'PROPIO') throw new ForbiddenException();
-    const actual = await this.prisma.conceptoCuota.findUnique({ where: { id } });
+    const actual = await this.prisma.conceptoCuota.findUnique({
+      where: { id },
+      ...((this.prisma as any).conceptoCuotaUnidad
+        ? { include: { unidades: { select: { unidadId: true } } } }
+        : {}),
+    });
     if (!actual) throw new NotFoundException('Concepto no encontrado');
     this.assertNoEsConceptoDeCampamento(actual);
 
-    if (actual.unidadId) {
-      assertUnidadEnAlcance(alcance, actual.unidadId);
-    } else if (alcance.tipo !== 'GLOBAL') {
-      throw new ForbiddenException('Solo usuarios globales pueden editar conceptos generales');
-    }
+    const unidadesActualesIds = extraerUnidadesConcepto(actual as any).unidadesIds;
+    this.assertAccesoTotalConcepto(alcance, unidadesActualesIds);
 
-    if (dto.unidadId !== undefined) {
-      if (dto.unidadId === null) {
-        if (alcance.tipo !== 'GLOBAL') {
-          throw new ForbiddenException('Solo usuarios globales pueden convertir un concepto en general');
+    const actualizaUnidades = dto.unidadesIds !== undefined || dto.unidadId !== undefined;
+    const nuevasUnidadesIds = actualizaUnidades
+      ? normalizarUnidadesIdsConcepto(dto.unidadesIds, dto.unidadId)
+      : unidadesActualesIds;
+
+    if (actualizaUnidades) {
+      this.assertAccesoTotalConcepto(alcance, nuevasUnidadesIds);
+      if (nuevasUnidadesIds.length > 0 && (this.prisma as any).unidadOrganizativa?.findMany) {
+        const validas = await (this.prisma as any).unidadOrganizativa.findMany({
+          where: { id: { in: nuevasUnidadesIds }, activa: true },
+          select: { id: true },
+        });
+        if (!Array.isArray(validas) || validas.length !== nuevasUnidadesIds.length) {
+          throw new BadRequestException('Una o más ramas seleccionadas no existen o están inactivas');
         }
-      } else {
-        assertUnidadEnAlcance(alcance, dto.unidadId);
       }
     }
     // Si no cambia, no se revalida: el plan o concepto puede tener un rubro ya desactivado.
@@ -1548,8 +1673,9 @@ export class TesoreriaCuotasService {
     if (dto.mes !== undefined) {
       data.mes = dto.mes;
     }
-    if (dto.unidadId !== undefined) {
-      data.unidad = dto.unidadId ? { connect: { id: dto.unidadId } } : { disconnect: true };
+    if (actualizaUnidades) {
+      const unidadIdPrincipal = nuevasUnidadesIds.length === 1 ? nuevasUnidadesIds[0] : null;
+      data.unidad = unidadIdPrincipal ? { connect: { id: unidadIdPrincipal } } : { disconnect: true };
     }
     if (dto.rubroId !== undefined) {
       data.rubro = dto.rubroId ? { connect: { id: dto.rubroId } } : { disconnect: true };
@@ -1558,12 +1684,18 @@ export class TesoreriaCuotasService {
     const includeConcepto = {
       unidad: { select: { id: true, nombre: true } },
       excepciones: { select: { usuarioId: true } },
+      ...((this.prisma as any).conceptoCuotaUnidad
+        ? { unidades: { include: { unidad: { select: { id: true, nombre: true } } } } }
+        : {}),
     };
 
     if (this.prisma.$transaction && dto.sincronizarCargos !== false) {
       return this.prisma.$transaction(async (tx) => {
         if (dto.excepcionesIds !== undefined) {
           await this.reemplazarExcepcionesConceptoEnTx(tx, id, dto.excepcionesIds);
+        }
+        if (actualizaUnidades) {
+          await this.reemplazarUnidadesConceptoEnTx(tx, id, nuevasUnidadesIds);
         }
         const actualizado = await tx.conceptoCuota.update({
           where: { id },
@@ -1577,6 +1709,9 @@ export class TesoreriaCuotasService {
 
     if (dto.excepcionesIds !== undefined) {
       await this.reemplazarExcepcionesConceptoEnTx(this.prisma as unknown as Prisma.TransactionClient, id, dto.excepcionesIds);
+    }
+    if (actualizaUnidades) {
+      await this.reemplazarUnidadesConceptoEnTx(this.prisma as unknown as Prisma.TransactionClient, id, nuevasUnidadesIds);
     }
     const actualizado = await this.prisma.conceptoCuota.update({
       where: { id },
@@ -1594,16 +1729,15 @@ export class TesoreriaCuotasService {
         _count: {
           select: { cargos: true },
         },
+        ...((this.prisma as any).conceptoCuotaUnidad
+          ? { unidades: { select: { unidadId: true } } }
+          : {}),
       },
     });
     if (!actual) throw new NotFoundException('Concepto no encontrado');
     this.assertNoEsConceptoDeCampamento(actual);
 
-    if (actual.unidadId) {
-      assertUnidadEnAlcance(alcance, actual.unidadId);
-    } else if (alcance.tipo !== 'GLOBAL') {
-      throw new ForbiddenException('Solo usuarios globales pueden eliminar conceptos generales');
-    }
+    this.assertAccesoTotalConcepto(alcance, extraerUnidadesConcepto(actual as any).unidadesIds);
 
     if (actual._count.cargos > 0) {
       return this.prisma.$transaction(async (tx) => {
@@ -2043,6 +2177,9 @@ export class TesoreriaCuotasService {
       include: {
         unidad: true,
         excepciones: { select: { usuarioId: true } },
+        ...((this.prisma as any).conceptoCuotaUnidad
+          ? { unidades: { select: { unidadId: true } } }
+          : {}),
       },
     });
     if (!concepto) throw new NotFoundException('Concepto no encontrado');
@@ -2054,10 +2191,13 @@ export class TesoreriaCuotasService {
       );
     }
 
-    if (concepto.unidadId) {
-      assertUnidadEnAlcance(alcance, concepto.unidadId);
-      if (dto.unidadId && dto.unidadId !== concepto.unidadId) {
+    const unidadesConcepto = extraerUnidadesConcepto(concepto as any).unidadesIds;
+    if (unidadesConcepto.length > 0) {
+      if (dto.unidadId && !unidadesConcepto.includes(dto.unidadId)) {
         throw new BadRequestException('No puede indicar una unidad diferente a la del concepto');
+      }
+      if (alcance.tipo === 'UNIDAD' && !unidadesConcepto.some((id) => alcance.unidadIds.includes(id))) {
+        assertUnidadEnAlcance(alcance, unidadesConcepto[0]);
       }
     } else if (alcance.tipo !== 'GLOBAL' && !dto.unidadId) {
       throw new ForbiddenException(
@@ -2065,9 +2205,15 @@ export class TesoreriaCuotasService {
       );
     }
 
-    const targetUnidadId = dto.unidadId ?? concepto.unidadId;
-    if (targetUnidadId) {
-      assertUnidadEnAlcance(alcance, targetUnidadId);
+    let targetUnidadesIds: number[] = [];
+    if (dto.unidadId) {
+      assertUnidadEnAlcance(alcance, dto.unidadId);
+      targetUnidadesIds = [dto.unidadId];
+    } else if (unidadesConcepto.length > 0) {
+      targetUnidadesIds =
+        alcance.tipo === 'UNIDAD'
+          ? unidadesConcepto.filter((id) => alcance.unidadIds.includes(id))
+          : unidadesConcepto;
     }
 
     const excepcionesConcepto = extraerExcepcionIds(concepto);
@@ -2088,7 +2234,11 @@ export class TesoreriaCuotasService {
       asignaciones: {
         some: {
           activo: true,
-          ...(targetUnidadId ? { unidadId: targetUnidadId } : {}),
+          ...(targetUnidadesIds.length === 1
+            ? { unidadId: targetUnidadesIds[0] }
+            : targetUnidadesIds.length > 1
+              ? { unidadId: { in: targetUnidadesIds } }
+              : {}),
         },
       },
     };
@@ -3988,6 +4138,277 @@ export class TesoreriaCuotasService {
       throw new BadRequestException('No se pudo enviar el correo. Revisá la configuración de correo e intentá de nuevo.');
     }
     return { enviado: true, destinatario: email };
+  }
+
+  async obtenerMostradorCobranzas(alcance: AlcanceAcceso, q: ConsultaMostradorQueryDto = {}) {
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('No tiene permisos para ver el mostrador de cobranzas');
+    }
+    if (q.unidadId !== undefined) {
+      assertUnidadEnAlcance(alcance, q.unidadId);
+    }
+
+    const fechaIso = q.fecha ? q.fecha : fechaIsoArgentinaHoy();
+    validarFechaCalendarioIso(fechaIso);
+    const hoyIso = fechaIsoArgentinaHoy();
+    const inicioDia = new Date(`${fechaIso}T00:00:00.000-03:00`);
+    const finDia = finDelDiaArgentina(fechaIso);
+
+    const whereUsuario: Prisma.UsuarioWhereInput = {
+      AND: [
+        { activo: true },
+        filtroUsuariosPorAlcance(alcance),
+        q.unidadId
+          ? {
+              OR: [
+                { asignaciones: { some: { activo: true, unidadId: q.unidadId } } },
+                {
+                  grupoFamiliar: {
+                    miembros: {
+                      some: {
+                        activo: true,
+                        asignaciones: { some: { activo: true, unidadId: q.unidadId } },
+                      },
+                    },
+                  },
+                },
+              ],
+            }
+          : {},
+      ],
+    };
+
+    const usuarios = await this.prisma.usuario.findMany({
+      where: whereUsuario,
+      orderBy: [{ apellido: 'asc' }, { nombre: 'asc' }],
+      select: {
+        id: true,
+        dni: true,
+        nombre: true,
+        apellido: true,
+        saldoAFavor: true,
+        grupoFamiliarId: true,
+        grupoFamiliar: { select: { id: true, nombreFamilia: true } },
+        asignaciones: {
+          where: { activo: true },
+          select: {
+            unidadId: true,
+            esPrincipal: true,
+            unidad: { select: { id: true, nombre: true } },
+            rol: { select: { id: true, nombre: true } },
+          },
+        },
+      },
+    });
+
+    const usuarioIds = usuarios.map((u) => u.id);
+
+    const wherePagosDia: Prisma.PagoWhereInput = {
+      AND: [
+        { fechaPago: { gte: inicioDia, lte: finDia } },
+        ...this.condicionesAlcancePagos(alcance),
+        ...(q.unidadId
+          ? [
+              {
+                OR: [
+                  { usuario: { asignaciones: { some: { activo: true, unidadId: q.unidadId } } } },
+                  {
+                    imputaciones: {
+                      some: {
+                        cargo: {
+                          usuario: { asignaciones: { some: { activo: true, unidadId: q.unidadId } } },
+                        },
+                      },
+                    },
+                  },
+                ],
+              },
+            ]
+          : []),
+      ],
+    };
+
+    const [cargosImpagos, comprobantesPend, pagosDia] = await Promise.all([
+      usuarioIds.length === 0
+        ? Promise.resolve([])
+        : this.prisma.cargoMiembro.findMany({
+            where: {
+              usuarioId: { in: usuarioIds },
+              estado: { in: [EstadoCargo.PENDIENTE, EstadoCargo.PARCIAL] },
+            },
+            select: {
+              usuarioId: true,
+              montoFinal: true,
+              montoPagado: true,
+              concepto: { select: { fechaVencimiento: true } },
+            },
+          }),
+      usuarioIds.length === 0
+        ? Promise.resolve([])
+        : this.prisma.comprobanteTransferencia.findMany({
+            where: {
+              usuarioId: { in: usuarioIds },
+              estado: EstadoComprobanteTransferencia.PENDIENTE,
+            },
+            select: { usuarioId: true },
+          }),
+      this.prisma.pago.findMany({
+        where: wherePagosDia,
+        orderBy: [{ fechaPago: 'desc' }, { id: 'desc' }],
+        take: 100,
+        include: {
+          registradoPor: { select: { id: true, nombre: true, apellido: true } },
+          usuario: { select: { id: true, nombre: true, apellido: true, dni: true } },
+          imputaciones: {
+            select: {
+              cargo: {
+                select: {
+                  concepto: { select: { nombre: true } },
+                  usuario: { select: { nombre: true, apellido: true } },
+                },
+              },
+            },
+          },
+        },
+      }),
+    ]);
+
+    const acumuladorPorUsuario = new Map<
+      number,
+      {
+        vencidaCts: number;
+        proximaCts: number;
+        cantidadCargosVencidos: number;
+        cantidadCargosProximos: number;
+        comprobantesPendientes: number;
+      }
+    >();
+
+    const obtenerAcum = (id: number) => {
+      let acc = acumuladorPorUsuario.get(id);
+      if (!acc) {
+        acc = {
+          vencidaCts: 0,
+          proximaCts: 0,
+          cantidadCargosVencidos: 0,
+          cantidadCargosProximos: 0,
+          comprobantesPendientes: 0,
+        };
+        acumuladorPorUsuario.set(id, acc);
+      }
+      return acc;
+    };
+
+    for (const c of cargosImpagos) {
+      const pendienteCts = Math.max(0, aCentavos(c.montoFinal) - aCentavos(c.montoPagado));
+      if (pendienteCts <= 0) continue;
+      const acc = obtenerAcum(c.usuarioId);
+      if (esCuotaVencida(c.concepto?.fechaVencimiento, hoyIso)) {
+        acc.vencidaCts += pendienteCts;
+        acc.cantidadCargosVencidos += 1;
+      } else {
+        acc.proximaCts += pendienteCts;
+        acc.cantidadCargosProximos += 1;
+      }
+    }
+
+    for (const comp of comprobantesPend) {
+      obtenerAcum(comp.usuarioId).comprobantesPendientes += 1;
+    }
+
+    const miembros = usuarios.map((u) => {
+      const acc = acumuladorPorUsuario.get(u.id);
+      const asigPrincipal = u.asignaciones.find((a) => a.esPrincipal) ?? u.asignaciones[0] ?? null;
+      return {
+        id: u.id,
+        dni: u.dni,
+        nombre: u.nombre,
+        apellido: u.apellido,
+        grupoFamiliarId: u.grupoFamiliarId ?? null,
+        grupoFamiliarNombre: u.grupoFamiliar?.nombreFamilia ?? null,
+        unidadId: asigPrincipal?.unidad?.id ?? asigPrincipal?.unidadId ?? null,
+        unidadNombre: asigPrincipal?.unidad?.nombre ?? 'Sin sección',
+        asignaciones: u.asignaciones,
+        saldoAFavor: deCentavos(aCentavos(u.saldoAFavor)),
+        deudaVencida: deCentavos(acc?.vencidaCts ?? 0),
+        cuotasProximas: deCentavos(acc?.proximaCts ?? 0),
+        cantidadCargosVencidos: acc?.cantidadCargosVencidos ?? 0,
+        cantidadCargosProximos: acc?.cantidadCargosProximos ?? 0,
+        comprobantesPendientes: acc?.comprobantesPendientes ?? 0,
+      };
+    });
+
+    let totalEfectivoCts = 0;
+    let totalTransferenciaCts = 0;
+    let totalOtroCts = 0;
+    let totalCobradoCts = 0;
+    let totalSaldoAFavorAplicadoCts = 0;
+    let cantidadPagos = 0;
+
+    const pagos = pagosDia.map((p) => {
+      const montoCts = aCentavos(p.montoTotal);
+      const esAplicacion = Boolean(p.esAplicacionSaldoAFavor);
+
+      if (esAplicacion) {
+        totalSaldoAFavorAplicadoCts += montoCts;
+      } else {
+        cantidadPagos += 1;
+        totalCobradoCts += montoCts;
+        if (p.metodoPago === MetodoPago.EFECTIVO) {
+          totalEfectivoCts += montoCts;
+        } else if (p.metodoPago === MetodoPago.TRANSFERENCIA) {
+          totalTransferenciaCts += montoCts;
+        } else {
+          totalOtroCts += montoCts;
+        }
+      }
+
+      const conceptos = Array.from(
+        new Set(
+          p.imputaciones
+            .map((imp) => imp.cargo?.concepto?.nombre?.trim())
+            .filter((n): n is string => Boolean(n)),
+        ),
+      );
+      const integrantes = Array.from(
+        new Set(
+          p.imputaciones
+            .map((imp) =>
+              imp.cargo?.usuario
+                ? `${imp.cargo.usuario.nombre} ${imp.cargo.usuario.apellido}`.trim()
+                : '',
+            )
+            .filter((n) => n.length > 0),
+        ),
+      );
+
+      return {
+        id: p.id,
+        fechaPago: p.fechaPago,
+        montoTotal: deCentavos(montoCts),
+        metodoPago: p.metodoPago,
+        esAplicacionSaldoAFavor: esAplicacion,
+        referenciaComprobante: p.referenciaComprobante ?? null,
+        usuario: p.usuario,
+        registradoPor: p.registradoPor,
+        conceptos,
+        integrantes,
+      };
+    });
+
+    return {
+      fecha: fechaIso,
+      miembros,
+      resumenDia: {
+        totalCobrado: deCentavos(totalCobradoCts),
+        totalEfectivo: deCentavos(totalEfectivoCts),
+        totalTransferencia: deCentavos(totalTransferenciaCts),
+        totalOtro: deCentavos(totalOtroCts),
+        totalSaldoAFavorAplicado: deCentavos(totalSaldoAFavorAplicadoCts),
+        cantidadPagos,
+        pagos,
+      },
+    };
   }
 
   /** Filtro de pagos visibles según el alcance (unidad: de sus miembros; propio: los suyos). */

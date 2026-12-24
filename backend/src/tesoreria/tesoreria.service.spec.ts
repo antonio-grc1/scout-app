@@ -251,6 +251,8 @@ describe('TesoreriaService - Flujo Completo Reversible y Modificable', () => {
       nombre: 'Cuota Modificada',
       montoBase: '20000.00',
       excepcionesJson: [],
+      unidades: [],
+      unidadesIds: [],
     });
     expect(mockPrisma.conceptoCuota.update).toHaveBeenCalled();
   });
@@ -4136,6 +4138,213 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
           nombreConcepto: 'Cambio grupal',
         }),
       ).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('Cobros puntuales multi-unidad', () => {
+    it('crearConcepto con múltiples unidadesIds persiste unidadId null y sincroniza cargos solo en esas ramas', async () => {
+      const findManyUnidades = vi.fn().mockResolvedValue([{ id: 1 }, { id: 2 }]);
+      const findManyUsuarios = vi.fn().mockResolvedValue([
+        { id: 101, grupoFamiliar: null, fechaIngreso: null },
+        { id: 102, grupoFamiliar: null, fechaIngreso: null },
+      ]);
+      const createConcepto = vi.fn().mockImplementation(async ({ data }: any) => ({
+        id: 500,
+        ...data,
+        unidad: null,
+        unidadId: null,
+        excepciones: [],
+        unidades: [
+          { unidadId: 1, unidad: { id: 1, nombre: 'Manada' } },
+          { unidadId: 2, unidad: { id: 2, nombre: 'Tropa' } },
+        ],
+      }));
+      const createManyCargos = vi.fn().mockResolvedValue({ count: 2 });
+
+      const mockPrisma: any = {
+        unidadOrganizativa: { findMany: findManyUnidades },
+        conceptoCuotaUnidad: {
+          findMany: vi.fn().mockResolvedValue([]),
+          deleteMany: vi.fn(),
+          createMany: vi.fn(),
+        },
+        conceptoCuota: { create: createConcepto },
+        cargoMiembro: {
+          findMany: vi.fn().mockResolvedValue([]),
+          createMany: createManyCargos,
+        },
+        usuario: { findMany: findManyUsuarios },
+        $transaction: vi.fn(async (cb: any) => cb(mockPrisma)),
+      };
+
+      const service = new TesoreriaService(mockPrisma);
+      const res: any = await service.crearConcepto(
+        { tipo: 'GLOBAL' },
+        {
+          nombre: 'Insumos Manada y Tropa',
+          tipo: 'MATERIALES',
+          montoBase: 5000,
+          cicloAnio: 2026,
+          unidadesIds: [1, 2],
+          destinatarioTipo: 'PROTAGONISTAS',
+          generarCargosInmediatos: true,
+        },
+      );
+
+      expect(res.unidadesIds).toEqual([1, 2]);
+      expect(res.unidades).toEqual([
+        { id: 1, nombre: 'Manada' },
+        { id: 2, nombre: 'Tropa' },
+      ]);
+      expect(createConcepto).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            unidades: { create: [{ unidadId: 1 }, { unidadId: 2 }] },
+          }),
+        }),
+      );
+      expect(findManyUsuarios).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            asignaciones: { some: { activo: true, unidadId: { in: [1, 2] } } },
+          }),
+        }),
+      );
+      expect(createManyCargos).toHaveBeenCalledTimes(1);
+    });
+
+    it('perfil UNIDAD que solo cubre 1 de 2 ramas no puede editar ni eliminar el cobro compartido', async () => {
+      const mockPrisma: any = {
+        conceptoCuotaUnidad: {
+          findMany: vi.fn(),
+          deleteMany: vi.fn(),
+          createMany: vi.fn(),
+        },
+        conceptoCuota: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 501,
+            nombre: 'Cobro compartido',
+            unidadId: null,
+            destinatarioTipo: 'PROTAGONISTAS',
+            unidades: [{ unidadId: 1 }, { unidadId: 2 }],
+            _count: { cargos: 0 },
+          }),
+        },
+      };
+
+      const service = new TesoreriaService(mockPrisma);
+      const alcanceSoloManada = { tipo: 'UNIDAD' as const, unidadIds: [1], usuarioIdPropio: 9 };
+
+      await expect(
+        service.editarConcepto(alcanceSoloManada, 501, { nombre: 'Otro nombre' }),
+      ).rejects.toThrow(ForbiddenException);
+
+      await expect(service.eliminarConcepto(alcanceSoloManada, 501)).rejects.toThrow(
+        ForbiddenException,
+      );
+    });
+
+    it('editarConcepto quitando una rama libera pagos de esa rama a saldoAFavor y borra su cargo', async () => {
+      const findUniqueConcepto = vi.fn().mockResolvedValue({
+        id: 502,
+        nombre: 'Materiales',
+        tipo: 'MATERIALES',
+        montoBase: 4000,
+        cicloAnio: 2026,
+        unidadId: null,
+        rubroId: null,
+        destinatarioTipo: 'PROTAGONISTAS',
+        permiteDescuentoHermanos: false,
+        porcentajeDescuentoHermanos: null,
+        unidades: [{ unidadId: 1 }, { unidadId: 2 }],
+      });
+      const updateConcepto = vi.fn().mockResolvedValue({
+        id: 502,
+        nombre: 'Materiales',
+        tipo: 'MATERIALES',
+        montoBase: 4000,
+        cicloAnio: 2026,
+        unidadId: 1,
+        destinatarioTipo: 'PROTAGONISTAS',
+        permiteDescuentoHermanos: false,
+        porcentajeDescuentoHermanos: null,
+        excepciones: [],
+        unidades: [{ unidadId: 1, unidad: { id: 1, nombre: 'Manada' } }],
+      });
+      const cargoDelete = vi.fn().mockResolvedValue({});
+      const usuarioUpdate = vi.fn().mockResolvedValue({});
+      const conceptoCuotaUnidadDeleteMany = vi.fn().mockResolvedValue({ count: 2 });
+      const conceptoCuotaUnidadCreateMany = vi.fn().mockResolvedValue({ count: 1 });
+
+      const mockPrisma: any = {
+        unidadOrganizativa: { findMany: vi.fn().mockResolvedValue([{ id: 1 }]) },
+        conceptoCuotaUnidad: {
+          deleteMany: conceptoCuotaUnidadDeleteMany,
+          createMany: conceptoCuotaUnidadCreateMany,
+        },
+        conceptoCuota: {
+          findUnique: findUniqueConcepto,
+          update: updateConcepto,
+        },
+        usuario: {
+          // Solo quedan candidatos de la unidad 1 (usuario 101); el 202 de la unidad 2 queda afuera
+          findMany: vi.fn().mockResolvedValue([
+            { id: 101, grupoFamiliar: null, fechaIngreso: null },
+          ]),
+          update: usuarioUpdate,
+        },
+        cargoMiembro: {
+          findMany: vi.fn().mockResolvedValue([
+            {
+              id: 901,
+              usuarioId: 101,
+              montoOriginal: 4000,
+              montoDescuento: 0,
+              montoFinal: 4000,
+              montoPagado: 0,
+              estado: 'PENDIENTE',
+              montoManual: false,
+            },
+            {
+              id: 902,
+              usuarioId: 202,
+              montoOriginal: 4000,
+              montoDescuento: 0,
+              montoFinal: 4000,
+              montoPagado: 1500,
+              estado: 'PARCIAL',
+              montoManual: false,
+            },
+          ]),
+          delete: cargoDelete,
+          update: vi.fn(),
+        },
+        pagoImputacion: {
+          findMany: vi.fn().mockResolvedValue([]),
+        },
+        $transaction: vi.fn(async (cb: any) => cb(mockPrisma)),
+      };
+
+      const service = new TesoreriaService(mockPrisma);
+      const res: any = await service.editarConcepto(
+        { tipo: 'GLOBAL' },
+        502,
+        { unidadesIds: [1], sincronizarCargos: true },
+      );
+
+      expect(res.unidadesIds).toEqual([1]);
+      expect(conceptoCuotaUnidadDeleteMany).toHaveBeenCalledWith({ where: { conceptoId: 502 } });
+      expect(conceptoCuotaUnidadCreateMany).toHaveBeenCalledWith({
+        data: [{ conceptoId: 502, unidadId: 1 }],
+        skipDuplicates: true,
+      });
+      expect(usuarioUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 202 },
+          data: expect.objectContaining({ saldoAFavor: expect.anything() }),
+        }),
+      );
+      expect(cargoDelete).toHaveBeenCalledWith({ where: { id: 902 } });
     });
   });
 });

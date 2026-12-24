@@ -6,7 +6,7 @@ Provides shared React hooks for modal overlay management (`useModalOverlay.ts`, 
 
 ## Interface
 
-- `[index.ts:useModalOverlay]`, `[index.ts:UseModalOverlayOptions]`, `[index.ts:shouldIgnorePopstateForTopModal]` — Re-exported from `./useModalOverlay`.
+- `[index.ts:useModalOverlay]`, `[index.ts:UseModalOverlayOptions]`, `[index.ts:shouldIgnorePopstateForTopModal]`, `[index.ts:lockScroll]`, `[index.ts:unlockScroll]` — Re-exported from `./useModalOverlay`.
 - `[useAlertasPush.ts:useAlertasPush]` — Hook returning `{ cargando, pushHabilitado, soportado, iosSinInstalar, permiso, suscripto, procesando, activar, desactivar }` for Web Push notifications.
 - `[useAvisos.ts:useAvisosNoLeidosCount]` — React Query hook for unread notice count (`['avisos-no-leidos', usuarioId]`).
 - `[useAvisos.ts:useCanalesAvisosEstado]` — `(enabled?: boolean)` React Query hook for notice channel status (`['avisos-canales-estado', usuarioId]`).
@@ -23,6 +23,7 @@ Provides shared React hooks for modal overlay management (`useModalOverlay.ts`, 
 - `[useHtml5QrScanner.ts:useHtml5QrScanner]` — Hook managing `Html5Qrcode` camera lifecycle, returning `{ iniciandoCamara, errorCamara, setErrorCamara, detenerCamara }`.
 - `[useMenuKeyboard.ts:useMenuKeyboard]` — `(abierto: boolean, cerrar: () => void) => { menuRef, onKeyDown }` ARIA menu keyboard handler.
 - `[useModalOverlay.ts:shouldIgnorePopstateForTopModal]` — `(eventStateModalId: unknown, topModalId: number | string | undefined) => boolean`.
+- `[useModalOverlay.ts:lockScroll]`, `[useModalOverlay.ts:unlockScroll]` — Reference-counted viewport scroll lock on `document.documentElement.style.overflow`.
 - `[useModalOverlay.ts:UseModalOverlayOptions]` — `interface { abierto?: boolean; isOpen?: boolean; onCerrar?: () => void; onClose?: () => void; bloqueado?: boolean; bloquearScroll?: boolean; cerrarConEsc?: boolean; cerrarAlClickAfuera?: boolean; manejarHistorial?: boolean; onEscape?: () => void }`.
 - `[useModalOverlay.ts:useModalOverlay]` — Hook returning `{ handleBackdropClick, handleBackdropMouseDown, handleContentClick, backdropProps: { onMouseDown, onClick }, contentProps: { onClick, ref } }`.
 - `[usePendientesGestion.ts:invalidarPendientesPases]` — `(queryClient: QueryClient) => void` invalidates `['pases-solicitudes']` and `['pases-candidatos']`.
@@ -51,7 +52,7 @@ Provides shared React hooks for modal overlay management (`useModalOverlay.ts`, 
 - `[useConfirmar.tsx:useConfirmar]` — Invokes caller-provided `accion()` callback on confirmation.
 - `[useHtml5QrScanner.ts:useHtml5QrScanner]` — Starts/stops `Html5Qrcode` camera stream, mutates `#containerId` DOM, schedules a 100ms `setTimeout`, logs `console.warn` on errors, and invokes `onDecode`/`onErrorCamara`.
 - `[useMenuKeyboard.ts:useMenuKeyboard]` — Focuses the first menu item via `window.setTimeout(..., 0)` and restores `document.activeElement` on cleanup.
-- `[useModalOverlay.ts:useModalOverlay]` — Registers module-level `window` `popstate` and `keydown` listeners, mutates `document.body.style.overflow`, manipulates `window.history` (`pushState`/`replaceState`/`history.back()`), adds/removes capturing `document` `keydown` focus-trap listeners, sets dialog ARIA/focus attributes, and restores DOM focus on close.
+- `[useModalOverlay.ts:useModalOverlay]` — Registers module-level `window` `popstate` and `keydown` listeners, mutates `document.documentElement.style.overflow`, manipulates `window.history` (`pushState`/`replaceState`/`history.back()`), adds/removes capturing `document` `keydown` focus-trap listeners, sets dialog ARIA/focus attributes, and restores DOM focus on close.
 - `[useTextoFiltroUrl.ts:useTextoFiltroUrl]` — Mutates URL search params via `setSearchParams(..., { replace: true })` and manages `window.setTimeout`/`clearTimeout`.
 
 ## Verification

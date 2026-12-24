@@ -175,6 +175,48 @@ describe('A6: shouldIgnorePopstateForTopModal sincroniza pila de modales sin tim
     assert.equal(shouldIgnorePopstateForTopModal(undefined, 'modal-1'), false);
     assert.equal(shouldIgnorePopstateForTopModal('modal-1', undefined), false);
   });
+
+  it('lockScroll/unlockScroll bloquean documentElement sin mutar body y respetan conteo de referencias', async () => {
+    const { lockScroll, unlockScroll } = await vite.ssrLoadModule('/src/hooks/useModalOverlay.ts');
+    const prevDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    const fakeDocument = {
+      documentElement: { style: { overflow: 'auto' } },
+      body: { style: { overflow: 'scroll' } },
+    };
+
+    Object.defineProperty(globalThis, 'document', {
+      value: fakeDocument,
+      configurable: true,
+      writable: true,
+    });
+
+    try {
+      lockScroll();
+      assert.equal(fakeDocument.documentElement.style.overflow, 'hidden');
+      assert.equal(fakeDocument.body.style.overflow, 'scroll');
+
+      // Modales anidados: el primer unlock no restaura todavía
+      lockScroll();
+      unlockScroll();
+      assert.equal(fakeDocument.documentElement.style.overflow, 'hidden');
+
+      // Segundo unlock restaura el valor original
+      unlockScroll();
+      assert.equal(fakeDocument.documentElement.style.overflow, 'auto');
+      assert.equal(fakeDocument.body.style.overflow, 'scroll');
+
+      // Un unlock extra con contador en 0 no sobrescribe un cambio posterior
+      fakeDocument.documentElement.style.overflow = 'visible';
+      unlockScroll();
+      assert.equal(fakeDocument.documentElement.style.overflow, 'visible');
+    } finally {
+      if (prevDescriptor) {
+        Object.defineProperty(globalThis, 'document', prevDescriptor);
+      } else {
+        delete (globalThis as { document?: unknown }).document;
+      }
+    }
+  });
 });
 
 describe('A7: helpers de fecha local y formato UTC consistente', () => {

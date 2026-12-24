@@ -151,7 +151,11 @@ describe('Recordatorios automáticos (PostgreSQL real)', () => {
       const { id: _id, updatedAt: _u, ...resto } = configOriginal;
       await prisma.configuracionRecordatorios.update({
         where: { id: 1 },
-        data: { ...resto, ultimoResultadoJson: resto.ultimoResultadoJson as Prisma.InputJsonValue },
+        data: {
+          ...resto,
+          ultimoResultadoJson: resto.ultimoResultadoJson as Prisma.InputJsonValue,
+          canalesPorTipoJson: resto.canalesPorTipoJson as Prisma.InputJsonValue,
+        },
       });
     } else {
       await prisma.configuracionRecordatorios.deleteMany({ where: { id: 1 } });

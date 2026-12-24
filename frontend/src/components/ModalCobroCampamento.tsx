@@ -60,7 +60,8 @@ export const ModalCobroCampamento: React.FC<Props> = ({
   const [cicloAnio, setCicloAnio] = useState(anioActual);
   const [fechaVencimiento, setFechaVencimiento] = useState('');
   const [destinatarioTipo, setDestinatarioTipo] = useState<'TODOS' | 'PROTAGONISTAS' | 'EDUCADORES'>('PROTAGONISTAS');
-  const [unidadId, setUnidadId] = useState<number | null>(null);
+  const [todoElGrupo, setTodoElGrupo] = useState(false);
+  const [unidadesIds, setUnidadesIds] = useState<number[]>([]);
   const [rubroId, setRubroId] = useState<number | null>(null);
   const [rubros, setRubros] = useState<any[]>([]);
   const { pedir: pedirConfirmacion, dialogo: dialogoConfirmacion } = useConfirmar();
@@ -96,7 +97,14 @@ export const ModalCobroCampamento: React.FC<Props> = ({
         setDestinatarioTipo(
           dest === 'TODOS' || dest === 'EDUCADORES' ? dest : 'PROTAGONISTAS',
         );
-        setUnidadId(conceptoAEditar.unidadId ?? null);
+        const idsInit: number[] =
+          Array.isArray(conceptoAEditar.unidadesIds) && conceptoAEditar.unidadesIds.length > 0
+            ? conceptoAEditar.unidadesIds
+            : conceptoAEditar.unidadId != null
+              ? [conceptoAEditar.unidadId]
+              : [];
+        setUnidadesIds(idsInit);
+        setTodoElGrupo(idsInit.length === 0 && esGlobal);
         setRubroId(conceptoAEditar.rubroId ?? null);
         setPermiteDescuentoHermanos(conceptoAEditar.permiteDescuentoHermanos ?? true);
         if (
@@ -119,7 +127,13 @@ export const ModalCobroCampamento: React.FC<Props> = ({
         setCicloAnio(cicloInicial);
         setFechaVencimiento('');
         setDestinatarioTipo('PROTAGONISTAS');
-        setUnidadId(esGlobal ? null : (unidadesPermitidas[0]?.id ?? null));
+        if (esGlobal) {
+          setTodoElGrupo(true);
+          setUnidadesIds([]);
+        } else {
+          setTodoElGrupo(false);
+          setUnidadesIds(unidadesPermitidas.map((u) => u.id));
+        }
         setRubroId(null);
         setPermiteDescuentoHermanos(true);
         setUsarPorcentajePersonalizado(false);
@@ -143,6 +157,11 @@ export const ModalCobroCampamento: React.FC<Props> = ({
 
     if (montoBase === '' || Number(montoBase) <= 0) {
       setError('Debe indicar un monto válido');
+      return;
+    }
+
+    if (!todoElGrupo && unidadesIds.length === 0) {
+      setError('Seleccioná al menos una rama o sección para cobrar.');
       return;
     }
 
@@ -172,7 +191,8 @@ export const ModalCobroCampamento: React.FC<Props> = ({
         cicloAnio: Number(cicloAnio),
         fechaVencimiento: fechaVencimiento ? fechaVencimiento : null,
         destinatarioTipo,
-        unidadId: unidadId ?? null,
+        unidadesIds: todoElGrupo ? [] : unidadesIds,
+        unidadId: !todoElGrupo && unidadesIds.length === 1 ? unidadesIds[0] : null,
         rubroId: rubroId ?? null,
         permiteDescuentoHermanos,
         porcentajeDescuentoHermanos:
@@ -350,8 +370,11 @@ export const ModalCobroCampamento: React.FC<Props> = ({
           <SelectorDestinatarios
             destinatarioTipo={destinatarioTipo}
             onChangeDestinatarioTipo={setDestinatarioTipo}
-            unidadId={unidadId}
-            onChangeUnidadId={setUnidadId}
+            multiUnidad
+            todoElGrupo={todoElGrupo}
+            onChangeTodoElGrupo={setTodoElGrupo}
+            unidadesIds={unidadesIds}
+            onChangeUnidadesIds={setUnidadesIds}
             excepcionesIds={excepcionesIds}
             onChangeExcepcionesIds={setExcepcionesIds}
             unidades={unidades}
