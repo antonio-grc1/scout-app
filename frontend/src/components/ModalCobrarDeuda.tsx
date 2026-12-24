@@ -97,6 +97,7 @@ export const ModalCobrarDeuda: React.FC<Props> = ({
   const [cuentas, setCuentas] = useState<CuentaSimple[]>([]);
   const [cuentaId, setCuentaId] = useState<number | ''>('');
   const [referenciaComprobante, setReferenciaComprobante] = useState('');
+  const [conceptoAdelanto, setConceptoAdelanto] = useState('Adelanto');
   const [observaciones, setObservaciones] = useState('');
 
   const [procesando, setProcesando] = useState(false);
@@ -140,6 +141,7 @@ export const ModalCobrarDeuda: React.FC<Props> = ({
       setError(null);
       setMetodoPago('EFECTIVO');
       setReferenciaComprobante('');
+      setConceptoAdelanto('Adelanto');
       setObservaciones('');
 
       const nuevaImputacion: Record<number, number> = {};
@@ -365,6 +367,7 @@ export const ModalCobrarDeuda: React.FC<Props> = ({
           usarSaldoAFavor: saldoAFavorAUsar > 0,
           montoSaldoAFavor: saldoAFavorAUsar,
           referenciaComprobante: referenciaComprobante.trim() || undefined,
+          ...(totalImputado === 0 ? { concepto: conceptoAdelanto.trim() || 'Adelanto' } : {}),
           observaciones: observaciones.trim() || undefined,
           imputaciones: itemsAImputar,
           claveIdempotencia: claveIdempotenciaRef.current,
@@ -767,6 +770,19 @@ export const ModalCobrarDeuda: React.FC<Props> = ({
                 El cobro se acreditará en el libro diario de la caja física.
               </p>
             </div>
+          )}
+
+          {/* Concepto editable cuando se registra un adelanto sin cuotas imputadas */}
+          {totalImputado === 0 && (
+            <Input
+              label="Concepto del adelanto"
+              type="text"
+              value={conceptoAdelanto}
+              onChange={(e) => setConceptoAdelanto(e.target.value)}
+              placeholder="Adelanto (ej. Adelanto campamento de verano)"
+              maxLength={120}
+              helperText="Se muestra en el recibo, historial de pagos y libro diario. Si lo dejás vacío se guarda como «Adelanto»."
+            />
           )}
 
           {/* Banner de Excedente o Adelanto como Saldo a Favor */}

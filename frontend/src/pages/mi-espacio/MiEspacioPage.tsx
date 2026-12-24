@@ -1625,7 +1625,9 @@ export const MiEspacioPage: React.FC = () => {
                     pago.imputaciones
                       ?.map((imp: any) => imp.cargo?.concepto?.nombre)
                       .filter(Boolean)
-                      .join(', ') || 'Pago de cuota';
+                      .join(', ') ||
+                    pago.concepto?.trim() ||
+                    'Adelanto';
 
                   return (
                     <div
