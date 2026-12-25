@@ -89,6 +89,16 @@ function crearMocks() {
       findUnique: vi.fn(),
       findMany: vi.fn(),
       create: vi.fn(),
+      createMany: vi.fn(),
+      update: vi.fn(),
+      updateMany: vi.fn(),
+      delete: vi.fn(),
+    },
+    tipoActividadPrograma: {
+      findFirst: vi.fn(),
+      findUnique: vi.fn(),
+      findMany: vi.fn(),
+      create: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
     },
@@ -103,7 +113,10 @@ function crearMocks() {
     elementoInventario: { findFirst: vi.fn(), findMany: vi.fn() },
     recursoBiblioteca: { findFirst: vi.fn(), findMany: vi.fn() },
     hitoProgresion: { findFirst: vi.fn(), findMany: vi.fn() },
-    $transaction: vi.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
+    $transaction: vi.fn(async (arg: any) => {
+      if (typeof arg === 'function') return arg(prisma);
+      return Promise.all(arg);
+    }),
   };
   const avisos = {
     crear: vi.fn(),
@@ -336,5 +349,162 @@ describe('ProgramaService', () => {
         duracionMinutos: 30,
       }),
     ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('Permite crear tipos de actividad personalizados en su sección y bloquea a Jefatura', async () => {
+    const { prisma, service } = crearMocks();
+    prisma.unidadOrganizativa.findUnique.mockResolvedValue({ id: 2, activa: true });
+    prisma.tipoActividadPrograma.findFirst.mockResolvedValue(null);
+    prisma.tipoActividadPrograma.create.mockResolvedValue({
+      id: 7,
+      unidadId: 2,
+      nombre: 'Fogón nocturno',
+      color: 'amber',
+    });
+
+    const creado = await service.crearTipoActividad(educadorScout, 2, {
+      nombre: 'Fogón nocturno',
+      color: 'amber',
+    });
+    expect(creado.nombre).toBe('Fogón nocturno');
+
+    await expect(
+      service.crearTipoActividad(jefaturaPura, 2, { nombre: 'Otro', color: 'sky' }),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('Crea bloque con múltiples educadores organizadores y tipo personalizado', async () => {
+    const { prisma, service } = crearMocks();
+    prisma.planReunion.findUnique.mockResolvedValue({
+      id: 50,
+      cicloPrograma: { id: 1, unidadId: 2, titulo: 'Ciclo', cicloAnio: 2026 },
+      actividadCalendario: null,
+    });
+    prisma.tipoActividadPrograma.findFirst.mockResolvedValue({ id: 7 });
+    prisma.usuario.findMany.mockResolvedValue([{ id: 11 }, { id: 12 }]);
+    prisma.actividadPlanReunion.findFirst.mockResolvedValue({ orden: 1 });
+    prisma.actividadPlanReunion.create.mockImplementation(async ({ data }: any) => ({
+      ...data,
+      id: 88,
+      tipoPersonalizado: { id: 7, nombre: 'Fogón nocturno', color: 'amber' },
+      responsables: [
+        { usuario: { id: 11, nombre: 'Ana', apellido: 'Paz' } },
+        { usuario: { id: 12, nombre: 'Luis', apellido: 'Ríos' } },
+      ],
+    }));
+
+    const res = await service.crearBloque(educadorScout, 50, {
+      tipo: TipoBloquePrograma.OTRO,
+      tipoPersonalizadoId: 7,
+      titulo: 'Fogón de cierre',
+      duracionMinutos: 45,
+      responsablesIds: [11, 12],
+    });
+
+    expect(res.responsables).toHaveLength(2);
+    expect(res.tipoPersonalizado?.nombre).toBe('Fogón nocturno');
+    expect(prisma.actividadPlanReunion.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          responsableId: 11,
+          tipoPersonalizadoId: 7,
+          responsables: {
+            createMany: {
+              data: [{ usuarioId: 11 }, { usuarioId: 12 }],
+              skipDuplicates: true,
+            },
+          },
+        }),
+      }),
+    );
+  });
+
+  it('Duplicar bloque desplaza el orden posterior y conserva responsables y tipo personalizado', async () => {
+    const { prisma, service } = crearMocks();
+    prisma.actividadPlanReunion.findUnique.mockResolvedValue({
+      id: 10,
+      planReunionId: 50,
+      orden: 1,
+      tipo: TipoBloquePrograma.JUEGO,
+      tipoPersonalizadoId: 7,
+      titulo: 'Búsqueda del tesoro',
+      descripcion: 'Con pistas',
+      duracionMinutos: 40,
+      responsableId: 11,
+      responsables: [{ usuarioId: 11 }, { usuarioId: 12 }],
+      encargadosTexto: null,
+      materialesTexto: 'Brújulas',
+      elementoInventarioId: null,
+      recursoBibliotecaId: null,
+      hitoProgresionId: null,
+      planReunion: {
+        id: 50,
+        fecha: new Date('2026-04-04T00:00:00Z'),
+        titulo: 'Reunión',
+        cicloPrograma: { id: 1, unidadId: 2, titulo: 'Ciclo' },
+      },
+    });
+    prisma.actividadPlanReunion.updateMany.mockResolvedValue({ count: 2 });
+    prisma.actividadPlanReunion.create.mockImplementation(async ({ data }: any) => ({
+      ...data,
+      id: 99,
+      responsables: [
+        { usuario: { id: 11, nombre: 'Ana', apellido: 'Paz' } },
+        { usuario: { id: 12, nombre: 'Luis', apellido: 'Ríos' } },
+      ],
+    }));
+
+    const copia = await service.duplicarBloque(educadorScout, 10);
+    expect(copia.orden).toBe(2);
+    expect(copia.titulo).toContain('(copia)');
+    expect(copia.responsables).toHaveLength(2);
+    expect(prisma.actividadPlanReunion.updateMany).toHaveBeenCalledWith({
+      where: { planReunionId: 50, orden: { gt: 1 } },
+      data: { orden: { increment: 1 } },
+    });
+  });
+
+  it('Cargar plantilla base agrega 6 bloques estándar y copiar bloques clona desde otra reunión', async () => {
+    const { prisma, service } = crearMocks();
+    prisma.planReunion.findUnique
+      .mockResolvedValueOnce({
+        id: 50,
+        cicloPrograma: { id: 1, unidadId: 2, titulo: 'Ciclo', cicloAnio: 2026 },
+        actividadCalendario: null,
+      })
+      .mockResolvedValueOnce({
+        id: 51,
+        cicloPrograma: { id: 1, unidadId: 2, titulo: 'Ciclo', cicloAnio: 2026 },
+        actividadCalendario: null,
+      })
+      .mockResolvedValueOnce({
+        id: 50,
+        cicloPrograma: { id: 1, unidadId: 2 },
+        bloques: [
+          {
+            tipo: TipoBloquePrograma.APERTURA,
+            tipoPersonalizadoId: null,
+            titulo: 'Izamiento',
+            descripcion: null,
+            duracionMinutos: 15,
+            responsableId: 11,
+            responsables: [{ usuarioId: 11 }],
+            encargadosTexto: null,
+            materialesTexto: null,
+            elementoInventarioId: null,
+            recursoBibliotecaId: null,
+            hitoProgresionId: null,
+          },
+        ],
+      });
+    prisma.actividadPlanReunion.findFirst.mockResolvedValue(null);
+    prisma.actividadPlanReunion.createMany.mockResolvedValue({ count: 6 });
+    prisma.actividadPlanReunion.create.mockResolvedValue({ id: 200 });
+
+    const base = await service.cargarPlantillaBaseReunion(educadorScout, 50);
+    expect(base.agregadas).toBe(6);
+
+    const copied = await service.copiarBloquesDesdeReunion(educadorScout, 51, 50);
+    expect(copied.copiadas).toBe(1);
   });
 });

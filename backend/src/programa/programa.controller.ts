@@ -21,20 +21,28 @@ import {
   ActualizarBloqueProgramaSchema,
   ActualizarCicloProgramaSchema,
   ActualizarPlanReunionSchema,
+  ActualizarTipoActividadSchema,
   AvisarFamiliasReunionSchema,
+  CopiarBloquesReunionSchema,
   CrearBloqueProgramaSchema,
   CrearCicloProgramaSchema,
   CrearPlanReunionSchema,
+  CrearTipoActividadSchema,
+  DuplicarCicloProgramaSchema,
   ListarCiclosProgramaQuerySchema,
   MandarBloqueInventarioSchema,
   ReordenarBloquesSchema,
   type ActualizarBloqueProgramaDto,
   type ActualizarCicloProgramaDto,
   type ActualizarPlanReunionDto,
+  type ActualizarTipoActividadDto,
   type AvisarFamiliasReunionDto,
+  type CopiarBloquesReunionDto,
   type CrearBloqueProgramaDto,
   type CrearCicloProgramaDto,
   type CrearPlanReunionDto,
+  type CrearTipoActividadDto,
+  type DuplicarCicloProgramaDto,
   type ListarCiclosProgramaQueryDto,
   type MandarBloqueInventarioDto,
   type ReordenarBloquesDto,
@@ -58,6 +66,36 @@ export class ProgramaController {
     @Param('unidadId', ParseIntPipe) unidadId: number,
   ) {
     return this.programa.obtenerRecursosIntegracion(a, unidadId);
+  }
+
+  @RequirePermission('programa.editar')
+  @Auditar({ entidad: 'TipoActividadPrograma', accion: 'CREAR' })
+  @Post('unidades/:unidadId/tipos-actividad')
+  crearTipoActividad(
+    @CurrentUser() u: AuthUser,
+    @Param('unidadId', ParseIntPipe) unidadId: number,
+    @Body(new ZodValidationPipe(CrearTipoActividadSchema)) dto: CrearTipoActividadDto,
+  ) {
+    return this.programa.crearTipoActividad(u, unidadId, dto);
+  }
+
+  @RequirePermission('programa.editar')
+  @Auditar({ entidad: 'TipoActividadPrograma', accion: 'EDITAR' })
+  @Patch('tipos-actividad/:id')
+  actualizarTipoActividad(
+    @CurrentUser() u: AuthUser,
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodValidationPipe(ActualizarTipoActividadSchema)) dto: ActualizarTipoActividadDto,
+  )
+  {
+    return this.programa.actualizarTipoActividad(u, id, dto);
+  }
+
+  @RequirePermission('programa.editar')
+  @Auditar({ entidad: 'TipoActividadPrograma', accion: 'ELIMINAR' })
+  @Delete('tipos-actividad/:id')
+  eliminarTipoActividad(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) {
+    return this.programa.eliminarTipoActividad(u, id);
   }
 
   @RequirePermission('programa.ver')
@@ -89,6 +127,17 @@ export class ProgramaController {
     @Body(new ZodValidationPipe(CrearCicloProgramaSchema)) dto: CrearCicloProgramaDto,
   ) {
     return this.programa.crearCiclo(u, dto);
+  }
+
+  @RequirePermission('programa.editar')
+  @Auditar({ entidad: 'CicloPrograma', accion: 'CREAR' })
+  @Post('ciclos/:id/duplicar')
+  duplicarCiclo(
+    @CurrentUser() u: AuthUser,
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodValidationPipe(DuplicarCicloProgramaSchema)) dto: DuplicarCicloProgramaDto,
+  ) {
+    return this.programa.duplicarCiclo(u, id, dto);
   }
 
   @RequirePermission('programa.editar')
@@ -161,6 +210,22 @@ export class ProgramaController {
   }
 
   @RequirePermission('programa.editar')
+  @Post('reuniones/:id/cargar-plantilla-base')
+  cargarPlantillaBaseReunion(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) {
+    return this.programa.cargarPlantillaBaseReunion(u, id);
+  }
+
+  @RequirePermission('programa.editar')
+  @Post('reuniones/:id/copiar-bloques')
+  copiarBloquesDesdeReunion(
+    @CurrentUser() u: AuthUser,
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodValidationPipe(CopiarBloquesReunionSchema)) dto: CopiarBloquesReunionDto,
+  ) {
+    return this.programa.copiarBloquesDesdeReunion(u, id, dto.reunionOrigenId);
+  }
+
+  @RequirePermission('programa.editar')
   @Auditar({ entidad: 'ActividadPlanReunion', accion: 'CREAR' })
   @Post('reuniones/:reunionId/bloques')
   crearBloque(
@@ -179,6 +244,13 @@ export class ProgramaController {
     @Body(new ZodValidationPipe(ReordenarBloquesSchema)) dto: ReordenarBloquesDto,
   ) {
     return this.programa.reordenarBloques(u, reunionId, dto.ordenIds);
+  }
+
+  @RequirePermission('programa.editar')
+  @Auditar({ entidad: 'ActividadPlanReunion', accion: 'CREAR' })
+  @Post('bloques/:id/duplicar')
+  duplicarBloque(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) {
+    return this.programa.duplicarBloque(u, id);
   }
 
   @RequirePermission('programa.editar')

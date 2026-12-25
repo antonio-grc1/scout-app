@@ -6,6 +6,16 @@ import type {
 } from './inventario.service';
 
 export type EstadoCicloPrograma = 'BORRADOR' | 'ACTIVO' | 'FINALIZADO';
+export type EstadoPlanReunion = 'BORRADOR' | 'PLANIFICADA' | 'REALIZADA' | 'SUSPENDIDA';
+export type ColorTipoActividad =
+  | 'brand'
+  | 'emerald'
+  | 'sky'
+  | 'violet'
+  | 'amber'
+  | 'rose'
+  | 'neutral';
+
 export type TipoBloquePrograma =
   | 'APERTURA'
   | 'JUEGO'
@@ -20,6 +30,46 @@ export const ESTADO_CICLO_LABEL: Record<EstadoCicloPrograma, string> = {
   BORRADOR: 'Borrador',
   ACTIVO: 'Activo',
   FINALIZADO: 'Finalizado',
+};
+
+export const ESTADO_REUNION_LABEL: Record<EstadoPlanReunion, string> = {
+  BORRADOR: 'Borrador',
+  PLANIFICADA: 'Planificada',
+  REALIZADA: 'Realizada',
+  SUSPENDIDA: 'Suspendida',
+};
+
+export const COLOR_TIPO_ACTIVIDAD_LABEL: Record<ColorTipoActividad, string> = {
+  brand: 'Ámbar',
+  emerald: 'Verde',
+  sky: 'Celeste',
+  violet: 'Violeta',
+  amber: 'Dorado',
+  rose: 'Rojo',
+  neutral: 'Gris',
+};
+
+export const COLOR_TIPO_ACTIVIDAD_OPTIONS: readonly ColorTipoActividad[] = [
+  'brand',
+  'emerald',
+  'sky',
+  'violet',
+  'amber',
+  'rose',
+  'neutral',
+];
+
+export const COLOR_TIPO_BADGE_CLASS: Record<ColorTipoActividad, string> = {
+  brand: 'bg-brand-soft text-brand-soft-ink border border-brand/30',
+  emerald:
+    'bg-emerald-100 text-emerald-900 border border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-200 dark:border-emerald-700',
+  sky: 'bg-sky-100 text-sky-900 border border-sky-300 dark:bg-sky-950/70 dark:text-sky-200 dark:border-sky-700',
+  violet:
+    'bg-violet-100 text-violet-900 border border-violet-300 dark:bg-violet-950/70 dark:text-violet-200 dark:border-violet-700',
+  amber:
+    'bg-amber-100 text-amber-900 border border-amber-300 dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-700',
+  rose: 'bg-rose-100 text-rose-900 border border-rose-300 dark:bg-rose-950/70 dark:text-rose-200 dark:border-rose-700',
+  neutral: 'bg-paper-2 text-ink-2 border border-rule',
 };
 
 export const TIPO_BLOQUE_LABEL: Record<TipoBloquePrograma, string> = {
@@ -43,6 +93,15 @@ export const TIPO_BLOQUE_OPTIONS: readonly TipoBloquePrograma[] = [
   'CIERRE',
   'OTRO',
 ];
+
+export const DURACION_PRESETS = [10, 15, 20, 30, 45, 60, 90, 120] as const;
+
+export interface TipoActividadProgramaItem {
+  id: number;
+  unidadId: number;
+  nombre: string;
+  color: ColorTipoActividad;
+}
 
 export interface UnidadProgramaItem {
   id: number;
@@ -90,6 +149,7 @@ export interface RecursosIntegracionPrograma {
   elementosInventario: ElementoInventarioPickerItem[];
   recursosBiblioteca: RecursoBibliotecaPickerItem[];
   hitosProgresion: HitoProgresionPickerItem[];
+  tiposActividad: TipoActividadProgramaItem[];
 }
 
 export interface CicloProgramaResumen {
@@ -117,11 +177,18 @@ export interface BloqueProgramaItem {
   planReunionId: number;
   orden: number;
   tipo: TipoBloquePrograma;
+  tipoPersonalizadoId: number | null;
+  tipoPersonalizado: {
+    id: number;
+    nombre: string;
+    color: ColorTipoActividad;
+  } | null;
   titulo: string;
   descripcion: string | null;
   duracionMinutos: number;
   responsableId: number | null;
   responsable: { id: number; nombre: string; apellido: string } | null;
+  responsables: Array<{ id: number; nombre: string; apellido: string }>;
   encargadosTexto: string | null;
   materialesTexto: string | null;
   elementoInventarioId: number | null;
@@ -158,6 +225,7 @@ export interface PlanReunionItem {
   horaInicio: string;
   horaFin: string;
   titulo: string;
+  estado: EstadoPlanReunion;
   objetivoReunion: string | null;
   lugar: string | null;
   materialesTraerFamilias: string | null;
@@ -209,6 +277,17 @@ export interface CrearCicloProgramaPayload {
   lugarDefecto?: string | null;
 }
 
+export interface DuplicarCicloProgramaPayload {
+  titulo: string;
+  cicloAnio: number;
+  fechaInicio: string;
+  fechaFin: string;
+  copiarBloques?: boolean;
+  horaInicioDefecto?: string;
+  horaFinDefecto?: string;
+  lugarDefecto?: string | null;
+}
+
 export interface ActualizarCicloProgramaPayload {
   titulo?: string;
   objetivo?: string;
@@ -223,6 +302,7 @@ export interface PlanReunionPayload {
   horaInicio?: string;
   horaFin?: string;
   titulo: string;
+  estado?: EstadoPlanReunion;
   objetivoReunion?: string | null;
   lugar?: string | null;
   materialesTraerFamilias?: string | null;
@@ -231,10 +311,12 @@ export interface PlanReunionPayload {
 
 export interface BloqueProgramaPayload {
   tipo?: TipoBloquePrograma;
+  tipoPersonalizadoId?: number | null;
   titulo: string;
   descripcion?: string | null;
   duracionMinutos: number;
   responsableId?: number | null;
+  responsablesIds?: number[];
   encargadosTexto?: string | null;
   materialesTexto?: string | null;
   elementoInventarioId?: number | null;
@@ -271,6 +353,27 @@ export const obtenerRecursosIntegracionPrograma = async (
   return data;
 };
 
+export const crearTipoActividadPrograma = async (
+  unidadId: number,
+  payload: { nombre: string; color: ColorTipoActividad },
+): Promise<TipoActividadProgramaItem> => {
+  const { data } = await api.post(`/programa/unidades/${unidadId}/tipos-actividad`, payload);
+  return data;
+};
+
+export const actualizarTipoActividadPrograma = async (
+  id: number,
+  payload: { nombre?: string; color?: ColorTipoActividad },
+): Promise<TipoActividadProgramaItem> => {
+  const { data } = await api.patch(`/programa/tipos-actividad/${id}`, payload);
+  return data;
+};
+
+export const eliminarTipoActividadPrograma = async (id: number) => {
+  const { data } = await api.delete(`/programa/tipos-actividad/${id}`);
+  return data;
+};
+
 export const listarCiclosPrograma = async (params: {
   unidadId?: number;
   cicloAnio?: number;
@@ -286,6 +389,11 @@ export const obtenerCicloPrograma = async (id: number): Promise<CicloProgramaDet
 
 export const crearCicloPrograma = async (payload: CrearCicloProgramaPayload) => {
   const { data } = await api.post('/programa/ciclos', payload);
+  return data as { id: number; reunionesGeneradas: number };
+};
+
+export const duplicarCicloPrograma = async (id: number, payload: DuplicarCicloProgramaPayload) => {
+  const { data } = await api.post(`/programa/ciclos/${id}/duplicar`, payload);
   return data as { id: number; reunionesGeneradas: number };
 };
 
@@ -325,6 +433,18 @@ export const eliminarReunionPrograma = async (id: number) => {
   return data;
 };
 
+export const cargarPlantillaBaseReunion = async (id: number) => {
+  const { data } = await api.post(`/programa/reuniones/${id}/cargar-plantilla-base`);
+  return data as { ok: boolean; agregadas: number };
+};
+
+export const copiarBloquesReunion = async (reunionDestinoId: number, reunionOrigenId: number) => {
+  const { data } = await api.post(`/programa/reuniones/${reunionDestinoId}/copiar-bloques`, {
+    reunionOrigenId,
+  });
+  return data as { ok: boolean; copiadas: number };
+};
+
 export const publicarReunionEnCalendario = async (id: number) => {
   const { data } = await api.post(`/programa/reuniones/${id}/publicar-calendario`);
   return data as { accion: 'CREADA' | 'ACTUALIZADA'; actividadCalendario: { id: number } };
@@ -340,6 +460,11 @@ export const avisarFamiliasReunion = async (
 
 export const crearBloquePrograma = async (reunionId: number, payload: BloqueProgramaPayload) => {
   const { data } = await api.post(`/programa/reuniones/${reunionId}/bloques`, payload);
+  return data as BloqueProgramaItem;
+};
+
+export const duplicarBloquePrograma = async (bloqueId: number) => {
+  const { data } = await api.post(`/programa/bloques/${bloqueId}/duplicar`);
   return data as BloqueProgramaItem;
 };
 

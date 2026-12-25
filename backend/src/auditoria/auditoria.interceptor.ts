@@ -115,6 +115,7 @@ const ORIGEN_EDICION: Record<string, { modelo: string; param: string }> = {
   CicloPrograma: { modelo: 'cicloPrograma', param: 'id' },
   PlanReunion: { modelo: 'planReunion', param: 'id' },
   ActividadPlanReunion: { modelo: 'actividadPlanReunion', param: 'id' },
+  TipoActividadPrograma: { modelo: 'tipoActividadPrograma', param: 'id' },
 };
 
 /** De lo que tenía el registro, solo los campos que se mandaron a cambiar. */
