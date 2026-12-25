@@ -324,8 +324,24 @@ export const PanelGestorRoles: React.FC<Props> = ({
   const puedeGestionarRoles = tienePermisoGlobal('roles.editar');
   const puedeVerArchivados = tienePermisoGlobal(['roles.editar', 'roles.ver', 'organizacion.ver']);
 
+  const actorTieneProgramaVerGlobal = asignacionesActor.some(
+    (a) => obtenerAlcancePermisoEnAsignacionUI(a, 'programa.ver') === 'GLOBAL',
+  );
+
+  // Alineado con `assertActorCubrePermisosConAlcance`: para otorgar UNIDAD o GLOBAL en una
+  // plantilla de rol hace falta tenerlo GLOBAL, salvo delegar `programa.editar` en `UNIDAD`
+  // cuando Jefatura gestiona roles y ve todo el programa en solo lectura.
   const actorTienePermisoConAlcance = (clave: string, alcanceReq: AlcanceRolUI): boolean => {
-    const pesoReq = PESO_ALCANCE[alcanceReq];
+    if (
+      clave === 'programa.editar' &&
+      alcanceReq === 'UNIDAD' &&
+      puedeGestionarRoles &&
+      actorTieneProgramaVerGlobal
+    ) {
+      return true;
+    }
+    const reqEfectivo = alcanceReq === 'PROPIO' ? 'PROPIO' : 'GLOBAL';
+    const pesoReq = PESO_ALCANCE[reqEfectivo];
     return asignacionesActor.some((a) => {
       const alc = obtenerAlcancePermisoEnAsignacionUI(a, clave);
       return alc !== null && PESO_ALCANCE[alc] >= pesoReq;
