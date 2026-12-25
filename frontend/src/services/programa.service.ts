@@ -165,11 +165,44 @@ export interface CicloProgramaResumen {
   estado: EstadoCicloPrograma;
   creadoPor: { id: number; nombre: string; apellido: string } | null;
   totalReuniones: number;
-  publicadasCalendario: number;
+  reunionesRealizadas: number;
   totalBloques: number;
   puedeEditar: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface CicloCalendarioPropioItem {
+  id: number;
+  titulo: string;
+  estado: EstadoCicloPrograma;
+  fechaInicio: string;
+  fechaFin: string;
+  marcoSimbolico: string | null;
+}
+
+export interface ReunionCalendarioPropioItem {
+  id: number;
+  cicloProgramaId: number;
+  cicloTitulo: string;
+  cicloEstado: EstadoCicloPrograma;
+  fecha: string;
+  horaInicio: string;
+  horaFin: string;
+  titulo: string;
+  estado: EstadoPlanReunion;
+  lugar: string | null;
+  objetivoReunion: string | null;
+  materialesTraerFamilias: string | null;
+  bloquesCount: number;
+  duracionTotalMinutos: number;
+}
+
+export interface CalendarioPropioProgramaResponse {
+  unidadId: number;
+  puedeEditar: boolean;
+  ciclos: CicloCalendarioPropioItem[];
+  reuniones: ReunionCalendarioPropioItem[];
 }
 
 export interface BloqueProgramaItem {
@@ -405,14 +438,19 @@ export const actualizarCicloPrograma = async (
   return data;
 };
 
-export const eliminarCicloPrograma = async (id: number) => {
-  const { data } = await api.delete(`/programa/ciclos/${id}`);
+export const obtenerCalendarioPropioPrograma = async (
+  unidadId: number,
+  cicloAnio?: number,
+): Promise<CalendarioPropioProgramaResponse> => {
+  const { data } = await api.get(`/programa/unidades/${unidadId}/calendario`, {
+    params: cicloAnio !== undefined ? { cicloAnio } : undefined,
+  });
   return data;
 };
 
-export const publicarCicloEnCalendario = async (id: number) => {
-  const { data } = await api.post(`/programa/ciclos/${id}/publicar-calendario`);
-  return data as { publicadas: number; actualizadas: number; total: number };
+export const eliminarCicloPrograma = async (id: number) => {
+  const { data } = await api.delete(`/programa/ciclos/${id}`);
+  return data;
 };
 
 export const crearReunionPrograma = async (cicloId: number, payload: PlanReunionPayload) => {
@@ -443,11 +481,6 @@ export const copiarBloquesReunion = async (reunionDestinoId: number, reunionOrig
     reunionOrigenId,
   });
   return data as { ok: boolean; copiadas: number };
-};
-
-export const publicarReunionEnCalendario = async (id: number) => {
-  const { data } = await api.post(`/programa/reuniones/${id}/publicar-calendario`);
-  return data as { accion: 'CREADA' | 'ACTUALIZADA'; actividadCalendario: { id: number } };
 };
 
 export const avisarFamiliasReunion = async (
