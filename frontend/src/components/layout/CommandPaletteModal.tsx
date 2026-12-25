@@ -25,6 +25,7 @@ import {
   Tent,
   CreditCard,
   Award,
+  Package,
   UploadCloud,
 } from 'lucide-react';
 import { api } from '../../api/client';
@@ -233,6 +234,32 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         onSelect: () => {
           onCerrar();
           navigate('/biblioteca');
+        },
+      });
+    }
+
+    if (caps.canViewInventario) {
+      items.push({
+        id: 'inventario',
+        label: 'Ir a inventario e intendencia',
+        hint: 'Materiales en stock y lista de compras, reposiciones y arreglos',
+        icon: <Package className="w-4 h-4 text-brand shrink-0" />,
+        onSelect: () => {
+          onCerrar();
+          navigate('/inventario');
+        },
+      });
+    }
+
+    if (caps.canEditOrganizacion || caps.canManagePlantillas || caps.canGestionarPlanes) {
+      items.push({
+        id: 'apertura-ciclo',
+        label: 'Asistente de apertura de ciclo',
+        hint: 'Preparar pases, fichas médicas, cuotas y comunicado anual',
+        icon: <Shield className="w-4 h-4 text-brand shrink-0" />,
+        onSelect: () => {
+          onCerrar();
+          navigate('/organizacion?tab=apertura');
         },
       });
     }

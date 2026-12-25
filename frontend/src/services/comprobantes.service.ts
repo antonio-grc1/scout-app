@@ -11,9 +11,25 @@ export interface ArchivoMeta {
   tamanoBytes: number;
 }
 
+export interface PedidoEventoComprobanteResumen {
+  id: number;
+  compradorNombre: string;
+  total: number;
+  estado: string;
+  evento: {
+    id: number;
+    titulo: string;
+    unidadId: number | null;
+    cuentaId?: number | null;
+    cuenta?: { id: number; nombre: string } | null;
+  };
+}
+
 export interface ComprobanteMioItem {
   id: number;
   usuarioId: number;
+  pedidoEventoId?: number | null;
+  pedidoEvento?: PedidoEventoComprobanteResumen | null;
   montoInformado: number;
   fechaTransferencia: string;
   referencia: string | null;
@@ -45,6 +61,8 @@ export interface CargoDisponibleComprobante {
 export interface ComprobanteGestionItem {
   id: number;
   usuarioId: number;
+  pedidoEventoId?: number | null;
+  pedidoEvento?: PedidoEventoComprobanteResumen | null;
   titular: {
     id: number;
     nombre: string;
@@ -103,16 +121,36 @@ export interface CuentaParaTransferir {
   unidadNombre: string | null;
 }
 
-/** A dónde transferir y cuotas impagas propias y de los hermanos. */
+export interface PedidoEventoParaPagar {
+  id: number;
+  eventoId: number;
+  eventoTitulo: string;
+  unidadNombre: string | null;
+  compradorNombre: string;
+  total: number;
+  enRevision: boolean;
+  cuentaPago: {
+    id: number;
+    nombre: string;
+    alias: string | null;
+    cbu: string | null;
+    titular: string | null;
+  } | null;
+}
+
+/** A dónde transferir, cuotas impagas y pedidos de evento pendientes. */
 export async function obtenerDatosParaPagar() {
-  const { data } = await api.get<{ cuentas: CuentaParaTransferir[]; cargos: CargoParaPagar[] }>(
-    '/tesoreria/comprobantes/para-pagar',
-  );
+  const { data } = await api.get<{
+    cuentas: CuentaParaTransferir[];
+    cargos: CargoParaPagar[];
+    pedidosEventoPendientes?: PedidoEventoParaPagar[];
+  }>('/tesoreria/comprobantes/para-pagar');
   return data;
 }
 
 export async function informarComprobante(payload: {
   usuarioId?: number;
+  pedidoEventoId?: number;
   montoInformado: number;
   fechaTransferencia: string;
   referencia?: string | null;
@@ -126,6 +164,7 @@ export async function informarComprobante(payload: {
 
 export async function listarComprobantesGestion(params: {
   estado?: EstadoComprobante | 'TODOS';
+  origen?: 'TODOS' | 'CUOTAS' | 'EVENTOS';
   unidadId?: number;
 }): Promise<RespuestaComprobantesGestion> {
   const res = await api.get<RespuestaComprobantesGestion>('/tesoreria/comprobantes', { params });

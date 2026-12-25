@@ -24,6 +24,7 @@ import {
   ActualizarCartaMiembroSchema,
   ActualizarDesafioCartaSchema,
   ActualizarExperienciaRamaSchema,
+  ActualizarHitoLoteSchema,
   ActualizarInsigniaMiembroSchema,
   ActualizarMetaPlanPersonalSchema,
   ActualizarPlanPersonalRoverSchema,
@@ -33,9 +34,11 @@ import {
   CrearExperienciaRamaSchema,
   CrearHitoProgresionSchema,
   CrearInsigniaMiembroSchema,
+  CrearInsigniasLoteSchema,
   CrearMetaPlanPersonalSchema,
   EditarEtapaProgresionSchema,
   EditarHitoProgresionSchema,
+  EntregarInsigniasLoteSchema,
   ListarCatalogoProgresionQuerySchema,
   ListarExperienciasQuerySchema,
   MazoQuerySchema,
@@ -44,6 +47,7 @@ import {
   type ActualizarCartaMiembroDto,
   type ActualizarDesafioCartaDto,
   type ActualizarExperienciaRamaDto,
+  type ActualizarHitoLoteDto,
   type ActualizarInsigniaMiembroDto,
   type ActualizarMetaPlanPersonalDto,
   type ActualizarPlanPersonalRoverDto,
@@ -53,9 +57,11 @@ import {
   type CrearExperienciaRamaDto,
   type CrearHitoProgresionDto,
   type CrearInsigniaMiembroDto,
+  type CrearInsigniasLoteDto,
   type CrearMetaPlanPersonalDto,
   type EditarEtapaProgresionDto,
   type EditarHitoProgresionDto,
+  type EntregarInsigniasLoteDto,
   type ListarCatalogoProgresionQueryDto,
   type ListarExperienciasQueryDto,
   type MazoQueryDto,
@@ -85,6 +91,49 @@ export class ProgresionController {
     @Query(new ZodValidationPipe(PanelProgresionQuerySchema)) q: PanelProgresionQueryDto,
   ) {
     return this.progresion.obtenerPendientesDetalle(u, a, q.unidadId);
+  }
+
+  @RequirePermission('progresion.editar')
+  @Get('ceremonias/pendientes')
+  listarCeremoniasPendientes(
+    @CurrentUser() u: AuthUser,
+    @Alcance() a: AlcanceAcceso,
+    @Query(new ZodValidationPipe(PanelProgresionQuerySchema)) q: PanelProgresionQueryDto,
+  ) {
+    return this.progresion.listarCeremoniasPendientes(u, a, q.unidadId);
+  }
+
+  @RequirePermission('progresion.editar')
+  @Auditar({ entidad: 'InsigniaMiembro', accion: 'EDITAR' })
+  @Post('ceremonias/entregar-lote')
+  entregarInsigniasLote(
+    @CurrentUser() u: AuthUser,
+    @Alcance() a: AlcanceAcceso,
+    @Body(new ZodValidationPipe(EntregarInsigniasLoteSchema)) dto: EntregarInsigniasLoteDto,
+  ) {
+    return this.progresion.entregarInsigniasLote(u, a, dto);
+  }
+
+  @RequirePermission('progresion.editar')
+  @Auditar({ entidad: 'InsigniaMiembro', accion: 'CREAR' })
+  @Post('insignias/lote')
+  crearInsigniasLote(
+    @CurrentUser() u: AuthUser,
+    @Alcance() a: AlcanceAcceso,
+    @Body(new ZodValidationPipe(CrearInsigniasLoteSchema)) dto: CrearInsigniasLoteDto,
+  ) {
+    return this.progresion.crearInsigniasLote(u, a, dto);
+  }
+
+  @RequirePermission('progresion.editar')
+  @Auditar({ entidad: 'ProgresoMiembro', accion: 'EDITAR' })
+  @Post('hitos/lote')
+  actualizarHitoLote(
+    @CurrentUser() u: AuthUser,
+    @Alcance() a: AlcanceAcceso,
+    @Body(new ZodValidationPipe(ActualizarHitoLoteSchema)) dto: ActualizarHitoLoteDto,
+  ) {
+    return this.progresion.actualizarHitoLote(u, a, dto);
   }
 
   @RequirePermission('progresion.ver')

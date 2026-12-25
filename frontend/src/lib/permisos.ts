@@ -651,23 +651,69 @@ export function filtrarRolesParaPase<
 export function puedeDesvincularIntegrantePorAlcance(
   integrante: {
     id?: number;
+    activo?: boolean | null;
+    tipoMiembro?: string | null;
+    vinculoFamiliar?: string | null;
     asignaciones?: Array<{ unidadId?: number | null; unidad?: { id: number } | null }>;
   },
   opts: {
     esGlobal: boolean;
     unidadesEnAlcanceIds: readonly number[];
     miembroActualId?: number;
+    familia?: {
+      porcentajeDescuentoHermanos?: number | string | null;
+      miembros?: Array<{
+        id?: number;
+        activo?: boolean | null;
+        tipoMiembro?: string | null;
+        vinculoFamiliar?: string | null;
+        asignaciones?: Array<{ unidadId?: number | null; unidad?: { id: number } | null }>;
+      }>;
+    } | null;
   },
 ): boolean {
   if (opts.esGlobal) return true;
   const asigs = integrante?.asignaciones;
+  let enAlcance: boolean;
   if (!Array.isArray(asigs) || asigs.length === 0) {
-    return Boolean(opts.miembroActualId && integrante?.id === opts.miembroActualId);
+    enAlcance = Boolean(opts.miembroActualId && integrante?.id === opts.miembroActualId);
+  } else {
+    enAlcance = asigs.some((a) => {
+      const uid = typeof a?.unidadId === 'number' ? a.unidadId : a?.unidad?.id;
+      return typeof uid === 'number' && opts.unidadesEnAlcanceIds.includes(uid);
+    });
   }
-  return asigs.some((a) => {
-    const uid = typeof a?.unidadId === 'number' ? a.unidadId : a?.unidad?.id;
-    return typeof uid === 'number' && opts.unidadesEnAlcanceIds.includes(uid);
+  if (!enAlcance) return false;
+
+  const miembrosFamilia = opts.familia?.miembros;
+  if (!Array.isArray(miembrosFamilia) || miembrosFamilia.length === 0) return true;
+
+  const activos = miembrosFamilia.filter((m) => m.activo !== false);
+  const tieneFueraDeAlcance = activos.some((m) => {
+    const mAsigs = m.asignaciones ?? [];
+    if (mAsigs.length === 0) return false;
+    return !mAsigs.some((a) => {
+      const uid = typeof a?.unidadId === 'number' ? a.unidadId : a?.unidad?.id;
+      return typeof uid === 'number' && opts.unidadesEnAlcanceIds.includes(uid);
+    });
   });
+  if (!tieneFueraDeAlcance) return true;
+
+  const pct = Number(opts.familia?.porcentajeDescuentoHermanos ?? 0);
+  if (pct === 0) return true;
+
+  const esAdulto = (m: { vinculoFamiliar?: string | null; tipoMiembro?: string | null }) =>
+    m.vinculoFamiliar === 'ADULTO_RESPONSABLE'
+      ? true
+      : m.vinculoFamiliar === 'PROTAGONISTA'
+        ? false
+        : m.tipoMiembro === 'EDUCADOR';
+  if (esAdulto(integrante)) return true;
+
+  const protagonistasRestantes = activos.filter(
+    (m) => m.id !== integrante.id && !esAdulto(m),
+  ).length;
+  return protagonistasRestantes >= 2;
 }
 
 /** IDs de las unidades donde el miembro tiene asignaciones activas. */

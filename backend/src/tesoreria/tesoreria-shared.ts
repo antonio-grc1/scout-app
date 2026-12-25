@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { EstadoCargo, Prisma } from '@prisma/client';
+import { EstadoCargo, Prisma, VinculoFamiliar } from '@prisma/client';
 import { validarFechaCalendarioIso } from '../common/utils/fechas.util.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 
@@ -390,21 +390,121 @@ export async function descontarMontoCargoEnTx(
   });
 }
 
+export type GrupoFamiliarCalculo = {
+  porcentajeDescuentoHermanos: Prisma.Decimal | number;
+  protagonistasActivos?: number;
+};
+
+export type MiembroVinculoLike = {
+  activo?: boolean | null;
+  tipoMiembro?: string | null;
+  vinculoFamiliar?: VinculoFamiliar | null;
+};
+
+export const SELECT_GRUPO_FAMILIAR_CALCULO = {
+  id: true,
+  nombreFamilia: true,
+  porcentajeDescuentoHermanos: true,
+  miembros: {
+    where: { activo: true },
+    select: {
+      id: true,
+      activo: true,
+      tipoMiembro: true,
+      vinculoFamiliar: true,
+    },
+  },
+} satisfies Prisma.GrupoFamiliarSelect;
+
+/**
+ * Determina si un integrante cuenta como protagonista dentro de un GrupoFamiliar.
+ * Los adultos responsables (madre/padre/Cooperadora) nunca suman ni reciben descuento por hermanos.
+ */
+export function esProtagonistaEnFamilia(usuario: MiembroVinculoLike | null | undefined): boolean {
+  if (!usuario) return true;
+  if (usuario.vinculoFamiliar === VinculoFamiliar.ADULTO_RESPONSABLE) return false;
+  if (usuario.vinculoFamiliar === VinculoFamiliar.PROTAGONISTA) return true;
+  return usuario.tipoMiembro !== 'EDUCADOR';
+}
+
+export function resolverVinculoFamiliarEfectivo(
+  usuario: MiembroVinculoLike | null | undefined,
+): VinculoFamiliar {
+  return esProtagonistaEnFamilia(usuario)
+    ? VinculoFamiliar.PROTAGONISTA
+    : VinculoFamiliar.ADULTO_RESPONSABLE;
+}
+
+/**
+ * Cuenta los protagonistas activos en una lista de integrantes de un GrupoFamiliar.
+ * Si no se pasó `miembros` (undefined/null), devuelve `undefined` para preservar
+ * compatibilidad con mocks simples que solo incluyen `porcentajeDescuentoHermanos`.
+ */
+export function contarProtagonistasActivosEnFamilia(
+  miembros?: ReadonlyArray<MiembroVinculoLike> | null,
+): number | undefined {
+  if (!Array.isArray(miembros)) return undefined;
+  let total = 0;
+  for (const m of miembros) {
+    if (m.activo !== false && esProtagonistaEnFamilia(m)) total += 1;
+  }
+  return total;
+}
+
+export function prepararGrupoFamiliarCalculo(
+  usuario: MiembroVinculoLike | null | undefined,
+  grupoFamiliar:
+    | {
+        porcentajeDescuentoHermanos: Prisma.Decimal | number;
+        miembros?: ReadonlyArray<MiembroVinculoLike> | null;
+      }
+    | null
+    | undefined,
+): {
+  grupoCalculo: GrupoFamiliarCalculo | null;
+  aplicaDescuentoAlMiembro: boolean;
+} {
+  if (!grupoFamiliar) {
+    return { grupoCalculo: null, aplicaDescuentoAlMiembro: false };
+  }
+  return {
+    grupoCalculo: {
+      porcentajeDescuentoHermanos: grupoFamiliar.porcentajeDescuentoHermanos,
+      protagonistasActivos: contarProtagonistasActivosEnFamilia(grupoFamiliar.miembros),
+    },
+    aplicaDescuentoAlMiembro: esProtagonistaEnFamilia(usuario),
+  };
+}
+
 export function calcularMontosCargo(
   montoBase: MontoDecimal,
   permiteDescuentoHermanos: boolean,
   porcentajeConcepto: Prisma.Decimal | number | null | undefined,
-  grupoFamiliar: { porcentajeDescuentoHermanos: Prisma.Decimal | number } | null | undefined,
+  grupoFamiliar: GrupoFamiliarCalculo | null | undefined,
+  aplicaDescuentoAlMiembro = true,
+  porcentajeBeca?: Prisma.Decimal | number | null,
 ) {
   const montoBaseCts = aCentavos(montoBase);
-  let descuentoCts = 0;
-  if (permiteDescuentoHermanos && grupoFamiliar) {
+  let pctHermanosCts = 0;
+  const hayDosOMasProtagonistas =
+    grupoFamiliar != null &&
+    (grupoFamiliar.protagonistasActivos === undefined || grupoFamiliar.protagonistasActivos >= 2);
+  if (permiteDescuentoHermanos && aplicaDescuentoAlMiembro && grupoFamiliar && hayDosOMasProtagonistas) {
     const pct =
       porcentajeConcepto !== null && porcentajeConcepto !== undefined
         ? porcentajeConcepto
         : (grupoFamiliar.porcentajeDescuentoHermanos ?? 0);
-    descuentoCts = calcularDescuentoCentavos(montoBaseCts, pct);
+    pctHermanosCts = Math.max(0, aCentavos(pct));
   }
+
+  const pctBecaCts =
+    porcentajeBeca !== null && porcentajeBeca !== undefined
+      ? Math.max(0, Math.min(10000, aCentavos(porcentajeBeca)))
+      : 0;
+
+  const pctEfectivoCts = Math.max(pctHermanosCts, pctBecaCts);
+  const descuentoCts =
+    pctEfectivoCts > 0 ? calcularDescuentoCentavos(montoBaseCts, deCentavos(pctEfectivoCts)) : 0;
 
   const montoOriginal = centavosADecimal(montoBaseCts);
   const montoDescuento = centavosADecimal(descuentoCts);
@@ -420,15 +520,19 @@ export function difiereDelMontoGeneral(
     permiteDescuentoHermanos: boolean | null;
     porcentajeDescuentoHermanos: Prisma.Decimal | number | null;
   },
-  grupoFamiliar: { porcentajeDescuentoHermanos: Prisma.Decimal | number } | null | undefined,
+  grupoFamiliar: GrupoFamiliarCalculo | null | undefined,
   montoOriginal: MontoDecimal,
   montoDescuento: MontoDecimal,
+  aplicaDescuentoAlMiembro = true,
+  porcentajeBeca?: Prisma.Decimal | number | null,
 ): boolean {
   const general = calcularMontosCargo(
     concepto.montoBase,
     concepto.permiteDescuentoHermanos ?? true,
     concepto.porcentajeDescuentoHermanos,
     grupoFamiliar,
+    aplicaDescuentoAlMiembro,
+    porcentajeBeca,
   );
   return (
     aCentavos(montoOriginal) !== aCentavos(general.montoOriginal) ||

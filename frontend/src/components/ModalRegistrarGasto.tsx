@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { api } from '../api/client';
 import { useAuthStore } from '../store/authStore';
+import { useOfflineStore } from '../store/offlineStore';
+import { encolarOperacionOffline } from '../core/offline/colaOperacionesOffline';
 import { puedeModificarPorAlcanceUnidad } from '../lib/permisos';
 import { Button } from './ui/Button';
 import { Input } from './ui/Input';
@@ -18,7 +20,9 @@ import {
   Eye,
 } from 'lucide-react';
 import {
+  esErrorOffline,
   formatearMoneda,
+  obtenerCicloAnioActual,
   traducirErrorAmigable,
   ahoraLocalDatetime,
   fechaAFormatoDatetimeLocal,
@@ -40,6 +44,7 @@ export interface GastoAEditarItem {
   descripcion: string;
   rubroId: number;
   cuentaId: number;
+  campamentoId?: number | null;
   comprobanteNro: string | null;
   /** Foto o PDF del ticket ya adjunto, si tiene. */
   comprobanteArchivo?: ArchivoMeta | null;
@@ -52,6 +57,8 @@ export interface ModalRegistrarGastoProps {
   gastoAEditar?: GastoAEditarItem | null;
   /** Cuenta preseleccionada (p. ej. la del libro diario abierto). */
   cuentaIdInicial?: number | null;
+  /** Campamento preseleccionado (p. ej. al cargar desde Balance del campamento). */
+  campamentoIdInicial?: number | null;
 }
 
 export interface RubroItem {
@@ -77,6 +84,7 @@ export const ModalRegistrarGasto: React.FC<ModalRegistrarGastoProps> = ({
   onGastoRegistrado,
   gastoAEditar,
   cuentaIdInicial,
+  campamentoIdInicial,
 }) => {
   const esModoEdicion = Boolean(gastoAEditar);
   const asignaciones = useAuthStore((s) => s.asignaciones);
@@ -102,6 +110,8 @@ export const ModalRegistrarGasto: React.FC<ModalRegistrarGastoProps> = ({
   const [descripcion, setDescripcion] = useState('');
   const [rubroId, setRubroId] = useState<number | ''>('');
   const [cuentaId, setCuentaId] = useState<number | ''>('');
+  const [campamentoId, setCampamentoId] = useState<number | ''>('');
+  const [campamentos, setCampamentos] = useState<Array<{ id: number; titulo: string }>>([]);
   const [comprobanteNro, setComprobanteNro] = useState('');
   // Archivo nuevo elegido en este formulario y si se quitó el que ya tenía el gasto.
   const [archivoNuevo, setArchivoNuevo] = useState<ArchivoAdjuntoPreparado | null>(null);
@@ -126,15 +136,25 @@ export const ModalRegistrarGasto: React.FC<ModalRegistrarGastoProps> = ({
 
   const cargarCuentasYRubros = async () => {
     try {
-      const [resRubros, resCuentas] = await Promise.all([
+      const [resRubros, resCuentas, resCampamentos] = await Promise.all([
         api.get('/tesoreria/rubros?tipo=EGRESO'),
         api.get('/tesoreria/cuentas?ambito=caja'),
+        api
+          .get(`/campamentos?cicloAnio=${obtenerCicloAnioActual()}&incluirPosteriores=true`)
+          .catch(() => ({ data: [] })),
       ]);
       const rubrosList = Array.isArray(resRubros.data) ? resRubros.data : [];
       const cuentasList = Array.isArray(resCuentas.data) ? resCuentas.data : [];
+      const campList = Array.isArray(resCampamentos.data)
+        ? resCampamentos.data.map((c: { id: number; titulo: string }) => ({
+            id: c.id,
+            titulo: c.titulo,
+          }))
+        : [];
 
       setRubros(rubrosList);
       setCuentas(cuentasList);
+      setCampamentos(campList);
 
       if (!gastoAEditar) {
         if (rubrosList.length > 0 && !rubroId) {
@@ -159,12 +179,14 @@ export const ModalRegistrarGasto: React.FC<ModalRegistrarGastoProps> = ({
         setDescripcion(gastoAEditar.descripcion || '');
         setRubroId(gastoAEditar.rubroId);
         setCuentaId(gastoAEditar.cuentaId);
+        setCampamentoId(gastoAEditar.campamentoId ?? '');
         setComprobanteNro(gastoAEditar.comprobanteNro || '');
       } else {
         setFecha(ahoraLocalDatetime());
         setMonto('');
         setDescripcion('');
         setComprobanteNro('');
+        setCampamentoId(campamentoIdInicial ?? '');
         if (cuentaIdInicial) setCuentaId(cuentaIdInicial);
       }
       setArchivoNuevo(null);
@@ -172,7 +194,7 @@ export const ModalRegistrarGasto: React.FC<ModalRegistrarGastoProps> = ({
       setError(null);
       cargarCuentasYRubros();
     }
-  }, [abierto, gastoAEditar, cuentaIdInicial]);
+  }, [abierto, gastoAEditar, cuentaIdInicial, campamentoIdInicial]);
 
   if (!abierto) return null;
 
@@ -251,6 +273,7 @@ export const ModalRegistrarGasto: React.FC<ModalRegistrarGastoProps> = ({
         descripcion: descripcion.trim(),
         rubroId: Number(rubroId),
         cuentaId: Number(cuentaId),
+        campamentoId: campamentoId === '' ? null : Number(campamentoId),
         comprobanteNro: comprobanteNro.trim() || undefined,
         ...(archivoNuevo
           ? {
@@ -268,6 +291,15 @@ export const ModalRegistrarGasto: React.FC<ModalRegistrarGastoProps> = ({
       if (esModoEdicion && gastoAEditar) {
         await api.patch(`/tesoreria/gastos/${gastoAEditar.id}`, payload);
         onGastoRegistrado(`Gasto de ${formatearMoneda(montoNum)} actualizado correctamente`);
+      } else if (!useOfflineStore.getState().isOnline) {
+        await encolarOperacionOffline({
+          tipo: 'GASTO_EFECTIVO',
+          etiqueta: `Gasto: ${descripcion.trim()}`,
+          payload,
+        });
+        onGastoRegistrado(
+          `Gasto de ${formatearMoneda(montoNum)} guardado sin señal: se enviará al volver la conexión.`,
+        );
       } else {
         await api.post('/tesoreria/gastos', payload);
         onGastoRegistrado(`Gasto de ${formatearMoneda(montoNum)} registrado correctamente`);
@@ -275,6 +307,35 @@ export const ModalRegistrarGasto: React.FC<ModalRegistrarGastoProps> = ({
 
       onCerrar();
     } catch (err) {
+      if (!esModoEdicion && esErrorOffline(err)) {
+        await encolarOperacionOffline({
+          tipo: 'GASTO_EFECTIVO',
+          etiqueta: `Gasto: ${descripcion.trim()}`,
+          payload: {
+            fecha,
+            monto: montoNum,
+            descripcion: descripcion.trim(),
+            rubroId: Number(rubroId),
+            cuentaId: Number(cuentaId),
+            campamentoId: campamentoId === '' ? null : Number(campamentoId),
+            comprobanteNro: comprobanteNro.trim() || undefined,
+            ...(archivoNuevo
+              ? {
+                  comprobanteArchivo: {
+                    nombreOriginal: archivoNuevo.nombreOriginal,
+                    mimeType: archivoNuevo.mimeType,
+                    contenidoBase64: archivoNuevo.contenidoBase64,
+                  },
+                }
+              : {}),
+          },
+        });
+        onGastoRegistrado(
+          `Gasto de ${formatearMoneda(montoNum)} guardado sin señal: se enviará al volver la conexión.`,
+        );
+        onCerrar();
+        return;
+      }
       setError(traducirErrorAmigable(err, esModoEdicion ? 'No se pudo actualizar el gasto.' : 'No se pudo registrar el gasto.'));
     } finally {
       setGuardando(false);
@@ -454,6 +515,26 @@ export const ModalRegistrarGasto: React.FC<ModalRegistrarGastoProps> = ({
                 required
               />
             </div>
+
+            {campamentos.length > 0 && (
+              <div>
+                <label className="text-[13px] font-bold text-ink block mb-1.5">
+                  Campamento asociado (Opcional)
+                </label>
+                <select
+                  value={campamentoId}
+                  onChange={(e) => setCampamentoId(Number(e.target.value) || '')}
+                  className="w-full min-h-[46px] px-3.5 rounded-xl bg-paper-2 border border-rule text-base sm:text-[15px] font-semibold text-ink focus:outline-none focus:ring-2 focus:ring-brand/30"
+                >
+                  <option value="">Ninguno (gasto general)</option>
+                  {campamentos.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.titulo}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             {/* Comprobante */}
             <div>

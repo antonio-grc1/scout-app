@@ -795,6 +795,38 @@ export class TesoreriaCajaService {
   // GASTOS Y EGRESOS OPERATIVOS (FASE 2)
   // ===========================================================================
 
+  private async validarCampamentoEnTx(
+    tx: Prisma.TransactionClient,
+    alcance: AlcanceAcceso,
+    campamentoId: number,
+  ): Promise<void> {
+    const camp = await tx.campamento.findUnique({
+      where: { id: campamentoId },
+      select: {
+        id: true,
+        unidadId: true,
+        unidades: { select: { unidadId: true } },
+      },
+    });
+    if (!camp) {
+      throw new NotFoundException('El campamento seleccionado no existe');
+    }
+    if (alcance.tipo === 'UNIDAD') {
+      const unidadesCamp = [
+        ...new Set<number>([
+          ...(camp.unidadId != null ? [camp.unidadId] : []),
+          ...(camp.unidades ?? []).map((u) => u.unidadId),
+        ]),
+      ];
+      if (
+        unidadesCamp.length > 0 &&
+        !unidadesCamp.some((uid) => alcance.unidadIds.includes(uid))
+      ) {
+        throw new ForbiddenException('El campamento seleccionado está fuera de su alcance');
+      }
+    }
+  }
+
   async listarGastos(alcance: AlcanceAcceso, query: ListarGastosQueryDto) {
     if (alcance.tipo === 'PROPIO') {
       throw new ForbiddenException('No tiene permisos para ver gastos');
@@ -803,6 +835,7 @@ export class TesoreriaCajaService {
     const where: Prisma.GastoWhereInput = {
       ...(query.cuentaId ? { cuentaId: query.cuentaId } : {}),
       ...(query.rubroId ? { rubroId: query.rubroId } : {}),
+      ...(query.campamentoId ? { campamentoId: query.campamentoId } : {}),
       ...(query.incluirAnulados ? {} : { anulado: false }),
       ...(alcance.tipo === 'UNIDAD' ? { cuenta: { unidadId: { in: alcance.unidadIds } } } : {}),
       ...(query.desde || query.hasta
@@ -822,6 +855,7 @@ export class TesoreriaCajaService {
       include: {
         rubro: { select: { id: true, nombre: true, tipo: true } },
         cuenta: { select: { id: true, nombre: true, tipo: true, unidadId: true } },
+        campamento: { select: { id: true, titulo: true } },
         registradoPor: { select: { id: true, nombre: true, apellido: true } },
         comprobanteArchivo: { select: SELECT_META_ARCHIVO },
       },
@@ -881,6 +915,10 @@ export class TesoreriaCajaService {
         assertUnidadEnAlcance(alcance, rubro.unidadId);
       }
 
+      if (dto.campamentoId != null) {
+        await this.validarCampamentoEnTx(tx, alcance, dto.campamentoId);
+      }
+
       // Validar saldo disponible en la cuenta
       await assertSaldoCuentaDisponibleEnTx(
         tx,
@@ -898,6 +936,7 @@ export class TesoreriaCajaService {
           descripcion: dto.descripcion,
           rubroId: rubro.id,
           cuentaId: cuenta.id,
+          campamentoId: dto.campamentoId ?? null,
           comprobanteNro: dto.comprobanteNro ?? null,
           comprobanteUrl: dto.comprobanteUrl ?? null,
           comprobanteArchivoId,
@@ -907,6 +946,7 @@ export class TesoreriaCajaService {
         include: {
           rubro: { select: { id: true, nombre: true } },
           cuenta: { select: { id: true, nombre: true, tipo: true } },
+          campamento: { select: { id: true, titulo: true } },
           registradoPor: { select: { id: true, nombre: true, apellido: true } },
           comprobanteArchivo: { select: SELECT_META_ARCHIVO },
         },
@@ -1038,6 +1078,10 @@ export class TesoreriaCajaService {
           );
         }
 
+        if (dto.campamentoId != null) {
+          await this.validarCampamentoEnTx(tx, alcance, dto.campamentoId);
+        }
+
         const gastoActualizado = await tx.gasto.update({
           where: { id },
           data: {
@@ -1046,6 +1090,7 @@ export class TesoreriaCajaService {
             descripcion: nuevaDescripcion,
             rubroId: nuevoRubro.id,
             cuentaId: nuevaCuenta.id,
+            ...(dto.campamentoId !== undefined ? { campamentoId: dto.campamentoId } : {}),
             comprobanteNro: nuevoComprobanteNro,
             comprobanteUrl: nuevoComprobanteUrl,
             ...(cambiaArchivo ? { comprobanteArchivoId: archivoNuevo?.id ?? null } : {}),
@@ -1053,6 +1098,7 @@ export class TesoreriaCajaService {
           include: {
             rubro: { select: { id: true, nombre: true } },
             cuenta: { select: { id: true, nombre: true, tipo: true } },
+            campamento: { select: { id: true, titulo: true } },
             registradoPor: { select: { id: true, nombre: true, apellido: true } },
             comprobanteArchivo: { select: SELECT_META_ARCHIVO },
           },

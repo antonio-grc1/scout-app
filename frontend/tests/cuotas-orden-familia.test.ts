@@ -89,4 +89,19 @@ describe('Informar transferencia — cuotas marcadas al abrir', () => {
     );
     assert.deepEqual(cargosSugeridosParaPagar([]), []);
   });
+
+  it('obtenerCargosVencidosPagablesIds excluye próximas, en revisión, pagadas y ajenas', async () => {
+    const { obtenerCargosVencidosPagablesIds } = await cargar();
+    assert.deepEqual(
+      obtenerCargosVencidosPagablesIds([
+        { id: 1, esPropio: true, vencido: true, enRevision: false, saldoPendiente: 5000 },
+        { id: 2, esPropio: true, vencido: true, enRevision: false, saldoPendiente: 0 },
+        { id: 3, esPropio: true, vencido: true, enRevision: true, saldoPendiente: 5000 },
+        { id: 4, esPropio: true, vencido: false, enRevision: false, saldoPendiente: 5000 },
+        { id: 5, esPropio: false, vencido: true, enRevision: false, saldoPendiente: 5000 },
+        { id: 6, esPropio: true, vencido: true, enRevision: false, saldoPendiente: 2500 },
+      ]),
+      [1, 6],
+    );
+  });
 });

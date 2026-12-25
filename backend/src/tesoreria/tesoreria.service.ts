@@ -332,12 +332,12 @@ export class TesoreriaService {
 
   // ---------------- Eventos Económicos, Pedidos y Tickets QR ----------------
 
-  listarEventos(alcance: AlcanceAcceso, tipo?: TipoEvento) {
-    return this.eventos.listarEventos(alcance, tipo);
+  listarEventos(alcance: AlcanceAcceso, tipo?: TipoEvento, actor?: AuthUser) {
+    return this.eventos.listarEventos(alcance, tipo, actor);
   }
 
-  obtenerEventoPorId(alcance: AlcanceAcceso, id: number) {
-    return this.eventos.obtenerEventoPorId(alcance, id);
+  obtenerEventoPorId(alcance: AlcanceAcceso, id: number, actor?: AuthUser) {
+    return this.eventos.obtenerEventoPorId(alcance, id, actor);
   }
 
   crearEvento(actor: AuthUser, alcance: AlcanceAcceso, dto: CrearEventoDto) {

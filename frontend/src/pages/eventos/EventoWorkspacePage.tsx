@@ -63,6 +63,10 @@ import {
 import { ModalCrearEventoEconomico } from '../../components/ModalCrearEventoEconomico';
 import { ModalCargarPedidoEvento } from '../../components/ModalCargarPedidoEvento';
 import { ModalTicketQR, type TicketData } from '../../components/ModalTicketQR';
+import {
+  ModalInformarTransferencia,
+  type DatosInicialesTransferencia,
+} from '../../components/tesoreria/ModalInformarTransferencia';
 import { agruparValesPorQr, tieneRetiro } from '../../lib/valesQr';
 import { resolverRetornoLista } from '../../lib/navegacionLista';
 
@@ -164,6 +168,11 @@ export const EventoWorkspacePage: React.FC = () => {
   };
 
   const [evento, setEvento] = useState<any | null>(null);
+  const puedeGestionarEvento = Boolean(
+    evento?.puedeGestionar ?? caps.canCreateGlobalEventos,
+  );
+  const [transferenciaEvento, setTransferenciaEvento] =
+    useState<DatosInicialesTransferencia | null>(null);
   const [misPedidosPropios, setMisPedidosPropios] = useState<any[]>([]);
   const [cuentas, setCuentas] = useState<CuentaOption[]>([]);
   const [cargando, setCargando] = useState(true);
@@ -249,7 +258,7 @@ export const EventoWorkspacePage: React.FC = () => {
       if (!caps.canSellEventos) {
         requests.push(api.get('/tesoreria/mis-pedidos').catch(() => ({ data: [] })));
       }
-      if (caps.canCreateGlobalEventos) {
+      if (caps.canCreateEventos) {
         requests.push(api.get('/tesoreria/cuentas').catch(() => ({ data: [] })));
       }
       if (caps.canSellEventos) {
@@ -266,7 +275,7 @@ export const EventoWorkspacePage: React.FC = () => {
         setMisPedidosPropios(mp.filter((p: any) => Number(p.eventoId) === eventoId));
         idx++;
       }
-      if (caps.canCreateGlobalEventos) {
+      if (caps.canCreateEventos) {
         const cList: CuentaOption[] = Array.isArray(results[idx]?.data) ? results[idx].data : [];
         setCuentas(cList);
         if (cList.length > 0) {
@@ -294,7 +303,7 @@ export const EventoWorkspacePage: React.FC = () => {
     } finally {
       setCargando(false);
     }
-  }, [eventoId, caps.canSellEventos, caps.canCreateGlobalEventos]);
+  }, [eventoId, caps.canSellEventos, caps.canCreateEventos]);
 
   useEffect(() => {
     void cargarTodo();
@@ -350,10 +359,10 @@ export const EventoWorkspacePage: React.FC = () => {
   type OpcionVendedor = { id: number | null; nombre?: string; apellido?: string; dni?: string };
   const opcionesVendedor: OpcionVendedor[] = useMemo(
     () => [
-      ...(caps.canCreateGlobalEventos ? [{ id: null } as OpcionVendedor] : []),
+      ...(puedeGestionarEvento ? [{ id: null } as OpcionVendedor] : []),
       ...vendedoresFiltrados,
     ],
-    [caps.canCreateGlobalEventos, vendedoresFiltrados],
+    [puedeGestionarEvento, vendedoresFiltrados],
   );
   const elegirVendedor = (op: OpcionVendedor) => {
     setPosVendedorId(op.id === null ? '' : String(op.id));
@@ -679,12 +688,12 @@ export const EventoWorkspacePage: React.FC = () => {
       return;
     }
 
-    if (!caps.canCreateGlobalEventos && !posVendedorId) {
+    if (!puedeGestionarEvento && !posVendedorId) {
       mostrarToast('Seleccioná un scout de tu rama como vendedor del pedido.', 'error');
       return;
     }
 
-    const puedeImputarPago = caps.canCreateGlobalEventos;
+    const puedeImputarPago = puedeGestionarEvento;
     if (puedeImputarPago && posMetodoPago !== 'PENDIENTE' && !posCuentaId) {
       mostrarToast('Seleccioná la cuenta donde ingresa el pago.', 'error');
       return;
@@ -1049,7 +1058,7 @@ export const EventoWorkspacePage: React.FC = () => {
                 <span className="hidden @3xl/main:inline">Escáner QR</span>
               </Button>
             )}
-            {caps.canConfigureEventos && !esHistorico && (
+            {puedeGestionarEvento && !esHistorico && (
               <>
                 <Button
                   type="button"
@@ -1457,7 +1466,7 @@ export const EventoWorkspacePage: React.FC = () => {
                         }
                       }}
                       placeholder={
-                        caps.canCreateGlobalEventos
+                        puedeGestionarEvento
                           ? 'Buscar scout por nombre o DNI (o dejar Venta General)...'
                           : 'Buscar scout de tu rama por nombre o DNI...'
                       }
@@ -1527,7 +1536,7 @@ export const EventoWorkspacePage: React.FC = () => {
               disabled={posBloqueado}
             />
 
-            {caps.canCreateGlobalEventos && (
+            {puedeGestionarEvento && (
               <div className="space-y-2 pt-2 border-t border-rule">
                 <label className="block text-sm font-bold text-ink-2">Estado de cobro</label>
                 <div className="grid grid-cols-3 gap-2">
@@ -1856,7 +1865,24 @@ export const EventoWorkspacePage: React.FC = () => {
                                   Entregar
                                 </Button>
                               )}
-                              {caps.canCreateGlobalEventos && p.estado === 'PENDIENTE' && (
+                              {p.estado === 'PENDIENTE' && !puedeGestionarEvento && !esHistorico && (
+                                <Button
+                                  type="button"
+                                  variant="secondary"
+                                  size="sm"
+                                  onClick={() =>
+                                    setTransferenciaEvento({
+                                      pedidoEventoId: p.id,
+                                      pedidoEventoTitulo: `${evento?.titulo ?? 'Evento'} — ${p.compradorNombre}`,
+                                      pedidoEventoCuentaPago: evento?.cuentaPago ?? null,
+                                      montoInformado: Number(p.total),
+                                    })
+                                  }
+                                >
+                                  Informar transf.
+                                </Button>
+                              )}
+                              {puedeGestionarEvento && p.estado === 'PENDIENTE' && (
                                 <Button
                                   type="button"
                                   variant="primary"
@@ -1874,7 +1900,7 @@ export const EventoWorkspacePage: React.FC = () => {
                                 </Button>
                               )}
                               {evento?.estado !== 'FINALIZADO' &&
-                                (caps.canCreateGlobalEventos ||
+                                (puedeGestionarEvento ||
                                   (caps.canSellEventos && p.estado !== 'PAGADO')) && (
                                   <Button
                                     type="button"
@@ -1894,7 +1920,7 @@ export const EventoWorkspacePage: React.FC = () => {
                                     Editar
                                   </Button>
                                 )}
-                              {(caps.canCreateGlobalEventos ||
+                              {(puedeGestionarEvento ||
                                 (evento?.estado !== 'FINALIZADO' &&
                                   caps.canSellEventos &&
                                   p.estado !== 'PAGADO')) &&
@@ -2006,7 +2032,24 @@ export const EventoWorkspacePage: React.FC = () => {
                               Entregar
                             </Button>
                           )}
-                          {caps.canCreateGlobalEventos && p.estado === 'PENDIENTE' && (
+                          {p.estado === 'PENDIENTE' && !puedeGestionarEvento && !esHistorico && (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              onClick={() =>
+                                setTransferenciaEvento({
+                                  pedidoEventoId: p.id,
+                                  pedidoEventoTitulo: `${evento?.titulo ?? 'Evento'} — ${p.compradorNombre}`,
+                                  pedidoEventoCuentaPago: evento?.cuentaPago ?? null,
+                                  montoInformado: Number(p.total),
+                                })
+                              }
+                            >
+                              Informar transf.
+                            </Button>
+                          )}
+                          {puedeGestionarEvento && p.estado === 'PENDIENTE' && (
                             <Button
                               type="button"
                               variant="primary"
@@ -2023,7 +2066,7 @@ export const EventoWorkspacePage: React.FC = () => {
                             </Button>
                           )}
                           {evento?.estado !== 'FINALIZADO' &&
-                            (caps.canCreateGlobalEventos ||
+                            (puedeGestionarEvento ||
                               (caps.canSellEventos && p.estado !== 'PAGADO')) && (
                               <Button
                                 type="button"
@@ -2042,7 +2085,7 @@ export const EventoWorkspacePage: React.FC = () => {
                                 Editar
                               </Button>
                             )}
-                          {(caps.canCreateGlobalEventos ||
+                          {(puedeGestionarEvento ||
                             (evento?.estado !== 'FINALIZADO' &&
                               caps.canSellEventos &&
                               p.estado !== 'PAGADO')) &&
@@ -2085,7 +2128,7 @@ export const EventoWorkspacePage: React.FC = () => {
                   ? ' Incluye todos los pedidos pagados, incluso los que no fueron escaneados por QR.'
                   : ' Solo se liquidan pedidos pagados cuyos vales QR ya fueron retirados.'}
               </p>
-              {caps.canConfigureEventos && !esHistorico && (
+              {puedeGestionarEvento && !esHistorico && (
                 <label className="inline-flex items-center gap-2 text-xs font-bold text-ink-2 cursor-pointer pt-1">
                   <input
                     type="checkbox"
@@ -2098,7 +2141,7 @@ export const EventoWorkspacePage: React.FC = () => {
               )}
             </div>
 
-            {caps.canConfigureEventos && !esHistorico && (
+            {puedeGestionarEvento && !esHistorico && (
               <Button
                 type="button"
                 variant="primary"
@@ -2344,6 +2387,14 @@ export const EventoWorkspacePage: React.FC = () => {
             ? `Atención: este evento tiene ${evento.metricas.cantidadPedidos} pedido(s) asociados.`
             : 'Si no tiene pedidos, podrás deshacer la eliminación durante 7,5 segundos.'
         }
+      />
+      <ModalInformarTransferencia
+        abierto={Boolean(transferenciaEvento)}
+        datosIniciales={transferenciaEvento}
+        onCerrar={() => setTransferenciaEvento(null)}
+        onEnviado={() => {
+          void cargarTodo();
+        }}
       />
     </div>
   );

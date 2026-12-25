@@ -1,15 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   Award,
   CheckCircle2,
+  CheckSquare,
   ChevronLeft,
   ChevronRight,
   Clock,
   Compass,
   ExternalLink,
+  Gift,
   Layers,
   Loader2,
   Medal,
@@ -23,11 +25,14 @@ import { useCicloActivo } from '../../store/cicloStore';
 import { RAMA_COLORS, type RamaColorConfig } from '../../lib/ramaColors';
 import { normalizarTextoBusqueda, traducirErrorAmigable } from '../../lib/formatters';
 import {
+  listarCeremoniasPendientes,
   obtenerPanelProgresion,
   type MiembroPanelProgresion,
 } from '../../services/progresion.service';
 import { PASOS_PROGRESION_ROVER } from '../../data/competenciasRovers';
+import { ModalAccionesMasivasProgresion } from '../../components/progresion/ModalAccionesMasivasProgresion';
 import { PanelCatalogoProgresion } from '../../components/progresion/PanelCatalogoProgresion';
+import { PanelCeremoniasProgresion } from '../../components/progresion/PanelCeremoniasProgresion';
 import { PanelPendientesValidacion } from '../../components/progresion/PanelPendientesValidacion';
 import { VistaProgresionMiembro } from '../../components/progresion/VistaProgresionMiembro';
 import { Button, SegmentedTabs, type SegmentedTabItem } from '../../components/ui';
@@ -40,7 +45,7 @@ import {
   parsearEnumParam,
 } from '../../lib/navegacionLista';
 
-type TabPaginaProgresion = 'seguimiento' | 'pendientes' | 'catalogo';
+type TabPaginaProgresion = 'seguimiento' | 'pendientes' | 'ceremonias' | 'catalogo';
 type FiltroLista = 'todos' | 'pendientes' | 'sin_avance';
 const FILTROS_PROGRESION_VALIDOS: readonly FiltroLista[] = ['todos', 'pendientes', 'sin_avance'];
 
@@ -130,6 +135,8 @@ export const ProgresionPage: React.FC = () => {
         ? unidadFiltroLocal
         : undefined;
 
+  const [modalMasivo, setModalMasivo] = useState<'insignia' | 'hito' | null>(null);
+
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['progresion-panel', unidadQueryId ?? 'ALL'],
     queryFn: () => obtenerPanelProgresion(unidadQueryId),
@@ -140,12 +147,23 @@ export const ProgresionPage: React.FC = () => {
   const miembros = data?.miembros ?? [];
   const puedeEditarCatalogo = Boolean(caps.canEditProgresion || data?.puedeEditarCatalogo);
   const puedeVerPendientes = Boolean(caps.canEditProgresion && !esHistorico);
+
+  const { data: ceremoniasData } = useQuery({
+    queryKey: ['progresion-ceremonias-pendientes', unidadQueryId ?? 'ALL'],
+    queryFn: () => listarCeremoniasPendientes(unidadQueryId),
+    enabled: puedeVerPendientes,
+    staleTime: 60 * 1000,
+  });
+  const totalCeremoniasPendientes = ceremoniasData?.totalPendientes ?? 0;
+
   const tabActiva: TabPaginaProgresion =
     tabParam === 'catalogo' && puedeEditarCatalogo
       ? 'catalogo'
       : tabParam === 'pendientes' && puedeVerPendientes
         ? 'pendientes'
-        : 'seguimiento';
+        : tabParam === 'ceremonias' && puedeVerPendientes
+          ? 'ceremonias'
+          : 'seguimiento';
 
   const resumen = useMemo(() => {
     const total = miembros.length;
@@ -203,11 +221,8 @@ export const ProgresionPage: React.FC = () => {
 
   const cambiarTab = (nueva: TabPaginaProgresion) => {
     const next = new URLSearchParams(searchParams);
-    if (nueva === 'catalogo') {
-      next.set('tab', 'catalogo');
-      next.delete('miembro');
-    } else if (nueva === 'pendientes') {
-      next.set('tab', 'pendientes');
+    if (nueva === 'catalogo' || nueva === 'pendientes' || nueva === 'ceremonias') {
+      next.set('tab', nueva);
       next.delete('miembro');
     } else {
       next.delete('tab');
@@ -272,6 +287,12 @@ export const ProgresionPage: React.FC = () => {
                           icon: <Clock className="w-4 h-4" />,
                           badge: resumen.totalPendientes > 0 ? resumen.totalPendientes : undefined,
                         },
+                        {
+                          id: 'ceremonias' as const,
+                          label: 'Ceremonias',
+                          icon: <Gift className="w-4 h-4" />,
+                          badge: totalCeremoniasPendientes > 0 ? totalCeremoniasPendientes : undefined,
+                        },
                       ]
                     : []),
                   ...(puedeEditarCatalogo
@@ -283,7 +304,7 @@ export const ProgresionPage: React.FC = () => {
                         },
                       ]
                     : []),
-                ] satisfies SegmentedTabItem<'seguimiento' | 'pendientes' | 'catalogo'>[]
+                ] satisfies SegmentedTabItem<TabPaginaProgresion>[]
               )}
               activeId={tabActiva}
               onChange={cambiarTab}
@@ -296,6 +317,48 @@ export const ProgresionPage: React.FC = () => {
 
       {tabActiva === 'catalogo' && puedeEditarCatalogo ? (
         <PanelCatalogoProgresion />
+      ) : tabActiva === 'ceremonias' && puedeVerPendientes ? (
+        <div className="space-y-3">
+          {activeUnitId === 'ALL' && unidades.length > 1 && (
+            <div className="s-card rounded-2xl px-4 py-3 flex items-center gap-2 overflow-x-auto no-scrollbar sm:flex-wrap">
+              <span className="text-sm font-bold text-ink-muted shrink-0">Sección:</span>
+              <button
+                type="button"
+                aria-pressed={unidadFiltroLocal === 'ALL'}
+                onClick={() => setUnidadFiltroLocal('ALL')}
+                className={`min-h-9 px-3 rounded-xl text-sm font-bold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  unidadFiltroLocal === 'ALL'
+                    ? 'bg-ink text-surface border-ink'
+                    : 'bg-paper-2 text-ink-2 border-rule hover:bg-paper-3'
+                }`}
+              >
+                Todas
+              </button>
+              {unidades.map((u) => {
+                const activa = unidadFiltroLocal === u.id;
+                return (
+                  <button
+                    key={u.id}
+                    type="button"
+                    aria-pressed={activa}
+                    onClick={() => setUnidadFiltroLocal(activa ? 'ALL' : u.id)}
+                    className={`min-h-9 px-3 rounded-xl text-sm font-bold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      activa
+                        ? 'bg-brand text-brand-contrast border-brand'
+                        : 'bg-paper-2 text-ink-2 border-rule hover:bg-paper-3'
+                    }`}
+                  >
+                    {u.nombre}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <PanelCeremoniasProgresion
+            unidadId={unidadQueryId}
+            onAbrirMiembro={(uid) => seleccionarMiembro(uid)}
+          />
+        </div>
       ) : tabActiva === 'pendientes' && puedeVerPendientes ? (
         <div className="space-y-3">
           {activeUnitId === 'ALL' && unidades.length > 1 && (
@@ -514,27 +577,52 @@ export const ProgresionPage: React.FC = () => {
                 ))}
               </div>
 
-              <div className="relative w-full @3xl/main:w-80">
-                <Search className="w-4.5 h-4.5 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="search"
-                  value={busqueda}
-                  onChange={(e) => setBusqueda(e.target.value)}
-                  onBlur={onBlurBusqueda}
-                  placeholder="Buscar protagonista o DNI…"
-                  aria-label="Buscar protagonista"
-                  className="s-input w-full min-h-11 pl-10 pr-11 py-2.5 rounded-xl text-base sm:text-sm"
-                />
-                {busqueda && (
-                  <button
-                    type="button"
-                    onClick={() => setBusqueda('')}
-                    aria-label="Limpiar búsqueda"
-                    className="absolute right-1 top-1/2 -translate-y-1/2 rounded-lg text-ink-muted hover:text-ink inline-flex items-center justify-center cursor-pointer"
-                  >
-                    <X className="w-4.5 h-4.5" />
-                  </button>
+              <div className="flex flex-wrap items-center gap-2 w-full @3xl/main:w-auto @3xl/main:justify-end">
+                {puedeVerPendientes && miembros.length > 0 && (
+                  <>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setModalMasivo('insignia')}
+                    >
+                      <Medal className="w-4 h-4 text-brand" />
+                      Insignia en masa
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setModalMasivo('hito')}
+                    >
+                      <CheckSquare className="w-4 h-4 text-brand" />
+                      Validar hito en masa
+                    </Button>
+                  </>
                 )}
+
+                <div className="relative w-full @3xl/main:w-72">
+                  <Search className="w-4.5 h-4.5 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={busqueda}
+                    onChange={(e) => setBusqueda(e.target.value)}
+                    onBlur={onBlurBusqueda}
+                    placeholder="Buscar protagonista o DNI…"
+                    aria-label="Buscar protagonista"
+                    className="s-input w-full min-h-11 pl-10 pr-11 py-2.5 rounded-xl text-base sm:text-sm"
+                  />
+                  {busqueda && (
+                    <button
+                      type="button"
+                      onClick={() => setBusqueda('')}
+                      aria-label="Limpiar búsqueda"
+                      className="absolute right-1 top-1/2 -translate-y-1/2 rounded-lg text-ink-muted hover:text-ink inline-flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-4.5 h-4.5" />
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -720,6 +808,15 @@ export const ProgresionPage: React.FC = () => {
             </div>
           )}
         </div>
+      )}
+
+      {modalMasivo && (
+        <ModalAccionesMasivasProgresion
+          abierto={Boolean(modalMasivo)}
+          modo={modalMasivo}
+          miembros={miembros}
+          onCerrar={() => setModalMasivo(null)}
+        />
       )}
     </div>
   );

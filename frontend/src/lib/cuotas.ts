@@ -79,6 +79,24 @@ export function cargosSugeridosParaPagar(
   return proximo ? [proximo.id] : [];
 }
 
+/**
+ * IDs de cuotas vencidas propias listas para incluir en un informe de transferencia
+ * (excluye próximas, en revisión, sin saldo y cargos de hermanos).
+ */
+export function obtenerCargosVencidosPagablesIds(
+  cargos: ReadonlyArray<{
+    id: number;
+    esPropio: boolean;
+    vencido: boolean;
+    enRevision: boolean;
+    saldoPendiente: number;
+  }>,
+): number[] {
+  return cargos
+    .filter((c) => c.esPropio && c.vencido && !c.enRevision && c.saldoPendiente > 0)
+    .map((c) => c.id);
+}
+
 /** Saldo de cuotas vencidas (la deuda real) y de cuotas que todavía no vencieron. */
 export function separarDeuda(cargos: readonly CargoLike[] | null | undefined): { vencida: number; proxima: number } {
   const hoy = hoyArgentinaIso();

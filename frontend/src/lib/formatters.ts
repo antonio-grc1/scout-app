@@ -545,6 +545,33 @@ export function extraerTelefonosMiembro(
   return resultado;
 }
 
+export type VinculoFamiliar = 'PROTAGONISTA' | 'ADULTO_RESPONSABLE';
+
+export function esAdultoResponsableEnFamilia(m: {
+  vinculoFamiliar?: VinculoFamiliar | string | null;
+  tipoMiembro?: string | null;
+}): boolean {
+  if (!m) return false;
+  if (m.vinculoFamiliar === 'ADULTO_RESPONSABLE') return true;
+  if (m.vinculoFamiliar === 'PROTAGONISTA') return false;
+  return m.tipoMiembro === 'EDUCADOR';
+}
+
+export function contarProtagonistasActivosFamilia(
+  miembros?: ReadonlyArray<{
+    activo?: boolean | null;
+    vinculoFamiliar?: VinculoFamiliar | string | null;
+    tipoMiembro?: string | null;
+  }> | null,
+): number {
+  if (!Array.isArray(miembros)) return 0;
+  let total = 0;
+  for (const m of miembros) {
+    if (m.activo !== false && !esAdultoResponsableEnFamilia(m)) total += 1;
+  }
+  return total;
+}
+
 export interface OpcionGrupoHermanos {
   key: string;
   esGrupoExistente: boolean;
@@ -557,6 +584,8 @@ export interface OpcionGrupoHermanos {
     nombre: string;
     apellido: string;
     ramaNombre: string;
+    tipoMiembro?: string | null;
+    vinculoFamiliar?: VinculoFamiliar | null;
   }>;
   madreNombre?: string;
   padreNombre?: string;
@@ -603,6 +632,8 @@ export function agruparCandidatosPorFamilia(
       nombre: m.nombre,
       apellido: m.apellido,
       ramaNombre: obtenerRolPrincipal(m)?.unidad?.nombre || 'Sin rama',
+      tipoMiembro: m.tipoMiembro ?? null,
+      vinculoFamiliar: m.vinculoFamiliar ?? null,
     }));
 
     gruposMap.set(key, {

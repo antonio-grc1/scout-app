@@ -28,16 +28,21 @@ import {
   aCentavos,
   calcularMontosCargo,
   deCentavos,
+  esProtagonistaEnFamilia,
   liberarMontoPagadoDeCargoEnTx,
   lockFilasPorIds,
+  prepararGrupoFamiliarCalculo,
+  SELECT_GRUPO_FAMILIAR_CALCULO,
   TX_MASIVA,
 } from '../tesoreria/tesoreria-shared.js';
 import type {
+  CheckinCampamentoDto,
   CrearCampamentoDto,
   EditarCampamentoDto,
   GestionarInscripcionDto,
   ListarCampamentosQueryDto,
   ResponderCampamentoDto,
+  RetiroCampamentoDto,
 } from './campamentos.dto.js';
 
 export type CrearCampamentoInput = Omit<
@@ -414,6 +419,7 @@ export class CampamentosService {
       cargo: CargoMiembro | null;
     },
     camp: {
+      cicloAnio: number;
       costoBase: Prisma.Decimal | number | string;
       conceptoCuotaId: number | null;
       permiteDescuentoHermanos: boolean;
@@ -429,13 +435,34 @@ export class CampamentosService {
 
     const usuario = await tx.usuario.findUnique({
       where: { id: inscripcion.usuarioId },
-      select: { grupoFamiliar: { select: { porcentajeDescuentoHermanos: true } } },
+      select: {
+        tipoMiembro: true,
+        vinculoFamiliar: true,
+        grupoFamiliar: { select: SELECT_GRUPO_FAMILIAR_CALCULO },
+      },
     });
+    const beca = tx.becaMiembro?.findFirst
+      ? await tx.becaMiembro.findFirst({
+          where: {
+            usuarioId: inscripcion.usuarioId,
+            cicloAnio: camp.cicloAnio,
+            activa: true,
+            aplicaACampamentos: true,
+          },
+          select: { porcentaje: true },
+        })
+      : null;
+    const { grupoCalculo, aplicaDescuentoAlMiembro } = prepararGrupoFamiliarCalculo(
+      usuario,
+      usuario?.grupoFamiliar,
+    );
     const { montoOriginal, montoDescuento, montoFinal } = calcularMontosCargo(
       camp.costoBase,
       camp.permiteDescuentoHermanos,
       camp.porcentajeDescuentoHermanos,
-      usuario?.grupoFamiliar,
+      grupoCalculo,
+      aplicaDescuentoAlMiembro,
+      beca?.porcentaje,
     );
     const creado = await tx.cargoMiembro.create({
       data: {
@@ -494,7 +521,9 @@ export class CampamentosService {
         where: { id: usuarioId },
         select: {
           id: true,
-          grupoFamiliar: { select: { porcentajeDescuentoHermanos: true } },
+          tipoMiembro: true,
+          vinculoFamiliar: true,
+          grupoFamiliar: { select: SELECT_GRUPO_FAMILIAR_CALCULO },
         },
       }),
     ]);
@@ -517,10 +546,30 @@ export class CampamentosService {
       }
     }
 
+    const becaPorCiclo = new Map<number, Prisma.Decimal>();
+    if (ciclos.length > 0 && this.prisma.becaMiembro?.findMany) {
+      const becas = await this.prisma.becaMiembro.findMany({
+        where: {
+          usuarioId,
+          cicloAnio: { in: ciclos },
+          activa: true,
+          aplicaACampamentos: true,
+        },
+        select: { cicloAnio: true, porcentaje: true },
+      });
+      for (const b of Array.isArray(becas) ? becas : []) {
+        becaPorCiclo.set(b.cicloAnio, b.porcentaje);
+      }
+    }
+
     return inscripciones.map((ins) => {
       const camp = ins.campamento;
       const { unidades, unidadesIds, unidadNombre } = this.mapearUnidadesCampamento(camp);
       const cargoActivo = ins.cargo && ins.cargo.estado !== EstadoCargo.ANULADO ? ins.cargo : null;
+      const { grupoCalculo, aplicaDescuentoAlMiembro } = prepararGrupoFamiliarCalculo(
+        usuario,
+        usuario?.grupoFamiliar,
+      );
       const montoEstimado = cargoActivo
         ? {
             montoOriginal: Number(cargoActivo.montoOriginal),
@@ -531,7 +580,9 @@ export class CampamentosService {
             camp.costoBase,
             camp.permiteDescuentoHermanos,
             camp.porcentajeDescuentoHermanos,
-            usuario?.grupoFamiliar,
+            grupoCalculo,
+            aplicaDescuentoAlMiembro,
+            becaPorCiclo.get(camp.cicloAnio),
           );
 
       const estadoFicha = estadoFichaPorCiclo.get(camp.cicloAnio) ?? 'SIN_FICHA';
@@ -590,13 +641,50 @@ export class CampamentosService {
     });
   }
 
-  async responder(usuarioId: number, campamentoId: number, dto: ResponderCampamentoDto) {
+  async responder(actorId: number, campamentoId: number, dto: ResponderCampamentoDto) {
     const ahora = new Date();
+    const targetUsuarioId = dto.usuarioId ?? actorId;
 
     return this.runInTx(async (tx) => {
+      if (targetUsuarioId !== actorId) {
+        const [actor, objetivo] = await Promise.all([
+          tx.usuario.findUnique({
+            where: { id: actorId },
+            select: {
+              id: true,
+              activo: true,
+              tipoMiembro: true,
+              vinculoFamiliar: true,
+              grupoFamiliarId: true,
+            },
+          }),
+          tx.usuario.findUnique({
+            where: { id: targetUsuarioId },
+            select: {
+              id: true,
+              activo: true,
+              tipoMiembro: true,
+              vinculoFamiliar: true,
+              grupoFamiliarId: true,
+            },
+          }),
+        ]);
+        const autorizado =
+          Boolean(actor?.activo && objetivo?.activo) &&
+          actor?.grupoFamiliarId != null &&
+          actor.grupoFamiliarId === objetivo?.grupoFamiliarId &&
+          !esProtagonistaEnFamilia(actor) &&
+          esProtagonistaEnFamilia(objetivo);
+        if (!autorizado) {
+          throw new ForbiddenException(
+            'Solo un adulto responsable vinculado al mismo grupo familiar puede responder por este integrante.',
+          );
+        }
+      }
+
       await this.bloquearCampamentoEnTx(tx, campamentoId);
       const inscripcion = await tx.campamentoInscripcion.findUnique({
-        where: { campamentoId_usuarioId: { campamentoId, usuarioId } },
+        where: { campamentoId_usuarioId: { campamentoId, usuarioId: targetUsuarioId } },
         include: {
           campamento: true,
           cargo: true,
@@ -623,7 +711,7 @@ export class CampamentosService {
       }
 
       const entregaValidada = await tx.entregaFormulario.findFirst({
-        where: { usuarioId, cicloAnio: camp.cicloAnio, estado: 'VALIDADO_FISICAMENTE' },
+        where: { usuarioId: targetUsuarioId, cicloAnio: camp.cicloAnio, estado: 'VALIDADO_FISICAMENTE' },
         select: { id: true },
       });
       const fichaValidada = Boolean(entregaValidada);
@@ -636,7 +724,7 @@ export class CampamentosService {
           data: {
             estado: 'CONFIRMADO',
             confirmadoAt: ahora,
-            confirmadoPorUsuarioId: usuarioId,
+            confirmadoPorUsuarioId: actorId,
             cargoId: cargoResultado?.id ?? null,
             ...(dto.observaciones !== undefined ? { observaciones: dto.observaciones } : {}),
           },
@@ -859,6 +947,8 @@ export class CampamentosService {
     this.assertGestionPermitida(alcance, 'No posee permiso para consultar el detalle del campamento');
     const alcancePadron = actor ? resolverAlcance(actor, 'padron.ver') : null;
     const alcanceLegajos = actor ? resolverAlcance(actor, 'legajos.ver') : null;
+    const alcanceCaja = actor ? resolverAlcance(actor, 'caja.ver') : null;
+    const puedeVerGastos = Boolean(alcanceCaja && alcanceCaja.tipo !== 'PROPIO');
 
     const camp = await this.prisma.campamento.findUnique({
       where: { id: campamentoId },
@@ -885,6 +975,8 @@ export class CampamentosService {
                 },
               },
             },
+            checkinSalidaPor: { select: { id: true, nombre: true, apellido: true } },
+            retiroPor: { select: { id: true, nombre: true, apellido: true } },
             cargo: {
               select: {
                 id: true,
@@ -1001,6 +1093,14 @@ export class CampamentosService {
         estado: ins.estado,
         observaciones: ins.observaciones,
         confirmadoAt: ins.confirmadoAt,
+        checkinSalidaAt: ins.checkinSalidaAt ?? null,
+        checkinSalidaPor: ins.checkinSalidaPor ?? null,
+        retiroAt: ins.retiroAt ?? null,
+        retiroPor: ins.retiroPor ?? null,
+        retiroResponsableNombre: ins.retiroResponsableNombre ?? null,
+        retiroResponsableDni: ins.retiroResponsableDni ?? null,
+        retiroResponsableVinculo: ins.retiroResponsableVinculo ?? null,
+        retiroVerificadoAutorizado: Boolean(ins.retiroVerificadoAutorizado),
         fichaValidada: estadoFicha === 'VALIDADO_FISICAMENTE',
         estadoFicha,
         usuario: {
@@ -1026,6 +1126,42 @@ export class CampamentosService {
           : null,
       };
     });
+
+    const gastosDb =
+      puedeVerGastos && alcanceCaja && this.prisma.gasto?.findMany
+        ? await this.prisma.gasto.findMany({
+            where: {
+              campamentoId,
+              anulado: false,
+              ...(alcanceCaja.tipo === 'UNIDAD'
+                ? { cuenta: { unidadId: { in: alcanceCaja.unidadIds } } }
+                : {}),
+            },
+            orderBy: [{ fecha: 'desc' }, { id: 'desc' }],
+            include: {
+              rubro: { select: { id: true, nombre: true } },
+              cuenta: { select: { id: true, nombre: true, tipo: true } },
+              registradoPor: { select: { id: true, nombre: true, apellido: true } },
+            },
+          })
+        : [];
+
+    let totalGastosCts = 0;
+    const gastosMapeados = gastosDb.map((g) => {
+      totalGastosCts += aCentavos(g.monto);
+      return {
+        id: g.id,
+        fecha: g.fecha,
+        monto: Number(g.monto),
+        descripcion: g.descripcion,
+        comprobanteNro: g.comprobanteNro,
+        rubro: g.rubro,
+        cuenta: g.cuenta,
+        registradoPor: g.registradoPor,
+      };
+    });
+    const pendienteCobroCts = Math.max(0, facturadoCts - recaudadoCts);
+    const resultadoNetoCts = recaudadoCts - totalGastosCts;
 
     return {
       campamento: {
@@ -1062,6 +1198,15 @@ export class CampamentosService {
         cancelados,
         totalFacturado: deCentavos(facturadoCts),
         totalRecaudado: deCentavos(recaudadoCts),
+      },
+      balance: {
+        totalFacturado: deCentavos(facturadoCts),
+        totalRecaudado: deCentavos(recaudadoCts),
+        pendienteCobro: deCentavos(pendienteCobroCts),
+        totalGastos: puedeVerGastos ? deCentavos(totalGastosCts) : null,
+        resultadoNeto: puedeVerGastos ? deCentavos(resultadoNetoCts) : null,
+        puedeVerGastos,
+        gastos: puedeVerGastos ? gastosMapeados : [],
       },
       inscripciones,
     };
@@ -1458,9 +1603,30 @@ export class CampamentosService {
             estado: { not: EstadoCargo.ANULADO },
           },
           include: {
-            usuario: { select: { grupoFamiliar: { select: { porcentajeDescuentoHermanos: true } } } },
+            usuario: {
+              select: {
+                tipoMiembro: true,
+                vinculoFamiliar: true,
+                grupoFamiliar: { select: SELECT_GRUPO_FAMILIAR_CALCULO },
+              },
+            },
           },
         });
+        const becaCampPorUsuario = new Map<number, Prisma.Decimal>();
+        if (cargosActivos.length > 0 && tx.becaMiembro?.findMany) {
+          const becas = await tx.becaMiembro.findMany({
+            where: {
+              usuarioId: { in: cargosActivos.map((c) => c.usuarioId) },
+              cicloAnio: actual.cicloAnio,
+              activa: true,
+              aplicaACampamentos: true,
+            },
+            select: { usuarioId: true, porcentaje: true },
+          });
+          for (const b of Array.isArray(becas) ? becas : []) {
+            becaCampPorUsuario.set(b.usuarioId, b.porcentaje);
+          }
+        }
         for (const cargo of cargosActivos) {
           const pagadoCts = aCentavos(cargo.montoPagado ?? 0);
           // Quien ya pagó todo no paga la diferencia. PAGADO sin pagos es un cargo de $0
@@ -1468,11 +1634,17 @@ export class CampamentosService {
           if (cargo.estado === EstadoCargo.PAGADO && pagadoCts > 0) continue;
           // Una beca puesta a mano se mantiene, salvo que el campamento pase a ser gratis.
           if (cargo.montoManual && nuevoCostoBase > 0) continue;
+          const { grupoCalculo, aplicaDescuentoAlMiembro } = prepararGrupoFamiliarCalculo(
+            cargo.usuario,
+            cargo.usuario?.grupoFamiliar,
+          );
           const { montoOriginal, montoDescuento, montoFinal } = calcularMontosCargo(
             nuevoCostoBase,
             nuevoPermiteDto,
             nuevoPorcentajeDto,
-            cargo.usuario?.grupoFamiliar,
+            grupoCalculo,
+            aplicaDescuentoAlMiembro,
+            becaCampPorUsuario.get(cargo.usuarioId),
           );
           const finalCts = aCentavos(montoFinal);
           let nuevoPagadoCts = pagadoCts;
@@ -1521,16 +1693,40 @@ export class CampamentosService {
             where: { id: { in: confirmadosSinCargo.map((i) => i.usuarioId) } },
             select: {
               id: true,
-              grupoFamiliar: { select: { porcentajeDescuentoHermanos: true } },
+              tipoMiembro: true,
+              vinculoFamiliar: true,
+              grupoFamiliar: { select: SELECT_GRUPO_FAMILIAR_CALCULO },
             },
           });
-          const grupoPorUsuario = new Map(usuarios.map((u) => [u.id, u.grupoFamiliar]));
+          const usuarioPorId = new Map(usuarios.map((u) => [u.id, u]));
+          const becaNuevosPorUsuario = new Map<number, Prisma.Decimal>();
+          if (tx.becaMiembro?.findMany) {
+            const becas = await tx.becaMiembro.findMany({
+              where: {
+                usuarioId: { in: confirmadosSinCargo.map((i) => i.usuarioId) },
+                cicloAnio: actual.cicloAnio,
+                activa: true,
+                aplicaACampamentos: true,
+              },
+              select: { usuarioId: true, porcentaje: true },
+            });
+            for (const b of Array.isArray(becas) ? becas : []) {
+              becaNuevosPorUsuario.set(b.usuarioId, b.porcentaje);
+            }
+          }
           for (const ins of confirmadosSinCargo) {
+            const usuarioIns = usuarioPorId.get(ins.usuarioId);
+            const { grupoCalculo, aplicaDescuentoAlMiembro } = prepararGrupoFamiliarCalculo(
+              usuarioIns,
+              usuarioIns?.grupoFamiliar,
+            );
             const { montoOriginal, montoDescuento, montoFinal } = calcularMontosCargo(
               nuevoCostoBase,
               nuevoPermiteDto,
               nuevoPorcentajeDto,
-              grupoPorUsuario.get(ins.usuarioId),
+              grupoCalculo,
+              aplicaDescuentoAlMiembro,
+              becaNuevosPorUsuario.get(ins.usuarioId),
             );
             const cargo = await tx.cargoMiembro.create({
               data: {
@@ -1807,5 +2003,126 @@ export class CampamentosService {
     });
 
     return { eliminado: true, id: campamentoId };
+  }
+
+  async registrarCheckinSalida(
+    alcance: AlcanceAcceso,
+    actor: AuthUser,
+    campamentoId: number,
+    usuarioId: number,
+    dto: CheckinCampamentoDto,
+  ) {
+    this.assertGestionPermitida(alcance, 'No posee permiso para registrar check-in de campamento');
+
+    const camp = await this.prisma.campamento.findUnique({
+      where: { id: campamentoId },
+      select: {
+        id: true,
+        unidadId: true,
+        creadoPorUsuarioId: true,
+        destinatarioTipo: true,
+        unidades: { select: { unidadId: true } },
+      },
+    });
+    if (!camp) throw new NotFoundException('Campamento no encontrado');
+    this.accesoCampamento(alcance, actor.sub, camp);
+
+    const inscripcion = await this.prisma.campamentoInscripcion.findFirst({
+      where: {
+        campamentoId,
+        usuarioId,
+        ...this.filtroInscripcionesVisibles(alcance),
+      },
+      select: { id: true, estado: true },
+    });
+    if (!inscripcion) throw new NotFoundException('Inscripción no encontrada o fuera de tu alcance');
+    if (inscripcion.estado !== 'CONFIRMADO') {
+      throw new BadRequestException('Solo se puede registrar check-in de personas confirmadas');
+    }
+
+    const actualizada = await this.prisma.campamentoInscripcion.update({
+      where: { id: inscripcion.id },
+      data: {
+        checkinSalidaAt: dto.presente ? new Date() : null,
+        checkinSalidaPorId: dto.presente ? actor.sub : null,
+      },
+      select: {
+        id: true,
+        usuarioId: true,
+        checkinSalidaAt: true,
+        checkinSalidaPor: { select: { id: true, nombre: true, apellido: true } },
+      },
+    });
+
+    return actualizada;
+  }
+
+  async registrarRetiro(
+    alcance: AlcanceAcceso,
+    actor: AuthUser,
+    campamentoId: number,
+    usuarioId: number,
+    dto: RetiroCampamentoDto,
+  ) {
+    this.assertGestionPermitida(alcance, 'No posee permiso para registrar retiros de campamento');
+
+    const camp = await this.prisma.campamento.findUnique({
+      where: { id: campamentoId },
+      select: {
+        id: true,
+        unidadId: true,
+        creadoPorUsuarioId: true,
+        destinatarioTipo: true,
+        unidades: { select: { unidadId: true } },
+      },
+    });
+    if (!camp) throw new NotFoundException('Campamento no encontrado');
+    this.accesoCampamento(alcance, actor.sub, camp);
+
+    const inscripcion = await this.prisma.campamentoInscripcion.findFirst({
+      where: {
+        campamentoId,
+        usuarioId,
+        ...this.filtroInscripcionesVisibles(alcance),
+      },
+      select: { id: true, estado: true },
+    });
+    if (!inscripcion) throw new NotFoundException('Inscripción no encontrada o fuera de tu alcance');
+    if (inscripcion.estado !== 'CONFIRMADO') {
+      throw new BadRequestException('Solo se puede registrar retiro de personas confirmadas');
+    }
+
+    const actualizada = await this.prisma.campamentoInscripcion.update({
+      where: { id: inscripcion.id },
+      data: dto.retirado
+        ? {
+            retiroAt: new Date(),
+            retiroPorId: actor.sub,
+            retiroResponsableNombre: dto.responsableNombre?.trim() ?? null,
+            retiroResponsableDni: dto.responsableDni?.trim() || null,
+            retiroResponsableVinculo: dto.responsableVinculo?.trim() || null,
+            retiroVerificadoAutorizado: Boolean(dto.verificadoAutorizado),
+          }
+        : {
+            retiroAt: null,
+            retiroPorId: null,
+            retiroResponsableNombre: null,
+            retiroResponsableDni: null,
+            retiroResponsableVinculo: null,
+            retiroVerificadoAutorizado: false,
+          },
+      select: {
+        id: true,
+        usuarioId: true,
+        retiroAt: true,
+        retiroResponsableNombre: true,
+        retiroResponsableDni: true,
+        retiroResponsableVinculo: true,
+        retiroVerificadoAutorizado: true,
+        retiroPor: { select: { id: true, nombre: true, apellido: true } },
+      },
+    });
+
+    return actualizada;
   }
 }

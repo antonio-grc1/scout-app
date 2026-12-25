@@ -6,6 +6,7 @@ import { api } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import {
   agruparCandidatosPorFamilia,
+  esAdultoResponsableEnFamilia,
   esRolDeProtagonista,
   type OpcionGrupoHermanos,
 } from '../lib/formatters';
@@ -354,7 +355,7 @@ export const ModalAltaMiembro: React.FC<Props> = ({
           <div className="p-3.5 bg-brand/10 border border-brand/30 rounded-2xl space-y-2.5">
             <span className="font-extrabold text-ink flex items-center gap-1.5 text-xs">
               <Users className="w-4 h-4 text-brand" />
-              ¿Tiene hermanos/as ya inscriptos? Buscá por DNI, Nombre o Apellido:
+              ¿Tiene hermano/a o madre/padre ya registrado? Buscá por DNI, Nombre o Apellido:
             </span>
 
             {!grupoConfirmado ? (
@@ -402,7 +403,7 @@ export const ModalAltaMiembro: React.FC<Props> = ({
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-extrabold text-xs text-ink">
                                 {grupo.esGrupoExistente
-                                  ? `${grupo.nombreFamilia} (${grupo.integrantes.length} hermanos)`
+                                  ? `${grupo.nombreFamilia} (${grupo.integrantes.length} integrantes)`
                                   : `Nuevo grupo con ${grupo.representante.nombre} ${grupo.representante.apellido}`}
                               </span>
                               {seleccionado && (
@@ -414,9 +415,17 @@ export const ModalAltaMiembro: React.FC<Props> = ({
                               {grupo.integrantes.map((m) => (
                                 <span
                                   key={m.id}
-                                  className="px-2 py-0.5 rounded-md bg-paper-3 text-xs font-semibold text-ink-2"
+                                  className="px-2 py-0.5 rounded-md bg-paper-3 text-xs font-semibold text-ink-2 inline-flex items-center gap-1"
                                 >
-                                  {m.nombre} {m.apellido} (DNI {m.dni} • {m.ramaNombre})
+                                  <span>
+                                    {m.nombre} {m.apellido}
+                                  </span>
+                                  {esAdultoResponsableEnFamilia(m) && (
+                                    <span className="px-1 rounded bg-surface text-[10px] font-bold text-ink">
+                                      Adulto
+                                    </span>
+                                  )}
+                                  <span>(DNI {m.dni} • {m.ramaNombre})</span>
                                 </span>
                               ))}
                             </div>

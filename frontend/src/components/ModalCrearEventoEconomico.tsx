@@ -11,6 +11,7 @@ import {
   Edit2,
 } from 'lucide-react';
 import { api } from '../api/client';
+import { useCapabilities } from '../core/capabilities';
 import { useToastStore, mostrarToastConDeshacer } from '../store/toastStore';
 import { obtenerHoyLocalISO, sumarDiasLocalISO, traducirErrorAmigable } from '../lib/formatters';
 import { Button } from './ui/Button';
@@ -29,8 +30,10 @@ export interface EventoAEditar {
   lugarEntrega?: string | null;
   rubroId?: number | null;
   cuentaId?: number | null;
+  unidadId?: number | null;
   rubro?: { id: number; nombre: string } | null;
   cuenta?: { id: number; nombre: string } | null;
+  unidad?: { id: number; nombre: string } | null;
   _count?: { pedidos?: number };
   metricas?: { cantidadPedidos?: number };
   pedidos?: unknown[];
@@ -72,6 +75,7 @@ export const ModalCrearEventoEconomico: React.FC<ModalCrearEventoEconomicoProps>
   eventoAEditar = null,
   onToast,
 }) => {
+  const caps = useCapabilities();
   const [titulo, setTitulo] = useState('');
   const [descripcion, setDescripcion] = useState('');
   const [tipo, setTipo] = useState<'RECAUDACION_PEDIDOS' | 'FESTIVAL_ENTRADAS'>('RECAUDACION_PEDIDOS');
@@ -80,6 +84,8 @@ export const ModalCrearEventoEconomico: React.FC<ModalCrearEventoEconomicoProps>
   const [lugarEntrega, setLugarEntrega] = useState('');
   const [rubroId, setRubroId] = useState<string>('');
   const [cuentaId, setCuentaId] = useState<string>('');
+  const [unidadId, setUnidadId] = useState<string>('');
+  const [unidades, setUnidades] = useState<Array<{ id: number; nombre: string }>>([]);
   const [guardando, setGuardando] = useState(false);
   const [eliminando, setEliminando] = useState(false);
   const [modalConfirmarEliminar, setModalConfirmarEliminar] = useState(false);
@@ -139,8 +145,10 @@ export const ModalCrearEventoEconomico: React.FC<ModalCrearEventoEconomicoProps>
         setLugarEntrega(eventoAEditar.lugarEntrega || '');
         const rId = eventoAEditar.rubroId ?? eventoAEditar.rubro?.id;
         const cId = eventoAEditar.cuentaId ?? eventoAEditar.cuenta?.id;
+        const uId = eventoAEditar.unidadId ?? eventoAEditar.unidad?.id;
         setRubroId(rId ? String(rId) : '');
         setCuentaId(cId ? String(cId) : '');
+        setUnidadId(uId ? String(uId) : '');
 
         if (Array.isArray(eventoAEditar.items) && eventoAEditar.items.length > 0) {
           const listaInicial: ItemForm[] = eventoAEditar.items.map((it) => ({
@@ -179,6 +187,11 @@ export const ModalCrearEventoEconomico: React.FC<ModalCrearEventoEconomicoProps>
         setLugarEntrega('');
         setRubroId('');
         setCuentaId('');
+        setUnidadId(
+          !caps.canCreateGlobalEventos && caps.unidadesAsignadas.length === 1
+            ? String(caps.unidadesAsignadas[0].id)
+            : '',
+        );
         setItems([
           {
             nombre: '',
@@ -197,10 +210,17 @@ export const ModalCrearEventoEconomico: React.FC<ModalCrearEventoEconomicoProps>
 
   const cargarSelectores = async (tieneRubroPrevio: boolean, tieneCuentaPrevia: boolean) => {
     try {
-      const [resRubros, resCuentas] = await Promise.all([
+      const [resRubros, resCuentas, resUnidades] = await Promise.all([
         api.get('/tesoreria/rubros?tipo=INGRESO'),
         api.get('/tesoreria/cuentas'),
+        caps.canCreateGlobalEventos
+          ? api.get('/organizacion/unidades').catch(() => ({ data: [] }))
+          : Promise.resolve({ data: caps.unidadesAsignadas }),
       ]);
+      const rawUnidades = Array.isArray(resUnidades.data) ? resUnidades.data : [];
+      setUnidades(
+        rawUnidades.map((u: { id: number; nombre: string }) => ({ id: u.id, nombre: u.nombre })),
+      );
       const rubrosList = resRubros.data || [];
       setRubros(rubrosList);
       if (!tieneRubroPrevio) {
@@ -302,6 +322,7 @@ export const ModalCrearEventoEconomico: React.FC<ModalCrearEventoEconomicoProps>
         lugarEntrega: lugarEntrega.trim() || undefined,
         rubroId: rubroId ? Number(rubroId) : undefined,
         cuentaId: cuentaId ? Number(cuentaId) : undefined,
+        unidadId: unidadId === '' ? null : Number(unidadId),
       };
       const itemsCambiaron = !esModoEdicion || JSON.stringify(items) !== itemsIniciales;
       if (!productosBloqueados && itemsCambiaron) {
@@ -508,12 +529,35 @@ export const ModalCrearEventoEconomico: React.FC<ModalCrearEventoEconomicoProps>
             </div>
           </div>
 
-          {/* Imputación Contable */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2.5 border-t border-rule">
+          {/* Imputación Contable y Ámbito */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-2.5 border-t border-rule">
+            <div>
+              <label className="block text-[13px] font-bold text-ink mb-1.5">
+                Ámbito / rama
+              </label>
+              <select
+                value={unidadId}
+                onChange={(e) => setUnidadId(e.target.value)}
+                required={!caps.canCreateGlobalEventos}
+                className="w-full min-h-[46px] py-2.5 px-3.5 rounded-xl bg-surface border border-rule text-base sm:text-[15px] text-ink focus:outline-brand"
+              >
+                {caps.canCreateGlobalEventos ? (
+                  <option value="">Grupo completo</option>
+                ) : (
+                  <option value="">Elegir rama…</option>
+                )}
+                {unidades.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.nombre}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div>
               <label className="block text-[13px] font-bold text-ink mb-1.5 flex items-center gap-1.5">
                 <Tag className="w-4 h-4 text-brand" />
-                Rubro contable asociado
+                Rubro contable
               </label>
               <select
                 value={rubroId}
@@ -532,7 +576,7 @@ export const ModalCrearEventoEconomico: React.FC<ModalCrearEventoEconomicoProps>
             <div>
               <label className="block text-[13px] font-bold text-ink mb-1.5 flex items-center gap-1.5">
                 <Landmark className="w-4 h-4 text-brand" />
-                Cuenta de cobro por defecto
+                Cuenta destino
               </label>
               <select
                 value={cuentaId}

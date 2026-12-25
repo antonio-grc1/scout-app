@@ -37,6 +37,15 @@ export interface DatosInicialesTransferencia {
   referencia?: string | null;
   observaciones?: string | null;
   cargosIds?: number[];
+  pedidoEventoId?: number;
+  pedidoEventoTitulo?: string;
+  pedidoEventoCuentaPago?: {
+    id: number;
+    nombre: string;
+    alias: string | null;
+    cbu: string | null;
+    titular: string | null;
+  } | null;
 }
 
 interface ModalInformarTransferenciaProps {
@@ -57,6 +66,7 @@ export const ModalInformarTransferencia: React.FC<ModalInformarTransferenciaProp
   const inputFileRef = useRef<HTMLInputElement>(null);
 
   const [cargosSeleccionados, setCargosSeleccionados] = useState<number[]>([]);
+  const [pedidoEventoId, setPedidoEventoId] = useState<number | null>(null);
   const [monto, setMonto] = useState('');
   const [montoEditadoManual, setMontoEditadoManual] = useState(false);
   const [fechaTransferencia, setFechaTransferencia] = useState(obtenerHoyLocalISO());
@@ -76,6 +86,18 @@ export const ModalInformarTransferencia: React.FC<ModalInformarTransferenciaProp
   });
   const cuentas = datosQuery.data?.cuentas ?? [];
   const cargos = useMemo(() => datosQuery.data?.cargos ?? [], [datosQuery.data]);
+  const pedidosEventoPendientes = useMemo(
+    () => datosQuery.data?.pedidosEventoPendientes ?? [],
+    [datosQuery.data],
+  );
+  const pedidoEventoActivo = useMemo(
+    () => pedidosEventoPendientes.find((p) => p.id === pedidoEventoId) ?? null,
+    [pedidosEventoPendientes, pedidoEventoId],
+  );
+  const cuentaEventoMostrar =
+    pedidoEventoActivo?.cuentaPago ??
+    (datosIniciales?.pedidoEventoId === pedidoEventoId ? datosIniciales?.pedidoEventoCuentaPago : null) ??
+    null;
 
   // Un grupo por miembro: primero quien está usando la app, después los hermanos.
   const cargosPorMiembro = useMemo(() => {
@@ -115,6 +137,7 @@ export const ModalInformarTransferencia: React.FC<ModalInformarTransferenciaProp
     }
     if (!recienAbierto) return;
     setCargosSeleccionados([]);
+    setPedidoEventoId(datosIniciales?.pedidoEventoId ?? null);
     if (datosIniciales?.montoInformado && datosIniciales.montoInformado > 0) {
       setMonto(String(datosIniciales.montoInformado));
       setMontoEditadoManual(true);
@@ -141,6 +164,10 @@ export const ModalInformarTransferencia: React.FC<ModalInformarTransferenciaProp
       return;
     }
     sugerenciaAplicadaRef.current = true;
+    if (datosIniciales?.pedidoEventoId) {
+      setCargosSeleccionados([]);
+      return;
+    }
     const validosSet = new Set(cargos.map((c) => c.id));
     const preCargos = (datosIniciales?.cargosIds ?? []).filter((id) => validosSet.has(id));
     const iniciales = preCargos.length > 0 ? preCargos : cargosSugeridosParaPagar(cargos);
@@ -207,11 +234,12 @@ export const ModalInformarTransferencia: React.FC<ModalInformarTransferenciaProp
     setEnviando(true);
     try {
       await informarComprobante({
+        ...(pedidoEventoId ? { pedidoEventoId } : {}),
         montoInformado: Number(montoNum.toFixed(2)),
         fechaTransferencia,
         referencia: referencia.trim() || null,
         observaciones: observaciones.trim() || null,
-        cargosIds: cargosSeleccionados,
+        cargosIds: pedidoEventoId ? [] : cargosSeleccionados,
         archivo: {
           nombreOriginal: archivo.nombreOriginal,
           mimeType: archivo.mimeType,
@@ -219,7 +247,11 @@ export const ModalInformarTransferencia: React.FC<ModalInformarTransferenciaProp
         },
       });
       invalidarComprobantesQueries(queryClient);
-      mostrarToast('Comprobante enviado. Tesorería lo revisará para acreditar el pago.');
+      mostrarToast(
+        pedidoEventoId
+          ? 'Comprobante del evento enviado para revisión.'
+          : 'Comprobante enviado. Tesorería lo revisará para acreditar el pago.',
+      );
       onEnviado?.();
       onCerrar();
     } catch (err) {
@@ -280,7 +312,85 @@ export const ModalInformarTransferencia: React.FC<ModalInformarTransferenciaProp
           </p>
         )}
 
-        {cuentas.length > 0 && (
+        {pedidoEventoId && (
+          <div className="s-panel rounded-2xl p-3.5 text-sm border-brand/30 bg-brand/5 space-y-1">
+            <div className="text-xs font-extrabold uppercase tracking-wider text-brand">
+              Pago de pedido de evento
+            </div>
+            <div className="font-bold text-ink">
+              {pedidoEventoActivo?.eventoTitulo ?? datosIniciales?.pedidoEventoTitulo ?? `Pedido #${pedidoEventoId}`}
+              {pedidoEventoActivo?.compradorNombre ? ` · ${pedidoEventoActivo.compradorNombre}` : ''}
+            </div>
+          </div>
+        )}
+
+        {!pedidoEventoId && pedidosEventoPendientes.length > 0 && (
+          <div className="space-y-1.5">
+            <label className="text-xs font-extrabold uppercase tracking-wider text-ink-muted block">
+              ¿Pagás un pedido de evento? (opcional)
+            </label>
+            <select
+              value={pedidoEventoId ?? ''}
+              onChange={(e) => {
+                const val = Number(e.target.value) || null;
+                setPedidoEventoId(val);
+                if (val) {
+                  setCargosSeleccionados([]);
+                  const p = pedidosEventoPendientes.find((x) => x.id === val);
+                  if (p && p.total > 0) setMonto(String(p.total));
+                }
+              }}
+              className="s-input w-full min-h-[42px] px-3 rounded-xl text-sm"
+            >
+              <option value="">No, pago de cuotas / saldo</option>
+              {pedidosEventoPendientes
+                .filter((p) => !p.enRevision)
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.eventoTitulo} — {p.compradorNombre} ({formatearMoneda(p.total)})
+                  </option>
+                ))}
+            </select>
+          </div>
+        )}
+
+        {pedidoEventoId && cuentaEventoMostrar && (
+          <div className="space-y-2">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-ink-muted">
+              A dónde transferir (cuenta del evento)
+            </h3>
+            <div className="s-panel rounded-2xl p-3.5 space-y-2 text-sm">
+              <p className="font-bold text-ink">{cuentaEventoMostrar.nombre}</p>
+              {[
+                { etiqueta: 'Alias', valor: cuentaEventoMostrar.alias },
+                { etiqueta: 'CBU/CVU', valor: cuentaEventoMostrar.cbu },
+              ].map(
+                ({ etiqueta, valor }) =>
+                  valor && (
+                    <div key={etiqueta} className="flex items-center justify-between gap-2">
+                      <span className="min-w-0">
+                        <span className="block text-xs text-ink-muted">{etiqueta}</span>
+                        <span className="block font-bold text-ink s-tabular break-all">{valor}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void copiar(valor, etiqueta)}
+                        className="s-btn-sec min-h-[44px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                      >
+                        <Copy className="w-4 h-4" />
+                        <span>Copiar</span>
+                      </button>
+                    </div>
+                  ),
+              )}
+              {cuentaEventoMostrar.titular && (
+                <p className="text-xs text-ink-muted">A nombre de {cuentaEventoMostrar.titular}</p>
+              )}
+            </div>
+          </div>
+        )}
+
+        {!pedidoEventoId && cuentas.length > 0 && (
           <div className="space-y-2">
             <h3 className="text-xs font-extrabold uppercase tracking-wider text-ink-muted">
               A dónde transferir
@@ -322,7 +432,7 @@ export const ModalInformarTransferencia: React.FC<ModalInformarTransferenciaProp
           </div>
         )}
 
-        {cargos.length > 0 && (
+        {!pedidoEventoId && cargos.length > 0 && (
           <div className="space-y-2">
             <h3 className="text-xs font-extrabold uppercase tracking-wider text-ink-muted">
               Cuotas que estás abonando (opcional)

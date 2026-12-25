@@ -746,19 +746,21 @@ export class TesoreriaController {
   @RequirePermission(EVENTOS_VER)
   @Get('eventos')
   listarEventos(
+    @CurrentUser() u: AuthUser,
     @Alcance() a: AlcanceAcceso,
     @Query('tipo', new ParseEnumPipe(TipoEvento, { optional: true })) tipo?: TipoEvento,
   ) {
-    return this.tesoreria.listarEventos(a, tipo);
+    return this.tesoreria.listarEventos(a, tipo, u);
   }
 
   @RequirePermission(EVENTOS_VER)
   @Get('eventos/:id')
   obtenerEventoPorId(
+    @CurrentUser() u: AuthUser,
     @Alcance() a: AlcanceAcceso,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.tesoreria.obtenerEventoPorId(a, id);
+    return this.tesoreria.obtenerEventoPorId(a, id, u);
   }
 
   @RequireAnyPermission(EVENTOS_GESTIONAR, TESORERIA_GESTIONAR)

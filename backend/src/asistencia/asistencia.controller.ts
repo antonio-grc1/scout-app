@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseIntPipe, Post, Put, Query } from '@nestjs/common';
 import {
   Alcance,
   CurrentUser,
@@ -8,8 +8,10 @@ import {
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import {
+  AvisarInasistenciaSchema,
   GrillaQuerySchema,
   GuardarGrillaSchema,
+  type AvisarInasistenciaDto,
   type GrillaQueryDto,
   type GuardarGrillaDto,
 } from './asistencia.dto.js';
@@ -70,5 +72,16 @@ export class AsistenciaController {
     @Body(new ZodValidationPipe(GuardarGrillaSchema)) dto: GuardarGrillaDto,
   ) {
     return this.asistencia.guardarGrilla(u, a, unidadId, dto);
+  }
+
+  /** Aviso previo de inasistencia por parte del protagonista o de un adulto responsable de su familia. */
+  @RequirePermission('asistencia.ver')
+  @PermitirAutogestionPropia()
+  @Post('avisar-inasistencia')
+  avisarInasistencia(
+    @CurrentUser() u: AuthUser,
+    @Body(new ZodValidationPipe(AvisarInasistenciaSchema)) dto: AvisarInasistenciaDto,
+  ) {
+    return this.asistencia.avisarInasistencia(u, dto);
   }
 }

@@ -87,14 +87,30 @@ after(async () => {
 describe('Asistencia sin señal — combinar con el servidor', () => {
   it('conserva lo que cargó otra persona y aplica solo lo cambiado acá', () => {
     const r = cola.combinarDia(dia({ 1: true }, 'Nudos'), dia({ 1: null, 2: true }, 'Nudos'), dia({ 1: true, 3: false }, 'Salida'));
-    assert.deepEqual(r, { marcas: { 1: null, 2: true, 3: false }, titulo: 'Salida', conflictos: [], conflictoTitulo: false });
+    assert.deepEqual(r, { marcas: { 1: null, 2: 'PRESENTE', 3: 'AUSENTE' }, titulo: 'Salida', conflictos: [], conflictoTitulo: false });
   });
 
   it('hay conflicto solo si los dos cambiaron lo mismo con valores distintos', () => {
     const r = cola.combinarDia(dia({}), dia({ 1: true, 2: true }, 'A'), dia({ 1: true, 2: false }, 'B'));
     assert.deepEqual(r.conflictos, [2]);
     assert.equal(r.conflictoTitulo, true);
-    assert.equal(r.marcas[2], true);
+    assert.equal(r.marcas[2], 'PRESENTE');
+  });
+
+  it('soporta AUSENTE_CON_AVISO y lo normaliza junto con marcas legacy booleanas', () => {
+    assert.equal(cola.normalizarMarcaAsistencia(true), 'PRESENTE');
+    assert.equal(cola.normalizarMarcaAsistencia(false), 'AUSENTE');
+    assert.equal(cola.normalizarMarcaAsistencia('AUSENTE_CON_AVISO'), 'AUSENTE_CON_AVISO');
+    assert.equal(cola.normalizarMarcaAsistencia(null), null);
+
+    const r = cola.combinarDia(
+      { marcas: { 1: true, 2: 'AUSENTE_CON_AVISO' }, titulo: null },
+      { marcas: { 1: 'PRESENTE', 2: 'AUSENTE_CON_AVISO', 3: 'AUSENTE_CON_AVISO' }, titulo: null },
+      { marcas: { 1: true, 2: 'AUSENTE' }, titulo: null },
+    );
+    assert.deepEqual(r.conflictos, []);
+    assert.equal(r.marcas[2], 'AUSENTE');
+    assert.equal(r.marcas[3], 'AUSENTE_CON_AVISO');
   });
 });
 

@@ -348,6 +348,7 @@ export class StorageService {
         recursosBiblioteca: { none: {} },
         fotoDeUsuario: null,
         comprobanteDeGasto: null,
+        documentoEducador: null,
       },
       select: { id: true },
       take: 200,

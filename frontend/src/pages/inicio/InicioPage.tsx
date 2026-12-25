@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowRight,
   Award,
+  BarChart3,
   BookOpen,
   CheckCircle2,
   ClipboardCheck,
@@ -13,6 +14,7 @@ import {
   CreditCard,
   FileText,
   HeartPulse,
+  Package,
   Phone,
   Plus,
   Receipt,
@@ -22,6 +24,7 @@ import {
   Ticket,
   TrendingUp,
   User,
+  UserPlus,
   Users,
   Wallet,
   WifiOff,
@@ -34,6 +37,7 @@ import {
   MapPin,
   Cake,
   Calendar,
+  CalendarOff,
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuthStore } from '../../store/authStore';
@@ -56,6 +60,16 @@ import {
 import { obtenerMiAsistencia } from '../../services/asistencia.service';
 import { marcarAvisoLeido, obtenerBandejaAvisos } from '../../services/avisos.service';
 import { obtenerCalendario } from '../../services/calendario.service';
+import { listarDocumentosEducador } from '../../services/documentosEducador.service';
+import { listarEncuestas } from '../../services/encuestas.service';
+import { obtenerResumenMiFamilia } from '../../services/familia.service';
+import { listarPreinscripciones } from '../../services/preinscripciones.service';
+import { PanelMiFamilia } from '../../components/familia/PanelMiFamilia';
+import { ModalAvisarInasistencia } from '../../components/asistencia/ModalAvisarInasistencia';
+import {
+  ModalInformarTransferencia,
+  type DatosInicialesTransferencia,
+} from '../../components/tesoreria/ModalInformarTransferencia';
 import { PRIORIDAD_AVISO_CONFIG } from '../../components/avisos/avisosUi';
 import { BannerFotoPerfil } from '../../components/BannerFotoPerfil';
 import { limpiarCacheApi } from '../../lib/offlineCache';
@@ -200,6 +214,18 @@ export const InicioPage: React.FC = () => {
     },
   });
   const listaDe = (res: { data: unknown }) => (Array.isArray(res.data) ? (res.data as any[]) : []);
+  const miFamiliaQuery = useQuery({
+    queryKey: ['mi-familia-resumen', usuarioId, ciclo],
+    enabled: Boolean(usuarioId),
+    ...opcionesInicio,
+    queryFn: () => obtenerResumenMiFamilia(ciclo),
+  });
+  const [modalTransferenciaFamilia, setModalTransferenciaFamilia] = useState<{
+    abierto: boolean;
+    datos: DatosInicialesTransferencia | null;
+  }>({ abierto: false, datos: null });
+  const [modalAvisarFaltaInicio, setModalAvisarFaltaInicio] = useState(false);
+
   const entregasQuery = useQuery({
     queryKey: ['legajos-entregas', usuarioId, ciclo],
     enabled: gestionHabilitada && caps.canViewLegajosModule,
@@ -272,6 +298,115 @@ export const InicioPage: React.FC = () => {
     conPendientes: progresionConPendientes,
     isLoading: cargandoProgresionPend,
   } = useProgresionPendientes();
+
+  const puedeAbrirCiclo =
+    caps.canEditOrganizacion || caps.canManagePlantillas || caps.canGestionarPlanes;
+
+  const encuestasInicioQuery = useQuery({
+    queryKey: ['inicio-encuestas-pendientes', usuarioId],
+    enabled: Boolean(usuarioId) && caps.canViewAvisos && isOnline && !esHistorico,
+    staleTime: 60_000,
+    retry: false,
+    queryFn: () => listarEncuestas({ estado: 'ABIERTA' }),
+  });
+
+  const preinscripcionesInicioQuery = useQuery({
+    queryKey: ['inicio-preinscripciones-nuevas', usuarioId],
+    enabled:
+      Boolean(usuarioId) && caps.canViewMiembros && !caps.esPropio && isOnline && !esHistorico,
+    staleTime: 60_000,
+    retry: false,
+    queryFn: () => listarPreinscripciones({ estado: 'NUEVA' }),
+  });
+
+  const docsEducadoresInicioQuery = useQuery({
+    queryKey: ['inicio-docs-educadores', usuarioId],
+    enabled: Boolean(usuarioId) && caps.canViewLegajosModule && isOnline && !esHistorico,
+    staleTime: 60_000,
+    retry: false,
+    queryFn: () => listarDocumentosEducador(),
+  });
+
+  const novedadesSugeridas = useMemo(() => {
+    if (esHistorico) return [];
+    const items: Array<{
+      id: string;
+      to: string;
+      titulo: string;
+      detalle: string;
+      icon: React.ReactNode;
+      tone: 'brand' | 'warn';
+    }> = [];
+
+    const encuestasSinVotar = (encuestasInicioQuery.data ?? []).filter(
+      (e) => e.puedeVotar && e.misOpcionesIds.length === 0,
+    ).length;
+    if (encuestasSinVotar > 0) {
+      items.push({
+        id: 'encuestas',
+        to: '/avisos?tab=encuestas',
+        titulo:
+          encuestasSinVotar === 1
+            ? '1 encuesta abierta sin responder'
+            : `${encuestasSinVotar} encuestas abiertas sin responder`,
+        detalle: 'Elegí tu opción en Avisos → Encuestas.',
+        icon: <BarChart3 className="w-4 h-4 text-brand shrink-0" />,
+        tone: 'brand',
+      });
+    }
+
+    const preNuevas = (preinscripcionesInicioQuery.data ?? []).length;
+    if (preNuevas > 0) {
+      items.push({
+        id: 'preinscripciones',
+        to: '/miembros?vista=preinscripciones',
+        titulo:
+          preNuevas === 1
+            ? '1 nueva pre-inscripción recibida'
+            : `${preNuevas} nuevas pre-inscripciones recibidas`,
+        detalle: 'Revisalas en Miembros → Pre-inscripciones.',
+        icon: <UserPlus className="w-4 h-4 text-brand shrink-0" />,
+        tone: 'brand',
+      });
+    }
+
+    const docsAlertas = (docsEducadoresInicioQuery.data ?? []).filter(
+      (d) => d.estadoCalculado === 'VENCIDO' || d.estadoCalculado === 'POR_VENCER',
+    ).length;
+    if (docsAlertas > 0) {
+      items.push({
+        id: 'docs-educadores',
+        to: '/legajos?tab=educadores',
+        titulo:
+          docsAlertas === 1
+            ? '1 documento de educador vencido o por vencer'
+            : `${docsAlertas} documentos de educadores vencidos o por vencer`,
+        detalle: 'Revisalos en Legajos → Docs. educadores.',
+        icon: <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />,
+        tone: 'warn',
+      });
+    }
+
+    const mesActual = new Date().getMonth(); // 0=ene .. 11=dic
+    if (puedeAbrirCiclo && (mesActual >= 9 || mesActual <= 2)) {
+      items.push({
+        id: 'apertura-ciclo',
+        to: '/organizacion?tab=apertura',
+        titulo: 'Asistente de apertura de ciclo disponible',
+        detalle: 'Prepará pases, fichas médicas, cuotas y avisos desde un solo lugar.',
+        icon: <Sparkles className="w-4 h-4 text-brand shrink-0" />,
+        tone: 'brand',
+      });
+    }
+
+    return items;
+  }, [
+    esHistorico,
+    encuestasInicioQuery.data,
+    preinscripcionesInicioQuery.data,
+    docsEducadoresInicioQuery.data,
+    puedeAbrirCiclo,
+  ]);
 
   const esProtagonista = usuario?.tipoMiembro !== 'EDUCADOR';
   const miAsistenciaQuery = useQuery({
@@ -635,6 +770,13 @@ export const InicioPage: React.FC = () => {
       desc: 'Listas de equipo, reglamentos, cancioneros y enlaces útiles.',
       icon: <BookOpen className="w-5 h-5 text-brand" />,
       show: caps.canViewBiblioteca,
+    },
+    {
+      to: '/inventario',
+      title: 'Inventario e intendencia',
+      desc: 'Materiales en stock y lista de compras, reposiciones y arreglos.',
+      icon: <Package className="w-5 h-5 text-brand" />,
+      show: caps.canViewInventario,
     },
     {
       to: '/legajos',
@@ -1135,6 +1277,16 @@ export const InicioPage: React.FC = () => {
                 </span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
+              {!esHistorico && (
+                <button
+                  type="button"
+                  onClick={() => setModalAvisarFaltaInicio(true)}
+                  className="s-btn-sec s-touch px-4 py-2.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 flex-1 sm:flex-initial cursor-pointer"
+                >
+                  <CalendarOff className="w-4 h-4 text-brand" />
+                  <span>Avisar falta</span>
+                </button>
+              )}
             </>
           ) : (
             <Link
@@ -1181,6 +1333,28 @@ export const InicioPage: React.FC = () => {
       {/* Invitación a agregar foto de perfil (quien no tiene, incluidas las cuentas nuevas) */}
       {!esHistorico && <BannerFotoPerfil />}
 
+      {/* Vista Familiar Consolidada (visible para Cooperadora/padres y familias con 2+ hermanos) */}
+      {miFamiliaQuery.data && (
+        <PanelMiFamilia
+          compacto
+          resumen={miFamiliaQuery.data}
+          esHistorico={esHistorico}
+          onPagarVencidos={(cargosIds) => {
+            if (!isOnline) {
+              mostrarToast(
+                'Sin conexión. Conectate para informar una transferencia.',
+                'advertencia',
+              );
+              return;
+            }
+            setModalTransferenciaFamilia({ abierto: true, datos: { cargosIds } });
+          }}
+          onActualizado={() => {
+            void miFamiliaQuery.refetch();
+          }}
+        />
+      )}
+
       {/* Borradores locales de legajo pendientes de sincronizar */}
       {borradoresPendientesCount > 0 && (
         <div className="s-badge-warn rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
@@ -1226,6 +1400,34 @@ export const InicioPage: React.FC = () => {
             </Button>
           )}
         </div>
+      )}
+
+      {novedadesSugeridas.length > 0 && (
+        <section className="space-y-2.5">
+          <h2 className="text-[13px] font-bold uppercase tracking-wider text-ink-muted px-0.5">
+            Novedades y acciones sugeridas
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {novedadesSugeridas.map((n) => (
+              <Link
+                key={n.id}
+                to={n.to}
+                className={`s-card rounded-2xl p-3.5 flex items-center justify-between gap-3 border transition hover:border-brand/50 ${
+                  n.tone === 'warn' ? 'border-amber-500/30' : 'border-rule'
+                }`}
+              >
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <span className="mt-0.5">{n.icon}</span>
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-ink leading-snug">{n.titulo}</div>
+                    <div className="text-xs text-ink-muted leading-snug">{n.detalle}</div>
+                  </div>
+                </div>
+                <ArrowRight className="w-4 h-4 text-ink-muted shrink-0" />
+              </Link>
+            ))}
+          </div>
+        </section>
       )}
 
       {!pendientesPrimero && tableroOperativo}
@@ -1840,6 +2042,18 @@ export const InicioPage: React.FC = () => {
           </div>
         )}
       </Drawer>
+      <ModalInformarTransferencia
+        abierto={modalTransferenciaFamilia.abierto}
+        datosIniciales={modalTransferenciaFamilia.datos}
+        onCerrar={() => setModalTransferenciaFamilia({ abierto: false, datos: null })}
+        onEnviado={() => {
+          void miFamiliaQuery.refetch();
+        }}
+      />
+      <ModalAvisarInasistencia
+        abierto={modalAvisarFaltaInicio}
+        onCerrar={() => setModalAvisarFaltaInicio(false)}
+      />
     </div>
   );
 };

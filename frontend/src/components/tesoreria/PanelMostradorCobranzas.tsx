@@ -22,6 +22,8 @@ import {
 } from '../../lib/mostradorCobranzas';
 import {
   METODO_PAGO_LABELS,
+  contarProtagonistasActivosFamilia,
+  esAdultoResponsableEnFamilia,
   formatearMoneda,
   obtenerRolPrincipal,
 } from '../../lib/formatters';
@@ -460,6 +462,11 @@ export const PanelMostradorCobranzas: React.FC<PanelMostradorCobranzasProps> = (
             const fam = item.familia;
             const pct = Number(fam.porcentajeDescuentoHermanos ?? 0);
             const miembros: any[] = Array.isArray(fam.miembros) ? fam.miembros : [];
+            const protagonistasActivos =
+              typeof fam.protagonistasActivos === 'number'
+                ? fam.protagonistasActivos
+                : contarProtagonistasActivosFamilia(miembros);
+            const descuentoActivo = pct > 0 && protagonistasActivos >= 2;
             const editablePorAlcance = puedeEditarFamiliaPorAlcance(fam, {
               esGlobal: esGlobalFamilias,
               unidadesEnAlcanceIds: unidadesAsignadasIds,
@@ -489,8 +496,12 @@ export const PanelMostradorCobranzas: React.FC<PanelMostradorCobranzasProps> = (
                         </h3>
                       </div>
                       <span className="text-xs text-ink-muted">
-                        {miembros.length} {miembros.length === 1 ? 'integrante' : 'hermanos'}
-                        {pct > 0 ? ` · ${pct}% desc.` : ''}
+                        {miembros.length} {miembros.length === 1 ? 'integrante' : 'integrantes'}
+                        {pct > 0
+                          ? descuentoActivo
+                            ? ` · ${pct}% desc.`
+                            : ` · ${pct}% config. (req. 2+ prot.)`
+                          : ''}
                       </span>
                     </div>
 
@@ -579,8 +590,15 @@ export const PanelMostradorCobranzas: React.FC<PanelMostradorCobranzasProps> = (
                             className="min-w-0 text-left flex-1 cursor-pointer group"
                             title="Ver cuenta corriente en ficha"
                           >
-                            <span className="text-[13px] font-bold text-ink group-hover:text-brand group-hover:underline block truncate">
-                              {m.nombre} {m.apellido}
+                            <span className="text-[13px] font-bold text-ink group-hover:text-brand group-hover:underline inline-flex items-center gap-1.5 max-w-full">
+                              <span className="truncate">
+                                {m.nombre} {m.apellido}
+                              </span>
+                              {esAdultoResponsableEnFamilia(m) && (
+                                <span className="px-1.5 py-0.5 rounded bg-paper-3 text-[11px] font-bold text-ink-2 shrink-0 no-underline">
+                                  Adulto
+                                </span>
+                              )}
                             </span>
                             <span className="text-xs text-ink-muted flex flex-wrap items-center gap-x-1.5">
                               <span className="truncate">{uNombre}</span>

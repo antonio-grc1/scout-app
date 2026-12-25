@@ -16,6 +16,7 @@ const TIPOS_RECORDATORIO = [
   'actividades',
   'cumpleanos',
   'asistencia',
+  'docsEducadores',
 ] as const;
 
 type TipoRecordatorioClave = (typeof TIPOS_RECORDATORIO)[number];
@@ -41,6 +42,8 @@ interface ConfigRecordatorios {
   cumpleanosActivo: boolean;
   asistenciaActivo: boolean;
   asistenciaFaltasSeguidas: number;
+  docsEducadoresActivo: boolean;
+  docsEducadoresDiasAntes: number;
   enviarPush: boolean;
   enviarEmail: boolean;
   canalesPorTipo?: CanalesPorTipo;
@@ -55,6 +58,7 @@ interface ConfigRecordatorios {
     actividades?: { avisos: number; destinatarios: number };
     cumpleanos?: { cumpleaneros: number; educadores: number };
     asistencia?: { miembros: number; educadores: number };
+    docsEducadores?: { documentos: number; educadores: number; jefatura: number };
     errores?: string[];
     advertencias?: string[];
   } | null;
@@ -74,6 +78,8 @@ const CAMPOS_EDITABLES = [
   'cumpleanosActivo',
   'asistenciaActivo',
   'asistenciaFaltasSeguidas',
+  'docsEducadoresActivo',
+  'docsEducadoresDiasAntes',
 ] as const;
 
 type Editable = Pick<ConfigRecordatorios, (typeof CAMPOS_EDITABLES)[number]> & {
@@ -114,6 +120,8 @@ function describirResultado(r: ConfigRecordatorios['ultimoResultadoJson']): stri
     partes.push(`cumpleaños: ${r.cumpleanos.cumpleaneros} saludo(s), ${r.cumpleanos.educadores} educador(es) avisado(s)`);
   if (r.asistencia?.miembros)
     partes.push(`faltas seguidas: ${r.asistencia.miembros} caso(s), ${r.asistencia.educadores} educador(es) avisado(s)`);
+  if (r.docsEducadores?.documentos)
+    partes.push(`docs. educadores: ${r.docsEducadores.documentos} doc(s), ${r.docsEducadores.educadores} educador(es), ${r.docsEducadores.jefatura} jefatura`);
   if (r.errores?.length) partes.push(`errores: ${r.errores.join('; ')}`);
   if (r.advertencias?.length) partes.push(`atención: ${r.advertencias.join(' ')}`);
   return partes.length > 0 ? `Enviados — ${partes.join(' · ')}.` : 'Sin novedades para avisar.';
@@ -485,6 +493,30 @@ export const PanelRecordatorios: React.FC = () => {
             activo={form.asistenciaActivo}
             canales={form.canalesPorTipo.asistencia}
             onChange={(c, v) => cambiarCanal('asistencia', c, v)}
+          />
+        </div>
+        <div className="s-panel rounded-xl p-4 flex flex-col gap-3 md:col-span-2">
+          <Interruptor
+            checked={form.docsEducadoresActivo}
+            onChange={(v) => cambiar('docsEducadoresActivo', v)}
+            titulo="Documentación de educadores por vencer"
+            descripcion="Avisa al educador y a jefatura cuando un documento (antecedentes, apto físico, RCP, formación) está vencido o próximo a vencer. Los que están «En trámite» no disparan alertas."
+          />
+          <Input
+            label="Días de anticipación"
+            type="number"
+            min={1}
+            max={90}
+            value={form.docsEducadoresDiasAntes}
+            disabled={!form.docsEducadoresActivo}
+            onChange={(e) =>
+              cambiar('docsEducadoresDiasAntes', Math.min(90, Math.max(1, Number(e.target.value) || 30)))
+            }
+          />
+          <SelectorCanalesRecordatorio
+            activo={form.docsEducadoresActivo}
+            canales={form.canalesPorTipo.docsEducadores}
+            onChange={(c, v) => cambiarCanal('docsEducadores', c, v)}
           />
         </div>
       </div>

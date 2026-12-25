@@ -9,6 +9,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
+import { Auditar } from '../auditoria/auditoria.interceptor.js';
 import {
   Alcance,
   CurrentUser,
@@ -18,16 +19,20 @@ import {
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import {
+  CheckinCampamentoSchema,
   CrearCampamentoSchema,
   EditarCampamentoSchema,
   GestionarInscripcionSchema,
   ListarCampamentosQuerySchema,
   ResponderCampamentoSchema,
+  RetiroCampamentoSchema,
+  type CheckinCampamentoDto,
   type CrearCampamentoDto,
   type EditarCampamentoDto,
   type GestionarInscripcionDto,
   type ListarCampamentosQueryDto,
   type ResponderCampamentoDto,
+  type RetiroCampamentoDto,
 } from './campamentos.dto.js';
 import { CampamentosService } from './campamentos.service.js';
 
@@ -104,6 +109,32 @@ export class CampamentosController {
     @Body(new ZodValidationPipe(GestionarInscripcionSchema)) dto: GestionarInscripcionDto,
   ) {
     return this.campamentos.gestionarInscripcion(a, u, id, usuarioId, dto);
+  }
+
+  @RequirePermission('campamentos.editar')
+  @Auditar({ entidad: 'CampamentoInscripcion', accion: 'EDITAR' })
+  @Patch(':id/inscripciones/:usuarioId/checkin')
+  registrarCheckinSalida(
+    @CurrentUser() u: AuthUser,
+    @Alcance() a: AlcanceAcceso,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('usuarioId', ParseIntPipe) usuarioId: number,
+    @Body(new ZodValidationPipe(CheckinCampamentoSchema)) dto: CheckinCampamentoDto,
+  ) {
+    return this.campamentos.registrarCheckinSalida(a, u, id, usuarioId, dto);
+  }
+
+  @RequirePermission('campamentos.editar')
+  @Auditar({ entidad: 'CampamentoInscripcion', accion: 'EDITAR' })
+  @Patch(':id/inscripciones/:usuarioId/retiro')
+  registrarRetiro(
+    @CurrentUser() u: AuthUser,
+    @Alcance() a: AlcanceAcceso,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('usuarioId', ParseIntPipe) usuarioId: number,
+    @Body(new ZodValidationPipe(RetiroCampamentoSchema)) dto: RetiroCampamentoDto,
+  ) {
+    return this.campamentos.registrarRetiro(a, u, id, usuarioId, dto);
   }
 
   @RequirePermission('campamentos.editar')

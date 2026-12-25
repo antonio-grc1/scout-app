@@ -256,6 +256,24 @@ export const CATALOGO_PERMISOS = [
     requiere: ['biblioteca.ver'],
   },
   {
+    clave: 'inventario.ver',
+    modulo: 'Inventario e Intendencia',
+    nombre: 'Inventario: Solo lectura',
+    descripcion:
+      'Inventario e Intendencia: Consultar materiales y necesidades del grupo y de su sección',
+    alcanceMinimo: AlcanceRol.UNIDAD,
+    requiere: [],
+  },
+  {
+    clave: 'inventario.editar',
+    modulo: 'Inventario e Intendencia',
+    nombre: 'Inventario: Gestión',
+    descripcion:
+      'Inventario e Intendencia: Gestionar materiales y lista de compras/reposiciones/arreglos del grupo y de su sección',
+    alcanceMinimo: AlcanceRol.UNIDAD,
+    requiere: ['inventario.ver'],
+  },
+  {
     clave: 'progresion.ver',
     modulo: 'Progresión Personal',
     nombre: 'Progresión: Solo lectura',

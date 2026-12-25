@@ -61,6 +61,7 @@ const TIPO_ACTIVIDAD = 'ACTIVIDAD_PROXIMA';
 const TIPO_RESUMEN_CUMPLEANOS = 'RESUMEN_CUMPLEANOS';
 const TIPO_SALUDO_CUMPLEANOS = 'SALUDO_CUMPLEANOS';
 const TIPO_FALTAS_SEGUIDAS = 'FALTAS_SEGUIDAS';
+const TIPO_DOC_EDUCADOR = 'DOC_EDUCADOR_VENCIMIENTO';
 const TIPO_FALLA = 'FALLA_RECORDATORIOS';
 /** Reuniones que se miran hacia atrás para armar las rachas de faltas. */
 const VENTANA_FALTAS_DIAS = 180;
@@ -85,6 +86,7 @@ export interface ResultadoRecordatorios {
   actividades?: { avisos: number; destinatarios: number };
   cumpleanos?: { cumpleaneros: number; educadores: number };
   asistencia?: { miembros: number; educadores: number };
+  docsEducadores?: { documentos: number; educadores: number; jefatura: number };
   errores?: string[];
   /** Problemas de configuración que no frenan la ejecución (p. ej. canal elegido sin configurar). */
   advertencias?: string[];
@@ -134,6 +136,8 @@ export class RecordatoriosService {
     const { canalesPorTipo: _omit, enviarPush: _ep, enviarEmail: _ee, ...resto } = dto;
     const data = {
       ...resto,
+      docsEducadoresActivo: dto.docsEducadoresActivo ?? false,
+      docsEducadoresDiasAntes: dto.docsEducadoresDiasAntes ?? 30,
       enviarPush,
       enviarEmail,
       canalesPorTipoJson: canalesPorTipo as unknown as Prisma.InputJsonObject,
@@ -160,7 +164,8 @@ export class RecordatoriosService {
       !config.comprobantesActivo &&
       !config.actividadesActivo &&
       !config.cumpleanosActivo &&
-      !config.asistenciaActivo
+      !config.asistenciaActivo &&
+      !config.docsEducadoresActivo
     ) {
       const mantenimiento = await this.ejecutarMantenimientoDiario(ahora);
       return {
@@ -192,6 +197,7 @@ export class RecordatoriosService {
       ['actividades', config.actividadesActivo],
       ['cumpleanos', config.cumpleanosActivo],
       ['asistencia', config.asistenciaActivo],
+      ['docsEducadores', config.docsEducadoresActivo],
     ];
     const algunoUsaPush = activos.some(([k, on]) => on && canalesPorTipo[k].enviarPush);
     const algunoUsaEmail = activos.some(([k, on]) => on && canalesPorTipo[k].enviarEmail);
@@ -271,6 +277,16 @@ export class RecordatoriosService {
         );
       } catch (e) {
         errores.push(`Asistencia: ${(e as Error).message}`);
+      }
+    }
+    if (config.docsEducadoresActivo) {
+      try {
+        resultado.docsEducadores = await this.recordarDocsEducadoresPorVencer(
+          canalesPorTipo.docsEducadores,
+          config.docsEducadoresDiasAntes,
+        );
+      } catch (e) {
+        errores.push(`Documentación de educadores: ${(e as Error).message}`);
       }
     }
     if (errores.length > 0) {
@@ -855,11 +871,19 @@ export class RecordatoriosService {
     const hoy = fechaIsoArgentinaHoy();
     const reuniones = await this.prisma.reunionAsistencia.findMany({
       where: {
-        fecha: { gte: new Date(`${sumarDiasIso(hoy, -VENTANA_FALTAS_DIAS)}T00:00:00.000Z`) },
+        fecha: {
+          gte: new Date(`${sumarDiasIso(hoy, -VENTANA_FALTAS_DIAS)}T00:00:00.000Z`),
+          lte: new Date(`${hoy}T00:00:00.000Z`),
+        },
         unidad: { activa: true },
       },
       orderBy: { fecha: 'desc' },
-      select: { id: true, unidadId: true, fecha: true, registros: { select: { usuarioId: true, presente: true } } },
+      select: {
+        id: true,
+        unidadId: true,
+        fecha: true,
+        registros: { select: { usuarioId: true, presente: true, estado: true } },
+      },
     });
     if (reuniones.length === 0) return { miembros: 0, educadores: 0 };
 
@@ -883,7 +907,8 @@ export class RecordatoriosService {
         if (r.unidadId !== a.unidadId) continue;
         const marca = r.registros.find((x) => x.usuarioId === a.usuario.id);
         if (!marca) continue;
-        if (marca.presente) break;
+        if (marca.presente || marca.estado === 'PRESENTE') break;
+        if (marca.estado === 'AUSENTE_CON_AVISO') continue;
         faltas += 1;
         inicio = r;
         ultima ??= r.fecha;
@@ -1028,6 +1053,141 @@ export class RecordatoriosService {
         .catch((err: unknown) => this.logger.warn(`No se pudo deshacer el registro de recordatorios: ${(err as Error).message}`));
       throw e;
     }
+  }
+
+  /**
+   * 9.º recordatorio: avisa a cada educador cuando un documento suyo está vencido o por vencer
+   * en los próximos `diasAntes` días, y envía un resumen a jefatura (`GLOBAL` con `legajos.editar`).
+   */
+  private async recordarDocsEducadoresPorVencer(
+    canales: CanalesRecordatorio,
+    diasAntes: number,
+  ): Promise<{ documentos: number; educadores: number; jefatura: number }> {
+    const hoy = fechaIsoArgentinaHoy();
+    const limite = new Date(`${sumarDiasIso(hoy, diasAntes)}T23:59:59.999Z`);
+
+    const docs = await this.prisma.documentoEducador.findMany({
+      where: {
+        enTramite: false,
+        fechaVencimiento: { not: null, lte: limite },
+        usuario: { activo: true, tipoMiembro: 'EDUCADOR' },
+      },
+      include: {
+        usuario: { select: { id: true, nombre: true, apellido: true } },
+      },
+      orderBy: { fechaVencimiento: 'asc' },
+    });
+
+    if (docs.length === 0) {
+      return { documentos: 0, educadores: 0, jefatura: 0 };
+    }
+
+    const hoyMs = Date.parse(`${hoy}T00:00:00.000Z`);
+    const items = docs.map((d) => {
+      const iso = d.fechaVencimiento!.toISOString().slice(0, 10);
+      const dias = Math.round((Date.parse(`${iso}T00:00:00.000Z`) - hoyMs) / DIA_MS);
+      const estadoTxt = dias < 0 ? `venció el ${fechaCorta(d.fechaVencimiento!)}` : dias === 0 ? 'vence hoy' : `vence el ${fechaCorta(d.fechaVencimiento!)}`;
+      return {
+        doc: d,
+        clave: `doc:${d.id}:${iso}`,
+        estadoTxt,
+      };
+    });
+
+    const adminsGlobal = (await usuariosConPermiso(this.prisma, ['legajos.editar']))
+      .filter((r) => r.alcance.tipo === 'GLOBAL')
+      .map((r) => r.usuarioId);
+
+    const usuariosAConsultar = [
+      ...new Set([...items.map((i) => i.doc.usuarioId), ...adminsGlobal]),
+    ];
+    const yaAvisados = await this.prisma.recordatorioEnviado.findMany({
+      where: {
+        tipo: TIPO_DOC_EDUCADOR,
+        clave: { in: items.map((i) => i.clave) },
+        usuarioId: { in: usuariosAConsultar },
+      },
+      select: { clave: true, usuarioId: true },
+    });
+    const avisado = new Set(yaAvisados.map((r) => `${r.usuarioId}|${r.clave}`));
+
+    // 1) Aviso individual a cada educador sobre sus propios documentos
+    const porEducador = new Map<number, typeof items>();
+    for (const item of items) {
+      if (avisado.has(`${item.doc.usuarioId}|${item.clave}`)) continue;
+      const lista = porEducador.get(item.doc.usuarioId) ?? [];
+      lista.push(item);
+      porEducador.set(item.doc.usuarioId, lista);
+    }
+
+    const docsAvisados = new Set<number>();
+    let educadoresAvisados = 0;
+    for (const [usuarioId, lista] of porEducador.entries()) {
+      await this.registrarYEnviar(
+        lista.map((i) => ({ tipo: TIPO_DOC_EDUCADOR, clave: i.clave, usuarioId })),
+        () =>
+          this.avisos.crearDelSistema({
+            titulo: (lista.length === 1
+              ? `Documentación por vencer: ${lista[0].doc.titulo}`
+              : `Tenés ${lista.length} documentos vencidos o por vencer`
+            ).slice(0, 150),
+            mensaje: [
+              ...lista.map((i) => `• ${i.doc.titulo}: ${i.estadoTxt}`),
+              '',
+              'Podés actualizar tu documentación en Legajos → Docs. Educadores.',
+            ]
+              .join('\n')
+              .slice(0, 4000),
+            prioridad: 'IMPORTANTE',
+            destinatarioTipo: DestinatarioAvisoTipo.USUARIOS,
+            usuariosIds: [usuarioId],
+            enviarPush: canales.enviarPush,
+            enviarEmail: canales.enviarEmail,
+          }),
+      );
+      educadoresAvisados += 1;
+      for (const i of lista) docsAvisados.add(i.doc.id);
+    }
+
+    // 2) Resumen a jefatura (GLOBAL con legajos.editar), excluyendo los propios documentos de cada admin
+    let jefaturaAvisada = 0;
+    for (const adminId of adminsGlobal) {
+      const pendientesAdmin = items.filter(
+        (i) => i.doc.usuarioId !== adminId && !avisado.has(`${adminId}|${i.clave}`),
+      );
+      if (pendientesAdmin.length === 0) continue;
+
+      await this.registrarYEnviar(
+        pendientesAdmin.map((i) => ({ tipo: TIPO_DOC_EDUCADOR, clave: i.clave, usuarioId: adminId })),
+        () =>
+          this.avisos.crearDelSistema({
+            titulo: `Documentación de educadores: ${pendientesAdmin.length} ${pendientesAdmin.length === 1 ? 'alerta' : 'alertas'}`.slice(0, 150),
+            mensaje: [
+              ...pendientesAdmin.map(
+                (i) =>
+                  `• ${i.doc.usuario.nombre} ${i.doc.usuario.apellido} — ${i.doc.titulo}: ${i.estadoTxt}`,
+              ),
+              '',
+              'Podés revisar el detalle en Legajos → Docs. Educadores.',
+            ]
+              .join('\n')
+              .slice(0, 4000),
+            prioridad: 'NORMAL',
+            destinatarioTipo: DestinatarioAvisoTipo.USUARIOS,
+            usuariosIds: [adminId],
+            enviarPush: canales.enviarPush,
+            enviarEmail: canales.enviarEmail,
+          }),
+      );
+      jefaturaAvisada += 1;
+      for (const i of pendientesAdmin) docsAvisados.add(i.doc.id);
+    }
+
+    return {
+      documentos: docsAvisados.size,
+      educadores: educadoresAvisados,
+      jefatura: jefaturaAvisada,
+    };
   }
 
   /**

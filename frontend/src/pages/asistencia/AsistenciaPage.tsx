@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  Clock,
   CloudUpload,
   ListChecks,
   Minus,
@@ -24,6 +25,7 @@ import {
   enviarAsistenciaPendiente,
   fallaPorConexion,
   guardarAsistenciaPendiente,
+  normalizarMarcaAsistencia,
   olvidarAsistenciaEnviada,
   useAsistenciaPendienteStore,
   type AsistenciaPendiente,
@@ -41,6 +43,7 @@ import {
   guardarGrillaAsistencia,
   obtenerGrillaAsistencia,
   obtenerUnidadesAsistencia,
+  type EstadoAsistencia,
   type PersonaGrilla,
 } from '../../services/asistencia.service';
 import {
@@ -72,8 +75,8 @@ function sabadosEntre(desde: string, hasta: string): string[] {
   return res;
 }
 
-/** Marca de una celda: true presente, false ausente, null sin dato (no cuenta). */
-type Marca = boolean | null;
+/** Marca de una celda: PRESENTE, AUSENTE, AUSENTE_CON_AVISO, null sin dato (no cuenta). */
+type Marca = EstadoAsistencia | null;
 type Columna = Record<number, Marca>;
 
 const varianteporcentaje = (p: number | null) =>
@@ -81,7 +84,11 @@ const varianteporcentaje = (p: number | null) =>
 
 const columnasIguales = (a: Columna, b: Columna) => {
   const claves = new Set([...Object.keys(a), ...Object.keys(b)]);
-  for (const k of claves) if ((a[Number(k)] ?? null) !== (b[Number(k)] ?? null)) return false;
+  for (const k of claves) {
+    if (normalizarMarcaAsistencia(a[Number(k)]) !== normalizarMarcaAsistencia(b[Number(k)])) {
+      return false;
+    }
+  }
   return true;
 };
 
@@ -204,11 +211,26 @@ export const AsistenciaPage: React.FC = () => {
     [itemsPendientes, usuarioId],
   );
 
-  // Lo último que se sabe del servidor: fecha -> (usuarioId -> presente) y fecha -> título.
+  // Lo último que se sabe del servidor: fecha -> (usuarioId -> EstadoAsistencia), título y motivos.
   const baseServidor = useMemo(() => {
     const m: Record<string, Columna> = {};
     for (const r of grillaQ.data?.reuniones ?? []) {
-      m[r.fecha] = Object.fromEntries(Object.entries(r.registros).map(([id, v]) => [Number(id), v]));
+      const fuente = r.estados ?? r.registros;
+      m[r.fecha] = Object.fromEntries(
+        Object.entries(fuente).map(([id, v]) => [Number(id), normalizarMarcaAsistencia(v)]),
+      );
+    }
+    return m;
+  }, [grillaQ.data]);
+
+  const motivosServidor = useMemo(() => {
+    const m: Record<string, Record<number, string>> = {};
+    for (const r of grillaQ.data?.reuniones ?? []) {
+      if (r.motivos) {
+        m[r.fecha] = Object.fromEntries(
+          Object.entries(r.motivos).map(([id, v]) => [Number(id), String(v)]),
+        );
+      }
     }
     return m;
   }, [grillaQ.data]);
@@ -232,7 +254,9 @@ export const AsistenciaPage: React.FC = () => {
         marcas: baseServidor[p.fecha] ?? {},
         titulo: titulosServidor[p.fecha] ?? null,
       });
-      marcas[p.fecha] = dia.marcas;
+      marcas[p.fecha] = Object.fromEntries(
+        Object.entries(dia.marcas).map(([id, v]) => [Number(id), normalizarMarcaAsistencia(v)]),
+      );
       if (dia.titulo) titulos[p.fecha] = dia.titulo;
       else delete titulos[p.fecha];
     }
@@ -289,14 +313,21 @@ export const AsistenciaPage: React.FC = () => {
 
   const alternar = (fecha: string, usuarioId: number) =>
     editarColumna(fecha, (col) => {
-      const actual = col[usuarioId] ?? null;
-      col[usuarioId] = actual === null ? true : actual === true ? false : null;
+      const actual = normalizarMarcaAsistencia(col[usuarioId]);
+      col[usuarioId] =
+        actual === null
+          ? 'PRESENTE'
+          : actual === 'PRESENTE'
+            ? 'AUSENTE'
+            : actual === 'AUSENTE'
+              ? 'AUSENTE_CON_AVISO'
+              : null;
       return col;
     });
 
-  const marcarValor = (fecha: string, usuarioId: number, destino: boolean) =>
+  const marcarValor = (fecha: string, usuarioId: number, destino: EstadoAsistencia) =>
     editarColumna(fecha, (col) => {
-      const actual = col[usuarioId] ?? null;
+      const actual = normalizarMarcaAsistencia(col[usuarioId]);
       col[usuarioId] = actual === destino ? null : destino;
       return col;
     });
@@ -309,9 +340,9 @@ export const AsistenciaPage: React.FC = () => {
 
   const idxFechaLista = fechaListaActiva ? columnas.indexOf(fechaListaActiva) : -1;
 
-  const marcarTodos = (fecha: string, presente: boolean) =>
+  const marcarTodos = (fecha: string, estado: EstadoAsistencia) =>
     editarColumna(fecha, (col) => {
-      for (const p of personas.filter((x) => x.actual)) col[p.id] = presente;
+      for (const p of personas.filter((x) => x.actual)) col[p.id] = estado;
       return col;
     });
 
@@ -362,8 +393,13 @@ export const AsistenciaPage: React.FC = () => {
             fecha,
             titulo: normalizarTitulo(tituloDe(fecha)),
             registros: Object.entries(columnaDe(fecha))
-              .filter(([, v]) => v !== null && v !== undefined)
-              .map(([id, v]) => ({ usuarioId: Number(id), presente: v as boolean })),
+              .map(([id, v]) => [Number(id), normalizarMarcaAsistencia(v)] as const)
+              .filter(([, estado]) => estado !== null)
+              .map(([id, estado]) => ({
+                usuarioId: id,
+                presente: estado === 'PRESENTE',
+                estado: estado!,
+              })),
           })),
         );
       } catch (e) {
@@ -414,10 +450,11 @@ export const AsistenciaPage: React.FC = () => {
     let presentes = 0;
     let total = 0;
     for (const f of columnas) {
+      if (f > hoy) continue;
       const v = valor(f, p.id);
       if (v === null) continue;
       total += 1;
-      if (v) presentes += 1;
+      if (v === 'PRESENTE') presentes += 1;
     }
     return { presentes, total, porcentaje: total > 0 ? Math.round((presentes / total) * 100) : null };
   };
@@ -785,12 +822,14 @@ export const AsistenciaPage: React.FC = () => {
             const protagonistas = personas.filter((p) => p.tipo === 'PROTAGONISTA');
             const educadores = personas.filter((p) => p.tipo === 'EDUCADOR');
             const baseConteo = protagonistas.length > 0 ? protagonistas : personas;
-            const presentesCount = baseConteo.filter((p) => valor(fechaListaActiva, p.id) === true).length;
-            const ausentesCount = baseConteo.filter((p) => valor(fechaListaActiva, p.id) === false).length;
-            const sinMarcarCount = baseConteo.length - presentesCount - ausentesCount;
-            const educadoresPresentes = educadores.filter((p) => valor(fechaListaActiva, p.id) === true).length;
-            const educadoresAusentes = educadores.filter((p) => valor(fechaListaActiva, p.id) === false).length;
-            const educadoresSinMarcar = educadores.length - educadoresPresentes - educadoresAusentes;
+            const presentesCount = baseConteo.filter((p) => valor(fechaListaActiva, p.id) === 'PRESENTE').length;
+            const ausentesCount = baseConteo.filter((p) => valor(fechaListaActiva, p.id) === 'AUSENTE').length;
+            const conAvisoCount = baseConteo.filter((p) => valor(fechaListaActiva, p.id) === 'AUSENTE_CON_AVISO').length;
+            const sinMarcarCount = baseConteo.length - presentesCount - ausentesCount - conAvisoCount;
+            const educadoresPresentes = educadores.filter((p) => valor(fechaListaActiva, p.id) === 'PRESENTE').length;
+            const educadoresAusentes = educadores.filter((p) => valor(fechaListaActiva, p.id) === 'AUSENTE').length;
+            const educadoresConAviso = educadores.filter((p) => valor(fechaListaActiva, p.id) === 'AUSENTE_CON_AVISO').length;
+            const educadoresSinMarcar = educadores.length - educadoresPresentes - educadoresAusentes - educadoresConAviso;
             const sinMarcarActivosCount = personas.filter(
               (p) => p.actual && valor(fechaListaActiva, p.id) === null,
             ).length;
@@ -846,30 +885,34 @@ export const AsistenciaPage: React.FC = () => {
                   <div className="flex flex-col gap-1.5 @4xl/main:flex-1 @4xl/main:max-w-2xl @4xl/main:ml-auto">
                     <div className="flex items-center gap-2">
                       <div
-                        className="flex-1 min-w-0 grid grid-cols-3 gap-1.5 text-center s-tabular"
+                        className="flex-1 min-w-0 grid grid-cols-4 gap-1.5 text-center s-tabular"
                         aria-live="polite"
                       >
                         <span className="rounded-xl s-badge-ok px-1 py-1.5">
                           <span className="block text-lg font-extrabold leading-none">{presentesCount}</span>
-                          <span className="block text-xs font-bold mt-0.5">
-                            {protagonistas.length > 0 && educadores.length > 0 ? 'Prot. pres.' : 'Presentes'}
+                          <span className="block text-[11px] font-bold mt-0.5">
+                            {protagonistas.length > 0 && educadores.length > 0 ? 'Pres.' : 'Presentes'}
                           </span>
                         </span>
                         <span className="rounded-xl s-badge-err px-1 py-1.5">
                           <span className="block text-lg font-extrabold leading-none">{ausentesCount}</span>
-                          <span className="block text-xs font-bold mt-0.5">
-                            {protagonistas.length > 0 && educadores.length > 0 ? 'Prot. aus.' : 'Ausentes'}
+                          <span className="block text-[11px] font-bold mt-0.5">
+                            {protagonistas.length > 0 && educadores.length > 0 ? 'Aus.' : 'Ausentes'}
                           </span>
+                        </span>
+                        <span className="rounded-xl s-badge-warn px-1 py-1.5">
+                          <span className="block text-lg font-extrabold leading-none">{conAvisoCount}</span>
+                          <span className="block text-[11px] font-bold mt-0.5">Con aviso</span>
                         </span>
                         <span className="rounded-xl bg-paper-2 border border-rule text-ink-muted px-1 py-1.5">
                           <span className="block text-lg font-extrabold leading-none text-ink">{sinMarcarCount}</span>
-                          <span className="block text-xs font-bold mt-0.5">Sin marcar</span>
+                          <span className="block text-[11px] font-bold mt-0.5">Sin marcar</span>
                         </span>
                       </div>
                       {habilitada && sinMarcarActivosCount > 0 && (
                         <button
                           type="button"
-                          onClick={() => marcarTodos(fechaListaActiva, true)}
+                          onClick={() => marcarTodos(fechaListaActiva, 'PRESENTE')}
                           className="s-btn-sec shrink-0 self-stretch min-w-12 px-3 rounded-xl text-sm font-bold inline-flex flex-col @xl/main:flex-row items-center justify-center gap-0.5 @xl/main:gap-1.5 cursor-pointer"
                           title="Marcar a todos los integrantes actuales presentes"
                         >
@@ -887,6 +930,11 @@ export const AsistenciaPage: React.FC = () => {
                         <span className="text-rose-700 dark:text-rose-400">
                           {educadoresAusentes} aus.
                         </span>
+                        {educadoresConAviso > 0 && (
+                          <span className="text-amber-700 dark:text-amber-400">
+                            {educadoresConAviso} con aviso
+                          </span>
+                        )}
                         {educadoresSinMarcar > 0 && (
                           <span>{educadoresSinMarcar} sin marcar</span>
                         )}
@@ -946,18 +994,21 @@ export const AsistenciaPage: React.FC = () => {
                       <div className="grid grid-cols-1 @3xl/main:grid-cols-2 @6xl/main:grid-cols-3 @[110rem]/main:grid-cols-4 gap-2">
                         {g.lista.map((p) => {
                           const v = valor(fechaListaActiva, p.id);
+                          const motivo = motivosServidor[fechaListaActiva]?.[p.id];
                           return (
                             <div
                               key={p.id}
-                              className={`p-2.5 sm:p-3 rounded-xl border flex items-center justify-between gap-2.5 transition-colors ${
-                                v === true
+                              className={`p-2.5 sm:p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2.5 transition-colors ${
+                                v === 'PRESENTE'
                                   ? 'bg-emerald-500/5 border-emerald-500/30'
-                                  : v === false
+                                  : v === 'AUSENTE'
                                     ? 'bg-rose-500/5 border-rose-500/30'
-                                    : 'bg-surface border-rule'
+                                    : v === 'AUSENTE_CON_AVISO'
+                                      ? 'bg-amber-500/5 border-amber-500/30'
+                                      : 'bg-surface border-rule'
                               }`}
                             >
-                              <div className="min-w-0 flex items-center gap-2">
+                              <div className="min-w-0 flex items-center gap-2 flex-1">
                                 {/* Solo con foto: las iniciales no ayudan a reconocer y le quitan lugar al nombre. */}
                                 {p.fotoArchivoId ? (
                                   <AvatarMiembro
@@ -971,6 +1022,11 @@ export const AsistenciaPage: React.FC = () => {
                                   <span className={`text-[15px] font-bold block truncate ${p.actual ? 'text-ink' : 'text-ink-muted'}`}>
                                     {p.apellido}, {p.nombre}
                                   </span>
+                                  {v === 'AUSENTE_CON_AVISO' && motivo && (
+                                    <span className="block text-xs font-medium text-amber-800 dark:text-amber-300 truncate" title={motivo}>
+                                      Aviso: {motivo}
+                                    </span>
+                                  )}
                                   {!p.actual && (
                                     <span className="block text-xs text-ink-muted">
                                       Ya no está en la sección
@@ -983,33 +1039,50 @@ export const AsistenciaPage: React.FC = () => {
                                 <button
                                   type="button"
                                   disabled={!habilitada}
-                                  aria-pressed={v === true}
+                                  aria-pressed={v === 'PRESENTE'}
                                   aria-label={`Marcar presente a ${p.nombre} ${p.apellido}`}
-                                  onClick={() => marcarValor(fechaListaActiva, p.id, true)}
-                                  className={`min-h-12 min-w-12 px-2.5 min-[420px]:px-3.5 rounded-xl text-sm font-extrabold border inline-flex items-center justify-center gap-1.5 transition-colors ${
-                                    v === true
+                                  onClick={() => marcarValor(fechaListaActiva, p.id, 'PRESENTE')}
+                                  className={`min-h-11 min-w-11 px-2.5 min-[480px]:px-3 rounded-xl text-xs font-extrabold border inline-flex items-center justify-center gap-1 transition-colors ${
+                                    v === 'PRESENTE'
                                       ? 's-badge-ok border-transparent'
                                       : 'bg-paper-2 text-ink-2 border-rule hover:bg-paper-3'
                                   } ${habilitada ? 'cursor-pointer' : 'cursor-default opacity-60'}`}
                                 >
-                                  <Check className="w-5 h-5 shrink-0" />
-                                  <span className="hidden min-[420px]:inline">Presente</span>
+                                  <Check className="w-4 h-4 shrink-0" />
+                                  <span className="hidden min-[480px]:inline">Presente</span>
                                 </button>
 
                                 <button
                                   type="button"
                                   disabled={!habilitada}
-                                  aria-pressed={v === false}
+                                  aria-pressed={v === 'AUSENTE'}
                                   aria-label={`Marcar ausente a ${p.nombre} ${p.apellido}`}
-                                  onClick={() => marcarValor(fechaListaActiva, p.id, false)}
-                                  className={`min-h-12 min-w-12 px-2.5 min-[420px]:px-3.5 rounded-xl text-sm font-extrabold border inline-flex items-center justify-center gap-1.5 transition-colors ${
-                                    v === false
+                                  onClick={() => marcarValor(fechaListaActiva, p.id, 'AUSENTE')}
+                                  className={`min-h-11 min-w-11 px-2.5 min-[480px]:px-3 rounded-xl text-xs font-extrabold border inline-flex items-center justify-center gap-1 transition-colors ${
+                                    v === 'AUSENTE'
                                       ? 's-badge-err border-transparent'
                                       : 'bg-paper-2 text-ink-2 border-rule hover:bg-paper-3'
                                   } ${habilitada ? 'cursor-pointer' : 'cursor-default opacity-60'}`}
                                 >
-                                  <X className="w-5 h-5 shrink-0" />
-                                  <span className="hidden min-[420px]:inline">Ausente</span>
+                                  <X className="w-4 h-4 shrink-0" />
+                                  <span className="hidden min-[480px]:inline">Ausente</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  disabled={!habilitada}
+                                  aria-pressed={v === 'AUSENTE_CON_AVISO'}
+                                  aria-label={`Marcar ausente con aviso a ${p.nombre} ${p.apellido}`}
+                                  title="Ausente con aviso"
+                                  onClick={() => marcarValor(fechaListaActiva, p.id, 'AUSENTE_CON_AVISO')}
+                                  className={`min-h-11 min-w-11 px-2.5 min-[480px]:px-3 rounded-xl text-xs font-extrabold border inline-flex items-center justify-center gap-1 transition-colors ${
+                                    v === 'AUSENTE_CON_AVISO'
+                                      ? 's-badge-warn border-transparent'
+                                      : 'bg-paper-2 text-ink-2 border-rule hover:bg-paper-3'
+                                  } ${habilitada ? 'cursor-pointer' : 'cursor-default opacity-60'}`}
+                                >
+                                  <Clock className="w-4 h-4 shrink-0" />
+                                  <span className="hidden min-[480px]:inline">Aviso</span>
                                 </button>
                               </div>
                             </div>
@@ -1135,7 +1208,7 @@ export const AsistenciaPage: React.FC = () => {
                           {editable && !futura && (
                             <button
                               type="button"
-                              onClick={() => marcarTodos(f, true)}
+                              onClick={() => marcarTodos(f, 'PRESENTE')}
                               className="mt-0.5 block mx-auto min-h-[28px] px-1.5 rounded-md text-[11px] font-bold text-brand hover:bg-paper-2 cursor-pointer whitespace-nowrap"
                               title={`Marcar a todos presentes el ${etiquetaCorta(f)}`}
                             >
@@ -1172,8 +1245,18 @@ export const AsistenciaPage: React.FC = () => {
                           </td>
                           {columnas.map((f) => {
                             const v = valor(f, p.id);
+                            const motivo = motivosServidor[f]?.[p.id];
                             const habilitada = editable && f <= hoy;
-                            const etiqueta = v === true ? 'Presente' : v === false ? 'Ausente' : 'Sin marcar';
+                            const etiqueta =
+                              v === 'PRESENTE'
+                                ? 'Presente'
+                                : v === 'AUSENTE'
+                                  ? 'Ausente'
+                                  : v === 'AUSENTE_CON_AVISO'
+                                    ? motivo
+                                      ? `Ausente con aviso: ${motivo}`
+                                      : 'Ausente con aviso'
+                                    : 'Sin marcar';
                             return (
                               <td key={f} className="px-1 py-1 text-center border-b border-rule">
                                 <button
@@ -1183,17 +1266,21 @@ export const AsistenciaPage: React.FC = () => {
                                   aria-label={`${p.nombre} ${p.apellido}, ${etiquetaLarga(f)}: ${etiqueta}`}
                                   title={etiqueta}
                                   className={`w-11 h-11 rounded-lg inline-flex items-center justify-center border transition-colors ${
-                                    v === true
+                                    v === 'PRESENTE'
                                       ? 's-badge-ok border-transparent'
-                                      : v === false
+                                      : v === 'AUSENTE'
                                         ? 's-badge-err border-transparent'
-                                        : 'border-rule text-ink-muted/50'
-                                  } ${habilitada ? 'cursor-pointer hover:brightness-95' : 'cursor-default opacity-60'}`}
+                                        : v === 'AUSENTE_CON_AVISO'
+                                          ? 's-badge-warn border-transparent'
+                                          : 'border-rule text-ink-muted/50'
+                                  } ${habilitada ? 'cursor-pointer hover:brightness-95' : v === 'AUSENTE_CON_AVISO' ? 'cursor-default' : 'cursor-default opacity-60'}`}
                                 >
-                                  {v === true ? (
+                                  {v === 'PRESENTE' ? (
                                     <Check className="w-5 h-5" />
-                                  ) : v === false ? (
+                                  ) : v === 'AUSENTE' ? (
                                     <X className="w-5 h-5" />
+                                  ) : v === 'AUSENTE_CON_AVISO' ? (
+                                    <Clock className="w-5 h-5" />
                                   ) : (
                                     <Minus className="w-4 h-4" />
                                   )}
@@ -1227,7 +1314,7 @@ export const AsistenciaPage: React.FC = () => {
                           className="px-1 py-1.5 text-center text-xs font-bold s-tabular text-ink-muted border-b border-rule"
                         >
                           {marcados.length > 0
-                            ? `${marcados.filter((p) => valor(f, p.id)).length}/${marcados.length}`
+                            ? `${marcados.filter((p) => valor(f, p.id) === 'PRESENTE').length}/${marcados.length}`
                             : '—'}
                         </td>
                       );
@@ -1248,7 +1335,7 @@ export const AsistenciaPage: React.FC = () => {
                           className="px-1 py-2 text-center text-xs font-extrabold s-tabular text-ink"
                         >
                           {marcados.length > 0
-                            ? `${marcados.filter((p) => valor(f, p.id)).length}/${marcados.length}`
+                            ? `${marcados.filter((p) => valor(f, p.id) === 'PRESENTE').length}/${marcados.length}`
                             : '—'}
                         </td>
                       );

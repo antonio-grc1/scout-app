@@ -32,6 +32,7 @@ import {
   EditarMiembroSchema,
   ListarMiembrosSchema,
   SubirFotoPerfilSchema,
+  VerificarCredencialQrSchema,
   type ActualizarMiPerfilDto,
   type CrearAsignacionDto,
   type CrearMiembroDto,
@@ -39,6 +40,7 @@ import {
   type EditarMiembroDto,
   type ListarMiembrosDto,
   type SubirFotoPerfilDto,
+  type VerificarCredencialQrDto,
 } from './miembros.dto.js';
 import { MiembrosService } from './miembros.service.js';
 import { Auditar } from '../auditoria/auditoria.interceptor.js';
@@ -61,6 +63,32 @@ export class MiembrosController {
   @Get('mi-perfil')
   obtenerMiPerfil(@CurrentUser() u: AuthUser) {
     return this.miembros.obtenerMiPerfil(u.sub);
+  }
+
+  /** Credencial digital Scout del usuario autenticado (QR firmado HMAC). */
+  @Get('mi-credencial')
+  obtenerMiCredencial(@CurrentUser() u: AuthUser) {
+    return this.miembros.obtenerMiCredencial(u.sub);
+  }
+
+  /** Verifica una credencial digital Scout escaneada por QR. */
+  @RequireAnyPermission('padron.ver', 'legajos.ver', 'campamentos.ver', 'asistencia.ver')
+  @Post('credencial/verificar')
+  verificarCredencialQr(
+    @CurrentUser() u: AuthUser,
+    @Alcance() a: AlcanceAcceso,
+    @Body(new ZodValidationPipe(VerificarCredencialQrSchema)) dto: VerificarCredencialQrDto,
+  ) {
+    return this.miembros.verificarCredencialQr(u, a, dto.tokenQr);
+  }
+
+  /** Resumen consolidado del grupo familiar del usuario autenticado (hijos/hermanos). */
+  @Get('mi-familia/resumen')
+  obtenerMiFamiliaResumen(
+    @CurrentUser() u: AuthUser,
+    @Query('cicloAnio', new ParseIntPipe({ optional: true })) cicloAnio?: number,
+  ) {
+    return this.miembros.obtenerMiFamiliaResumen(u.sub, cicloAnio);
   }
 
   /** Actualización de datos de contacto propios del usuario autenticado. */

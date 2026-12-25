@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 
 export type EstadoHitoProgreso = 'PENDIENTE' | 'EN_PROGRESO' | 'LOGRADO';
+export type EstadoEntregaInsignia = 'PENDIENTE_ENTREGA' | 'ENTREGADA';
 export type MazoCartas = 'LOBATOS' | 'SCOUT' | 'CAMINANTES';
 export type EstadoMetaRover = 'EN_CURSO' | 'LOGRADA' | 'PAUSADA';
 export type RamaExperienciaCodigo = 'CAMINANTES' | 'ROVERS';
@@ -213,9 +214,40 @@ export interface InsigniaMiembroEstado {
   area: string | null;
   fase: string | null;
   personaExperta: string | null;
+  estadoEntrega?: EstadoEntregaInsignia;
   fechaEntrega: string | null;
   observaciones: string | null;
   registradoPor: UsuarioResumenCorto | null;
+}
+
+export interface ResumenCompraCeremonia {
+  tipo: string;
+  nombre: string;
+  ramaNombre: string | null;
+  cantidad: number;
+}
+
+export interface ItemCeremoniaPendiente {
+  id: number;
+  usuarioId: number;
+  nombreMiembro: string;
+  apellidoMiembro: string;
+  unidadId: number | null;
+  unidadNombre: string | null;
+  ramaId: number | null;
+  ramaNombre: string | null;
+  tipo: string;
+  nombre: string;
+  area: string | null;
+  observaciones: string | null;
+  createdAt: string;
+  registradoPor: UsuarioResumenCorto | null;
+}
+
+export interface RespuestaCeremoniasPendientes {
+  totalPendientes: number;
+  resumenCompras: ResumenCompraCeremonia[];
+  items: ItemCeremoniaPendiente[];
 }
 
 export interface RespuestaInsigniasMiembro {
@@ -616,6 +648,7 @@ export async function crearInsigniaMiembro(
     area?: string | null;
     fase?: string | null;
     personaExperta?: string | null;
+    estadoEntrega?: EstadoEntregaInsignia;
     fechaEntrega?: string | null;
     observaciones?: string | null;
   },
@@ -637,6 +670,7 @@ export async function actualizarInsigniaMiembro(
     area: string | null;
     fase: string | null;
     personaExperta: string | null;
+    estadoEntrega: EstadoEntregaInsignia;
     fechaEntrega: string | null;
     observaciones: string | null;
   }>,
@@ -655,10 +689,65 @@ export async function eliminarInsigniaMiembro(usuarioId: number, insigniaId: num
   return data;
 }
 
+export async function crearInsigniasLote(payload: {
+  usuariosIds: number[];
+  ramaId?: number | null;
+  tipo: string;
+  nombre: string;
+  area?: string | null;
+  fase?: string | null;
+  personaExperta?: string | null;
+  estadoEntrega?: EstadoEntregaInsignia;
+  fechaEntrega?: string | null;
+  observaciones?: string | null;
+}): Promise<{ creadas: number; omitidasDuplicadas: number; ids: number[] }> {
+  const { data } = await api.post<{ creadas: number; omitidasDuplicadas: number; ids: number[] }>(
+    '/progresion/insignias/lote',
+    payload,
+  );
+  return data;
+}
+
+export async function listarCeremoniasPendientes(
+  unidadId?: number,
+): Promise<RespuestaCeremoniasPendientes> {
+  const { data } = await api.get<RespuestaCeremoniasPendientes>('/progresion/ceremonias/pendientes', {
+    params: unidadId ? { unidadId } : undefined,
+  });
+  return data;
+}
+
+export async function entregarInsigniasLote(payload: {
+  insigniasIds: number[];
+  fechaEntrega?: string | null;
+}): Promise<{ entregadas: number; omitidas: number; fechaEntrega: string | null }> {
+  const { data } = await api.post<{
+    entregadas: number;
+    omitidas: number;
+    fechaEntrega: string | null;
+  }>('/progresion/ceremonias/entregar-lote', payload);
+  return data;
+}
+
+export async function actualizarHitoLote(payload: {
+  usuariosIds: number[];
+  hitoId: number;
+  estado: EstadoHitoProgreso;
+  fechaLogro?: string | null;
+  observaciones?: string | null;
+}): Promise<{ actualizados: number; estado: EstadoHitoProgreso }> {
+  const { data } = await api.post<{ actualizados: number; estado: EstadoHitoProgreso }>(
+    '/progresion/hitos/lote',
+    payload,
+  );
+  return data;
+}
+
 export function invalidarProgresionQueries(queryClient: QueryClient, usuarioId?: number) {
   void queryClient.invalidateQueries({ queryKey: ['progresion-catalogo'] });
   void queryClient.invalidateQueries({ queryKey: ['progresion-panel'] });
   void queryClient.invalidateQueries({ queryKey: ['progresion-pendientes-detalle'] });
+  void queryClient.invalidateQueries({ queryKey: ['progresion-ceremonias-pendientes'] });
   if (usuarioId) {
     void queryClient.invalidateQueries({ queryKey: ['progresion-miembro', usuarioId] });
     void queryClient.invalidateQueries({ queryKey: ['progresion-cartas', usuarioId] });

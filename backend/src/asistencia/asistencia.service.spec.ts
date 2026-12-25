@@ -57,11 +57,29 @@ describe('AsistenciaService.mia', () => {
     expect(res).toEqual({
       anio: 2025,
       presentes: 1,
+      ausentes: 1,
+      ausentesConAviso: 0,
       total: 2,
       porcentaje: 50,
       registros: [
-        { fecha: '2025-05-10', unidad: 'Manada', titulo: 'Día de nudos', presente: true },
-        { fecha: '2025-05-03', unidad: 'Manada', titulo: null, presente: false },
+        {
+          fecha: '2025-05-10',
+          unidad: 'Manada',
+          titulo: 'Día de nudos',
+          presente: true,
+          estado: 'PRESENTE',
+          motivoAviso: null,
+          esFutura: false,
+        },
+        {
+          fecha: '2025-05-03',
+          unidad: 'Manada',
+          titulo: null,
+          presente: false,
+          estado: 'AUSENTE',
+          motivoAviso: null,
+          esFutura: false,
+        },
       ],
     });
   });
@@ -111,9 +129,21 @@ describe('AsistenciaService.porMiembro', () => {
     expect(res).toEqual({
       anio: 2026,
       presentes: 1,
+      ausentes: 0,
+      ausentesConAviso: 0,
       total: 1,
       porcentaje: 100,
-      registros: [{ fecha: '2026-04-04', unidad: 'Tropa', titulo: null, presente: true }],
+      registros: [
+        {
+          fecha: '2026-04-04',
+          unidad: 'Tropa',
+          titulo: null,
+          presente: true,
+          estado: 'PRESENTE',
+          motivoAviso: null,
+          esFutura: false,
+        },
+      ],
     });
   });
 
@@ -131,5 +161,144 @@ describe('AsistenciaService.porMiembro', () => {
     await expect(
       serviceFuera.porMiembro(actor, { tipo: 'UNIDAD', unidadIds: [3], usuarioIdPropio: 10 }, 88, 2026),
     ).rejects.toThrow(ForbiddenException);
+  });
+});
+
+describe('Bloque 2.1: avisarInasistencia y AUSENTE_CON_AVISO', () => {
+  const hoyIso = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Argentina/Buenos_Aires',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+  const sumarDias = (dias: number) =>
+    new Date(Date.parse(`${hoyIso}T00:00:00.000Z`) + dias * 86_400_000).toISOString().slice(0, 10);
+
+  it('rechaza fechas pasadas y usuarios de otra familia', async () => {
+    const service = new AsistenciaService({
+      usuario: {
+        findUnique: vi
+          .fn()
+          .mockResolvedValueOnce({
+            id: 100,
+            activo: true,
+            tipoMiembro: 'EDUCADOR',
+            vinculoFamiliar: 'ADULTO_RESPONSABLE',
+            grupoFamiliarId: 5,
+          })
+          .mockResolvedValueOnce({
+            id: 99,
+            activo: true,
+            tipoMiembro: 'PROTAGONISTA',
+            vinculoFamiliar: 'PROTAGONISTA',
+            grupoFamiliarId: 88,
+          }),
+      },
+    } as any);
+
+    await expect(
+      service.avisarInasistencia({ sub: 100 } as any, { fecha: sumarDias(-1) }),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      service.avisarInasistencia({ sub: 100 } as any, { fecha: sumarDias(2), usuarioId: 99 }),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('permite a un adulto responsable avisar inasistencia por su hijo y guarda AUSENTE_CON_AVISO', async () => {
+    const upsertRegistro = vi.fn().mockResolvedValue({});
+    const mockPrisma: any = {
+      usuario: {
+        findUnique: vi
+          .fn()
+          .mockResolvedValueOnce({
+            id: 100,
+            activo: true,
+            tipoMiembro: 'EDUCADOR',
+            vinculoFamiliar: 'ADULTO_RESPONSABLE',
+            grupoFamiliarId: 5,
+          })
+          .mockResolvedValueOnce({
+            id: 10,
+            activo: true,
+            tipoMiembro: 'PROTAGONISTA',
+            vinculoFamiliar: 'PROTAGONISTA',
+            grupoFamiliarId: 5,
+          }),
+      },
+      asignacionMiembro: {
+        findMany: vi.fn().mockResolvedValue([{ unidadId: 3 }]),
+      },
+      reunionAsistencia: {
+        upsert: vi.fn().mockResolvedValue({ id: 50 }),
+      },
+      asistenciaRegistro: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        upsert: upsertRegistro,
+      },
+      $transaction: vi.fn((cb: any) => cb(mockPrisma)),
+    };
+
+    const service = new AsistenciaService(mockPrisma);
+    const fecha = sumarDias(3);
+    const res = await service.avisarInasistencia({ sub: 100 } as any, {
+      fecha,
+      usuarioId: 10,
+      motivo: 'Viaje familiar',
+    });
+
+    expect(res).toEqual({
+      ok: true,
+      fecha,
+      estado: 'AUSENTE_CON_AVISO',
+      motivoAviso: 'Viaje familiar',
+    });
+    expect(upsertRegistro).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          presente: false,
+          estado: 'AUSENTE_CON_AVISO',
+          motivoAviso: 'Viaje familiar',
+          avisadoPorUsuarioId: 100,
+        }),
+      }),
+    );
+  });
+
+  it('mia excluye avisos futuros del porcentaje y separa ausentesConAviso de ausentes', async () => {
+    const fechaFutura = sumarDias(4);
+    const anio = Number(hoyIso.slice(0, 4));
+    const service = new AsistenciaService({
+      asistenciaRegistro: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            presente: true,
+            estado: 'PRESENTE',
+            motivoAviso: null,
+            reunion: { fecha: new Date(`${hoyIso}T00:00:00.000Z`), titulo: null, unidad: { nombre: 'Lobatos' } },
+          },
+          {
+            presente: false,
+            estado: 'AUSENTE_CON_AVISO',
+            motivoAviso: 'Enfermedad',
+            reunion: { fecha: new Date(`${sumarDias(-7)}T00:00:00.000Z`), titulo: null, unidad: { nombre: 'Lobatos' } },
+          },
+          {
+            presente: false,
+            estado: 'AUSENTE_CON_AVISO',
+            motivoAviso: 'Viaje',
+            reunion: { fecha: new Date(`${fechaFutura}T00:00:00.000Z`), titulo: null, unidad: { nombre: 'Lobatos' } },
+          },
+        ]),
+      },
+    } as any);
+
+    const res = await service.mia({ sub: 10 } as any, anio);
+    expect(res.presentes).toBe(1);
+    expect(res.ausentes).toBe(0);
+    expect(res.ausentesConAviso).toBe(1);
+    expect(res.total).toBe(2);
+    expect(res.porcentaje).toBe(50);
+    expect(res.registros.find((r) => r.fecha === fechaFutura)?.esFutura).toBe(true);
   });
 });

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useOfflineStore } from '../store/offlineStore';
 import { useAuthStore } from '../store/authStore';
 import { useAsistenciaPendienteStore } from '../core/offline/asistenciaPendiente';
+import { useColaOperacionesOfflineStore } from '../core/offline/colaOperacionesOffline';
 import { listarBorradoresLegajoLocales } from '../core/offline/campamentoSync';
 import { formatearFechaHora } from '../lib/formatters';
 import { obtenerUltimoTimestampCache } from '../lib/offlineCache';
@@ -19,6 +20,11 @@ export const BannerOffline: React.FC = () => {
     usuarioId === null
       ? 0
       : s.items.filter((p) => p.ownerUserId === usuarioId && !p.problema).length,
+  );
+  const opsOfflinePendientes = useColaOperacionesOfflineStore((s) =>
+    usuarioId === null
+      ? 0
+      : s.items.filter((p) => p.ownerUserId === usuarioId && !p.errorRechazo).length,
   );
   const [borradoresPendientes, setBorradoresPendientes] = useState(0);
 
@@ -41,7 +47,7 @@ export const BannerOffline: React.FC = () => {
   }, [conexionRestablecida, usuarioId]);
 
   if (conexionRestablecida) {
-    const totalPendientes = asistenciasPendientes + borradoresPendientes;
+    const totalPendientes = asistenciasPendientes + borradoresPendientes + opsOfflinePendientes;
     if (totalPendientes > 0) {
       return (
         <div
@@ -83,7 +89,10 @@ export const BannerOffline: React.FC = () => {
       >
         <WifiOff className="w-4 h-4 shrink-0" aria-hidden="true" />
         <span className="truncate">
-          <strong>Sin conexión:</strong> mostrando los últimos datos guardados{textoFecha ? ` (${textoFecha})` : ''}.
+          <strong>Sin conexión:</strong> mostrando los últimos datos guardados{textoFecha ? ` (${textoFecha})` : ''}
+          {opsOfflinePendientes > 0
+            ? ` · ${opsOfflinePendientes} ${opsOfflinePendientes === 1 ? 'cambio guardado' : 'cambios guardados'} para enviar al volver la señal`
+            : ''}.
         </span>
       </div>
     );

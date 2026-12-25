@@ -10,6 +10,7 @@ import {
   Mail,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useCapabilities } from '../../core/capabilities';
@@ -21,6 +22,7 @@ import { PanelGestorRoles } from '../../components/PanelGestorRoles';
 import { PanelConfiguracionCorreo } from '../../components/PanelConfiguracionCorreo';
 import { PanelHistorialCambios } from '../../components/PanelHistorialCambios';
 import { PanelRecordatorios } from '../../components/PanelRecordatorios';
+import { PanelAperturaCiclo } from '../../components/PanelAperturaCiclo';
 import {
   Button,
   KpiCard,
@@ -28,7 +30,7 @@ import {
   type SegmentedTabItem,
 } from '../../components/ui';
 
-type TabOrganizacion = 'ramas' | 'roles' | 'correo' | 'recordatorios' | 'historial';
+type TabOrganizacion = 'ramas' | 'roles' | 'apertura' | 'correo' | 'recordatorios' | 'historial';
 
 export const OrganizacionPage: React.FC = () => {
   const caps = useCapabilities();
@@ -53,6 +55,13 @@ export const OrganizacionPage: React.FC = () => {
         icon: <ShieldCheck className="w-3.5 h-3.5" />,
       });
     }
+    if (caps.canEditOrganizacion || caps.canManagePlantillas || caps.canGestionarPlanes) {
+      items.push({
+        id: 'apertura',
+        label: 'Apertura de ciclo',
+        icon: <Sparkles className="w-3.5 h-3.5" />,
+      });
+    }
     if (caps.canEditCorreo) {
       items.push({
         id: 'correo',
@@ -75,6 +84,9 @@ export const OrganizacionPage: React.FC = () => {
     return items;
   }, [
     caps.canViewOrganizacion,
+    caps.canEditOrganizacion,
+    caps.canManagePlantillas,
+    caps.canGestionarPlanes,
     caps.canViewRoles,
     caps.canEditCorreo,
     caps.canViewAuditoria,
@@ -331,6 +343,11 @@ export const OrganizacionPage: React.FC = () => {
             onToast={mostrarToast}
           />
         )}
+
+        {tab === 'apertura' &&
+          (caps.canEditOrganizacion || caps.canManagePlantillas || caps.canGestionarPlanes) && (
+            <PanelAperturaCiclo />
+          )}
 
         {tab === 'correo' && caps.canEditCorreo && (
           <PanelConfiguracionCorreo onToast={mostrarToast} />

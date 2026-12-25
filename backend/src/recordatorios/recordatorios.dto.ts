@@ -9,6 +9,7 @@ export const TIPOS_RECORDATORIO = [
   'actividades',
   'cumpleanos',
   'asistencia',
+  'docsEducadores',
 ] as const;
 export type TipoRecordatorioClave = (typeof TIPOS_RECORDATORIO)[number];
 
@@ -27,8 +28,9 @@ export const CanalesPorTipoSchema = z.object({
   actividades: CanalesRecordatorioSchema,
   cumpleanos: CanalesRecordatorioSchema,
   asistencia: CanalesRecordatorioSchema,
+  docsEducadores: CanalesRecordatorioSchema.optional(),
 });
-export type CanalesPorTipo = z.infer<typeof CanalesPorTipoSchema>;
+export type CanalesPorTipo = Record<TipoRecordatorioClave, CanalesRecordatorio>;
 
 export const GuardarConfigRecordatoriosSchema = z.object({
   cuotasActivo: z.boolean(),
@@ -44,6 +46,8 @@ export const GuardarConfigRecordatoriosSchema = z.object({
   cumpleanosActivo: z.boolean(),
   asistenciaActivo: z.boolean(),
   asistenciaFaltasSeguidas: z.number().int().min(2).max(10),
+  docsEducadoresActivo: z.boolean().optional(),
+  docsEducadoresDiasAntes: z.number().int().min(1).max(90).optional(),
   enviarPush: z.boolean().optional(),
   enviarEmail: z.boolean().optional(),
   canalesPorTipo: CanalesPorTipoSchema.optional(),

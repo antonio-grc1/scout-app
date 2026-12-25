@@ -151,7 +151,16 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
       esGlobal,
       unidadesEnAlcanceIds,
       miembroActualId: miembro?.id,
+      familia: familiar
+        ? { porcentajeDescuentoHermanos: pctDesc, miembros: integrantesFamilia }
+        : null,
     });
+  const esFamiliaMultiRamaSoloLectura = Boolean(
+    familiar &&
+      !esGlobal &&
+      !habilitarEditarDescuento &&
+      integrantesFamilia.length > 0,
+  );
 
   return (
     <div className="space-y-4">
@@ -331,6 +340,7 @@ export const PestanaCuotasTesoreria: React.FC<PestanaCuotasTesoreriaProps> = ({
         integrantesFamilia={integrantesFamilia}
         habilitarVincularHermano={habilitarVincularHermano}
         habilitarEditarDescuento={habilitarEditarDescuento}
+        esFamiliaMultiRamaSoloLectura={esFamiliaMultiRamaSoloLectura}
         onEditarFamilia={onAbrirModalEditarFamilia}
         onVincularHermano={onAbrirModalVincularHermano}
         puedeDesvincularIntegrante={puedeDesvincularIntegrante}

@@ -7,6 +7,7 @@ import { AvisosModule } from './avisos/avisos.module.js';
 import { BibliotecaModule } from './biblioteca/biblioteca.module.js';
 import { CalendarioModule } from './calendario/calendario.module.js';
 import { CampamentosModule } from './campamentos/campamentos.module.js';
+import { InventarioModule } from './inventario/inventario.module.js';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard.js';
 import { ScopedRbacGuard } from './common/guards/scoped-rbac.guard.js';
 import { StorageModule } from './common/storage/storage.module.js';
@@ -35,6 +36,7 @@ import { TesoreriaModule } from './tesoreria/tesoreria.module.js';
     BibliotecaModule,
     CalendarioModule,
     CampamentosModule,
+    InventarioModule,
     AuditoriaModule,
     AsistenciaModule,
     ProgresionModule,

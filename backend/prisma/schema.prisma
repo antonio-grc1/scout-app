@@ -19,6 +19,11 @@ enum AlcanceRol {
   GLOBAL
 }
 
+enum VinculoFamiliar {
+  PROTAGONISTA
+  ADULTO_RESPONSABLE
+}
+
 enum EstadoEntrega {
   BORRADOR
   PENDIENTE_FIRMA_FISICA
@@ -69,6 +74,7 @@ model Rama {
   unidades         UnidadOrganizativa[]
   etapasProgresion EtapaProgresion[]
   insigniasMiembro InsigniaMiembro[]
+  preinscripciones Preinscripcion[]
 
   @@map("ramas")
 }
@@ -90,10 +96,15 @@ model UnidadOrganizativa {
   solicitudesPaseDestino SolicitudPase[] @relation("SolicitudesPaseDestino")
   avisos                 Aviso[]
   campamentos            Campamento[]
+  eventos                Evento[]
   campamentosUnidades    CampamentoUnidad[]
   reunionesAsistencia    ReunionAsistencia[]
   actividadesCalendario  ActividadCalendario[]
   recursosBiblioteca     RecursoBiblioteca[]
+  elementosInventario    ElementoInventario[]
+  necesidadesInventario  NecesidadInventario[]
+  encuestas              Encuesta[]
+  preinscripciones       Preinscripcion[]
 
   @@map("unidades_organizativas")
 }
@@ -120,6 +131,10 @@ model Usuario {
   telefonoContacto    String?             @map("telefono_contacto") @db.VarChar(50)
   tipoMiembro         String              @default("PROTAGONISTA") @map("tipo_miembro") @db.VarChar(30)
   grupoFamiliarId     Int?                @map("grupo_familiar_id")
+  /// Rol dentro del GrupoFamiliar: PROTAGONISTA (hijos/hermanos; cuentan para descuento por hermanos)
+  /// o ADULTO_RESPONSABLE (madre/padre/Cooperadora; vinculados a la familia pero no suman al descuento de hermanos).
+  /// Null = inferido automáticamente según tipoMiembro ('EDUCADOR' -> ADULTO_RESPONSABLE, resto -> PROTAGONISTA).
+  vinculoFamiliar     VinculoFamiliar?    @map("vinculo_familiar")
   datosFijosJson      Json                @default("{}") @map("datos_fijos_json")
   requiereCambioClave Boolean             @default(true) @map("requiere_cambio_clave")
   tokenVersion        Int                 @default(1) @map("token_version")
@@ -166,6 +181,8 @@ model Usuario {
   campamentosCreados                 Campamento[]            @relation("CampamentosCreados")
   inscripcionesCampamento            CampamentoInscripcion[] @relation("CampamentoInscripcionesMiembro")
   inscripcionesCampamentoConfirmadas CampamentoInscripcion[] @relation("CampamentoInscripcionesConfirmador")
+  campamentoCheckinsRegistrados      CampamentoInscripcion[] @relation("CampamentoCheckinsRegistrados")
+  campamentoRetirosRegistrados       CampamentoInscripcion[] @relation("CampamentoRetirosRegistrados")
   registrosAuditoria                 RegistroAuditoria[]     @relation("RegistrosAuditoria")
   operacionesIdempotentes OperacionIdempotente[] @relation("OperacionesIdempotentes")
   reunionesAsistenciaCreadas         ReunionAsistencia[]     @relation("ReunionesAsistenciaCreadas")
@@ -193,6 +210,20 @@ model Usuario {
   experienciasRamaValidadas          ExperienciaRamaMiembro[]   @relation("ExperienciasRamaValidadas")
   insigniasRecibidas                 InsigniaMiembro[]          @relation("InsigniasDelMiembro")
   insigniasRegistradas               InsigniaMiembro[]          @relation("InsigniasRegistradas")
+  becasRecibidas                     BecaMiembro[]              @relation("BecasDelMiembro")
+  becasOtorgadas                     BecaMiembro[]              @relation("BecasOtorgadas")
+  seguimientosMorosidad              SeguimientoMorosidad[]     @relation("SeguimientosMorosidadMiembro")
+  seguimientosMorosidadACargo        SeguimientoMorosidad[]     @relation("SeguimientosMorosidadResponsable")
+  inventarioACargo                   ElementoInventario[]       @relation("InventarioResponsable")
+  inventarioCreados                  ElementoInventario[]       @relation("InventarioCreados")
+  necesidadesInventarioCreadas       NecesidadInventario[]      @relation("NecesidadesInventarioCreadas")
+  necesidadesInventarioResueltas     NecesidadInventario[]      @relation("NecesidadesInventarioResueltas")
+  encuestasCreadas                   Encuesta[]                 @relation("EncuestasCreadas")
+  votosEncuesta                      EncuestaVoto[]             @relation("EncuestaVotos")
+  documentosEducador                 DocumentoEducador[]        @relation("DocumentosEducador")
+  documentosEducadorRegistrados      DocumentoEducador[]        @relation("DocumentosEducadorRegistrados")
+  preinscripcionOrigen               Preinscripcion?            @relation("PreinscripcionConvertida")
+  preinscripcionesGestionadas        Preinscripcion[]           @relation("PreinscripcionesGestionadas")
   sesiones                           SesionUsuario[]
 
   @@index([grupoFamiliarId])
@@ -581,13 +612,15 @@ model Gasto {
   comprobanteUrl     String?                @map("comprobante_url") @db.VarChar(500)
   /// Foto o PDF del ticket/factura, guardado en `archivos_adjuntos`.
   comprobanteArchivoId Int?                 @unique @map("comprobante_archivo_id")
-  anulado            Boolean                @default(false)
-  registradoPorId    Int                    @map("registrado_por_id")
-  createdAt          DateTime               @default(now()) @map("created_at")
-  updatedAt          DateTime               @updatedAt @map("updated_at")
+  campamentoId         Int?                 @map("campamento_id")
+  anulado              Boolean                @default(false)
+  registradoPorId      Int                    @map("registrado_por_id")
+  createdAt            DateTime               @default(now()) @map("created_at")
+  updatedAt            DateTime               @updatedAt @map("updated_at")
 
   rubro              RubroContable          @relation(fields: [rubroId], references: [id], onDelete: Restrict)
   cuenta             CuentaFinanciera       @relation(fields: [cuentaId], references: [id], onDelete: Restrict)
+  campamento         Campamento?            @relation(fields: [campamentoId], references: [id], onDelete: SetNull)
   registradoPor      Usuario                @relation("GastosRegistrados", fields: [registradoPorId], references: [id])
   comprobanteArchivo ArchivoAdjunto?        @relation("ComprobanteGasto", fields: [comprobanteArchivoId], references: [id], onDelete: SetNull)
   movimientos        MovimientoFinanciero[]
@@ -595,6 +628,7 @@ model Gasto {
   @@index([fecha])
   @@index([rubroId])
   @@index([cuentaId])
+  @@index([campamentoId])
   @@map("gastos")
 }
 
@@ -637,16 +671,19 @@ model Evento {
   lugarEntrega       String?          @map("lugar_entrega") @db.VarChar(200)
   rubroId            Int?             @map("rubro_id")
   cuentaId           Int?             @map("cuenta_id")
+  unidadId           Int?             @map("unidad_id")
   creadoPorUsuarioId Int              @map("creado_por_usuario_id")
   createdAt          DateTime         @default(now()) @map("created_at")
   updatedAt          DateTime         @updatedAt @map("updated_at")
 
-  rubro              RubroContable?   @relation(fields: [rubroId], references: [id], onDelete: SetNull)
-  cuenta             CuentaFinanciera? @relation(fields: [cuentaId], references: [id], onDelete: SetNull)
-  creadoPor          Usuario          @relation("EventosCreados", fields: [creadoPorUsuarioId], references: [id])
+  rubro              RubroContable?      @relation(fields: [rubroId], references: [id], onDelete: SetNull)
+  cuenta             CuentaFinanciera?   @relation(fields: [cuentaId], references: [id], onDelete: SetNull)
+  unidad             UnidadOrganizativa? @relation(fields: [unidadId], references: [id], onDelete: SetNull)
+  creadoPor          Usuario             @relation("EventosCreados", fields: [creadoPorUsuarioId], references: [id])
   items              ItemEvento[]
   pedidos            PedidoEvento[]
 
+  @@index([unidadId])
   @@map("eventos")
 }
 
@@ -695,6 +732,7 @@ model PedidoEvento {
   detalles               DetallePedidoEvento[]
   tickets                TicketEvento[]
   movimientos            MovimientoFinanciero[]
+  comprobantes           ComprobanteTransferencia[]
 
   @@index([eventoId, estado])
   @@index([vendedorUsuarioId])
@@ -877,6 +915,7 @@ model Campamento {
   inscripciones CampamentoInscripcion[]
   unidades      CampamentoUnidad[]
   avisos        Aviso[]
+  gastos        Gasto[]
 
   @@index([estado, fechaInicio])
   @@index([unidadId, cicloAnio])
@@ -901,16 +940,26 @@ model CampamentoInscripcion {
   usuarioId              Int                         @map("usuario_id")
   estado                 EstadoInscripcionCampamento @default(PENDIENTE)
   observaciones          String?                     @db.VarChar(500)
-  confirmadoAt           DateTime?                   @map("confirmado_at")
-  confirmadoPorUsuarioId Int?                        @map("confirmado_por_usuario_id")
-  cargoId                Int?                        @unique @map("cargo_id")
-  createdAt              DateTime                    @default(now()) @map("created_at")
-  updatedAt              DateTime                    @updatedAt @map("updated_at")
+  confirmadoAt               DateTime?                   @map("confirmado_at")
+  confirmadoPorUsuarioId     Int?                        @map("confirmado_por_usuario_id")
+  cargoId                    Int?                        @unique @map("cargo_id")
+  checkinSalidaAt            DateTime?                   @map("checkin_salida_at")
+  checkinSalidaPorId         Int?                        @map("checkin_salida_por_id")
+  retiroAt                   DateTime?                   @map("retiro_at")
+  retiroPorId                Int?                        @map("retiro_por_id")
+  retiroResponsableNombre    String?                     @map("retiro_responsable_nombre") @db.VarChar(160)
+  retiroResponsableDni       String?                     @map("retiro_responsable_dni") @db.VarChar(30)
+  retiroResponsableVinculo   String?                     @map("retiro_responsable_vinculo") @db.VarChar(80)
+  retiroVerificadoAutorizado Boolean                     @default(false) @map("retiro_verificado_autorizado")
+  createdAt                  DateTime                    @default(now()) @map("created_at")
+  updatedAt                  DateTime                    @updatedAt @map("updated_at")
 
-  campamento    Campamento    @relation(fields: [campamentoId], references: [id], onDelete: Cascade)
-  usuario       Usuario       @relation("CampamentoInscripcionesMiembro", fields: [usuarioId], references: [id], onDelete: Cascade)
-  confirmadoPor Usuario?      @relation("CampamentoInscripcionesConfirmador", fields: [confirmadoPorUsuarioId], references: [id], onDelete: SetNull)
-  cargo         CargoMiembro? @relation(fields: [cargoId], references: [id], onDelete: SetNull)
+  campamento       Campamento    @relation(fields: [campamentoId], references: [id], onDelete: Cascade)
+  usuario          Usuario       @relation("CampamentoInscripcionesMiembro", fields: [usuarioId], references: [id], onDelete: Cascade)
+  confirmadoPor    Usuario?      @relation("CampamentoInscripcionesConfirmador", fields: [confirmadoPorUsuarioId], references: [id], onDelete: SetNull)
+  checkinSalidaPor Usuario?      @relation("CampamentoCheckinsRegistrados", fields: [checkinSalidaPorId], references: [id], onDelete: SetNull)
+  retiroPor        Usuario?      @relation("CampamentoRetirosRegistrados", fields: [retiroPorId], references: [id], onDelete: SetNull)
+  cargo            CargoMiembro? @relation(fields: [cargoId], references: [id], onDelete: SetNull)
 
   @@unique([campamentoId, usuarioId])
   @@index([usuarioId, estado])
@@ -981,11 +1030,20 @@ model ReunionAsistencia {
   @@map("reuniones_asistencia")
 }
 
+enum EstadoAsistencia {
+  PRESENTE
+  AUSENTE
+  AUSENTE_CON_AVISO
+}
+
 model AsistenciaRegistro {
-  id        Int     @id @default(autoincrement())
-  reunionId Int     @map("reunion_id")
-  usuarioId Int     @map("usuario_id")
-  presente  Boolean
+  id                  Int              @id @default(autoincrement())
+  reunionId           Int              @map("reunion_id")
+  usuarioId           Int              @map("usuario_id")
+  presente            Boolean
+  estado              EstadoAsistencia @default(PRESENTE)
+  motivoAviso         String?          @map("motivo_aviso") @db.VarChar(200)
+  avisadoPorUsuarioId Int?             @map("avisado_por_usuario_id")
 
   reunion ReunionAsistencia @relation(fields: [reunionId], references: [id], onDelete: Cascade)
   usuario Usuario           @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
@@ -1021,7 +1079,10 @@ model ConfiguracionRecordatorios {
   /// Aviso a educadores de la unidad cuando un miembro falta N reuniones seguidas (una vez por racha).
   asistenciaActivo          Boolean   @default(false) @map("asistencia_activo")
   asistenciaFaltasSeguidas  Int       @default(3) @map("asistencia_faltas_seguidas")
-  enviarPush               Boolean   @default(true) @map("enviar_push")
+  /// Aviso al educador y jefatura cuando documentación obligatoria (antecedentes, apto físico, RCP, etc.) vence o está por vencer.
+  docsEducadoresActivo      Boolean   @default(false) @map("docs_educadores_activo")
+  docsEducadoresDiasAntes   Int       @default(30) @map("docs_educadores_dias_antes")
+  enviarPush                Boolean   @default(true) @map("enviar_push")
   enviarEmail               Boolean   @default(false) @map("enviar_email")
   /// Canales por tipo de recordatorio ({ [tipo]: { enviarPush, enviarEmail } }). La campana in-app siempre queda activa.
   canalesPorTipoJson        Json      @default("{}") @map("canales_por_tipo_json")
@@ -1148,6 +1209,7 @@ model ArchivoAdjunto {
   recursosBiblioteca RecursoBiblioteca[]
   fotoDeUsuario      Usuario?                   @relation("FotoPerfil")
   comprobanteDeGasto Gasto?                     @relation("ComprobanteGasto")
+  documentoEducador  DocumentoEducador?         @relation("ArchivoDocumentoEducador")
 
   @@index([subidoPorId])
   @@map("archivos_adjuntos")
@@ -1174,17 +1236,20 @@ model ComprobanteTransferencia {
   revisadoPorId       Int?                           @map("revisado_por_id")
   revisadoAt          DateTime?                      @map("revisado_at")
   pagoId              Int?                           @unique @map("pago_id")
+  pedidoEventoId      Int?                           @map("pedido_evento_id")
   createdAt           DateTime                       @default(now()) @map("created_at")
   updatedAt           DateTime                       @updatedAt @map("updated_at")
 
-  usuario     Usuario        @relation("ComprobantesTitular", fields: [usuarioId], references: [id], onDelete: Cascade)
-  enviadoPor  Usuario        @relation("ComprobantesEnviados", fields: [enviadoPorUsuarioId], references: [id])
-  revisadoPor Usuario?       @relation("ComprobantesRevisados", fields: [revisadoPorId], references: [id], onDelete: SetNull)
-  archivo     ArchivoAdjunto @relation(fields: [archivoId], references: [id], onDelete: Restrict)
-  pago        Pago?          @relation(fields: [pagoId], references: [id], onDelete: SetNull)
+  usuario      Usuario        @relation("ComprobantesTitular", fields: [usuarioId], references: [id], onDelete: Cascade)
+  enviadoPor   Usuario        @relation("ComprobantesEnviados", fields: [enviadoPorUsuarioId], references: [id])
+  revisadoPor  Usuario?       @relation("ComprobantesRevisados", fields: [revisadoPorId], references: [id], onDelete: SetNull)
+  archivo      ArchivoAdjunto @relation(fields: [archivoId], references: [id], onDelete: Restrict)
+  pago         Pago?          @relation(fields: [pagoId], references: [id], onDelete: SetNull)
+  pedidoEvento PedidoEvento?  @relation(fields: [pedidoEventoId], references: [id], onDelete: SetNull)
 
   @@index([estado, createdAt(sort: Desc)])
   @@index([usuarioId, estado])
+  @@index([pedidoEventoId])
   @@map("comprobantes_transferencia")
 }
 
@@ -1442,20 +1507,26 @@ model ExperienciaRamaMiembro {
 // INSIGNIAS, PROMESA, ESPECIALIDADES Y RECONOCIMIENTOS (TRANSVERSAL)
 // -------------------------------------------------------------
 
+enum EstadoEntregaInsignia {
+  PENDIENTE_ENTREGA
+  ENTREGADA
+}
+
 model InsigniaMiembro {
-  id              Int       @id @default(autoincrement())
-  usuarioId       Int       @map("usuario_id")
-  ramaId          Int?      @map("rama_id")
-  tipo            String    @db.VarChar(32)
-  nombre          String    @db.VarChar(160)
-  area            String?   @db.VarChar(80)
-  fase            String?   @db.VarChar(24)
-  personaExperta  String?   @map("persona_experta") @db.VarChar(120)
-  fechaEntrega    DateTime? @map("fecha_entrega") @db.Date
-  observaciones   String?   @db.VarChar(500)
-  registradoPorId Int?      @map("registrado_por_id")
-  createdAt       DateTime  @default(now()) @map("created_at")
-  updatedAt       DateTime  @updatedAt @map("updated_at")
+  id              Int                   @id @default(autoincrement())
+  usuarioId       Int                   @map("usuario_id")
+  ramaId          Int?                  @map("rama_id")
+  tipo            String                @db.VarChar(32)
+  nombre          String                @db.VarChar(160)
+  area            String?               @db.VarChar(80)
+  fase            String?               @db.VarChar(24)
+  personaExperta  String?               @map("persona_experta") @db.VarChar(120)
+  estadoEntrega   EstadoEntregaInsignia @default(ENTREGADA) @map("estado_entrega")
+  fechaEntrega    DateTime?             @map("fecha_entrega") @db.Date
+  observaciones   String?               @db.VarChar(500)
+  registradoPorId Int?                  @map("registrado_por_id")
+  createdAt       DateTime              @default(now()) @map("created_at")
+  updatedAt       DateTime              @updatedAt @map("updated_at")
 
   usuario       Usuario  @relation("InsigniasDelMiembro", fields: [usuarioId], references: [id], onDelete: Cascade)
   rama          Rama?    @relation(fields: [ramaId], references: [id], onDelete: SetNull)
@@ -1463,5 +1534,279 @@ model InsigniaMiembro {
 
   @@index([usuarioId, tipo])
   @@index([usuarioId, ramaId])
+  @@index([estadoEntrega])
   @@map("insignias_miembro")
+}
+
+// -------------------------------------------------------------
+// BECAS FORMALES Y SEGUIMIENTO DE MOROSIDAD (TESORERÍA)
+// -------------------------------------------------------------
+
+enum EstadoSeguimientoMorosidad {
+  SIN_GESTION
+  CONTACTADO
+  ACUERDO_PAGO
+  EN_BECA
+  RESUELTO
+}
+
+model BecaMiembro {
+  id                 Int      @id @default(autoincrement())
+  usuarioId          Int      @map("usuario_id")
+  cicloAnio          Int      @map("ciclo_anio")
+  porcentaje         Decimal  @db.Decimal(5, 2)
+  aplicaACuotas      Boolean  @default(true) @map("aplica_a_cuotas")
+  aplicaACampamentos Boolean  @default(false) @map("aplica_a_campamentos")
+  motivo             String?  @db.VarChar(500)
+  activa             Boolean  @default(true)
+  otorgadaPorId      Int?     @map("otorgada_por_id")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  usuario     Usuario  @relation("BecasDelMiembro", fields: [usuarioId], references: [id], onDelete: Cascade)
+  otorgadaPor Usuario? @relation("BecasOtorgadas", fields: [otorgadaPorId], references: [id], onDelete: SetNull)
+
+  @@unique([usuarioId, cicloAnio])
+  @@index([cicloAnio, activa])
+  @@map("becas_miembro")
+}
+
+model SeguimientoMorosidad {
+  id              Int                        @id @default(autoincrement())
+  usuarioId       Int                        @map("usuario_id")
+  cicloAnio       Int                        @map("ciclo_anio")
+  estado          EstadoSeguimientoMorosidad @default(SIN_GESTION)
+  nota            String?                    @db.VarChar(600)
+  fechaCompromiso DateTime?                  @map("fecha_compromiso") @db.Date
+  responsableId   Int?                       @map("responsable_id")
+  createdAt       DateTime                   @default(now()) @map("created_at")
+  updatedAt       DateTime                   @updatedAt @map("updated_at")
+
+  usuario     Usuario  @relation("SeguimientosMorosidadMiembro", fields: [usuarioId], references: [id], onDelete: Cascade)
+  responsable Usuario? @relation("SeguimientosMorosidadResponsable", fields: [responsableId], references: [id], onDelete: SetNull)
+
+  @@unique([usuarioId, cicloAnio])
+  @@index([cicloAnio, estado])
+  @@map("seguimientos_morosidad")
+}
+
+// -------------------------------------------------------------
+// INVENTARIO / INTENDENCIA Y NECESIDADES DE MATERIAL
+// -------------------------------------------------------------
+
+enum EstadoElementoInventario {
+  DISPONIBLE
+  PRESTADO
+  EN_REPARACION
+  BAJA
+}
+
+enum TipoNecesidadInventario {
+  COMPRAR
+  REPONER
+  ARREGLAR
+}
+
+enum PrioridadNecesidadInventario {
+  BAJA
+  MEDIA
+  ALTA
+}
+
+enum EstadoNecesidadInventario {
+  PENDIENTE
+  EN_PROGRESO
+  RESUELTO
+}
+
+model ElementoInventario {
+  id                       Int                      @id @default(autoincrement())
+  unidadId                 Int?                     @map("unidad_id")
+  nombre                   String                   @db.VarChar(160)
+  categoria                String                   @db.VarChar(80)
+  cantidad                 Int                      @default(1)
+  estado                   EstadoElementoInventario @default(DISPONIBLE)
+  ubicacion                String?                  @db.VarChar(160)
+  responsableId            Int?                     @map("responsable_id")
+  responsableExterno       String?                  @map("responsable_externo") @db.VarChar(120)
+  fechaDevolucionEstimada  DateTime?                @map("fecha_devolucion_estimada") @db.Date
+  observaciones            String?                  @db.VarChar(600)
+  creadoPorId              Int?                     @map("creado_por_id")
+  createdAt                DateTime                 @default(now()) @map("created_at")
+  updatedAt                DateTime                 @updatedAt @map("updated_at")
+
+  unidad      UnidadOrganizativa?   @relation(fields: [unidadId], references: [id], onDelete: Cascade)
+  responsable Usuario?              @relation("InventarioResponsable", fields: [responsableId], references: [id], onDelete: SetNull)
+  creadoPor   Usuario?              @relation("InventarioCreados", fields: [creadoPorId], references: [id], onDelete: SetNull)
+  necesidades NecesidadInventario[]
+
+  @@index([unidadId, estado])
+  @@index([categoria])
+  @@map("elementos_inventario")
+}
+
+model NecesidadInventario {
+  id            Int                          @id @default(autoincrement())
+  unidadId      Int?                         @map("unidad_id")
+  elementoId    Int?                         @map("elemento_id")
+  tipo          TipoNecesidadInventario
+  titulo        String                       @db.VarChar(180)
+  cantidad      Int                          @default(1)
+  prioridad     PrioridadNecesidadInventario @default(MEDIA)
+  estado        EstadoNecesidadInventario    @default(PENDIENTE)
+  costoEstimado Decimal?                     @map("costo_estimado") @db.Decimal(12, 2)
+  notas         String?                      @db.VarChar(600)
+  creadoPorId   Int?                         @map("creado_por_id")
+  resueltoPorId Int?                         @map("resuelto_por_id")
+  resueltoAt    DateTime?                    @map("resuelto_at")
+  createdAt     DateTime                     @default(now()) @map("created_at")
+  updatedAt     DateTime                     @updatedAt @map("updated_at")
+
+  unidad      UnidadOrganizativa? @relation(fields: [unidadId], references: [id], onDelete: Cascade)
+  elemento    ElementoInventario? @relation(fields: [elementoId], references: [id], onDelete: SetNull)
+  creadoPor   Usuario?            @relation("NecesidadesInventarioCreadas", fields: [creadoPorId], references: [id], onDelete: SetNull)
+  resueltoPor Usuario?            @relation("NecesidadesInventarioResueltas", fields: [resueltoPorId], references: [id], onDelete: SetNull)
+
+  @@index([unidadId, estado])
+  @@index([tipo, estado])
+  @@map("necesidades_inventario")
+}
+
+// -------------------------------------------------------------
+// ENCUESTAS RÁPIDAS OPERATIVAS (INTEGRADO EN AVISOS)
+// -------------------------------------------------------------
+
+enum EstadoEncuesta {
+  ABIERTA
+  CERRADA
+}
+
+model Encuesta {
+  id               Int                   @id @default(autoincrement())
+  titulo           String                @db.VarChar(180)
+  descripcion      String?               @db.VarChar(800)
+  unidadId         Int?                  @map("unidad_id")
+  destinatarioTipo DestinatarioAvisoTipo @default(TODOS) @map("destinatario_tipo")
+  permiteMultiples Boolean               @default(false) @map("permite_multiples")
+  anonima          Boolean               @default(false)
+  estado           EstadoEncuesta        @default(ABIERTA)
+  fechaCierre      DateTime?             @map("fecha_cierre")
+  creadoPorId      Int                   @map("creado_por_id")
+  createdAt        DateTime              @default(now()) @map("created_at")
+  updatedAt        DateTime              @updatedAt @map("updated_at")
+
+  unidad    UnidadOrganizativa? @relation(fields: [unidadId], references: [id], onDelete: SetNull)
+  creadoPor Usuario             @relation("EncuestasCreadas", fields: [creadoPorId], references: [id], onDelete: Restrict)
+  opciones  EncuestaOpcion[]
+  votos     EncuestaVoto[]
+
+  @@index([unidadId, estado])
+  @@index([estado, createdAt])
+  @@map("encuestas")
+}
+
+model EncuestaOpcion {
+  id         Int    @id @default(autoincrement())
+  encuestaId Int    @map("encuesta_id")
+  texto      String @db.VarChar(160)
+  orden      Int    @default(0)
+
+  encuesta Encuesta       @relation(fields: [encuestaId], references: [id], onDelete: Cascade)
+  votos    EncuestaVoto[]
+
+  @@index([encuestaId, orden])
+  @@map("encuesta_opciones")
+}
+
+model EncuestaVoto {
+  id         Int      @id @default(autoincrement())
+  encuestaId Int      @map("encuesta_id")
+  opcionId   Int      @map("opcion_id")
+  usuarioId  Int      @map("usuario_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  encuesta Encuesta       @relation(fields: [encuestaId], references: [id], onDelete: Cascade)
+  opcion   EncuestaOpcion @relation(fields: [opcionId], references: [id], onDelete: Cascade)
+  usuario  Usuario        @relation("EncuestaVotos", fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@unique([encuestaId, opcionId, usuarioId])
+  @@index([encuestaId, usuarioId])
+  @@map("encuesta_votos")
+}
+
+// -------------------------------------------------------------
+// DOCUMENTACIÓN Y VENCIMIENTOS DE EDUCADORES
+// -------------------------------------------------------------
+
+enum TipoDocumentoEducador {
+  ANTECEDENTES_PENALES
+  APTO_FISICO
+  RCP_PRIMEROS_AUXILIOS
+  FORMACION_SCOUT
+  CARNET_CONDUCIR
+  OTRO
+}
+
+model DocumentoEducador {
+  id               Int                   @id @default(autoincrement())
+  usuarioId        Int                   @map("usuario_id")
+  tipo             TipoDocumentoEducador
+  titulo           String                @db.VarChar(160)
+  fechaEmision     DateTime?             @map("fecha_emision") @db.Date
+  fechaVencimiento DateTime?             @map("fecha_vencimiento") @db.Date
+  enTramite        Boolean               @default(false) @map("en_tramite")
+  archivoId        Int?                  @unique @map("archivo_id")
+  observaciones    String?               @db.VarChar(500)
+  registradoPorId  Int?                  @map("registrado_por_id")
+  createdAt        DateTime              @default(now()) @map("created_at")
+  updatedAt        DateTime              @updatedAt @map("updated_at")
+
+  usuario       Usuario         @relation("DocumentosEducador", fields: [usuarioId], references: [id], onDelete: Cascade)
+  registradoPor Usuario?        @relation("DocumentosEducadorRegistrados", fields: [registradoPorId], references: [id], onDelete: SetNull)
+  archivo       ArchivoAdjunto? @relation("ArchivoDocumentoEducador", fields: [archivoId], references: [id], onDelete: SetNull)
+
+  @@index([usuarioId, tipo])
+  @@index([fechaVencimiento])
+  @@map("documentos_educador")
+}
+
+// -------------------------------------------------------------
+// PRE-INSCRIPCIÓN PÚBLICA Y LISTA DE ESPERA
+// -------------------------------------------------------------
+
+enum EstadoPreinscripcion {
+  NUEVA
+  EN_LISTA_ESPERA
+  CONTACTADA
+  CONVERTIDA
+  DESCARTADA
+}
+
+model Preinscripcion {
+  id                   Int                  @id @default(autoincrement())
+  nombre               String               @db.VarChar(100)
+  apellido             String               @db.VarChar(100)
+  dni                  String?              @db.VarChar(20)
+  fechaNacimiento      DateTime             @map("fecha_nacimiento") @db.Date
+  nombreResponsable    String               @map("nombre_responsable") @db.VarChar(150)
+  telefonoContacto     String               @map("telefono_contacto") @db.VarChar(50)
+  emailContacto        String?              @map("email_contacto") @db.VarChar(150)
+  ramaSugeridaId       Int?                 @map("rama_sugerida_id")
+  unidadSugeridaId     Int?                 @map("unidad_sugerida_id")
+  observacionesFamilia String?              @map("observaciones_familia") @db.VarChar(600)
+  estado               EstadoPreinscripcion @default(NUEVA)
+  notasInternas        String?              @map("notas_internas") @db.VarChar(600)
+  usuarioCreadoId      Int?                 @unique @map("usuario_creado_id")
+  gestionadoPorId      Int?                 @map("gestionado_por_id")
+  createdAt            DateTime             @default(now()) @map("created_at")
+  updatedAt            DateTime             @updatedAt @map("updated_at")
+
+  ramaSugerida   Rama?               @relation(fields: [ramaSugeridaId], references: [id], onDelete: SetNull)
+  unidadSugerida UnidadOrganizativa? @relation(fields: [unidadSugeridaId], references: [id], onDelete: SetNull)
+  usuarioCreado  Usuario?            @relation("PreinscripcionConvertida", fields: [usuarioCreadoId], references: [id], onDelete: SetNull)
+  gestionadoPor  Usuario?            @relation("PreinscripcionesGestionadas", fields: [gestionadoPorId], references: [id], onDelete: SetNull)
+
+  @@index([estado, createdAt])
+  @@index([unidadSugeridaId, estado])
+  @@map("preinscripciones")
 }

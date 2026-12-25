@@ -220,4 +220,40 @@ describe('Gastos de caja: foto o PDF del comprobante', () => {
       NotFoundException,
     );
   });
+
+  it('registrarGasto valida campamentoId cuando se especifica', async () => {
+    const tx = txRegistrar();
+    (tx as any).campamento = {
+      findUnique: vi
+        .fn()
+        .mockResolvedValueOnce({ id: 5, unidadId: 1, unidades: [{ unidadId: 1 }] })
+        .mockResolvedValueOnce(null),
+    };
+    const storage = crearStorage();
+    const service = new TesoreriaCajaService(
+      { $transaction: vi.fn().mockImplementation((cb) => cb(tx)) } as any,
+      storage as any,
+    );
+
+    await service.registrarGasto(actor, alcanceGlobal, {
+      cuentaId: 1,
+      rubroId: 3,
+      monto: 4500,
+      descripcion: 'Comida campamento',
+      campamentoId: 5,
+    });
+    expect(tx.gasto.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ campamentoId: 5 }) }),
+    );
+
+    await expect(
+      service.registrarGasto(actor, alcanceGlobal, {
+        cuentaId: 1,
+        rubroId: 3,
+        monto: 4500,
+        descripcion: 'Comida campamento',
+        campamentoId: 999,
+      }),
+    ).rejects.toThrow(NotFoundException);
+  });
 });

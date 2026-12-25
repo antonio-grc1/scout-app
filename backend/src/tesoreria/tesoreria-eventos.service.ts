@@ -17,7 +17,11 @@ import {
 } from '@prisma/client';
 import { generateTokenQR, verifyTokenQR } from '../common/utils/qr-token.util.js';
 import { describirFechaArgentina, parsearFechaOperacion } from '../common/utils/fechas.util.js';
-import { filtroUsuariosPorAlcance, resolverAlcance } from '../common/scope/alcance.util.js';
+import {
+  assertUnidadEnAlcance,
+  filtroUsuariosPorAlcance,
+  resolverAlcance,
+} from '../common/scope/alcance.util.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import type {
   AcreditarGananciasEventoDto,
@@ -148,6 +152,56 @@ export class TesoreriaEventosService {
     return { ...alcance, unidadIds: comunes };
   }
 
+  private esGestorDeEvento(
+    alcance: AlcanceAcceso,
+    evento: { unidadId?: number | null },
+  ): boolean {
+    if (alcance.tipo === 'GLOBAL') return true;
+    if (alcance.tipo === 'UNIDAD' && evento.unidadId != null) {
+      return alcance.unidadIds.includes(evento.unidadId);
+    }
+    return false;
+  }
+
+  private assertCuentaEventoEnAlcance(
+    alcance: AlcanceAcceso,
+    cuenta: { unidadId?: number | null },
+  ): void {
+    if (alcance.tipo === 'GLOBAL') return;
+    if (
+      alcance.tipo === 'UNIDAD' &&
+      cuenta.unidadId != null &&
+      alcance.unidadIds.includes(cuenta.unidadId)
+    ) {
+      return;
+    }
+    throw new ForbiddenException('Solo podés usar cuentas financieras de tu propia rama');
+  }
+
+  private cuentaPagoPublica(
+    cuenta?: {
+      id: number;
+      nombre: string;
+      alias?: string | null;
+      cbu?: string | null;
+      titular?: string | null;
+    } | null,
+  ) {
+    if (!cuenta || (!cuenta.alias && !cuenta.cbu)) return null;
+    return {
+      id: cuenta.id,
+      nombre: cuenta.nombre,
+      alias: cuenta.alias ?? null,
+      cbu: cuenta.cbu ?? null,
+      titular: cuenta.titular ?? null,
+    };
+  }
+
+  private unidadesDelActor(actor?: AuthUser): number[] {
+    if (!actor?.asignaciones) return [];
+    return [...new Set(actor.asignaciones.map((a) => a.unidadId).filter((id) => Number.isInteger(id) && id > 0))];
+  }
+
   private sanitizeItemsEventoParaPropio<T extends Record<string, any>>(items: T[]): Omit<T, 'costoUnitario' | 'stockTotal'>[] {
     return items.map(({ costoUnitario: _c, stockTotal: _st, ...publico }) => publico);
   }
@@ -224,7 +278,7 @@ export class TesoreriaEventosService {
     return { itemsCalculados, totalVentaCts, totalGananciaCts };
   }
 
-  async listarEventos(alcance: AlcanceAcceso, tipo?: TipoEvento) {
+  async listarEventos(alcance: AlcanceAcceso, tipo?: TipoEvento, actor?: AuthUser) {
     const esPropio = alcance.tipo === 'PROPIO';
     const esGlobal = alcance.tipo === 'GLOBAL';
     const usarAgregadoSql =
@@ -232,11 +286,22 @@ export class TesoreriaEventosService {
       typeof (this.prisma as { $queryRaw?: unknown }).$queryRaw === 'function' &&
       typeof this.prisma.pedidoEvento?.groupBy === 'function';
 
+    const unidadesActor = this.unidadesDelActor(actor);
+    const filtroUnidad: Prisma.EventoWhereInput =
+      alcance.tipo === 'UNIDAD'
+        ? { OR: [{ unidadId: null }, { unidadId: { in: alcance.unidadIds } }] }
+        : esPropio && actor
+          ? unidadesActor.length > 0
+            ? { OR: [{ unidadId: null }, { unidadId: { in: unidadesActor } }] }
+            : { unidadId: null }
+          : {};
+
     const where: Prisma.EventoWhereInput = {
       ...(tipo ? { tipo } : {}),
       ...(esPropio
         ? { estado: { in: [EstadoEvento.PUBLICADO, EstadoEvento.FINALIZADO] } }
         : {}),
+      ...filtroUnidad,
     };
 
     const eventos = await this.prisma.evento.findMany({
@@ -244,17 +309,28 @@ export class TesoreriaEventosService {
       take: 200,
       include: {
         rubro: { select: { id: true, nombre: true } },
-        cuenta: { select: { id: true, nombre: true, tipo: true } },
+        unidad: { select: { id: true, nombre: true } },
+        cuenta: {
+          select: { id: true, nombre: true, tipo: true, unidadId: true, alias: true, cbu: true, titular: true },
+        },
         creadoPor: { select: { id: true, nombre: true, apellido: true } },
         items: { orderBy: { id: 'asc' } },
         ...(!esPropio && !usarAgregadoSql
           ? {
               pedidos: {
                 ...(alcance.tipo === 'UNIDAD'
-                  ? { where: { vendedorUsuario: filtroUsuariosPorAlcance(alcance) } }
+                  ? {
+                      where: {
+                        OR: [
+                          { vendedorUsuario: filtroUsuariosPorAlcance(alcance) },
+                          { evento: { unidadId: { in: alcance.unidadIds } } },
+                        ],
+                      },
+                    }
                   : {}),
                 select: {
                   id: true,
+                  vendedorUsuarioId: true,
                   total: true,
                   totalGanancia: true,
                   gananciaAcreditada: true,
@@ -342,6 +418,7 @@ export class TesoreriaEventosService {
     }
 
     return eventos.map((ev: any) => {
+      const puedeGestionar = this.esGestorDeEvento(alcance, ev);
       let cantidadPedidos = 0;
       let totalVentaCts = 0;
       let totalGananciaCts = 0;
@@ -375,8 +452,12 @@ export class TesoreriaEventosService {
         lugarEntrega: ev.lugarEntrega,
         rubro: ev.rubro,
         rubroId: ev.rubroId,
-        cuenta: esGlobal ? ev.cuenta : null,
-        cuentaId: esGlobal ? ev.cuentaId : null,
+        unidadId: ev.unidadId ?? null,
+        unidad: ev.unidad ?? null,
+        puedeGestionar,
+        cuenta: puedeGestionar ? ev.cuenta : null,
+        cuentaId: puedeGestionar ? ev.cuentaId : null,
+        cuentaPago: this.cuentaPagoPublica(ev.cuenta),
         creadoPor: ev.creadoPor,
         items: esPropio ? this.sanitizeItemsEventoParaPropio(ev.items) : ev.items,
         ...(esPropio
@@ -394,12 +475,15 @@ export class TesoreriaEventosService {
     });
   }
 
-  async obtenerEventoPorId(alcance: AlcanceAcceso, id: number) {
+  async obtenerEventoPorId(alcance: AlcanceAcceso, id: number, actor?: AuthUser) {
     const ev = await this.prisma.evento.findUnique({
       where: { id },
       include: {
         rubro: { select: { id: true, nombre: true } },
-        cuenta: { select: { id: true, nombre: true, tipo: true } },
+        unidad: { select: { id: true, nombre: true } },
+        cuenta: {
+          select: { id: true, nombre: true, tipo: true, unidadId: true, alias: true, cbu: true, titular: true },
+        },
         creadoPor: { select: { id: true, nombre: true, apellido: true } },
         items: { orderBy: { id: 'asc' } },
         pedidos: {
@@ -407,7 +491,12 @@ export class TesoreriaEventosService {
             alcance.tipo === 'PROPIO'
               ? { vendedorUsuarioId: alcance.usuarioId }
               : alcance.tipo === 'UNIDAD'
-                ? { vendedorUsuario: filtroUsuariosPorAlcance(alcance) }
+                ? {
+                    OR: [
+                      { vendedorUsuario: filtroUsuariosPorAlcance(alcance) },
+                      { evento: { unidadId: { in: alcance.unidadIds } } },
+                    ],
+                  }
                 : {},
           include: {
             vendedorUsuario: {
@@ -420,6 +509,7 @@ export class TesoreriaEventosService {
                 asignaciones: {
                   where: { activo: true },
                   select: {
+                    unidadId: true,
                     unidad: {
                       select: {
                         nombre: true,
@@ -446,6 +536,17 @@ export class TesoreriaEventosService {
     });
 
     if (!ev) throw new NotFoundException('Evento no encontrado');
+
+    const unidadesActor = this.unidadesDelActor(actor);
+    if (ev.unidadId != null) {
+      if (alcance.tipo === 'UNIDAD' && !alcance.unidadIds.includes(ev.unidadId)) {
+        throw new ForbiddenException('Este evento pertenece a otra rama o sección');
+      }
+      if (alcance.tipo === 'PROPIO' && actor && !unidadesActor.includes(ev.unidadId)) {
+        throw new ForbiddenException('Este evento pertenece a otra rama o sección');
+      }
+    }
+
     if (
       alcance.tipo === 'PROPIO' &&
       ev.estado !== EstadoEvento.PUBLICADO &&
@@ -453,41 +554,77 @@ export class TesoreriaEventosService {
     ) {
       throw new NotFoundException('Evento no encontrado');
     }
+
+    const puedeGestionar = this.esGestorDeEvento(alcance, ev);
+    const cuentaPago = this.cuentaPagoPublica(ev.cuenta);
+
     if (alcance.tipo === 'PROPIO') {
+      const pedidosPropios = (ev.pedidos ?? []).filter((p: any) => p.vendedorUsuarioId === alcance.usuarioId);
       return {
-        ...sinCostosInternos(ev),
+        ...sinCostosInternos({ ...ev, pedidos: pedidosPropios }),
+        puedeGestionar: false,
         cuenta: null,
         cuentaId: null,
+        cuentaPago,
         items: this.sanitizeItemsEventoParaPropio(ev.items),
       };
     }
-    // Mismas métricas que el listado, sobre los pedidos que este alcance puede ver.
-    const metricas = formatearMetricas(acumularMetricasPedidos(ev.pedidos));
-    if (alcance.tipo === 'UNIDAD') {
+
+    // Mismas métricas que el listado, sobre los pedidos ya filtrados por alcance en Prisma.
+    const metricas = formatearMetricas(acumularMetricasPedidos(ev.pedidos ?? []));
+    if (!puedeGestionar) {
       return {
         ...ev,
+        puedeGestionar: false,
         cuenta: null,
         cuentaId: null,
+        cuentaPago,
         metricas,
       };
     }
-    return { ...ev, metricas };
+    return { ...ev, puedeGestionar: true, cuentaPago, metricas };
   }
 
   async crearEvento(actor: AuthUser, alcance: AlcanceAcceso, dto: CrearEventoDto) {
-    if (alcance.tipo !== 'GLOBAL') {
-      throw new ForbiddenException('Solo usuarios con alcance global pueden crear eventos');
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('No tienes permisos para crear eventos económicos');
+    }
+
+    let unidadIdFinal: number | null = dto.unidadId ?? null;
+    if (alcance.tipo === 'UNIDAD') {
+      if (dto.unidadId === null) {
+        throw new ForbiddenException('Solo usuarios con alcance global pueden crear eventos para todo el grupo');
+      }
+      if (dto.unidadId !== undefined) {
+        assertUnidadEnAlcance(alcance, dto.unidadId);
+        unidadIdFinal = dto.unidadId;
+      } else if (alcance.unidadIds.length === 1) {
+        unidadIdFinal = alcance.unidadIds[0];
+      } else {
+        throw new BadRequestException('Elegí la rama o sección para este evento');
+      }
+    }
+
+    if (unidadIdFinal != null && this.prisma.unidadOrganizativa?.findUnique) {
+      const unidad = await this.prisma.unidadOrganizativa.findUnique({ where: { id: unidadIdFinal } });
+      if (!unidad || !unidad.activa) {
+        throw new BadRequestException('La rama o sección seleccionada no existe o está inactiva');
+      }
     }
 
     if (dto.rubroId) {
       const rubro = await this.prisma.rubroContable.findUnique({ where: { id: dto.rubroId } });
       if (!rubro) throw new NotFoundException('El rubro contable indicado no existe');
+      if (rubro.unidadId != null) {
+        assertUnidadEnAlcance(alcance, rubro.unidadId);
+      }
     }
 
     if (dto.cuentaId) {
       const cuenta = await this.prisma.cuentaFinanciera.findUnique({ where: { id: dto.cuentaId } });
       if (!cuenta) throw new NotFoundException('La cuenta financiera indicada no existe');
       if (!cuenta.activa) throw new BadRequestException('La cuenta financiera se encuentra inactiva');
+      this.assertCuentaEventoEnAlcance(alcance, cuenta);
     }
 
     return this.prisma.evento.create({
@@ -501,6 +638,7 @@ export class TesoreriaEventosService {
         lugarEntrega: dto.lugarEntrega,
         rubroId: dto.rubroId ?? null,
         cuentaId: dto.cuentaId ?? null,
+        unidadId: unidadIdFinal,
         creadoPorUsuarioId: actor.sub,
         items: {
           create: dto.items.map((it) => ({
@@ -515,14 +653,15 @@ export class TesoreriaEventosService {
       include: {
         items: true,
         rubro: true,
+        unidad: { select: { id: true, nombre: true } },
         cuenta: true,
       },
     });
   }
 
   async actualizarEvento(actor: AuthUser, alcance: AlcanceAcceso, id: number, dto: ActualizarEventoDto) {
-    if (alcance.tipo !== 'GLOBAL') {
-      throw new ForbiddenException('Solo usuarios con alcance global pueden editar eventos');
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('No tienes permisos para editar eventos económicos');
     }
 
     return runInTransaction(this.prisma, async (tx) => {
@@ -530,6 +669,16 @@ export class TesoreriaEventosService {
 
       const evento = await tx.evento.findUnique({ where: { id } });
       if (!evento) throw new NotFoundException('Evento no encontrado');
+      if (!this.esGestorDeEvento(alcance, evento)) {
+        throw new ForbiddenException('Solo podés editar eventos propios de tu rama');
+      }
+
+      if (dto.unidadId !== undefined && alcance.tipo === 'UNIDAD') {
+        if (dto.unidadId === null) {
+          throw new ForbiddenException('Solo usuarios con alcance global pueden pasar un evento a todo el grupo');
+        }
+        assertUnidadEnAlcance(alcance, dto.unidadId);
+      }
 
       if (
         evento.estado === EstadoEvento.CANCELADO &&
@@ -542,12 +691,16 @@ export class TesoreriaEventosService {
       if (dto.rubroId) {
         const rubro = await tx.rubroContable.findUnique({ where: { id: dto.rubroId } });
         if (!rubro) throw new NotFoundException('El rubro contable indicado no existe');
+        if (rubro.unidadId != null) {
+          assertUnidadEnAlcance(alcance, rubro.unidadId);
+        }
       }
 
       if (dto.cuentaId) {
         const cuenta = await tx.cuentaFinanciera.findUnique({ where: { id: dto.cuentaId } });
         if (!cuenta) throw new NotFoundException('La cuenta financiera indicada no existe');
         if (!cuenta.activa) throw new BadRequestException('La cuenta financiera se encuentra inactiva');
+        this.assertCuentaEventoEnAlcance(alcance, cuenta);
       }
 
       if (dto.items && dto.items.length > 0) {
@@ -585,10 +738,12 @@ export class TesoreriaEventosService {
           ...(dto.lugarEntrega !== undefined ? { lugarEntrega: dto.lugarEntrega } : {}),
           ...(dto.rubroId !== undefined ? { rubroId: dto.rubroId } : {}),
           ...(dto.cuentaId !== undefined ? { cuentaId: dto.cuentaId } : {}),
+          ...(dto.unidadId !== undefined ? { unidadId: dto.unidadId } : {}),
         },
         include: {
           items: true,
           rubro: true,
+          unidad: { select: { id: true, nombre: true } },
           cuenta: true,
         },
       });
@@ -596,8 +751,8 @@ export class TesoreriaEventosService {
   }
 
   async eliminarEvento(alcance: AlcanceAcceso, id: number) {
-    if (alcance.tipo !== 'GLOBAL') {
-      throw new ForbiddenException('Solo usuarios con alcance global pueden eliminar eventos económicos');
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('No tienes permisos para eliminar eventos económicos');
     }
 
     return runInTransaction(this.prisma, async (tx) => {
@@ -619,6 +774,9 @@ export class TesoreriaEventosService {
 
       if (!evento) {
         throw new NotFoundException(`Evento con ID ${id} no encontrado`);
+      }
+      if (!this.esGestorDeEvento(alcance, evento)) {
+        throw new ForbiddenException('Solo podés eliminar eventos propios de tu rama');
       }
 
       const tieneGananciasAcreditadas = evento.pedidos.some((p: any) => p.gananciaAcreditada);
@@ -703,6 +861,7 @@ export class TesoreriaEventosService {
 
   async crearPedidoEvento(actor: AuthUser, alcance: AlcanceAcceso, dto: CrearPedidoEventoDto) {
     alcance = this.alcanceEscrituraEvento(actor, alcance, 'No tienes permisos para registrar ventas en este alcance');
+
     if (alcance.tipo === 'PROPIO') {
       if (dto.vendedorUsuarioId && dto.vendedorUsuarioId !== actor.sub) {
         throw new ForbiddenException('Solo puedes cargar pedidos a tu propio nombre');
@@ -712,22 +871,6 @@ export class TesoreriaEventosService {
       }
       dto.vendedorUsuarioId = actor.sub;
       dto.cuentaId = undefined;
-    } else {
-      if (alcance.tipo === 'UNIDAD') {
-        if (dto.cuentaId !== undefined && dto.cuentaId !== null) {
-          throw new ForbiddenException('Solo un usuario con alcance global puede imputar cobros a cuentas financieras');
-        }
-        if (!dto.vendedorUsuarioId) {
-          throw new ForbiddenException('Solo un usuario con alcance global puede registrar pedidos de Venta General');
-        }
-        const vendedor = await this.prisma.usuario.findFirst({
-          where: { AND: [{ id: dto.vendedorUsuarioId }, filtroUsuariosPorAlcance(alcance)] },
-        });
-        if (!vendedor) {
-          throw new ForbiddenException('El vendedor asignado no pertenece a su unidad');
-        }
-        dto.cuentaId = undefined;
-      }
     }
 
     const evento = await this.prisma.evento.findUnique({
@@ -737,6 +880,23 @@ export class TesoreriaEventosService {
     if (!evento) throw new NotFoundException('Evento no encontrado');
     if (evento.estado !== EstadoEvento.PUBLICADO) {
       throw new BadRequestException('El evento no está habilitado para recibir nuevos pedidos');
+    }
+
+    const esGestorEvento = this.esGestorDeEvento(alcance, evento);
+    if (alcance.tipo === 'UNIDAD' && !esGestorEvento) {
+      if (dto.cuentaId !== undefined && dto.cuentaId !== null) {
+        throw new ForbiddenException('Solo un usuario con alcance global puede imputar cobros a cuentas financieras');
+      }
+      if (!dto.vendedorUsuarioId) {
+        throw new ForbiddenException('Solo un usuario con alcance global puede registrar pedidos de Venta General');
+      }
+      const vendedor = await this.prisma.usuario.findFirst({
+        where: { AND: [{ id: dto.vendedorUsuarioId }, filtroUsuariosPorAlcance(alcance)] },
+      });
+      if (!vendedor) {
+        throw new ForbiddenException('El vendedor asignado no pertenece a su unidad');
+      }
+      dto.cuentaId = undefined;
     }
 
     const itemsMap = new Map(evento.items.map((i) => [i.id, i]));
@@ -750,6 +910,7 @@ export class TesoreriaEventosService {
         const cuentaCobro = await tx.cuentaFinanciera.findUnique({ where: { id: dto.cuentaId } });
         if (!cuentaCobro) throw new NotFoundException('La cuenta financiera seleccionada no existe');
         if ('activa' in cuentaCobro && !cuentaCobro.activa) throw new BadRequestException('La cuenta financiera seleccionada se encuentra inactiva');
+        this.assertCuentaEventoEnAlcance(alcance, cuentaCobro);
         if (dto.metodoPago === MetodoPago.EFECTIVO && cuentaCobro.tipo !== TipoCuenta.CAJA_EFECTIVO) {
           throw new BadRequestException('Los cobros en efectivo deben imputarse a una cuenta de Caja en efectivo');
         }
@@ -882,6 +1043,7 @@ export class TesoreriaEventosService {
       if (pedido.evento.estado === EstadoEvento.CANCELADO) {
         throw new BadRequestException('No se pueden modificar pedidos de un evento cancelado');
       }
+      const esGestorEvento = this.esGestorDeEvento(alcance, pedido.evento);
       if (pedido.evento.estado === EstadoEvento.FINALIZADO) {
         const tieneItemsDistintos = (() => {
           if (!dto.items || dto.items.length === 0) return false;
@@ -897,14 +1059,14 @@ export class TesoreriaEventosService {
           (dto.compradorContacto !== undefined && dto.compradorContacto !== pedido.compradorContacto) ||
           (dto.vendedorUsuarioId !== undefined && dto.vendedorUsuarioId !== pedido.vendedorUsuarioId);
         const esCobroPendiente =
-          alcance.tipo === 'GLOBAL' &&
+          esGestorEvento &&
           pedido.estado === EstadoPedidoEvento.PENDIENTE &&
           dto.cuentaId !== undefined &&
           dto.cuentaId !== null &&
           !cambiaDatosCompra;
         if (!esCobroPendiente) {
           throw new BadRequestException(
-            'En un evento finalizado solo tesorería global puede cobrar saldos pendientes',
+            'En un evento finalizado solo quien administra el evento puede cobrar saldos pendientes',
           );
         }
       }
@@ -923,40 +1085,42 @@ export class TesoreriaEventosService {
           throw new ForbiddenException('No tienes permisos para imputar cobros a cuentas financieras');
         }
         dto.cuentaId = undefined;
-      } else {
-        if (alcance.tipo === 'UNIDAD' && pedido.estado === EstadoPedidoEvento.PAGADO) {
+      } else if (alcance.tipo === 'UNIDAD' && !esGestorEvento) {
+        if (pedido.estado === EstadoPedidoEvento.PAGADO) {
           throw new ForbiddenException('Solo un usuario con alcance global puede modificar un pedido ya cobrado');
         }
-
-        if (alcance.tipo === 'UNIDAD') {
-          if (dto.cuentaId !== undefined && dto.cuentaId !== null) {
-            throw new ForbiddenException('Solo un usuario con alcance global puede imputar cobros a cuentas financieras');
-          }
-          if (!pedido.vendedorUsuarioId) {
-            throw new ForbiddenException('Solo un usuario con alcance global puede modificar pedidos de Venta General');
-          }
-          const findUsuario = tx.usuario?.findFirst
-            ? tx.usuario.findFirst.bind(tx.usuario)
-            : this.prisma.usuario.findFirst.bind(this.prisma.usuario);
-          const vendedorActual = await findUsuario({
-            where: { AND: [{ id: pedido.vendedorUsuarioId }, filtroUsuariosPorAlcance(alcance)] },
-          });
-          if (!vendedorActual) {
-            throw new ForbiddenException('El pedido pertenece a un miembro fuera de su unidad');
-          }
-          if (dto.vendedorUsuarioId === null) {
-            throw new ForbiddenException('Solo un usuario con alcance global puede convertir un pedido a Venta General');
-          }
-          if (dto.vendedorUsuarioId) {
-            const nuevoVendedor = await findUsuario({
-              where: { AND: [{ id: dto.vendedorUsuarioId }, filtroUsuariosPorAlcance(alcance)] },
-            });
-            if (!nuevoVendedor) {
-              throw new ForbiddenException('El vendedor asignado no pertenece a su unidad');
-            }
-          }
-          dto.cuentaId = undefined;
+        if (dto.cuentaId !== undefined && dto.cuentaId !== null) {
+          throw new ForbiddenException('Solo un usuario con alcance global puede imputar cobros a cuentas financieras');
         }
+        if (!pedido.vendedorUsuarioId) {
+          throw new ForbiddenException('Solo un usuario con alcance global puede modificar pedidos de Venta General');
+        }
+        const findUsuario = tx.usuario?.findFirst
+          ? tx.usuario.findFirst.bind(tx.usuario)
+          : this.prisma.usuario.findFirst.bind(this.prisma.usuario);
+        const vendedorActual = await findUsuario({
+          where: { AND: [{ id: pedido.vendedorUsuarioId }, filtroUsuariosPorAlcance(alcance)] },
+        });
+        if (!vendedorActual) {
+          throw new ForbiddenException('El pedido pertenece a un miembro fuera de su unidad');
+        }
+        if (dto.vendedorUsuarioId === null) {
+          throw new ForbiddenException('Solo un usuario con alcance global puede convertir un pedido a Venta General');
+        }
+        if (dto.vendedorUsuarioId) {
+          const nuevoVendedor = await findUsuario({
+            where: { AND: [{ id: dto.vendedorUsuarioId }, filtroUsuariosPorAlcance(alcance)] },
+          });
+          if (!nuevoVendedor) {
+            throw new ForbiddenException('El vendedor asignado no pertenece a su unidad');
+          }
+        }
+        dto.cuentaId = undefined;
+      }
+
+      if (dto.cuentaId && tx.cuentaFinanciera?.findUnique) {
+        const cuentaCheck = await tx.cuentaFinanciera.findUnique({ where: { id: dto.cuentaId } });
+        if (cuentaCheck) this.assertCuentaEventoEnAlcance(alcance, cuentaCheck);
       }
 
       const tieneTicketUtilizado = pedido.tickets.some(tieneRetiro);
@@ -1203,9 +1367,10 @@ export class TesoreriaEventosService {
         },
       });
       if (!pedido) throw new NotFoundException('Pedido no encontrado');
+      const esGestorEvento = this.esGestorDeEvento(alcance, pedido.evento);
       // Un evento finalizado ya rindió cuentas: borrar sus pedidos cambia el balance cerrado.
-      if (pedido.evento.estado === EstadoEvento.FINALIZADO && alcance.tipo !== 'GLOBAL') {
-        throw new ForbiddenException('Solo un usuario con alcance global puede eliminar pedidos de un evento finalizado');
+      if (pedido.evento.estado === EstadoEvento.FINALIZADO && !esGestorEvento) {
+        throw new ForbiddenException('Solo quien administra el evento puede eliminar pedidos de un evento finalizado');
       }
 
       if (alcance.tipo === 'PROPIO') {
@@ -1215,24 +1380,21 @@ export class TesoreriaEventosService {
         if (pedido.estado === EstadoPedidoEvento.PAGADO) {
           throw new ForbiddenException('No tienes permisos para eliminar un pedido ya cobrado');
         }
-      } else {
-        if (alcance.tipo === 'UNIDAD' && pedido.estado === EstadoPedidoEvento.PAGADO) {
+      } else if (alcance.tipo === 'UNIDAD' && !esGestorEvento) {
+        if (pedido.estado === EstadoPedidoEvento.PAGADO) {
           throw new ForbiddenException('Solo un usuario con alcance global puede eliminar un pedido ya cobrado');
         }
-
-        if (alcance.tipo === 'UNIDAD') {
-          if (!pedido.vendedorUsuarioId) {
-            throw new ForbiddenException('Solo un usuario con alcance global puede eliminar pedidos de Venta General');
-          }
-          const findUsuario = tx.usuario?.findFirst
-            ? tx.usuario.findFirst.bind(tx.usuario)
-            : this.prisma.usuario.findFirst.bind(this.prisma.usuario);
-          const vendedorActual = await findUsuario({
-            where: { AND: [{ id: pedido.vendedorUsuarioId }, filtroUsuariosPorAlcance(alcance)] },
-          });
-          if (!vendedorActual) {
-            throw new ForbiddenException('El pedido pertenece a un miembro fuera de su unidad');
-          }
+        if (!pedido.vendedorUsuarioId) {
+          throw new ForbiddenException('Solo un usuario con alcance global puede eliminar pedidos de Venta General');
+        }
+        const findUsuario = tx.usuario?.findFirst
+          ? tx.usuario.findFirst.bind(tx.usuario)
+          : this.prisma.usuario.findFirst.bind(this.prisma.usuario);
+        const vendedorActual = await findUsuario({
+          where: { AND: [{ id: pedido.vendedorUsuarioId }, filtroUsuariosPorAlcance(alcance)] },
+        });
+        if (!vendedorActual) {
+          throw new ForbiddenException('El pedido pertenece a un miembro fuera de su unidad');
         }
       }
 
@@ -1369,7 +1531,7 @@ export class TesoreriaEventosService {
 
       if (pedidoIdReal !== ref?.pedidoId) await lockFilasPorIds(tx, 'pedidos_evento', [pedidoIdReal]);
 
-      if (alcance.tipo === 'UNIDAD') {
+      if (alcance.tipo === 'UNIDAD' && !this.esGestorDeEvento(alcance, ticket.pedido.evento)) {
         if (!ticket.pedido.vendedorUsuarioId) {
           throw new ForbiddenException('Solo un usuario con alcance global puede validar vales de Venta General');
         }
@@ -1560,8 +1722,8 @@ export class TesoreriaEventosService {
   }
 
   async acreditarGananciasEvento(actor: AuthUser, alcance: AlcanceAcceso, dto: AcreditarGananciasEventoDto) {
-    if (alcance.tipo !== 'GLOBAL') {
-      throw new ForbiddenException('Solo usuarios con alcance global pueden liquidar ganancias de eventos');
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('No tienes permisos para liquidar ganancias de eventos');
     }
 
     return this.prisma.$transaction(
@@ -1589,6 +1751,9 @@ export class TesoreriaEventosService {
         });
 
         if (!evento) throw new NotFoundException('Evento no encontrado');
+        if (!this.esGestorDeEvento(alcance, evento)) {
+          throw new ForbiddenException('Solo podés liquidar ganancias de eventos propios de tu rama');
+        }
         if (evento.estado === EstadoEvento.CANCELADO || evento.estado === EstadoEvento.BORRADOR) {
           throw new BadRequestException('No se pueden liquidar ganancias de un evento en borrador o cancelado');
         }

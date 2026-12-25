@@ -25,7 +25,7 @@ import {
 } from '../common/scope/alcance.util.js';
 import { PERMISOS_CRITICOS_ADMIN } from '../common/scope/permisos-catalogo.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
-import { anioActual, hoyUtc, mesInicioCuotas } from '../common/utils/fechas.util.js';
+import { anioActual, fechaIsoArgentinaHoy, hoyUtc, mesInicioCuotas } from '../common/utils/fechas.util.js';
 import {
   CLAVES_FAMILIARES_ESTANDAR,
   clavesCopiablesEntreHermanos,
@@ -34,11 +34,23 @@ import {
 } from '../common/utils/plantillas.util.js';
 import { cambiaDatosSalud, quitarDatosSalud } from '../common/utils/datos-salud.util.js';
 import { generarClaveTemporal } from '../common/utils/password.util.js';
+import {
+  generateCredencialToken,
+  verifyCredencialToken,
+} from '../common/utils/qr-token.util.js';
 import { asegurarAsignacionPrincipalEnTx } from '../common/utils/asignacion-principal.util.js';
 import { StorageService } from '../common/storage/storage.service.js';
 import { MailerService } from '../mailer/mailer.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { TesoreriaService } from '../tesoreria/tesoreria.service.js';
+import {
+  aCentavos,
+  contarProtagonistasActivosEnFamilia,
+  deCentavos,
+  esCuotaVencida,
+  esProtagonistaEnFamilia,
+  resolverVinculoFamiliarEfectivo,
+} from '../tesoreria/tesoreria-shared.js';
 import {
   CAMPOS_EDITABLES_PROPIOS,
   LIMITE_FOTO_PERFIL_BYTES,
@@ -101,6 +113,7 @@ export const MIEMBRO_SELECT = {
   telefonoContacto: true,
   tipoMiembro: true,
   grupoFamiliarId: true,
+  vinculoFamiliar: true,
   datosFijosJson: true,
   requiereCambioClave: true,
   activo: true,
@@ -131,10 +144,13 @@ export const MIEMBRO_SELECT = {
           nombre: true,
           apellido: true,
           dni: true,
+          activo: true,
+          tipoMiembro: true,
+          vinculoFamiliar: true,
           asignaciones: {
             where: { activo: true },
             select: {
-              unidad: { select: { id: true, nombre: true } },
+              unidad: { select: { id: true, nombre: true, tipo: true } },
               rol: { select: { id: true, nombre: true } },
             },
           },
@@ -734,6 +750,7 @@ export class MiembrosService {
           nombre: true,
           apellido: true,
           tipoMiembro: true,
+          vinculoFamiliar: true,
           emailContacto: true,
           telefonoContacto: true,
           datosFijosJson: true,
@@ -749,9 +766,11 @@ export class MiembrosService {
                   dni: true,
                   nombre: true,
                   apellido: true,
+                  tipoMiembro: true,
+                  vinculoFamiliar: true,
                   asignaciones: {
                     where: { activo: true },
-                    select: { unidad: { select: { id: true, nombre: true } } },
+                    select: { unidad: { select: { id: true, nombre: true, tipo: true } } },
                   },
                 },
               },
@@ -760,7 +779,7 @@ export class MiembrosService {
           asignaciones: {
             where: { activo: true },
             select: {
-              unidad: { select: { id: true, nombre: true } },
+              unidad: { select: { id: true, nombre: true, tipo: true } },
               rol: { select: { tipoMiembro: true, alcancePorDefecto: true } },
             },
           },
@@ -775,11 +794,14 @@ export class MiembrosService {
         const enAlcanceUnidad = h.asignaciones.some((a) => alcance.unidadIds.includes(a.unidad.id));
         if (enAlcanceUnidad) return true;
         if (!puedeCrossRama) return false;
-        // Excluir educadores de otras unidades (misma regla que crear()).
+        // Excluir educadores de otras unidades, salvo adultos de unidades SIN_RAMA_APOYO (ej. Cooperadora) sin alcance global.
+        const soloUnidadesApoyo =
+          h.asignaciones.length > 0 &&
+          h.asignaciones.every((a) => a.unidad?.tipo === TipoUnidad.SIN_RAMA_APOYO);
         const esEducador =
           h.tipoMiembro === 'EDUCADOR' ||
           h.asignaciones.some((a) => a.rol?.tipoMiembro === 'EDUCADOR');
-        return !esEducador;
+        return !esEducador || soloUnidadesApoyo;
       })
       .map((h) => {
         const enAlcanceUnidad =
@@ -790,6 +812,8 @@ export class MiembrosService {
           dni: h.dni,
           nombre: h.nombre,
           apellido: h.apellido,
+          tipoMiembro: h.tipoMiembro,
+          vinculoFamiliar: h.vinculoFamiliar,
           emailContacto: enAlcanceUnidad ? h.emailContacto : null,
           telefonoContacto: enAlcanceUnidad ? h.telefonoContacto : null,
           grupoFamiliar: h.grupoFamiliar
@@ -852,6 +876,9 @@ export class MiembrosService {
 
     const id = await this.prisma.$transaction(async (tx) => {
       let grupoFamiliarId: number | null = null;
+      let vinculoFamiliarUsuario: 'PROTAGONISTA' | 'ADULTO_RESPONSABLE' | null =
+        dto.vinculoFamiliar ?? null;
+      let otrosMiembrosGrupoIds: number[] = [];
       let email = dto.emailContacto ?? null;
       let telefono = dto.telefonoContacto ?? null;
       let datosFijos: Record<string, unknown> = sanitizarJsonPlano(dto.datosFijosJson);
@@ -864,7 +891,10 @@ export class MiembrosService {
               include: {
                 asignaciones: {
                   where: { activo: true },
-                  include: { rol: { include: { permisos: { include: { permiso: true } } } } },
+                  include: {
+                    unidad: { select: { id: true, tipo: true } },
+                    rol: { include: { permisos: { include: { permiso: true } } } },
+                  },
                 },
               },
             })
@@ -880,6 +910,9 @@ export class MiembrosService {
           if (hermanoAsigs.some((a) => alcanceEfectivo(a) === AlcanceRol.GLOBAL)) {
             throw new ForbiddenException('No puede vincular como hermano a un usuario con alcance global');
           }
+          const soloUnidadesApoyo =
+            hermanoAsigs.length > 0 &&
+            hermanoAsigs.every((a) => a.unidad?.tipo === TipoUnidad.SIN_RAMA_APOYO);
           if (hermanoEnMiUnidad) {
             assertActorDominaObjetivo(
               actor,
@@ -887,7 +920,10 @@ export class MiembrosService {
               alcance,
               'No puede vincular como hermano a un usuario con permisos o alcance superiores a los suyos',
             );
-          } else if (hermanoAsigs.some((a) => alcanceEfectivo(a) === AlcanceRol.UNIDAD)) {
+          } else if (
+            !soloUnidadesApoyo &&
+            hermanoAsigs.some((a) => alcanceEfectivo(a) === AlcanceRol.UNIDAD)
+          ) {
             throw new ForbiddenException('No puede vincular como hermano a un educador de otra unidad');
           }
         }
@@ -903,12 +939,44 @@ export class MiembrosService {
           grupoFamiliarId = hermano.grupoFamiliarId;
         }
 
+        const vinculoHermanoEfectivo =
+          hermano.vinculoFamiliar ?? resolverVinculoFamiliarEfectivo(hermano);
+        vinculoFamiliarUsuario =
+          dto.vinculoFamiliar ??
+          resolverVinculoFamiliarEfectivo({ tipoMiembro: tipoMiembroFinal });
+
         if (grupoFamiliarId === null) {
           const grupo = await tx.grupoFamiliar.create({ data: { nombreFamilia: `Familia ${hermano.apellido}` } });
           grupoFamiliarId = grupo.id;
-          await tx.usuario.update({ where: { id: hermano.id }, data: { grupoFamiliarId } });
+          await tx.usuario.update({
+            where: { id: hermano.id },
+            data: {
+              grupoFamiliarId,
+              ...(hermano.vinculoFamiliar ? {} : { vinculoFamiliar: vinculoHermanoEfectivo }),
+            },
+          });
+          otrosMiembrosGrupoIds = [hermano.id];
+        } else {
+          if (!hermano.vinculoFamiliar) {
+            await tx.usuario.update({
+              where: { id: hermano.id },
+              data: { vinculoFamiliar: vinculoHermanoEfectivo },
+            });
+          }
+          if (tx.usuario.findMany) {
+            const otros = await tx.usuario.findMany({
+              where: { grupoFamiliarId, activo: true },
+              select: { id: true },
+            });
+            otrosMiembrosGrupoIds = otros.map((o) => o.id);
+          }
         }
-        if (dto.copiarDatosHermano && hermanoEnMiUnidad) {
+        if (
+          dto.copiarDatosHermano &&
+          hermanoEnMiUnidad &&
+          vinculoFamiliarUsuario === 'PROTAGONISTA' &&
+          vinculoHermanoEfectivo === 'PROTAGONISTA'
+        ) {
           email ??= hermano.emailContacto;
           telefono ??= hermano.telefonoContacto;
           datosFijos = { ...filtrarClaves(hermano.datosFijosJson, await this.clavesCopiables(tx)), ...datosFijos };
@@ -929,6 +997,7 @@ export class MiembrosService {
           telefonoContacto: telefono,
           tipoMiembro: tipoMiembroFinal,
           grupoFamiliarId,
+          ...(vinculoFamiliarUsuario ? { vinculoFamiliar: vinculoFamiliarUsuario } : {}),
           datosFijosJson: datosFijos as Prisma.InputJsonObject,
           requiereCambioClave: true,
           asignaciones: {
@@ -943,6 +1012,9 @@ export class MiembrosService {
       const mesDesde = mesInicioCuotas(fechaIngreso, cicloCuotas);
       if (this.tesoreria && mesDesde !== null) {
         await this.tesoreria.sincronizarCuotasMiembroActivoEnTx(tx, usuario.id, mesDesde, cicloCuotas);
+      }
+      if (this.tesoreria && otrosMiembrosGrupoIds.length > 0) {
+        await this.tesoreria.recalcularCargosPendientesDeUsuariosEnTx(tx, otrosMiembrosGrupoIds);
       }
 
       return usuario.id;
@@ -1196,6 +1268,24 @@ export class MiembrosService {
             anioActual(),
           );
         }
+        // Si pertenece a un grupo familiar, recalcular las cuotas pendientes de sus integrantes
+        // (ej. dar de baja a uno de 2 hermanos quita el descuento de hermanos al restante).
+        if (actualizado.grupoFamiliarId && tx.usuario?.findMany) {
+          const otrosFamilia = await tx.usuario.findMany({
+            where: {
+              grupoFamiliarId: actualizado.grupoFamiliarId,
+              activo: true,
+              id: { not: id },
+            },
+            select: { id: true },
+          });
+          if (otrosFamilia.length > 0) {
+            await this.tesoreria.recalcularCargosPendientesDeUsuariosEnTx(
+              tx,
+              otrosFamilia.map((m) => m.id),
+            );
+          }
+        }
         return tx.usuario.findUniqueOrThrow({ where: { id }, select: MIEMBRO_SELECT });
       }
 
@@ -1417,7 +1507,7 @@ export class MiembrosService {
           if (restantes.length === 1) {
             await tx.usuario.update({
               where: { id: restantes[0].id },
-              data: { grupoFamiliarId: null },
+              data: { grupoFamiliarId: null, vinculoFamiliar: null },
             });
             if (this.tesoreria) {
               await this.tesoreria.recalcularCargosPendientesDeUsuariosEnTx(tx, [restantes[0].id]);
@@ -2032,5 +2122,504 @@ export class MiembrosService {
     }
 
     return { unidadId: unidad.id, tipoMiembroRol: tipoMiembroEfectivo(rol) };
+  }
+
+  // ---------------- Resumen consolidado "Mi Familia" ----------------
+  async obtenerMiFamiliaResumen(actorId: number, cicloAnioParam?: number) {
+    const actor = await this.prisma.usuario.findUnique({
+      where: { id: actorId },
+      select: {
+        id: true,
+        activo: true,
+        tipoMiembro: true,
+        vinculoFamiliar: true,
+        grupoFamiliarId: true,
+      },
+    });
+    if (!actor || !actor.activo || !actor.grupoFamiliarId) return null;
+
+    const grupo = await this.prisma.grupoFamiliar.findUnique({
+      where: { id: actor.grupoFamiliarId },
+      select: {
+        id: true,
+        nombreFamilia: true,
+        porcentajeDescuentoHermanos: true,
+        miembros: {
+          where: { activo: true },
+          orderBy: [{ apellido: 'asc' }, { nombre: 'asc' }],
+          select: {
+            id: true,
+            nombre: true,
+            apellido: true,
+            dni: true,
+            tipoMiembro: true,
+            vinculoFamiliar: true,
+            fotoArchivoId: true,
+            saldoAFavor: true,
+            asignaciones: {
+              where: { activo: true },
+              orderBy: [{ esPrincipal: 'desc' }, { id: 'asc' }],
+              select: {
+                unidad: { select: { id: true, nombre: true } },
+                rol: { select: { nombre: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!grupo) return null;
+
+    const actorEsAdulto = !esProtagonistaEnFamilia(actor);
+    const protagonistas = grupo.miembros.filter((m) => esProtagonistaEnFamilia(m));
+    const visibles = actorEsAdulto
+      ? protagonistas.filter((m) => m.id !== actor.id)
+      : protagonistas;
+
+    // Si un protagonista es el único protagonista (p. ej. solo vinculado con padre/madre Cooperadora),
+    // no necesita panel familiar para verse a sí mismo ni debe ver datos administrativos del adulto.
+    if (visibles.length === 0 || (!actorEsAdulto && visibles.length <= 1)) {
+      return null;
+    }
+
+    const ciclo =
+      cicloAnioParam && cicloAnioParam >= 2000 && cicloAnioParam <= 2100
+        ? cicloAnioParam
+        : anioActual();
+    const hoyIso = fechaIsoArgentinaHoy();
+    const hoy = hoyUtc();
+    const ahora = new Date();
+    const visiblesIds = visibles.map((v) => v.id);
+
+    const [cargos, entregas, inscripciones, avisosDest, asistencias] = await Promise.all([
+      this.prisma.cargoMiembro?.findMany
+        ? this.prisma.cargoMiembro.findMany({
+            where: { usuarioId: { in: visiblesIds }, estado: { not: EstadoCargo.ANULADO } },
+            select: {
+              id: true,
+              usuarioId: true,
+              montoFinal: true,
+              montoPagado: true,
+              estado: true,
+              concepto: { select: { fechaVencimiento: true } },
+            },
+          })
+        : Promise.resolve([]),
+      this.prisma.entregaFormulario?.findMany
+        ? this.prisma.entregaFormulario.findMany({
+            where: { usuarioId: { in: visiblesIds }, cicloAnio: ciclo },
+            select: { usuarioId: true, estado: true },
+          })
+        : Promise.resolve([]),
+      this.prisma.campamentoInscripcion?.findMany
+        ? this.prisma.campamentoInscripcion.findMany({
+            where: {
+              usuarioId: { in: visiblesIds },
+              campamento: { estado: 'PUBLICADO', fechaFin: { gte: hoy } },
+            },
+            orderBy: { campamento: { fechaInicio: 'asc' } },
+            select: {
+              id: true,
+              usuarioId: true,
+              estado: true,
+              cargo: { select: { estado: true, montoPagado: true } },
+              campamento: {
+                select: {
+                  id: true,
+                  titulo: true,
+                  lugar: true,
+                  fechaInicio: true,
+                  fechaFin: true,
+                  fechaLimiteConfirmacion: true,
+                  costoBase: true,
+                },
+              },
+            },
+          })
+        : Promise.resolve([]),
+      this.prisma.avisoDestinatario?.findMany
+        ? this.prisma.avisoDestinatario.findMany({
+            where: {
+              usuarioId: { in: visiblesIds },
+              leidoAt: null,
+              aviso: { OR: [{ fechaExpiracion: null }, { fechaExpiracion: { gte: ahora } }] },
+            },
+            orderBy: { aviso: { createdAt: 'desc' } },
+            take: 20,
+            select: {
+              usuarioId: true,
+              aviso: {
+                select: {
+                  id: true,
+                  titulo: true,
+                  prioridad: true,
+                  createdAt: true,
+                  unidad: { select: { nombre: true } },
+                },
+              },
+            },
+          })
+        : Promise.resolve([]),
+      this.prisma.asistenciaRegistro?.findMany
+        ? this.prisma.asistenciaRegistro.findMany({
+            where: {
+              usuarioId: { in: visiblesIds },
+              reunion: {
+                fecha: {
+                  gte: new Date(`${ciclo}-01-01T00:00:00.000Z`),
+                  lte: new Date(`${hoyIso < `${ciclo}-12-31` ? hoyIso : `${ciclo}-12-31`}T23:59:59.999Z`),
+                },
+              },
+            },
+            select: { usuarioId: true, presente: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const prioridadFicha: Record<string, number> = {
+      VALIDADO_FISICAMENTE: 4,
+      PENDIENTE_FIRMA_FISICA: 3,
+      DESACTUALIZADO_REQUIERE_REIMPRESION: 2,
+      BORRADOR: 1,
+      SIN_FICHA: 0,
+    };
+
+    const primerNombrePorId = new Map<number, string>(
+      visibles.map((v) => [v.id, v.nombre.split(/\s+/)[0] || v.nombre]),
+    );
+
+    const avisosMap = new Map<
+      number,
+      {
+        id: number;
+        titulo: string;
+        prioridad: string;
+        createdAt: Date;
+        unidadNombre: string | null;
+        paraNombres: string[];
+      }
+    >();
+    for (const ad of avisosDest) {
+      const nombre = primerNombrePorId.get(ad.usuarioId);
+      const existente = avisosMap.get(ad.aviso.id);
+      if (existente) {
+        if (nombre && !existente.paraNombres.includes(nombre)) {
+          existente.paraNombres.push(nombre);
+        }
+      } else {
+        avisosMap.set(ad.aviso.id, {
+          id: ad.aviso.id,
+          titulo: ad.aviso.titulo,
+          prioridad: ad.aviso.prioridad,
+          createdAt: ad.aviso.createdAt,
+          unidadNombre: ad.aviso.unidad?.nombre ?? null,
+          paraNombres: nombre ? [nombre] : [],
+        });
+      }
+    }
+    const avisosRecientes = [...avisosMap.values()].slice(0, 6);
+
+    let totalVencidoCts = 0;
+    let totalProximoCts = 0;
+    let totalFavorCts = 0;
+    const totalCargosVencidosIds: number[] = [];
+    let legajosPendientes = 0;
+    let campamentosSinConfirmar = 0;
+
+    const integrantes = visibles.map((m) => {
+      let saldoVencidoCts = 0;
+      let saldoProximoCts = 0;
+      const cargosVencidosIds: number[] = [];
+
+      for (const c of cargos) {
+        if (c.usuarioId !== m.id) continue;
+        if (c.estado !== EstadoCargo.PENDIENTE && c.estado !== EstadoCargo.PARCIAL) continue;
+        const restanteCts = Math.max(0, aCentavos(c.montoFinal) - aCentavos(c.montoPagado));
+        if (restanteCts <= 0) continue;
+        if (esCuotaVencida(c.concepto?.fechaVencimiento, hoyIso)) {
+          saldoVencidoCts += restanteCts;
+          cargosVencidosIds.push(c.id);
+          totalCargosVencidosIds.push(c.id);
+        } else {
+          saldoProximoCts += restanteCts;
+        }
+      }
+
+      const saldoAFavorCts = Math.max(0, aCentavos(m.saldoAFavor ?? 0));
+      totalVencidoCts += saldoVencidoCts;
+      totalProximoCts += saldoProximoCts;
+      totalFavorCts += saldoAFavorCts;
+
+      let estadoFicha = 'SIN_FICHA';
+      for (const e of entregas) {
+        if (e.usuarioId !== m.id) continue;
+        if ((prioridadFicha[e.estado] ?? 0) > (prioridadFicha[estadoFicha] ?? 0)) {
+          estadoFicha = e.estado;
+        }
+      }
+      if (estadoFicha !== 'VALIDADO_FISICAMENTE') legajosPendientes += 1;
+
+      const campamentos = inscripciones
+        .filter((ins) => ins.usuarioId === m.id)
+        .map((ins) => {
+          const camp = ins.campamento;
+          const limiteVencido = Boolean(
+            camp.fechaLimiteConfirmacion && camp.fechaLimiteConfirmacion < ahora,
+          );
+          const montoPagado =
+            ins.cargo && ins.cargo.estado !== EstadoCargo.ANULADO
+              ? Number(ins.cargo.montoPagado ?? 0)
+              : 0;
+          if (ins.estado === 'PENDIENTE' && !limiteVencido) campamentosSinConfirmar += 1;
+          return {
+            inscripcionId: ins.id,
+            campamentoId: camp.id,
+            titulo: camp.titulo,
+            lugar: camp.lugar,
+            fechaInicio: camp.fechaInicio,
+            fechaFin: camp.fechaFin,
+            fechaLimiteConfirmacion: camp.fechaLimiteConfirmacion,
+            costoBase: Number(camp.costoBase ?? 0),
+            estadoInscripcion: ins.estado,
+            limiteVencido,
+            puedeConfirmar: !limiteVencido && ins.estado !== 'CANCELADO',
+            puedeCancelar: !limiteVencido && ins.estado !== 'CANCELADO' && montoPagado === 0,
+          };
+        });
+
+      const asisM = asistencias.filter((a) => a.usuarioId === m.id);
+      const presentes = asisM.filter((a) => a.presente).length;
+
+      return {
+        id: m.id,
+        nombre: m.nombre,
+        apellido: m.apellido,
+        dni: m.dni,
+        fotoArchivoId: m.fotoArchivoId ?? null,
+        unidadNombre: m.asignaciones[0]?.unidad?.nombre ?? null,
+        rolNombre: m.asignaciones[0]?.rol?.nombre ?? null,
+        esPropio: m.id === actor.id,
+        saldoVencido: deCentavos(saldoVencidoCts),
+        saldoProximo: deCentavos(saldoProximoCts),
+        saldoAFavor: deCentavos(saldoAFavorCts),
+        cargosVencidosIds,
+        estadoFicha,
+        campamentos,
+        asistenciaResumen: {
+          presentes,
+          total: asisM.length,
+        },
+      };
+    });
+
+    const protagonistasActivos = contarProtagonistasActivosEnFamilia(grupo.miembros) ?? protagonistas.length;
+
+    return {
+      grupoFamiliar: {
+        id: grupo.id,
+        nombreFamilia: grupo.nombreFamilia,
+        porcentajeDescuentoHermanos: Number(grupo.porcentajeDescuentoHermanos ?? 0),
+        protagonistasActivos,
+        aplicaDescuentoHermanos: protagonistasActivos >= 2,
+      },
+      actorEsAdulto,
+      cicloAnio: ciclo,
+      totales: {
+        saldoVencido: deCentavos(totalVencidoCts),
+        saldoProximo: deCentavos(totalProximoCts),
+        saldoAFavor: deCentavos(totalFavorCts),
+        cargosVencidosIds: totalCargosVencidosIds,
+        legajosPendientes,
+        campamentosSinConfirmar,
+        avisosSinLeer: avisosMap.size,
+      },
+      integrantes,
+      avisosRecientes,
+    };
+  }
+
+  async obtenerMiCredencial(usuarioId: number) {
+    const usuario = await this.prisma.usuario.findUnique({
+      where: { id: usuarioId },
+      select: {
+        id: true,
+        nombre: true,
+        apellido: true,
+        dni: true,
+        activo: true,
+        tipoMiembro: true,
+        fotoArchivoId: true,
+        datosFijosJson: true,
+        asignaciones: {
+          where: { activo: true },
+          orderBy: [{ esPrincipal: 'desc' }, { fechaInicio: 'desc' }, { id: 'asc' }],
+          select: {
+            esPrincipal: true,
+            unidad: { select: { id: true, nombre: true, rama: { select: { id: true, nombre: true } } } },
+            rol: { select: { nombre: true } },
+          },
+        },
+      },
+    });
+    if (!usuario) throw new NotFoundException('Usuario no encontrado');
+
+    const cicloAnio = Number(fechaIsoArgentinaHoy().slice(0, 4));
+    const entregas = await this.prisma.entregaFormulario.findMany({
+      where: { usuarioId, cicloAnio },
+      select: { estado: true },
+    });
+
+    const fichaValidada = entregas.some((e) => e.estado === 'VALIDADO_FISICAMENTE');
+    const estadoFicha = fichaValidada
+      ? 'VALIDADO_FISICAMENTE'
+      : (entregas[0]?.estado ?? 'SIN_FICHA');
+
+    const datos =
+      usuario.datosFijosJson && typeof usuario.datosFijosJson === 'object' && !Array.isArray(usuario.datosFijosJson)
+        ? (usuario.datosFijosJson as Record<string, unknown>)
+        : {};
+    const grupoSanguineo =
+      typeof datos.grupo_sanguineo === 'string' && datos.grupo_sanguineo.trim()
+        ? datos.grupo_sanguineo.trim()
+        : null;
+    const obraSocial =
+      typeof datos.obra_social === 'string' && datos.obra_social.trim()
+        ? datos.obra_social.trim()
+        : null;
+
+    const asigPrincipal = usuario.asignaciones[0] ?? null;
+    const tokenQr = generateCredencialToken({
+      usuarioId: usuario.id,
+      dni: usuario.dni,
+      cicloAnio,
+    });
+
+    return {
+      usuarioId: usuario.id,
+      nombre: usuario.nombre,
+      apellido: usuario.apellido,
+      dni: usuario.dni,
+      activo: usuario.activo,
+      tipoMiembro: usuario.tipoMiembro,
+      fotoArchivoId: usuario.fotoArchivoId,
+      unidadNombre: asigPrincipal?.unidad?.nombre ?? null,
+      ramaNombre: asigPrincipal?.unidad?.rama?.nombre ?? null,
+      rolNombre: asigPrincipal?.rol?.nombre ?? null,
+      cicloAnio,
+      grupoSanguineo,
+      obraSocial,
+      fichaValidada,
+      estadoFicha,
+      emitidaEn: new Date().toISOString(),
+      tokenQr,
+    };
+  }
+
+  async verificarCredencialQr(actor: AuthUser, alcance: AlcanceAcceso, tokenQr: string) {
+    const ver = verifyCredencialToken(tokenQr);
+    if (!ver.valid || !ver.usuarioId || !ver.dni || !ver.cicloAnio) {
+      return {
+        valida: false,
+        motivo: 'Código QR inválido o adulterado',
+        cicloAnio: null,
+        fueraDeAlcance: false,
+        miembro: null,
+      };
+    }
+
+    const usuario = await this.prisma.usuario.findUnique({
+      where: { id: ver.usuarioId },
+      select: {
+        id: true,
+        nombre: true,
+        apellido: true,
+        dni: true,
+        activo: true,
+        tipoMiembro: true,
+        fotoArchivoId: true,
+        datosFijosJson: true,
+        asignaciones: {
+          where: { activo: true },
+          orderBy: [{ esPrincipal: 'desc' }, { fechaInicio: 'desc' }, { id: 'asc' }],
+          select: {
+            unidadId: true,
+            unidad: { select: { id: true, nombre: true, rama: { select: { id: true, nombre: true } } } },
+            rol: { select: { nombre: true } },
+          },
+        },
+      },
+    });
+
+    if (!usuario || usuario.dni.trim() !== ver.dni) {
+      return {
+        valida: false,
+        motivo: 'La credencial no coincide con ningún miembro registrado',
+        cicloAnio: ver.cicloAnio,
+        fueraDeAlcance: false,
+        miembro: null,
+      };
+    }
+
+    const enAlcance =
+      usuario.id === actor.sub ||
+      alcance.tipo === 'GLOBAL' ||
+      (alcance.tipo === 'UNIDAD' &&
+        usuario.asignaciones.some((a) => alcance.unidadIds.includes(a.unidadId)));
+
+    const alcanceLegajos = resolverAlcance(actor, 'legajos.ver');
+    const puedeVerSalud =
+      usuario.id === actor.sub ||
+      alcanceLegajos?.tipo === 'GLOBAL' ||
+      (alcanceLegajos?.tipo === 'UNIDAD' &&
+        usuario.asignaciones.some((a) => alcanceLegajos.unidadIds.includes(a.unidadId)));
+
+    let fichaValidada: boolean | null = null;
+    let estadoFicha: string | null = null;
+    if (enAlcance) {
+      const entregas = await this.prisma.entregaFormulario.findMany({
+        where: { usuarioId: usuario.id, cicloAnio: ver.cicloAnio },
+        select: { estado: true },
+      });
+      fichaValidada = entregas.some((e) => e.estado === 'VALIDADO_FISICAMENTE');
+      estadoFicha = fichaValidada
+        ? 'VALIDADO_FISICAMENTE'
+        : (entregas[0]?.estado ?? 'SIN_FICHA');
+    }
+
+    const datos =
+      usuario.datosFijosJson && typeof usuario.datosFijosJson === 'object' && !Array.isArray(usuario.datosFijosJson)
+        ? (usuario.datosFijosJson as Record<string, unknown>)
+        : {};
+    const grupoSanguineo =
+      enAlcance &&
+      puedeVerSalud &&
+      typeof datos.grupo_sanguineo === 'string' &&
+      datos.grupo_sanguineo.trim()
+        ? datos.grupo_sanguineo.trim()
+        : null;
+
+    const asigPrincipal = usuario.asignaciones[0] ?? null;
+
+    return {
+      valida: usuario.activo,
+      motivo: usuario.activo ? null : 'Miembro inactivo',
+      cicloAnio: ver.cicloAnio,
+      fueraDeAlcance: !enAlcance,
+      miembro: {
+        id: usuario.id,
+        nombre: usuario.nombre,
+        apellido: usuario.apellido,
+        activo: usuario.activo,
+        tipoMiembro: usuario.tipoMiembro,
+        fotoArchivoId: usuario.fotoArchivoId,
+        unidadNombre: asigPrincipal?.unidad?.nombre ?? null,
+        ramaNombre: asigPrincipal?.unidad?.rama?.nombre ?? null,
+        rolNombre: asigPrincipal?.rol?.nombre ?? null,
+        dni: enAlcance ? usuario.dni : null,
+        fichaValidada,
+        estadoFicha,
+        grupoSanguineo,
+      },
+    };
   }
 }

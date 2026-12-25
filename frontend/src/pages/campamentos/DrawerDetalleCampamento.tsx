@@ -5,15 +5,20 @@ import {
   AlertTriangle,
   Bell,
   CheckCircle2,
+  ClipboardCheck,
   Clock,
   CreditCard,
   ExternalLink,
+  FileDown,
   HeartPulse,
   Loader2,
   Phone,
+  PlusCircle,
   Send,
   UserCheck,
   UserX,
+  Users,
+  Wallet,
 } from 'lucide-react';
 import { useCapabilities } from '../../core/capabilities';
 import { invalidarCampamentosQueries } from '../../hooks/useCampamentos';
@@ -41,12 +46,27 @@ import {
 import { useCicloActivo } from '../../store/cicloStore';
 import { useAuthStore } from '../../store/authStore';
 import { useToastStore } from '../../store/toastStore';
-import { BotonExportar, Button, Drawer, Input, Select, Textarea } from '../../components/ui';
+import {
+  BotonExportar,
+  Button,
+  Drawer,
+  Input,
+  SegmentedTabs,
+  Select,
+  Textarea,
+  type SegmentedTabItem,
+} from '../../components/ui';
+import { ModalRegistrarGasto } from '../../components/ModalRegistrarGasto';
+import { PanelCheckinRetiroCampamento } from '../../components/campamentos/PanelCheckinRetiroCampamento';
+import { PanelSaludCampamento } from '../../components/campamentos/PanelSaludCampamento';
+import { descargarCarpetaEmergenciaPdf } from '../../utils/carpetaEmergenciaPdf';
 
 interface DrawerDetalleCampamentoProps {
   campamentoId: number | null;
   onCerrar: () => void;
 }
+
+type TabDetalle = 'inscriptos' | 'salud' | 'campo' | 'balance';
 
 type FiltroDetalle =
   | 'TODOS'
@@ -68,7 +88,10 @@ export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = (
   const mostrarToast = useToastStore((s) => s.mostrarToast);
   const { pedir: pedirConfirmacion, dialogo: dialogoConfirmacion } = useConfirmar();
 
+  const [tab, setTab] = useState<TabDetalle>('inscriptos');
   const [filtro, setFiltro] = useState<FiltroDetalle>('TODOS');
+  const [modalGastoAbierto, setModalGastoAbierto] = useState(false);
+  const [descargandoPdf, setDescargandoPdf] = useState(false);
   const [procesandoUsuarioId, setProcesandoUsuarioId] = useState<number | null>(null);
   const [panelAvisoAbierto, setPanelAvisoAbierto] = useState(false);
   const [avisoTitulo, setAvisoTitulo] = useState('');
@@ -77,10 +100,14 @@ export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = (
   const [avisoPush, setAvisoPush] = useState(true);
   const [enviandoAviso, setEnviandoAviso] = useState(false);
 
+  const puedeVerSalud = tienePermisoUnidadOGlobal('legajos.ver');
+
   const { data: canalesAviso } = useCanalesAvisosEstado(panelAvisoAbierto);
 
   useEffect(() => {
+    setTab('inscriptos');
     setFiltro('TODOS');
+    setModalGastoAbierto(false);
     setPanelAvisoAbierto(false);
     setAvisoTitulo('');
     setAvisoMensaje('');
@@ -318,6 +345,76 @@ export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = (
 
   const camp = query.data?.campamento;
   const res = query.data?.resumen;
+  const balance = query.data?.balance;
+
+  const handleDescargarPdfRapido = async () => {
+    if (!query.data) return;
+    setDescargandoPdf(true);
+    try {
+      await descargarCarpetaEmergenciaPdf(query.data);
+      mostrarToast('Carpeta de emergencia PDF descargada.', 'exito');
+    } catch (err) {
+      mostrarToast(traducirErrorAmigable(err, 'No se pudo generar la carpeta PDF.'), 'error');
+    } finally {
+      setDescargandoPdf(false);
+    }
+  };
+
+  const construirExportBalance = () => {
+    const gastos = balance?.gastos ?? [];
+    return {
+      nombreArchivo: `Balance_${(camp?.titulo ?? 'campamento').replace(/[^a-zA-Z0-9]+/g, '_')}_${obtenerHoyLocalISO()}`,
+      nombreHoja: 'Gastos',
+      columnas: [
+        { header: 'Fecha', formatear: (g: (typeof gastos)[number]) => String(g.fecha).slice(0, 10) },
+        { header: 'Descripción', clave: 'descripcion', ancho: 30 },
+        { header: 'Rubro', formatear: (g: (typeof gastos)[number]) => g.rubro?.nombre ?? '' },
+        { header: 'Cuenta', formatear: (g: (typeof gastos)[number]) => g.cuenta?.nombre ?? '' },
+        { header: 'Comprobante', clave: 'comprobanteNro', ancho: 16 },
+        { header: 'Monto', clave: 'monto', ancho: 14 },
+      ],
+      filas: gastos,
+      resumenSuperior: [
+        { etiqueta: 'Campamento', valor: camp?.titulo ?? '' },
+        { etiqueta: 'Facturado', valor: balance?.totalFacturado ?? res?.totalFacturado ?? 0 },
+        { etiqueta: 'Recaudado', valor: balance?.totalRecaudado ?? res?.totalRecaudado ?? 0 },
+        { etiqueta: 'Pendiente de cobro', valor: balance?.pendienteCobro ?? 0 },
+        { etiqueta: 'Total gastos', valor: balance?.totalGastos ?? 0 },
+        { etiqueta: 'Resultado neto', valor: balance?.resultadoNeto ?? 0 },
+      ],
+    };
+  };
+
+  const tabItems: SegmentedTabItem<TabDetalle>[] = [
+    {
+      id: 'inscriptos',
+      label: 'Inscriptos',
+      icon: <Users className="w-4 h-4" />,
+      badge: query.data?.inscripciones.length || undefined,
+    },
+    ...(puedeVerSalud
+      ? [
+          {
+            id: 'salud' as const,
+            label: 'Salud y Dietas',
+            icon: <HeartPulse className="w-4 h-4" />,
+            badge: totalConAlertas > 0 ? totalConAlertas : undefined,
+          },
+        ]
+      : []),
+    {
+      id: 'campo',
+      label: 'Salida y Retiro',
+      icon: <ClipboardCheck className="w-4 h-4" />,
+      badge: res?.confirmados || undefined,
+    },
+    {
+      id: 'balance',
+      label: 'Balance',
+      icon: <Wallet className="w-4 h-4" />,
+    },
+  ];
+  const tabActiva: TabDetalle = tab === 'salud' && !puedeVerSalud ? 'inscriptos' : tab;
 
   return (
     <Drawer
@@ -363,7 +460,134 @@ export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = (
         </div>
       ) : (
         <div className="space-y-4">
-          {res && (
+          <SegmentedTabs
+            items={tabItems}
+            activeId={tabActiva}
+            onChange={setTab}
+            ariaLabel="Secciones del campamento"
+          />
+
+          {tabActiva === 'salud' && query.data ? (
+            <PanelSaludCampamento detalle={query.data} onCerrarDrawer={onCerrar} />
+          ) : tabActiva === 'campo' && campamentoId && query.data ? (
+            <PanelCheckinRetiroCampamento
+              campamentoId={campamentoId}
+              inscripciones={query.data.inscripciones}
+            />
+          ) : tabActiva === 'balance' && camp ? (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                <div className="s-panel rounded-xl p-3">
+                  <div className="text-[11px] font-bold uppercase text-ink-muted">Facturado</div>
+                  <div className="text-base font-extrabold s-tabular text-ink">
+                    {formatearMoneda(balance?.totalFacturado ?? res?.totalFacturado ?? 0)}
+                  </div>
+                </div>
+                <div className="s-panel rounded-xl p-3">
+                  <div className="text-[11px] font-bold uppercase text-ink-muted">Recaudado</div>
+                  <div className="text-base font-extrabold s-tabular text-emerald-600 dark:text-emerald-400">
+                    {formatearMoneda(balance?.totalRecaudado ?? res?.totalRecaudado ?? 0)}
+                  </div>
+                </div>
+                <div className="s-panel rounded-xl p-3">
+                  <div className="text-[11px] font-bold uppercase text-ink-muted">Pendiente cobro</div>
+                  <div className="text-base font-extrabold s-tabular text-amber-600 dark:text-amber-400">
+                    {formatearMoneda(
+                      balance?.pendienteCobro ??
+                        Math.max(0, (res?.totalFacturado ?? 0) - (res?.totalRecaudado ?? 0)),
+                    )}
+                  </div>
+                </div>
+                {balance?.puedeVerGastos && (
+                  <>
+                    <div className="s-panel rounded-xl p-3">
+                      <div className="text-[11px] font-bold uppercase text-ink-muted">Gastos</div>
+                      <div className="text-base font-extrabold s-tabular text-rose-600 dark:text-rose-400">
+                        {formatearMoneda(balance.totalGastos ?? 0)}
+                      </div>
+                    </div>
+                    <div className="s-panel rounded-xl p-3 col-span-2">
+                      <div className="text-[11px] font-bold uppercase text-ink-muted">Resultado neto (Recaudado - Gastos)</div>
+                      <div
+                        className={`text-lg font-extrabold s-tabular ${
+                          (balance.resultadoNeto ?? 0) >= 0
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        {formatearMoneda(balance.resultadoNeto ?? 0)}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {balance?.puedeVerGastos ? (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-xs font-extrabold uppercase tracking-wider text-ink-muted">
+                      Gastos vinculados ({balance.gastos.length})
+                    </h4>
+                    <div className="flex items-center gap-2">
+                      {balance.gastos.length > 0 && (
+                        <BotonExportar
+                          size="sm"
+                          texto="Exportar balance"
+                          onExportarExcel={() => exportarAExcel(construirExportBalance())}
+                          onExportarCSV={() => exportarACSV(construirExportBalance())}
+                        />
+                      )}
+                      {caps.canRegistrarGastos && !esHistorico && (
+                        <Button
+                          type="button"
+                          variant="primary"
+                          size="sm"
+                          onClick={() => setModalGastoAbierto(true)}
+                        >
+                          <PlusCircle className="w-4 h-4" />
+                          <span>Registrar gasto</span>
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+
+                  {balance.gastos.length === 0 ? (
+                    <div className="s-panel rounded-2xl p-6 text-center space-y-1">
+                      <p className="text-sm font-bold text-ink">Sin gastos vinculados todavía</p>
+                      <p className="text-xs text-ink-muted">
+                        Registrá un gasto acá o asociá un gasto existente a este campamento desde Tesorería.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="s-panel rounded-2xl divide-y divide-rule overflow-hidden">
+                      {balance.gastos.map((g) => (
+                        <div key={g.id} className="px-3.5 py-3 flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-ink truncate">{g.descripcion}</div>
+                            <div className="text-xs text-ink-muted truncate">
+                              {String(g.fecha).slice(0, 10)}
+                              {g.rubro?.nombre ? ` · ${g.rubro.nombre}` : ''}
+                              {g.cuenta?.nombre ? ` · ${g.cuenta.nombre}` : ''}
+                              {g.comprobanteNro ? ` · Comp. #${g.comprobanteNro}` : ''}
+                            </div>
+                          </div>
+                          <span className="text-sm font-extrabold s-tabular text-rose-600 dark:text-rose-400 shrink-0">
+                            {formatearMoneda(g.monto)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="s-panel rounded-2xl p-6 text-center text-xs text-ink-muted">
+                  El detalle de gastos requiere permiso de consulta de caja en Tesorería.
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {res && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               <div className="s-panel rounded-xl p-3">
                 <div className="text-[11px] font-bold uppercase text-ink-muted">Confirmados</div>
@@ -438,6 +662,18 @@ export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = (
                   onExportarCSV={() => exportarACSV(construirExportCampamento())}
                   tituloTooltip="Exportar planilla filtrada (incluye alertas médicas si tenés permiso)"
                 />
+                {puedeVerSalud && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    loading={descargandoPdf}
+                    onClick={() => void handleDescargarPdfRapido()}
+                  >
+                    <FileDown className="w-4 h-4 text-brand" />
+                    <span>Carpeta PDF</span>
+                  </Button>
+                )}
                 {caps.canSendAvisos && !esHistorico && (
                   <Button
                     type="button"
@@ -722,7 +958,21 @@ export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = (
               })}
             </div>
           )}
+            </div>
+          )}
         </div>
+      )}
+
+      {camp && (
+        <ModalRegistrarGasto
+          abierto={modalGastoAbierto}
+          campamentoIdInicial={camp.id}
+          onCerrar={() => setModalGastoAbierto(false)}
+          onGastoRegistrado={(msg) => {
+            mostrarToast(msg, 'exito');
+            void invalidarCampamentosQueries(queryClient);
+          }}
+        />
       )}
     </Drawer>
   );

@@ -274,15 +274,29 @@ export const AjustarSaldoAFavorSchema = z.object({
 export type AjustarSaldoAFavorDto = z.infer<typeof AjustarSaldoAFavorSchema>;
 
 // ---------------- Grupo Familiar (Descuento) ----------------
+export const VinculoFamiliarSchema = z.enum(['PROTAGONISTA', 'ADULTO_RESPONSABLE']);
+export type VinculoFamiliarDto = z.infer<typeof VinculoFamiliarSchema>;
+
 export const ActualizarDescuentoFamiliaSchema = z.object({
   nombreFamilia: z.string().trim().min(1).max(150).optional(),
   porcentajeDescuentoHermanos: z.number().min(0).max(100),
+  vinculos: z
+    .array(
+      z.object({
+        usuarioId: z.number().int().positive(),
+        vinculoFamiliar: VinculoFamiliarSchema,
+      }),
+    )
+    .max(50)
+    .optional(),
 });
 export type ActualizarDescuentoFamiliaDto = z.infer<typeof ActualizarDescuentoFamiliaSchema>;
 
 export const VincularHermanoSchema = z.object({
   usuarioId: z.number().int().positive(),
   hermanoDni: z.string().trim().min(5).max(20),
+  vinculoUsuario: VinculoFamiliarSchema.optional(),
+  vinculoHermano: VinculoFamiliarSchema.optional(),
 });
 export type VincularHermanoDto = z.infer<typeof VincularHermanoSchema>;
 
@@ -404,6 +418,7 @@ export const RegistrarGastoSchema = z.object({
   descripcion: z.string().trim().min(2, 'La descripción debe tener al menos 2 caracteres').max(300),
   rubroId: z.number().int().positive('Debe seleccionar un rubro de egreso'),
   cuentaId: z.number().int().positive('Debe seleccionar la cuenta de pago (Caja o Banco)'),
+  campamentoId: z.number().int().positive().nullable().optional(),
   comprobanteNro: z.string().trim().max(100).optional(),
   comprobanteUrl: z.string().trim().max(500).optional(),
   comprobanteArchivo: ComprobanteArchivoGastoSchema.optional(),
@@ -416,6 +431,7 @@ export const ActualizarGastoSchema = z.object({
   descripcion: z.string().trim().min(2, 'La descripción debe tener al menos 2 caracteres').max(300).optional(),
   rubroId: z.number().int().positive('Debe seleccionar un rubro de egreso').optional(),
   cuentaId: z.number().int().positive('Debe seleccionar la cuenta de pago (Caja o Banco)').optional(),
+  campamentoId: z.number().int().positive().nullable().optional(),
   comprobanteNro: z.string().trim().max(100).nullable().optional(),
   comprobanteUrl: z.string().trim().max(500).nullable().optional(),
   /** Un archivo nuevo reemplaza al anterior; `null` lo quita; sin el campo queda como está. */
@@ -426,6 +442,7 @@ export type ActualizarGastoDto = z.infer<typeof ActualizarGastoSchema>;
 export const ListarGastosQuerySchema = z.object({
   cuentaId: z.preprocess((val) => (val ? Number(val) : undefined), z.number().int().positive().optional()),
   rubroId: z.preprocess((val) => (val ? Number(val) : undefined), z.number().int().positive().optional()),
+  campamentoId: z.preprocess((val) => (val ? Number(val) : undefined), z.number().int().positive().optional()),
   desde: fechaOperacionValida.optional(),
   hasta: fechaOperacionValida.optional(),
   incluirAnulados: z
@@ -503,6 +520,7 @@ export const CrearEventoSchema = z.object({
   lugarEntrega: z.string().trim().max(200).optional(),
   rubroId: z.number().int().positive().nullable().optional(),
   cuentaId: z.number().int().positive().nullable().optional(),
+  unidadId: z.number().int().positive().nullable().optional(),
   items: z.array(CrearItemEventoSchema).min(1, 'Debe incluir al menos un producto o tipo de entrada'),
 });
 export type CrearEventoDto = z.infer<typeof CrearEventoSchema>;
@@ -517,6 +535,7 @@ export const ActualizarEventoSchema = z.object({
   lugarEntrega: z.string().trim().max(200).optional(),
   rubroId: z.number().int().positive().nullable().optional(),
   cuentaId: z.number().int().positive().nullable().optional(),
+  unidadId: z.number().int().positive().nullable().optional(),
   items: z.array(CrearItemEventoSchema).optional(),
 });
 export type ActualizarEventoDto = z.infer<typeof ActualizarEventoSchema>;
