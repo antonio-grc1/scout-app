@@ -125,16 +125,20 @@ const EVENTOS_GESTIONAR = 'eventos.editar';
 
 /**
  * Alcance con el que se listan las cuentas. Sin `ambito` vale cualquiera de los permisos de la ruta
- * (cobrar o vender eventos también necesitan elegir cuenta). Con `ambito=caja` cuenta solo el alcance
- * de caja: un educador con eventos o cobranzas de todo el grupo pero caja de su rama ve solo las
- * cuentas de su rama, las únicas cuyo libro diario puede abrir.
+ * (cobrar o vender eventos también necesitan elegir cuenta).
+ * - `ambito=caja`: solo el alcance de caja (`caja.ver` / `caja.editar`), para el libro diario.
+ * - `ambito=cobranzas`: solo el alcance de cobro (`cobranzas.editar` / `caja.editar`), para que
+ *   al registrar un pago o aprobar un comprobante no aparezcan cuentas fuera del alcance real de cobro.
  */
 export function alcanceListadoCuentas(u: AuthUser, alcance: AlcanceAcceso, ambito?: string): AlcanceAcceso {
   if (ambito === undefined || ambito === '') return alcance;
-  if (ambito !== 'caja') {
-    throw new BadRequestException('Ámbito de cuentas inválido');
+  if (ambito === 'caja') {
+    return resolverAlcance(u, [TESORERIA_CAJA, TESORERIA_GASTOS]) ?? { tipo: 'PROPIO', usuarioId: u.sub };
   }
-  return resolverAlcance(u, [TESORERIA_CAJA, TESORERIA_GASTOS]) ?? { tipo: 'PROPIO', usuarioId: u.sub };
+  if (ambito === 'cobranzas') {
+    return resolverAlcance(u, [CUOTAS_COBRAR, TESORERIA_GESTIONAR]) ?? { tipo: 'PROPIO', usuarioId: u.sub };
+  }
+  throw new BadRequestException('Ámbito de cuentas inválido');
 }
 
 @Controller('tesoreria')
