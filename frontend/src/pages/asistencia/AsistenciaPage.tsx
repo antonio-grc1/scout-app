@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -103,8 +104,18 @@ const normalizarTitulo = (t?: string | null) => {
 
 export const AsistenciaPage: React.FC = () => {
   const caps = useCapabilities();
+  const [searchParams] = useSearchParams();
   const activeUnitId = useActiveUnitStore((s) => s.activeUnitId);
   const { cicloAnio, esHistorico } = useCicloActivo();
+  const queryUnidadParam = useMemo(() => {
+    const raw = searchParams.get('unidadId');
+    const n = raw ? Number(raw) : NaN;
+    return Number.isInteger(n) && n > 0 ? n : null;
+  }, [searchParams]);
+  const queryFechaParam = useMemo(() => {
+    const raw = searchParams.get('fecha');
+    return raw && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : null;
+  }, [searchParams]);
   const editable = caps.canTomarAsistencia && !esHistorico;
   const mostrarToast = useToastStore((s) => s.mostrarToast);
   const setPendiente = useCambiosSinGuardarStore((s) => s.setPendiente);
@@ -175,9 +186,31 @@ export const AsistenciaPage: React.FC = () => {
   const tablaRef = useRef<HTMLDivElement>(null);
   const hayCambiosRef = useRef(false);
   const unidadGlobalAplicadaRef = useRef<typeof activeUnitId | null>(null);
+  const queryParamsAplicadosRef = useRef(false);
+  useEffect(() => {
+    if (queryParamsAplicadosRef.current || !queryFechaParam) return;
+    setFechaLista(queryFechaParam);
+    setVista('lista');
+    if (!esSabado(queryFechaParam)) {
+      setExtras((prev) => (prev.includes(queryFechaParam) ? prev : [...prev, queryFechaParam]));
+    }
+    setDesde((prev) => (queryFechaParam < prev ? queryFechaParam : prev));
+    setHasta((prev) => (queryFechaParam > prev ? queryFechaParam : prev));
+    if (queryUnidadParam === null) {
+      queryParamsAplicadosRef.current = true;
+    }
+  }, [queryFechaParam, queryUnidadParam]);
   useEffect(() => {
     const lista = unidadesQ.data;
     if (!lista?.length) return;
+    if (!queryParamsAplicadosRef.current && queryUnidadParam !== null) {
+      queryParamsAplicadosRef.current = true;
+      if (lista.some((u) => u.id === queryUnidadParam)) {
+        unidadGlobalAplicadaRef.current = activeUnitId;
+        setUnidadId(queryUnidadParam);
+        return;
+      }
+    }
     // La unidad de la barra superior se aplica solo cuando cambia: después se puede elegir otra sección acá.
     if (unidadGlobalAplicadaRef.current !== activeUnitId && !hayCambiosRef.current) {
       unidadGlobalAplicadaRef.current = activeUnitId;
@@ -189,7 +222,7 @@ export const AsistenciaPage: React.FC = () => {
     if (unidadId === null) {
       setUnidadId((lista.find((u) => u.miembros !== 0) ?? lista[0]).id);
     }
-  }, [unidadesQ.data, activeUnitId, unidadId]);
+  }, [unidadesQ.data, activeUnitId, unidadId, queryUnidadParam]);
 
   const grillaQ = useQuery({
     ...SIN_PAUSA,

@@ -80,6 +80,9 @@ const BibliotecaPage = lazy(() =>
 const InventarioPage = lazy(() =>
   import('./pages/inventario/InventarioPage').then((m) => ({ default: m.InventarioPage })),
 );
+const ProgramaPage = lazy(() =>
+  import('./pages/programa/ProgramaPage').then((m) => ({ default: m.ProgramaPage })),
+);
 const PreinscripcionPublicaPage = lazy(() =>
   import('./pages/PreinscripcionPublicaPage').then((m) => ({
     default: m.PreinscripcionPublicaPage,
@@ -382,6 +385,16 @@ const RaizApp: React.FC = () => {
               <RutaProtegida allow={(c) => c.canViewInventario}>
                 <AppShell title="Inventario">
                   <InventarioPage />
+                </AppShell>
+              </RutaProtegida>
+            }
+          />
+          <Route
+            path="/programa"
+            element={
+              <RutaProtegida allow={(c) => c.canViewPrograma}>
+                <AppShell title="Programa" anchoCompleto>
+                  <ProgramaPage />
                 </AppShell>
               </RutaProtegida>
             }

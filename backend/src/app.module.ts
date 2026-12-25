@@ -17,6 +17,7 @@ import { MiembrosModule } from './miembros/miembros.module.js';
 import { OrganizacionModule } from './organizacion/organizacion.module.js';
 import { PasesModule } from './pases/pases.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { ProgramaModule } from './programa/programa.module.js';
 import { ProgresionModule } from './progresion/progresion.module.js';
 import { RecordatoriosModule } from './recordatorios/recordatorios.module.js';
 import { TesoreriaModule } from './tesoreria/tesoreria.module.js';
@@ -39,6 +40,7 @@ import { TesoreriaModule } from './tesoreria/tesoreria.module.js';
     InventarioModule,
     AuditoriaModule,
     AsistenciaModule,
+    ProgramaModule,
     ProgresionModule,
     RecordatoriosModule,
   ],

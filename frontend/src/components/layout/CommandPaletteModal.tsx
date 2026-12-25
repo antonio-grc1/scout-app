@@ -19,6 +19,7 @@ import {
   BookOpen,
   Calendar,
   ClipboardCheck,
+  Compass,
   History,
   Plus,
   Receipt,
@@ -247,6 +248,19 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         onSelect: () => {
           onCerrar();
           navigate('/inventario');
+        },
+      });
+    }
+
+    if (caps.canViewPrograma) {
+      items.push({
+        id: 'programa',
+        label: 'Ir a ciclos de programa',
+        hint: 'Planificación de reuniones, bloques horarios y materiales por sábado',
+        icon: <Compass className="w-4 h-4 text-brand shrink-0" />,
+        onSelect: () => {
+          onCerrar();
+          navigate('/programa');
         },
       });
     }

@@ -1,0 +1,340 @@
+import { ForbiddenException } from '@nestjs/common';
+import { AlcanceRol, EstadoCicloPrograma, PrioridadNecesidadInventario, TipoActividadCalendario, TipoBloquePrograma, TipoNecesidadInventario } from '@prisma/client';
+import { describe, expect, it, vi } from 'vitest';
+import type { AuthUser } from '../common/types/auth.types.js';
+import { calcularSabadosEntre, ProgramaService } from './programa.service.js';
+
+function crearActor(asignaciones: AuthUser['asignaciones'], sub = 10): AuthUser {
+  return {
+    sub,
+    dni: '30000000',
+    requiereCambioClave: false,
+    asignaciones,
+  };
+}
+
+const jefaturaPura = crearActor(
+  [
+    {
+      unidadId: 6,
+      unidadNombre: 'Jefatura de Grupo',
+      rol: 'Jefe de Grupo',
+      tipoMiembro: 'EDUCADOR',
+      alcance: AlcanceRol.GLOBAL,
+      permisos: ['programa.ver', 'programa.editar'],
+    },
+  ],
+  1,
+);
+
+const educadorScout = crearActor(
+  [
+    {
+      unidadId: 2,
+      unidadNombre: 'Rama Scout Cura Brochero',
+      rol: 'Educador de Rama',
+      tipoMiembro: 'EDUCADOR',
+      alcance: AlcanceRol.UNIDAD,
+      permisos: ['programa.ver', 'programa.editar'],
+    },
+  ],
+  2,
+);
+
+const dobleRol = crearActor(
+  [
+    {
+      unidadId: 6,
+      unidadNombre: 'Jefatura de Grupo',
+      rol: 'Jefe de Grupo',
+      tipoMiembro: 'EDUCADOR',
+      alcance: AlcanceRol.GLOBAL,
+      permisos: ['programa.ver', 'programa.editar'],
+    },
+    {
+      unidadId: 2,
+      unidadNombre: 'Rama Scout Cura Brochero',
+      rol: 'Educador de Rama',
+      tipoMiembro: 'EDUCADOR',
+      alcance: AlcanceRol.UNIDAD,
+      permisos: ['programa.ver', 'programa.editar'],
+    },
+  ],
+  3,
+);
+
+function crearMocks() {
+  const prisma = {
+    unidadOrganizativa: {
+      findMany: vi.fn(),
+      findUnique: vi.fn(),
+    },
+    cicloPrograma: {
+      findMany: vi.fn(),
+      findUnique: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
+    },
+    planReunion: {
+      findFirst: vi.fn(),
+      findUnique: vi.fn(),
+      findMany: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
+    },
+    actividadPlanReunion: {
+      findFirst: vi.fn(),
+      findUnique: vi.fn(),
+      findMany: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
+    },
+    actividadCalendario: {
+      create: vi.fn(),
+      update: vi.fn(),
+    },
+    necesidadInventario: {
+      create: vi.fn(),
+    },
+    usuario: { findFirst: vi.fn(), findMany: vi.fn() },
+    elementoInventario: { findFirst: vi.fn(), findMany: vi.fn() },
+    recursoBiblioteca: { findFirst: vi.fn(), findMany: vi.fn() },
+    hitoProgresion: { findFirst: vi.fn(), findMany: vi.fn() },
+    $transaction: vi.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
+  };
+  const avisos = {
+    crear: vi.fn(),
+  };
+  const service = new ProgramaService(prisma as any, avisos as any);
+  return { prisma, avisos, service };
+}
+
+describe('ProgramaService', () => {
+  it('calcularSabadosEntre genera los sábados exactos dentro del rango', () => {
+    const sabados = calcularSabadosEntre('2026-04-01', '2026-04-30').map((d) =>
+      d.toISOString().slice(0, 10),
+    );
+    expect(sabados).toEqual(['2026-04-04', '2026-04-11', '2026-04-18', '2026-04-25']);
+  });
+
+  it('Jefatura pura (GLOBAL) puede ver ciclos de cualquier rama con puedeEditar=false pero NO editar', async () => {
+    const { prisma, service } = crearMocks();
+    prisma.cicloPrograma.findMany.mockResolvedValue([
+      {
+        id: 1,
+        unidadId: 2,
+        unidad: { id: 2, nombre: 'Rama Scout', tipo: 'SECCION_RAMA' },
+        cicloAnio: 2026,
+        titulo: 'Ciclo 1',
+        objetivo: 'Campamento de otoño',
+        marcoSimbolico: null,
+        fechaInicio: new Date('2026-04-01T00:00:00Z'),
+        fechaFin: new Date('2026-04-30T00:00:00Z'),
+        estado: EstadoCicloPrograma.ACTIVO,
+        creadoPor: null,
+        reuniones: [],
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    ]);
+
+    const lista = await service.listarCiclos({ tipo: 'GLOBAL' }, jefaturaPura, {});
+    expect(lista).toHaveLength(1);
+    expect(lista[0].puedeEditar).toBe(false);
+
+    prisma.cicloPrograma.findUnique.mockResolvedValue({
+      id: 1,
+      unidadId: 2,
+      cicloAnio: 2026,
+      titulo: 'Ciclo 1',
+      objetivo: 'Obj',
+      marcoSimbolico: null,
+      fechaInicio: new Date('2026-04-01T00:00:00Z'),
+      fechaFin: new Date('2026-04-30T00:00:00Z'),
+      estado: EstadoCicloPrograma.ACTIVO,
+    });
+
+    await expect(
+      service.crearCiclo(jefaturaPura, {
+        unidadId: 2,
+        cicloAnio: 2026,
+        titulo: 'Intento Jefatura',
+        objetivo: 'No permitido',
+        fechaInicio: '2026-04-01',
+        fechaFin: '2026-04-30',
+      }),
+    ).rejects.toThrow(ForbiddenException);
+
+    await expect(
+      service.actualizarCiclo(jefaturaPura, 1, { titulo: 'Editado' }),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('Doble rol (Jefatura + Educador en unidad 2) edita unidad 2 pero solo lee unidad 3', () => {
+    const { service } = crearMocks();
+    expect(service.puedeEditarUnidad(dobleRol, 2)).toBe(true);
+    expect(service.puedeEditarUnidad(dobleRol, 3)).toBe(false);
+  });
+
+  it('Educador de rama crea ciclo con generación automática de sábados y queda bloqueado en otra sección', async () => {
+    const { prisma, service } = crearMocks();
+    prisma.unidadOrganizativa.findUnique.mockResolvedValue({ id: 2, activa: true });
+    prisma.cicloPrograma.create.mockImplementation(async ({ data }: any) => ({
+      ...data,
+      id: 99,
+      _count: { reuniones: data.reuniones.createMany.data.length },
+    }));
+
+    const creado = await service.crearCiclo(educadorScout, {
+      unidadId: 2,
+      cicloAnio: 2026,
+      titulo: 'Exploración de otoño',
+      objetivo: 'Trabajar campismo',
+      fechaInicio: '2026-04-01',
+      fechaFin: '2026-04-30',
+      generarSabados: true,
+    });
+
+    expect(creado.reunionesGeneradas).toBe(4);
+    expect(prisma.cicloPrograma.create).toHaveBeenCalledTimes(1);
+
+    await expect(
+      service.listarCiclos({ tipo: 'UNIDAD', unidadIds: [2] }, educadorScout, { unidadId: 3 }),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('Publicar reunión en Calendario crea ActividadCalendario REUNION_ESPECIAL y vincula FK', async () => {
+    const { prisma, service } = crearMocks();
+    prisma.planReunion.findUnique.mockResolvedValue({
+      id: 50,
+      cicloProgramaId: 1,
+      fecha: new Date('2026-04-04T00:00:00Z'),
+      horaInicio: '14:30',
+      horaFin: '18:00',
+      titulo: 'Gran juego de apertura',
+      objetivoReunion: 'Integrar patrullas',
+      lugar: 'Patio del grupo',
+      materialesTraerFamilias: 'Botella de agua',
+      actividadCalendarioId: null,
+      cicloPrograma: { id: 1, unidadId: 2, titulo: 'Ciclo Otoño', cicloAnio: 2026 },
+      actividadCalendario: null,
+    });
+    prisma.actividadCalendario.create.mockResolvedValue({
+      id: 777,
+      titulo: 'Gran juego de apertura',
+      fechaInicio: new Date('2026-04-04T17:30:00Z'),
+      fechaFin: new Date('2026-04-04T21:00:00Z'),
+    });
+    prisma.planReunion.update.mockResolvedValue({ id: 50, actividadCalendarioId: 777 });
+
+    const res = await service.publicarReunionEnCalendario(educadorScout, 50);
+    expect(res.accion).toBe('CREADA');
+    expect(prisma.actividadCalendario.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          tipo: TipoActividadCalendario.REUNION_ESPECIAL,
+          unidadId: 2,
+          lugar: 'Patio del grupo',
+        }),
+      }),
+    );
+    expect(prisma.planReunion.update).toHaveBeenCalledWith({
+      where: { id: 50 },
+      data: { actividadCalendarioId: 777 },
+    });
+  });
+
+  it('Mandar bloque a Inventario respeta ámbito GRUPO (null) vs SECCION (unidadId)', async () => {
+    const { prisma, service } = crearMocks();
+    prisma.actividadPlanReunion.findUnique.mockResolvedValue({
+      id: 12,
+      elementoInventario: { id: 5, nombre: 'Sogas', unidadId: 2, estado: 'EN_REPARACION' },
+      planReunion: {
+        id: 50,
+        fecha: new Date('2026-04-04T00:00:00Z'),
+        titulo: 'Taller de nudos',
+        cicloPrograma: { id: 1, unidadId: 2, titulo: 'Ciclo Otoño' },
+      },
+    });
+    prisma.necesidadInventario.create.mockImplementation(async ({ data }: any) => ({ id: 1, ...data }));
+
+    await service.mandarBloqueAInventario(educadorScout, 12, {
+      ambito: 'GRUPO',
+      tipo: TipoNecesidadInventario.COMPRAR,
+      titulo: 'Sogas de sisal',
+      cantidad: 3,
+      prioridad: PrioridadNecesidadInventario.ALTA,
+    });
+    expect(prisma.necesidadInventario.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ unidadId: null, elementoId: null }),
+      }),
+    );
+
+    await service.mandarBloqueAInventario(educadorScout, 12, {
+      ambito: 'SECCION',
+      tipo: TipoNecesidadInventario.ARREGLAR,
+      titulo: 'Sogas deshilachadas',
+      cantidad: 2,
+      prioridad: PrioridadNecesidadInventario.MEDIA,
+    });
+    expect(prisma.necesidadInventario.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ unidadId: 2, elementoId: 5 }),
+      }),
+    );
+  });
+
+  it('Avisar familias desde reunión delega en AvisosService con la unidad del ciclo', async () => {
+    const { prisma, avisos, service } = crearMocks();
+    prisma.planReunion.findUnique.mockResolvedValue({
+      id: 50,
+      cicloProgramaId: 1,
+      fecha: new Date('2026-04-04T00:00:00Z'),
+      horaInicio: '14:30',
+      horaFin: '18:00',
+      titulo: 'Salida al parque',
+      cicloPrograma: { id: 1, unidadId: 2, titulo: 'Ciclo Otoño', cicloAnio: 2026 },
+      actividadCalendario: null,
+    });
+    avisos.crear.mockResolvedValue({ id: 33, totalDestinatarios: 20 });
+
+    const res = await service.avisarFamiliasReunion(educadorScout, 50, {
+      destinatarioTipo: 'TODOS',
+      titulo: 'Recordatorio sábado',
+      mensaje: 'Traer agua y gorra',
+      enviarPush: true,
+    });
+    expect(res.totalDestinatarios).toBe(20);
+    expect(avisos.crear).toHaveBeenCalledWith(
+      { tipo: 'UNIDAD', unidadIds: [2], usuarioIdPropio: educadorScout.sub },
+      educadorScout,
+      expect.objectContaining({ unidadId: 2, titulo: 'Recordatorio sábado' }),
+    );
+  });
+
+  it('Bloquear creación de bloque de tipo inválido no aplica; valida Jefatura sin editar bloque', async () => {
+    const { prisma, service } = crearMocks();
+    prisma.planReunion.findUnique.mockResolvedValue({
+      id: 50,
+      cicloProgramaId: 1,
+      fecha: new Date('2026-04-04T00:00:00Z'),
+      horaInicio: '14:30',
+      horaFin: '18:00',
+      titulo: 'Reunión',
+      cicloPrograma: { id: 1, unidadId: 2, titulo: 'Ciclo', cicloAnio: 2026 },
+      actividadCalendario: null,
+    });
+
+    await expect(
+      service.crearBloque(jefaturaPura, 50, {
+        tipo: TipoBloquePrograma.JUEGO,
+        titulo: 'Juego',
+        duracionMinutos: 30,
+      }),
+    ).rejects.toThrow(ForbiddenException);
+  });
+});

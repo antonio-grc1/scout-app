@@ -22,6 +22,7 @@ import {
   Calendar,
   Tent,
   ClipboardCheck,
+  Compass,
   Award,
   Package,
   History,
@@ -317,6 +318,14 @@ export const AppShell: React.FC<AppShellProps> = ({
       icon: <ClipboardCheck className="w-[18px] h-[18px] shrink-0" />,
       group: 'Operación scout',
       show: esEducadorConAsistencia,
+    },
+    {
+      id: 'programa',
+      to: '/programa',
+      label: 'Programa',
+      icon: <Compass className="w-[18px] h-[18px] shrink-0" />,
+      group: 'Operación scout',
+      show: caps.canViewPrograma,
     },
     {
       id: 'miembros',
