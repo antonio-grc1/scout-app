@@ -733,9 +733,9 @@ export const PanelAdminRamas: React.FC<Props> = ({
             <form
               id="form-modal-rama"
               onSubmit={handleGuardarRama}
-              className="flex flex-col flex-1 overflow-hidden"
+              className="flex flex-col flex-1 min-h-0 overflow-hidden"
             >
-              <div className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1 text-sm">
+              <div className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1 min-h-0 overscroll-contain text-sm">
                 <Input
                   label="Nombre de la rama"
                   type="text"
@@ -890,9 +890,9 @@ export const PanelAdminRamas: React.FC<Props> = ({
             <form
               id="form-modal-unidad"
               onSubmit={handleGuardarUnidad}
-              className="flex flex-col flex-1 overflow-hidden"
+              className="flex flex-col flex-1 min-h-0 overflow-hidden"
             >
-              <div className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1 text-sm">
+              <div className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1 min-h-0 overscroll-contain text-sm">
                 <Input
                   label="Nombre de la sección"
                   type="text"

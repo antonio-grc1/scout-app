@@ -322,7 +322,7 @@ export const ModalHistorialSeccion: React.FC<ModalHistorialSeccionProps> = ({
         )}
 
         {/* CONTENIDO PRINCIPAL CON SCROLL */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-5">
           {/* SKELETON DE CARGA */}
           {cargando && (
             <div className="space-y-4 animate-pulse">

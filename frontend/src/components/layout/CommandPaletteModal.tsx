@@ -536,10 +536,10 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label="Buscador rápido"
-        className="s-anim-modal-pop w-full sm:max-w-xl rounded-2xl overflow-hidden bg-surface text-ink border border-rule shadow-2xl"
+        className="s-anim-modal-pop w-full sm:max-w-xl max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-6rem)] flex flex-col rounded-2xl overflow-hidden bg-surface text-ink border border-rule shadow-2xl"
         {...contentProps}
       >
-        <div className="px-4 py-3.5 border-b border-rule flex items-center gap-3">
+        <div className="px-4 py-3.5 border-b border-rule flex items-center gap-3 shrink-0">
           <Search className="w-[18px] h-[18px] text-brand shrink-0" aria-hidden="true" />
           <input
             ref={inputRef}
@@ -571,7 +571,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         </div>
 
         {caps.canViewMiembros && activeUnitId !== 'ALL' && (
-          <div className="px-4 py-2 border-b border-rule bg-paper/50 flex items-center justify-between gap-2 text-xs">
+          <div className="px-4 py-2 border-b border-rule bg-paper/50 flex items-center justify-between gap-2 text-xs shrink-0">
             <span className="text-ink-muted truncate">
               {ignorarFiltroUnidad
                 ? 'Buscando en todo tu alcance'
@@ -592,7 +592,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           ref={listaRef}
           role="listbox"
           aria-label="Resultados"
-          className="p-2.5 max-h-[55dvh] sm:max-h-[420px] overflow-y-auto space-y-2.5"
+          className="p-2.5 max-h-[55dvh] sm:max-h-[420px] flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-2.5"
         >
           {caps.canViewMiembros && (
             <div className="space-y-1">

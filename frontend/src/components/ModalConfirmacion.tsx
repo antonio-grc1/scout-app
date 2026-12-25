@@ -80,16 +80,16 @@ export const ModalConfirmacion: React.FC<ModalConfirmacionProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 overflow-y-auto motion-safe:animate-in motion-safe:fade-in motion-reduce:animate-none"
+      className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 motion-safe:animate-in motion-safe:fade-in motion-reduce:animate-none"
       {...backdropProps}
     >
       <div
-        className="bg-surface border border-rule rounded-2xl w-full max-w-md shadow-md overflow-hidden transition-colors"
+        className="bg-surface border border-rule rounded-2xl w-full max-w-md max-h-[90dvh] flex flex-col shadow-md overflow-hidden transition-colors"
         role="dialog"
         aria-modal="true"
         {...contentProps}
       >
-        <div className="p-6">
+        <div className="p-6 overflow-y-auto flex-1 min-h-0 overscroll-contain">
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-center gap-3">
               {getIcono()}

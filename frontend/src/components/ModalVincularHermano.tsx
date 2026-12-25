@@ -121,27 +121,27 @@ export const ModalVincularHermano: React.FC<Props> = ({
     <div
       className={
         embedded
-          ? 'bg-surface border border-rule rounded-2xl w-full overflow-hidden flex flex-col'
+          ? 'bg-surface border border-rule rounded-2xl w-full overflow-clip'
           : 'bg-surface border border-rule rounded-3xl max-w-lg w-full shadow-md overflow-hidden flex flex-col max-h-[90dvh]'
       }
       {...(embedded ? {} : contentProps)}
     >
       {/* Encabezado */}
-      <div className="flex items-center justify-between p-5 border-b border-rule bg-paper-2 shrink-0">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-2xl bg-brand/10 text-brand">
-            <UserPlus className="w-5 h-5" />
+      {!embedded && (
+        <div className="flex items-center justify-between p-5 border-b border-rule bg-paper-2 shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-2xl bg-brand/10 text-brand">
+              <UserPlus className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="font-extrabold text-ink text-lg">
+                Vincular al grupo familiar
+              </h3>
+              <p className="text-[13px] text-ink-muted">
+                Buscá por DNI, nombre o apellido para asociar a {usuarioNombre}
+              </p>
+            </div>
           </div>
-          <div>
-            <h3 className="font-extrabold text-ink text-lg">
-              Vincular al grupo familiar
-            </h3>
-            <p className="text-[13px] text-ink-muted">
-              Buscá por DNI, nombre o apellido para asociar a {usuarioNombre}
-            </p>
-          </div>
-        </div>
-        {!embedded && (
           <button
             type="button"
             onClick={onCerrar}
@@ -149,11 +149,22 @@ export const ModalVincularHermano: React.FC<Props> = ({
           >
             <X className="w-5 h-5" />
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Cuerpo */}
-      <div className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1">
+      <div
+        className={
+          embedded
+            ? 'p-4 sm:p-6 space-y-4'
+            : 'p-5 sm:p-6 space-y-4 overflow-y-auto flex-1 min-h-0 overscroll-contain'
+        }
+      >
+        {embedded && (
+          <p className="text-[13px] text-ink-muted leading-snug">
+            Buscá por DNI, nombre o apellido para asociar a {usuarioNombre}.
+          </p>
+        )}
         {error && (
           <div role="alert" className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-300 text-sm flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -194,7 +205,7 @@ export const ModalVincularHermano: React.FC<Props> = ({
               Seleccioná el grupo de hermanos correspondiente ({gruposOpciones.length}{' '}
               {gruposOpciones.length === 1 ? 'opción encontrada' : 'opciones encontradas'}):
             </span>
-            <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
+            <div className={embedded ? 'space-y-2' : 'max-h-60 overflow-y-auto space-y-2 pr-1'}>
               {gruposOpciones.map((grupo) => {
                 const seleccionado = grupoSeleccionado?.key === grupo.key;
                 return (
@@ -309,7 +320,7 @@ export const ModalVincularHermano: React.FC<Props> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 motion-safe:animate-in motion-safe:fade-in motion-reduce:animate-none"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 motion-safe:animate-in motion-safe:fade-in motion-reduce:animate-none"
       {...backdropProps}
     >
       {contenido}

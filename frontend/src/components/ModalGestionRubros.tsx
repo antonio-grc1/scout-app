@@ -275,7 +275,7 @@ export const ModalGestionRubros: React.FC<ModalGestionRubrosProps> = ({
           </div>
 
           {/* Lista de Rubros */}
-          <div className="p-4 overflow-y-auto flex-1 space-y-2.5">
+          <div className="p-4 overflow-y-auto flex-1 min-h-0 overscroll-contain space-y-2.5">
             {cargando ? (
               <div className="py-12 text-center text-sm font-semibold text-ink-muted animate-pulse">
                 Cargando categorías contables...

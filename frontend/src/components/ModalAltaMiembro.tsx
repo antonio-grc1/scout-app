@@ -266,7 +266,7 @@ export const ModalAltaMiembro: React.FC<Props> = ({
   };
 
   const cuerpo = altaResultado ? (
-    <div className={embedded ? 'space-y-4 text-sm' : 'p-5 sm:p-6 space-y-4 text-sm'}>
+    <div className={embedded ? 'space-y-4 text-sm' : 'p-5 sm:p-6 space-y-4 text-sm overflow-y-auto flex-1 min-h-0 overscroll-contain'}>
             <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 space-y-2">
               <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-300 font-bold text-sm">
                 <CheckCircle2 className="w-5 h-5 shrink-0" />
@@ -341,7 +341,7 @@ export const ModalAltaMiembro: React.FC<Props> = ({
         ) : (
         <form
           onSubmit={handleSubmit}
-          className={embedded ? 'space-y-4 text-[13px]' : 'p-4 sm:p-6 space-y-4 text-[13px] overflow-y-auto flex-1'}
+          className={embedded ? 'space-y-4 text-[13px]' : 'p-4 sm:p-6 space-y-4 text-[13px] overflow-y-auto flex-1 min-h-0 overscroll-contain'}
         >
           {error && (
             <div role="alert" className="p-3 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 rounded-xl flex items-center gap-2 text-xs font-medium">

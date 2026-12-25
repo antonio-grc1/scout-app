@@ -395,11 +395,11 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
     return (
       <div
         {...backdropProps}
-        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs motion-safe:animate-in motion-safe:fade-in motion-reduce:animate-none overflow-y-auto"
+        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs motion-safe:animate-in motion-safe:fade-in motion-reduce:animate-none"
       >
         <div
           {...contentProps}
-          className="relative w-full max-w-4xl bg-surface border border-rule rounded-2xl shadow-xl flex flex-col max-h-[92vh] overflow-hidden my-auto"
+          className="relative w-full max-w-4xl bg-surface border border-rule rounded-2xl shadow-xl flex flex-col max-h-[92dvh] overflow-hidden"
         >
           {/* Header */}
           <div className="px-5 py-4 border-b border-rule flex items-center justify-between gap-3 bg-paper-2 shrink-0">
@@ -446,7 +446,7 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
   return renderWrapper(
     <>
       {/* Cuerpo con scroll */}
-      <div className={embedded ? 'space-y-5 text-[13px]' : 'p-5 sm:p-6 space-y-5 overflow-y-auto flex-1 text-[13px]'}>
+      <div className={embedded ? 'space-y-5 text-[13px]' : 'p-5 sm:p-6 space-y-5 overflow-y-auto flex-1 min-h-0 overscroll-contain text-[13px]'}>
           {errorGlobal && (
             <div role="alert" className="p-3.5 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 rounded-xl flex items-start gap-2.5">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
