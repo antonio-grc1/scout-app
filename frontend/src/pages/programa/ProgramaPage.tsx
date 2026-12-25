@@ -9,9 +9,7 @@ import {
   Bell,
   BookOpen,
   Calendar,
-  CalendarPlus,
   Check,
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
   ClipboardCheck,
@@ -82,8 +80,6 @@ import {
   mandarBloqueAInventario,
   obtenerCicloPrograma,
   obtenerRecursosIntegracionPrograma,
-  publicarCicloEnCalendario,
-  publicarReunionEnCalendario,
   reordenarBloquesPrograma,
   type BloqueProgramaItem,
   type BloqueProgramaPayload,
@@ -115,6 +111,7 @@ import {
   Textarea,
 } from '../../components/ui';
 import { imprimirHojaReunion } from './programaImprimir';
+import { ProgramaCalendarioPropio } from './ProgramaCalendarioPropio';
 import { TabEncargadosCiclo, TabMaterialesCiclo } from './ProgramaResumenTabs';
 import { ProgramaTiposDrawer } from './ProgramaTiposDrawer';
 
@@ -140,6 +137,7 @@ function varianteTipoBloque(tipo: TipoBloquePrograma): 'brand' | 'success' | 'wa
   return 'neutral';
 }
 
+type VistaPrincipal = 'ciclos' | 'calendario';
 type CicloTab = 'sabados' | 'materiales' | 'encargados';
 
 interface FormCicloState {
@@ -235,6 +233,7 @@ export const ProgramaPage: React.FC = () => {
   const queryClient = useQueryClient();
 
   const [unidadId, setUnidadId] = useState<number | null>(null);
+  const [vistaPrincipal, setVistaPrincipal] = useState<VistaPrincipal>('ciclos');
   const [cicloSeleccionadoId, setCicloSeleccionadoId] = useState<number | null>(null);
   const [cicloTab, setCicloTab] = useState<CicloTab>('sabados');
   const [reunionesExpandidas, setReunionesExpandidas] = useState<Record<number, boolean>>({});
@@ -347,6 +346,7 @@ export const ProgramaPage: React.FC = () => {
   const invalidar = () => {
     void queryClient.invalidateQueries({ queryKey: ['programa-ciclos'] });
     void queryClient.invalidateQueries({ queryKey: ['programa-ciclo'] });
+    void queryClient.invalidateQueries({ queryKey: ['programa-calendario'] });
   };
 
   const invalidarRecursos = () => {
@@ -461,19 +461,6 @@ export const ProgramaPage: React.FC = () => {
     onError: (err) => mostrarToast(traducirErrorAmigable(err), 'error'),
   });
 
-  const publicarCicloMut = useMutation({
-    mutationFn: (id: number) => publicarCicloEnCalendario(id),
-    onSuccess: (res) => {
-      invalidar();
-      void queryClient.invalidateQueries({ queryKey: ['calendario'] });
-      mostrarToast(
-        `Calendario sincronizado: ${res.publicadas} publicada${res.publicadas === 1 ? '' : 's'}, ${res.actualizadas} actualizada${res.actualizadas === 1 ? '' : 's'}.`,
-        'exito',
-      );
-    },
-    onError: (err) => mostrarToast(traducirErrorAmigable(err), 'error'),
-  });
-
   const guardarReunionMut = useMutation({
     mutationFn: async (f: FormReunionState) => {
       const payload = {
@@ -525,21 +512,6 @@ export const ProgramaPage: React.FC = () => {
       setCopiarDestinoId(null);
       setCopiarOrigenId('');
       mostrarToast(`Se copiaron ${res.copiadas} actividades.`, 'exito');
-    },
-    onError: (err) => mostrarToast(traducirErrorAmigable(err), 'error'),
-  });
-
-  const publicarReunionMut = useMutation({
-    mutationFn: (id: number) => publicarReunionEnCalendario(id),
-    onSuccess: (res) => {
-      invalidar();
-      void queryClient.invalidateQueries({ queryKey: ['calendario'] });
-      mostrarToast(
-        res.accion === 'CREADA'
-          ? 'Reunión publicada en el Calendario.'
-          : 'Actividad del Calendario actualizada.',
-        'exito',
-      );
     },
     onError: (err) => mostrarToast(traducirErrorAmigable(err), 'error'),
   });
@@ -945,8 +917,8 @@ export const ProgramaPage: React.FC = () => {
   const unidades = unidadesQ.data ?? [];
   const ciclos = ciclosQ.data ?? [];
   const reunionesDelCiclo = cicloDetalle?.reuniones.length ?? 0;
-  const enCalendarioDelCiclo =
-    cicloDetalle?.reuniones.filter((r) => r.actividadCalendarioId != null).length ?? 0;
+  const realizadasDelCiclo =
+    cicloDetalle?.reuniones.filter((r) => r.estado === 'REALIZADA').length ?? 0;
   const actividadesDelCiclo =
     cicloDetalle?.reuniones.reduce((acc, r) => acc + r.bloques.length, 0) ?? 0;
   const reunionesConBloquesParaCopiar = (cicloDetalle?.reuniones ?? []).filter(
@@ -1056,10 +1028,10 @@ export const ProgramaPage: React.FC = () => {
             tone="brand"
           />
           <KpiCard
-            label="En Calendario"
-            value={detalleQ.isLoading ? '—' : String(enCalendarioDelCiclo)}
-            hint={reunionesDelCiclo > 0 ? `de ${reunionesDelCiclo} fechas` : 'Sin publicar'}
-            tone={enCalendarioDelCiclo > 0 ? 'ok' : 'neutral'}
+            label="Realizadas"
+            value={detalleQ.isLoading ? '—' : String(realizadasDelCiclo)}
+            hint={reunionesDelCiclo > 0 ? `de ${reunionesDelCiclo} fechas` : 'Sin reuniones'}
+            tone={realizadasDelCiclo > 0 ? 'ok' : 'neutral'}
           />
           <KpiCard
             label="Actividades"
@@ -1094,6 +1066,48 @@ export const ProgramaPage: React.FC = () => {
           description="No tenés secciones asignadas para consultar su programa."
         />
       ) : (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <SegmentedTabs<VistaPrincipal>
+              variant="rail"
+              activeId={vistaPrincipal}
+              onChange={setVistaPrincipal}
+              ariaLabel="Sección de programa"
+              items={[
+                { id: 'ciclos', label: 'Ciclos y reuniones', icon: <Compass className="w-4 h-4" /> },
+                { id: 'calendario', label: 'Calendario propio', icon: <Calendar className="w-4 h-4" /> },
+              ]}
+            />
+          </div>
+
+          {vistaPrincipal === 'calendario' && unidadId !== null ? (
+            <ProgramaCalendarioPropio
+              unidadId={unidadId}
+              unidadNombre={unidadActual?.nombre ?? 'Sección'}
+              cicloAnio={cicloAnio}
+              puedeEditar={Boolean(unidadActual?.puedeEditar)}
+              onAbrirReunion={(cicloId, reunionId) => {
+                setCicloSeleccionadoId(cicloId);
+                setCicloTab('sabados');
+                setReunionesExpandidas({ [reunionId]: true });
+                setVistaPrincipal('ciclos');
+              }}
+              onCrearReunionEnFecha={(fechaIso, cicloId) => {
+                setCicloSeleccionadoId(cicloId);
+                setFormReunion({
+                  fecha: fechaIso,
+                  horaInicio: '14:30',
+                  horaFin: '18:00',
+                  titulo: '',
+                  estado: 'PLANIFICADA',
+                  objetivoReunion: '',
+                  lugar: '',
+                  materialesTraerFamilias: '',
+                  evaluacion: '',
+                });
+              }}
+            />
+          ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Columna izquierda: lista de ciclos con búsqueda y filtro */}
           <div className="lg:col-span-4 space-y-3">
@@ -1211,9 +1225,9 @@ export const ProgramaPage: React.FC = () => {
                         <span className="px-2 py-0.5 rounded-full bg-paper-2 border border-rule text-[11px] font-bold text-ink-2">
                           {c.totalBloques} bloques
                         </span>
-                        {c.publicadasCalendario > 0 && (
+                        {c.reunionesRealizadas > 0 && (
                           <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-200 dark:border-emerald-700 text-[11px] font-bold">
-                            {c.publicadasCalendario} en cal.
+                            {c.reunionesRealizadas} realiz.
                           </span>
                         )}
                       </div>
@@ -1274,15 +1288,6 @@ export const ProgramaPage: React.FC = () => {
                             <option value="FINALIZADO">Finalizado</option>
                           </Select>
                         </div>
-                        <Button
-                          size="sm"
-                          variant="tonal"
-                          onClick={() => publicarCicloMut.mutate(cicloDetalle.id)}
-                          disabled={publicarCicloMut.isPending || cicloDetalle.reuniones.length === 0}
-                        >
-                          <CalendarPlus className="w-3.5 h-3.5" />
-                          <span>Publicar ciclo</span>
-                        </Button>
                         <Button
                           size="sm"
                           variant="ghost"
@@ -1485,15 +1490,6 @@ export const ProgramaPage: React.FC = () => {
                                       <Badge size="sm" variant={varianteEstadoReunion(estadoReunion)}>
                                         {ESTADO_REUNION_LABEL[estadoReunion]}
                                       </Badge>
-                                      {reunion.actividadCalendarioId && (
-                                        <Badge
-                                          size="sm"
-                                          variant="success"
-                                          icon={<CheckCircle2 className="w-3 h-3" />}
-                                        >
-                                          En Calendario
-                                        </Badge>
-                                      )}
                                       {excedeHorario && (
                                         <Badge size="sm" variant="warning">
                                           +{cronograma.totalMinutos - duracionVentana} min
@@ -1576,19 +1572,6 @@ export const ProgramaPage: React.FC = () => {
                                     </Button>
                                     {puedeEditar && (
                                       <>
-                                        <Button
-                                          size="sm"
-                                          variant="tonal"
-                                          onClick={() => publicarReunionMut.mutate(reunion.id)}
-                                          disabled={publicarReunionMut.isPending}
-                                        >
-                                          <CalendarPlus className="w-3.5 h-3.5" />
-                                          <span>
-                                            {reunion.actividadCalendarioId
-                                              ? 'Actualizar Calendario'
-                                              : 'Publicar en Calendario'}
-                                          </span>
-                                        </Button>
                                         <Button
                                           size="sm"
                                           variant="secondary"
@@ -1920,6 +1903,8 @@ export const ProgramaPage: React.FC = () => {
               </>
             )}
           </div>
+        </div>
+          )}
         </div>
       )}
 
@@ -2258,7 +2243,7 @@ export const ProgramaPage: React.FC = () => {
             />
             <Textarea
               label="Qué deben traer los chicos / familias"
-              helperText="Se usa automáticamente al publicar en Calendario o enviar avisos."
+              helperText="Se usa automáticamente al enviar avisos a familias y en WhatsApp/impresión."
               rows={2}
               value={formReunion.materialesTraerFamilias}
               onChange={(e) =>

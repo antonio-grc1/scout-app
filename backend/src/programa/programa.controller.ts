@@ -68,6 +68,18 @@ export class ProgramaController {
     return this.programa.obtenerRecursosIntegracion(a, unidadId);
   }
 
+  @RequirePermission('programa.ver')
+  @Get('unidades/:unidadId/calendario')
+  obtenerCalendarioPropio(
+    @Alcance() a: AlcanceAcceso,
+    @CurrentUser() u: AuthUser,
+    @Param('unidadId', ParseIntPipe) unidadId: number,
+    @Query(new ZodValidationPipe(ListarCiclosProgramaQuerySchema))
+    q: ListarCiclosProgramaQueryDto,
+  ) {
+    return this.programa.obtenerCalendarioPropio(a, u, unidadId, q.cicloAnio);
+  }
+
   @RequirePermission('programa.editar')
   @Auditar({ entidad: 'TipoActividadPrograma', accion: 'CREAR' })
   @Post('unidades/:unidadId/tipos-actividad')
@@ -159,12 +171,6 @@ export class ProgramaController {
   }
 
   @RequirePermission('programa.editar')
-  @Post('ciclos/:id/publicar-calendario')
-  publicarCicloEnCalendario(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) {
-    return this.programa.publicarCicloEnCalendario(u, id);
-  }
-
-  @RequirePermission('programa.editar')
   @Auditar({ entidad: 'PlanReunion', accion: 'CREAR' })
   @Post('ciclos/:cicloId/reuniones')
   crearReunion(
@@ -191,12 +197,6 @@ export class ProgramaController {
   @Delete('reuniones/:id')
   eliminarReunion(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) {
     return this.programa.eliminarReunion(u, id);
-  }
-
-  @RequirePermission('programa.editar')
-  @Post('reuniones/:id/publicar-calendario')
-  publicarReunionEnCalendario(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) {
-    return this.programa.publicarReunionEnCalendario(u, id);
   }
 
   @RequirePermission('programa.editar')

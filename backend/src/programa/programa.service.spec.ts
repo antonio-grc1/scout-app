@@ -1,5 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
-import { AlcanceRol, EstadoCicloPrograma, PrioridadNecesidadInventario, TipoActividadCalendario, TipoBloquePrograma, TipoNecesidadInventario } from '@prisma/client';
+import { AlcanceRol, EstadoCicloPrograma, EstadoPlanReunion, PrioridadNecesidadInventario, TipoBloquePrograma, TipoNecesidadInventario } from '@prisma/client';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthUser } from '../common/types/auth.types.js';
 import { calcularSabadosEntre, ProgramaService } from './programa.service.js';
@@ -219,45 +219,47 @@ describe('ProgramaService', () => {
     ).rejects.toThrow(ForbiddenException);
   });
 
-  it('Publicar reunión en Calendario crea ActividadCalendario REUNION_ESPECIAL y vincula FK', async () => {
+  it('obtenerCalendarioPropio devuelve ciclos y reuniones propias sin tocar el calendario general', async () => {
     const { prisma, service } = crearMocks();
-    prisma.planReunion.findUnique.mockResolvedValue({
-      id: 50,
-      cicloProgramaId: 1,
-      fecha: new Date('2026-04-04T00:00:00Z'),
-      horaInicio: '14:30',
-      horaFin: '18:00',
-      titulo: 'Gran juego de apertura',
-      objetivoReunion: 'Integrar patrullas',
-      lugar: 'Patio del grupo',
-      materialesTraerFamilias: 'Botella de agua',
-      actividadCalendarioId: null,
-      cicloPrograma: { id: 1, unidadId: 2, titulo: 'Ciclo Otoño', cicloAnio: 2026 },
-      actividadCalendario: null,
-    });
-    prisma.actividadCalendario.create.mockResolvedValue({
-      id: 777,
-      titulo: 'Gran juego de apertura',
-      fechaInicio: new Date('2026-04-04T17:30:00Z'),
-      fechaFin: new Date('2026-04-04T21:00:00Z'),
-    });
-    prisma.planReunion.update.mockResolvedValue({ id: 50, actividadCalendarioId: 777 });
+    prisma.cicloPrograma.findMany.mockResolvedValue([
+      {
+        id: 1,
+        titulo: 'Ciclo Otoño',
+        estado: EstadoCicloPrograma.ACTIVO,
+        fechaInicio: new Date('2026-04-01T00:00:00Z'),
+        fechaFin: new Date('2026-04-30T00:00:00Z'),
+        marcoSimbolico: 'Bosque',
+        reuniones: [
+          {
+            id: 50,
+            fecha: new Date('2026-04-04T00:00:00Z'),
+            horaInicio: '14:30',
+            horaFin: '18:00',
+            titulo: 'Gran juego',
+            estado: EstadoPlanReunion.PLANIFICADA,
+            lugar: 'Sede',
+            objetivoReunion: 'Integrar',
+            materialesTraerFamilias: 'Agua',
+            bloques: [
+              { id: 1, duracionMinutos: 30 },
+              { id: 2, duracionMinutos: 60 },
+            ],
+          },
+        ],
+      },
+    ]);
 
-    const res = await service.publicarReunionEnCalendario(educadorScout, 50);
-    expect(res.accion).toBe('CREADA');
-    expect(prisma.actividadCalendario.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          tipo: TipoActividadCalendario.REUNION_ESPECIAL,
-          unidadId: 2,
-          lugar: 'Patio del grupo',
-        }),
-      }),
-    );
-    expect(prisma.planReunion.update).toHaveBeenCalledWith({
-      where: { id: 50 },
-      data: { actividadCalendarioId: 777 },
-    });
+    const resJef = await service.obtenerCalendarioPropio({ tipo: 'GLOBAL' }, jefaturaPura, 2, 2026);
+    expect(resJef.puedeEditar).toBe(false);
+    expect(resJef.ciclos).toHaveLength(1);
+    expect(resJef.reuniones).toHaveLength(1);
+    expect(resJef.reuniones[0].duracionTotalMinutos).toBe(90);
+    expect(resJef.reuniones[0].bloquesCount).toBe(2);
+    expect(prisma.actividadCalendario.create).not.toHaveBeenCalled();
+
+    await expect(
+      service.obtenerCalendarioPropio({ tipo: 'UNIDAD', unidadIds: [2] }, educadorScout, 3, 2026),
+    ).rejects.toThrow(ForbiddenException);
   });
 
   it('Mandar bloque a Inventario respeta ámbito GRUPO (null) vs SECCION (unidadId)', async () => {

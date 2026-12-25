@@ -5,10 +5,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
-  DestinatarioAvisoTipo,
   EstadoCicloPrograma,
   EstadoPlanReunion,
-  TipoActividadCalendario,
   TipoBloquePrograma,
   TipoUnidad,
   type Prisma,
@@ -620,7 +618,7 @@ export class ProgramaService {
         reuniones: {
           select: {
             id: true,
-            actividadCalendarioId: true,
+            estado: true,
             _count: { select: { bloques: true } },
           },
         },
@@ -630,7 +628,9 @@ export class ProgramaService {
 
     return ciclos.map((c) => {
       const totalReuniones = c.reuniones.length;
-      const publicadasCalendario = c.reuniones.filter((r) => r.actividadCalendarioId != null).length;
+      const reunionesRealizadas = c.reuniones.filter(
+        (r) => r.estado === EstadoPlanReunion.REALIZADA,
+      ).length;
       const totalBloques = c.reuniones.reduce((acc, r) => acc + r._count.bloques, 0);
       return {
         id: c.id,
@@ -645,13 +645,75 @@ export class ProgramaService {
         estado: c.estado,
         creadoPor: c.creadoPor,
         totalReuniones,
-        publicadasCalendario,
+        reunionesRealizadas,
         totalBloques,
         puedeEditar: this.puedeEditarUnidad(actor, c.unidadId),
         createdAt: c.createdAt,
         updatedAt: c.updatedAt,
       };
     });
+  }
+
+  async obtenerCalendarioPropio(
+    alcance: AlcanceAcceso,
+    actor: AuthUser,
+    unidadId: number,
+    cicloAnio?: number,
+  ) {
+    this.assertPuedeVerUnidad(alcance, unidadId);
+
+    const ciclos = await this.prisma.cicloPrograma.findMany({
+      where: {
+        unidadId,
+        ...(cicloAnio !== undefined ? { cicloAnio } : {}),
+      },
+      orderBy: [{ fechaInicio: 'asc' }, { id: 'asc' }],
+      include: {
+        reuniones: {
+          orderBy: [{ fecha: 'asc' }, { id: 'asc' }],
+          include: {
+            bloques: {
+              select: { id: true, duracionMinutos: true },
+            },
+          },
+        },
+      },
+    });
+
+    const reuniones = ciclos
+      .flatMap((c) =>
+        c.reuniones.map((r) => ({
+          id: r.id,
+          cicloProgramaId: c.id,
+          cicloTitulo: c.titulo,
+          cicloEstado: c.estado,
+          fecha: fechaADateIso(r.fecha),
+          horaInicio: r.horaInicio,
+          horaFin: r.horaFin,
+          titulo: r.titulo,
+          estado: r.estado ?? EstadoPlanReunion.PLANIFICADA,
+          lugar: r.lugar,
+          objetivoReunion: r.objetivoReunion,
+          materialesTraerFamilias: r.materialesTraerFamilias,
+          bloquesCount: r.bloques.length,
+          duracionTotalMinutos: r.bloques.reduce((acc, b) => acc + (b.duracionMinutos ?? 0), 0),
+        })),
+      )
+      .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.horaInicio.localeCompare(b.horaInicio));
+
+    return {
+      unidadId,
+      puedeEditar: this.puedeEditarUnidad(actor, unidadId),
+      ciclos: ciclos.map((c) => ({
+        id: c.id,
+        titulo: c.titulo,
+        estado: c.estado,
+        fechaInicio: fechaADateIso(c.fechaInicio),
+        fechaFin: fechaADateIso(c.fechaFin),
+        marcoSimbolico: c.marcoSimbolico,
+      })),
+      reuniones,
+    };
   }
 
   async obtenerCiclo(alcance: AlcanceAcceso, actor: AuthUser, id: number) {
@@ -1315,97 +1377,8 @@ export class ProgramaService {
   }
 
   // -------------------------------------------------------------
-  // INTEGRACIONES (CALENDARIO, INVENTARIO, AVISOS)
+  // INTEGRACIONES (INVENTARIO, AVISOS) — CALENDARIO PROPIO INDEPENDIENTE
   // -------------------------------------------------------------
-
-  private construirDescripcionCalendario(reunion: {
-    objetivoReunion: string | null;
-    materialesTraerFamilias: string | null;
-    cicloPrograma: { titulo: string };
-  }): string {
-    const lineas: string[] = [`Ciclo: ${reunion.cicloPrograma.titulo}`];
-    if (reunion.objetivoReunion?.trim()) {
-      lineas.push(`Objetivo: ${reunion.objetivoReunion.trim()}`);
-    }
-    if (reunion.materialesTraerFamilias?.trim()) {
-      lineas.push(`Traer: ${reunion.materialesTraerFamilias.trim()}`);
-    }
-    return lineas.join('\n');
-  }
-
-  async publicarReunionEnCalendario(actor: AuthUser, reunionId: number) {
-    const reunion = await this.obtenerReunionConCiclo(reunionId);
-    const unidadId = reunion.cicloPrograma.unidadId;
-    this.assertPuedeEditarUnidad(actor, unidadId);
-
-    const fechaIso = fechaADateIso(reunion.fecha);
-    const fechaInicio = new Date(`${fechaIso}T${reunion.horaInicio}:00-03:00`);
-    const fechaFin = new Date(`${fechaIso}T${reunion.horaFin}:00-03:00`);
-    const descripcion = this.construirDescripcionCalendario(reunion);
-
-    if (reunion.actividadCalendarioId != null) {
-      const actualizada = await this.prisma.actividadCalendario.update({
-        where: { id: reunion.actividadCalendarioId },
-        data: {
-          titulo: reunion.titulo,
-          descripcion,
-          tipo: TipoActividadCalendario.REUNION_ESPECIAL,
-          fechaInicio,
-          fechaFin,
-          todoElDia: false,
-          lugar: reunion.lugar,
-          unidadId,
-          destinatarioTipo: DestinatarioAvisoTipo.TODOS,
-        },
-        select: { id: true, titulo: true, fechaInicio: true, fechaFin: true },
-      });
-      return { accion: 'ACTUALIZADA' as const, actividadCalendario: actualizada };
-    }
-
-    const creada = await this.prisma.actividadCalendario.create({
-      data: {
-        titulo: reunion.titulo,
-        descripcion,
-        tipo: TipoActividadCalendario.REUNION_ESPECIAL,
-        fechaInicio,
-        fechaFin,
-        todoElDia: false,
-        lugar: reunion.lugar,
-        unidadId,
-        destinatarioTipo: DestinatarioAvisoTipo.TODOS,
-        creadoPorUsuarioId: actor.sub,
-      },
-      select: { id: true, titulo: true, fechaInicio: true, fechaFin: true },
-    });
-
-    await this.prisma.planReunion.update({
-      where: { id: reunionId },
-      data: { actividadCalendarioId: creada.id },
-    });
-
-    return { accion: 'CREADA' as const, actividadCalendario: creada };
-  }
-
-  async publicarCicloEnCalendario(actor: AuthUser, cicloId: number) {
-    const ciclo = await this.obtenerCicloBase(cicloId);
-    this.assertPuedeEditarUnidad(actor, ciclo.unidadId);
-
-    const reuniones = await this.prisma.planReunion.findMany({
-      where: { cicloProgramaId: cicloId },
-      select: { id: true },
-      orderBy: { fecha: 'asc' },
-    });
-
-    let publicadas = 0;
-    let actualizadas = 0;
-    for (const r of reuniones) {
-      const res = await this.publicarReunionEnCalendario(actor, r.id);
-      if (res.accion === 'CREADA') publicadas++;
-      else actualizadas++;
-    }
-
-    return { publicadas, actualizadas, total: reuniones.length };
-  }
 
   async mandarBloqueAInventario(
     actor: AuthUser,
