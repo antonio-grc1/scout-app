@@ -74,4 +74,62 @@ describe('assertActorCubrePermisosConAlcance', () => {
       }),
     ).not.toThrow();
   });
+
+  it('Jefatura con roles.editar y programa.ver GLOBAL puede delegar programa.editar UNIDAD pero no GLOBAL', () => {
+    const jefaturaSoloLecturaPrograma: AuthUser = {
+      sub: 1,
+      dni: '10000001',
+      requiereCambioClave: false,
+      asignaciones: [
+        {
+          unidadId: 6,
+          unidadNombre: 'Jefatura de Grupo',
+          rol: 'Jefe de Grupo',
+          alcance: AlcanceRol.GLOBAL,
+          permisos: ['roles.editar', 'pases.editar', 'programa.ver'],
+          permisosAlcance: {
+            'roles.editar': AlcanceRol.GLOBAL,
+            'pases.editar': AlcanceRol.GLOBAL,
+            'programa.ver': AlcanceRol.GLOBAL,
+          },
+        },
+      ],
+    };
+
+    expect(() =>
+      assertActorCubrePermisosConAlcance(jefaturaSoloLecturaPrograma, {
+        'programa.ver': AlcanceRol.UNIDAD,
+        'programa.editar': AlcanceRol.UNIDAD,
+      }),
+    ).not.toThrow();
+
+    expect(() =>
+      assertActorCubrePermisosConAlcance(jefaturaSoloLecturaPrograma, {
+        'programa.ver': AlcanceRol.GLOBAL,
+        'programa.editar': AlcanceRol.GLOBAL,
+      }),
+    ).toThrow(ForbiddenException);
+
+    const rolJefeRama = {
+      alcancePorDefecto: AlcanceRol.UNIDAD,
+      tipoMiembro: 'EDUCADOR',
+      permisos: [
+        { alcance: AlcanceRol.UNIDAD, permiso: { clave: 'programa.ver' } },
+        { alcance: AlcanceRol.UNIDAD, permiso: { clave: 'programa.editar' } },
+      ],
+    };
+    expect(() =>
+      assertActorDominaAsignacion(
+        jefaturaSoloLecturaPrograma,
+        { rol: rolJefeRama, unidadId: 2 },
+        { tipo: 'GLOBAL' },
+      ),
+    ).not.toThrow();
+
+    expect(() =>
+      assertActorCubrePermisosConAlcance(educadorConLecturaGlobal, {
+        'programa.editar': AlcanceRol.UNIDAD,
+      }),
+    ).toThrow(ForbiddenException);
+  });
 });

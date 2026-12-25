@@ -299,6 +299,24 @@ export function assertActorCubrePermisosGlobales(
 }
 
 /**
+ * Permite que Jefatura (con `programa.ver` GLOBAL y gestión de roles/pases GLOBAL)
+ * delegue y asigne `programa.editar` con alcance `UNIDAD` a roles de rama
+ * aunque Jefatura solo consulte el programa en solo lectura.
+ */
+function cubreProgramaEditarUnidadPorGestion(
+  actor: AuthUser,
+  clave: string,
+  alcanceReq: AlcanceRol,
+): boolean {
+  if (clave !== 'programa.editar' || alcanceReq !== AlcanceRol.UNIDAD) return false;
+  if (resolverAlcance(actor, 'programa.ver')?.tipo !== 'GLOBAL') return false;
+  return (
+    resolverAlcance(actor, 'roles.editar')?.tipo === 'GLOBAL' ||
+    resolverAlcance(actor, 'pases.editar')?.tipo === 'GLOBAL'
+  );
+}
+
+/**
  * Verifica que el actor domine cada par (permiso, alcance) otorgado o editado en un rol.
  *
  * Un rol es una plantilla: el permiso con alcance UNIDAD vale en la unidad donde se asigne, sea
@@ -314,6 +332,9 @@ export function assertActorCubrePermisosConAlcance(
     throw new ForbiddenException(mensaje);
   }
   for (const [clave, alcanceRequerido] of Object.entries(permisosAlcance)) {
+    if (cubreProgramaEditarUnidadPorGestion(actor, clave, alcanceRequerido)) {
+      continue;
+    }
     const alcActor = resolverAlcance(actor, clave);
     if (!alcActor) {
       throw new ForbiddenException(mensaje);
@@ -378,6 +399,9 @@ export function assertActorDominaAsignacion(
   }
 
   for (const p of permisosTarget) {
+    if (cubreProgramaEditarUnidadPorGestion(actor, p.clave, p.alcance)) {
+      continue;
+    }
     const alcP = resolverAlcance(actor, p.clave);
     if (!alcP) {
       throw new ForbiddenException(mensaje);
