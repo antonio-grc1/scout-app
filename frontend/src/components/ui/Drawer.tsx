@@ -136,7 +136,13 @@ export const Drawer: React.FC<DrawerProps> = ({
           </div>
         </div>
 
-        <div className={cn('flex-1 overflow-y-auto p-5 sm:p-6 space-y-5', bodyClassName)}>
+        <div
+          className={cn(
+            'flex-auto min-h-0 overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-5',
+            !footer && 'pb-[max(1.25rem,env(safe-area-inset-bottom))]',
+            bodyClassName,
+          )}
+        >
           {children}
         </div>
 

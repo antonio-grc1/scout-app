@@ -138,46 +138,45 @@ export const ModalTraspasoCuentas: React.FC<ModalTraspasoCuentasProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 overflow-y-auto motion-safe:animate-in motion-safe:fade-in motion-reduce:animate-none"
+      className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-4 motion-safe:animate-in motion-safe:fade-in motion-reduce:animate-none"
       {...backdropProps}
     >
       <div
-        className="bg-surface border border-rule rounded-2xl w-full max-w-lg shadow-md overflow-hidden transition-colors"
+        className="bg-surface border border-rule rounded-2xl w-full max-w-lg max-h-[92dvh] flex flex-col shadow-md overflow-hidden transition-colors"
         role="dialog"
         aria-modal="true"
         aria-labelledby="modal-traspaso-title"
         {...contentProps}
       >
-        <div className="p-5 sm:p-6">
-          {/* Encabezado */}
-          <div className="flex items-start justify-between gap-4 border-b border-rule pb-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-brand/15 text-brand flex items-center justify-center shrink-0">
-                <ArrowLeftRight className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 id="modal-traspaso-title" className="text-lg font-bold text-ink leading-snug">
-                  Traspaso entre cuentas
-                </h3>
-                <p className="text-[13px] text-ink-muted">
-                  Extracción, depósito o movimiento interno entre fondos del grupo.
-                </p>
-              </div>
+        {/* Encabezado */}
+        <div className="px-5 pt-5 pb-4 sm:px-6 sm:pt-6 flex items-start justify-between gap-4 border-b border-rule shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-brand/15 text-brand flex items-center justify-center shrink-0">
+              <ArrowLeftRight className="w-5 h-5" />
             </div>
-            {!enviando && (
-              <button
-                type="button"
-                onClick={onCerrar}
-                className="text-ink-muted hover:text-ink transition-colors p-1.5 rounded-lg cursor-pointer hover:bg-paper-2 s-touch-icon"
-                aria-label="Cerrar ventana"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            )}
+            <div>
+              <h3 id="modal-traspaso-title" className="text-lg font-bold text-ink leading-snug">
+                Traspaso entre cuentas
+              </h3>
+              <p className="text-[13px] text-ink-muted">
+                Extracción, depósito o movimiento interno entre fondos del grupo.
+              </p>
+            </div>
           </div>
+          {!enviando && (
+            <button
+              type="button"
+              onClick={onCerrar}
+              className="text-ink-muted hover:text-ink transition-colors p-1.5 rounded-lg cursor-pointer hover:bg-paper-2 s-touch-icon"
+              aria-label="Cerrar ventana"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          )}
+        </div>
 
-          {/* Formulario */}
-          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+        {/* Formulario */}
+        <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1 min-h-0 overscroll-contain">
             {/* Cuenta Origen y Destino */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Select
@@ -337,7 +336,6 @@ export const ModalTraspasoCuentas: React.FC<ModalTraspasoCuentasProps> = ({
               </Button>
             </div>
           </form>
-        </div>
       </div>
     </div>
   );

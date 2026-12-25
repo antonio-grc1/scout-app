@@ -367,15 +367,15 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
   return (
     <div
       {...backdropProps}
-      className="fixed inset-0 z-[400] bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-2.5 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-[400] bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-2.5 sm:p-5"
     >
       <div
         {...contentProps}
         aria-label={`${nombreItem} ${numeroFmt}: ${carta.competencia}`}
-        className="w-full max-w-2xl my-auto flex flex-col gap-2.5 max-h-[94vh]"
+        className="w-full max-w-2xl flex flex-col gap-2.5 max-h-[94dvh]"
       >
         {/* Barra superior de controles */}
-        <div className="s-card rounded-2xl px-3 py-2 flex items-center justify-between gap-2 flex-wrap">
+        <div className="s-card rounded-2xl px-3 py-2 flex items-center justify-between gap-2 flex-wrap shrink-0">
           <div className="flex items-center gap-1.5">
             {puedeEditar && (
               <button
@@ -476,7 +476,7 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
         </div>
 
         {/* Cuerpo scrolleable */}
-        <div className="overflow-y-auto rounded-[24px] shadow-2xl border border-black/15 dark:border-white/15">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain rounded-[24px] shadow-2xl border border-black/15 dark:border-white/15">
           {cara === 'frente' ? (
             <article className="bg-white dark:bg-[#151922] overflow-hidden">
               <header

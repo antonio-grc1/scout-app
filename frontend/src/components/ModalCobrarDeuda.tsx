@@ -171,14 +171,9 @@ export const ModalCobrarDeuda: React.FC<Props> = ({
     }
   }, [abierto, cargoInicialId, cargosPendientes, saldoAFavorDisponible]);
 
-  // Cargar cuentas financieras activas (GLOBAL ve centrales/todas; UNIDAD ve cuentas de su rama - A2)
+  // Cargar cuentas financieras activas según el alcance real de cobro (evita mostrar cuentas de otras ramas)
   const puedeSeleccionarCuenta = useAuthStore((s) =>
-    s.tienePermisoUnidadOGlobal([
-      'cobranzas.editar',
-      'caja.editar',
-      'caja.ver',
-      'caja.editar',
-    ]),
+    s.tienePermisoUnidadOGlobal(['cobranzas.editar', 'caja.editar']),
   );
   useEffect(() => {
     if (!abierto) return;
@@ -189,7 +184,7 @@ export const ModalCobrarDeuda: React.FC<Props> = ({
       return;
     }
     api
-      .get('/tesoreria/cuentas')
+      .get('/tesoreria/cuentas?ambito=cobranzas')
       .then((res) => {
         const activas: CuentaSimple[] = (res.data || []).filter((c: CuentaSimple) => c.activa);
         setCuentas(activas);
@@ -470,7 +465,7 @@ export const ModalCobrarDeuda: React.FC<Props> = ({
       {/* Formulario */}
       <form
         onSubmit={handleSubmit}
-        className={`p-5 sm:p-6 space-y-4 flex-1 ${embedded ? "" : "overflow-y-auto"}`}
+        className={`p-5 sm:p-6 space-y-4 flex-1 ${embedded ? '' : 'min-h-0 overflow-y-auto overscroll-contain'}`}
       >
         {error && (
           <div role="alert" className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-sm font-semibold">

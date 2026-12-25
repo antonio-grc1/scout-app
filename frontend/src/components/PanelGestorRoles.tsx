@@ -941,7 +941,7 @@ export const PanelGestorRoles: React.FC<Props> = ({
               <form
                 id="form-gestor-rol"
                 onSubmit={handleGuardar}
-                className="p-5 sm:p-6 space-y-5 overflow-y-auto flex-1 text-sm"
+                className="p-5 sm:p-6 space-y-5 overflow-y-auto flex-1 min-h-0 overscroll-contain text-sm"
               >
                 {/* 1. Nombre libre del Rol */}
                 <Input

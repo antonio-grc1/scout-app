@@ -105,18 +105,18 @@ export const ThemeCustomizerModal: React.FC<ThemeCustomizerModalProps> = ({
 
   return (
     <div
-      className="s-anim-backdrop fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+      className="s-anim-backdrop fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="presentation"
       {...backdropProps}
     >
       <div
-        className="s-anim-sheet-up sm:s-anim-modal-pop bg-surface border border-rule rounded-t-2xl sm:rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden my-auto"
+        className="s-anim-sheet-up sm:s-anim-modal-pop bg-surface border border-rule rounded-t-2xl sm:rounded-2xl w-full max-w-xl max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden"
         role="dialog"
         aria-modal="true"
         aria-labelledby="theme-customizer-title"
         {...contentProps}
       >
-        <div className="p-5 sm:p-6 border-b border-rule flex items-center justify-between gap-3 bg-surface">
+        <div className="p-5 sm:p-6 border-b border-rule flex items-center justify-between gap-3 bg-surface shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-11 h-11 rounded-xl bg-brand-soft text-brand-soft-ink flex items-center justify-center shrink-0">
               <Palette className="w-5 h-5" aria-hidden="true" />
@@ -143,7 +143,7 @@ export const ThemeCustomizerModal: React.FC<ThemeCustomizerModalProps> = ({
           </button>
         </div>
 
-        <div className="p-5 sm:p-6 space-y-5 max-h-[75dvh] overflow-y-auto">
+        <div className="p-5 sm:p-6 space-y-5 flex-1 min-h-0 overflow-y-auto overscroll-contain">
           {/* Claro / Oscuro / Sistema */}
           <div className="space-y-3">
             <span className="text-sm font-bold text-ink block">
@@ -256,7 +256,7 @@ export const ThemeCustomizerModal: React.FC<ThemeCustomizerModalProps> = ({
           </div>
         </div>
 
-        <div className="p-4 border-t border-rule flex flex-wrap items-center justify-between gap-2 bg-paper-2">
+        <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-rule flex flex-wrap items-center justify-between gap-2 bg-paper-2 shrink-0">
           <Button
             variant="ghost"
             size="md"

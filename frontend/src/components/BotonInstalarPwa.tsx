@@ -151,10 +151,10 @@ export const BotonInstalarPwa: React.FC<Props> = ({
             {...backdropProps}
           >
             <div
-              className="bg-surface border-t sm:border border-rule rounded-t-3xl sm:rounded-2xl w-full max-w-md shadow-2xl overflow-hidden transition-colors"
+              className="bg-surface border-t sm:border border-rule rounded-t-3xl sm:rounded-2xl w-full max-w-md max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden transition-colors"
               {...contentProps}
             >
-              <div className="p-4 border-b border-rule flex items-center justify-between bg-paper-2">
+              <div className="p-4 border-b border-rule flex items-center justify-between bg-paper-2 shrink-0">
                 <div className="flex items-center gap-2.5">
                   <img
                     src="/brand/Logo%20Juancho%20Icono.png"
@@ -179,7 +179,7 @@ export const BotonInstalarPwa: React.FC<Props> = ({
                 </button>
               </div>
 
-              <div className="p-5 space-y-4 text-sm text-neutral-700 dark:text-neutral-200">
+              <div className="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 overflow-y-auto flex-1 min-h-0 overscroll-contain text-sm text-neutral-700 dark:text-neutral-200">
                 {esIos ? (
                   <div className="space-y-3">
                     <p className="font-bold text-ink text-base">

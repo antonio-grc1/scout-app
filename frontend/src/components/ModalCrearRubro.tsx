@@ -252,10 +252,10 @@ export const ModalCrearRubro: React.FC<ModalCrearRubroProps> = ({
         {...backdropProps}
       >
         <div
-          className="bg-paper border border-rule w-full max-w-md rounded-2xl shadow-2xl overflow-hidden flex flex-col"
+          className="bg-paper border border-rule w-full max-w-md max-h-[92dvh] rounded-2xl shadow-2xl overflow-hidden flex flex-col"
           {...contentProps}
         >
-          <div className="px-5 py-4 border-b border-rule flex items-center justify-between">
+          <div className="px-5 py-4 border-b border-rule flex items-center justify-between shrink-0">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-xl bg-brand/10 text-brand flex items-center justify-center">
                 {esModoEdicion ? <Pencil className="w-4 h-4" /> : <Tag className="w-4 h-4" />}
@@ -275,7 +275,7 @@ export const ModalCrearRubro: React.FC<ModalCrearRubroProps> = ({
             )}
           </div>
 
-          <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto flex-1 min-h-0 overscroll-contain">
             {error && (
               <div role="alert" className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-sm font-semibold">
                 {error}

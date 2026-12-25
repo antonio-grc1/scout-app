@@ -73,10 +73,10 @@ export const BotonLlamarMiembro: React.FC<Props> = ({ miembro, entrega, classNam
             <div
               role="dialog"
               aria-modal="true"
-              className="bg-surface border-t sm:border border-rule rounded-t-3xl sm:rounded-2xl w-full max-w-md overflow-hidden text-ink"
+              className="bg-surface border-t sm:border border-rule rounded-t-3xl sm:rounded-2xl w-full max-w-md max-h-[90dvh] flex flex-col overflow-hidden text-ink"
               {...contentProps}
             >
-              <div className="p-4 sm:p-5 border-b border-rule flex items-center justify-between bg-paper-2">
+              <div className="p-4 sm:p-5 border-b border-rule flex items-center justify-between bg-paper-2 shrink-0">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-9 h-9 rounded-xl bg-brand/15 text-brand flex items-center justify-center shrink-0">
                     <Phone className="w-4 h-4" />
@@ -99,7 +99,7 @@ export const BotonLlamarMiembro: React.FC<Props> = ({ miembro, entrega, classNam
                 </button>
               </div>
 
-              <div className="p-4 space-y-2.5 max-h-[70dvh] overflow-y-auto">
+              <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-2.5 flex-1 min-h-0 overflow-y-auto overscroll-contain">
                 {telefonos.map((item, idx) => {
                   const badgeClase =
                     BADGE_POR_ETIQUETA[item.etiqueta] ||

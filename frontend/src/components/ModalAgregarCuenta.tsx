@@ -83,10 +83,10 @@ export const ModalAgregarCuenta: React.FC<ModalAgregarCuentaProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label="Agregar otra cuenta"
-        className="s-anim-modal-pop w-full max-w-md rounded-2xl bg-surface text-ink border border-rule shadow-2xl overflow-hidden"
+        className="s-anim-modal-pop w-full max-w-md max-h-[92dvh] flex flex-col rounded-2xl bg-surface text-ink border border-rule shadow-2xl overflow-hidden"
         {...contentProps}
       >
-        <div className="px-5 py-4 border-b border-rule flex items-center justify-between gap-3">
+        <div className="px-5 py-4 border-b border-rule flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-9 h-9 rounded-xl bg-brand/15 text-brand flex items-center justify-center shrink-0">
               <UserPlus className="w-4.5 h-4.5" />
@@ -109,7 +109,7 @@ export const ModalAgregarCuenta: React.FC<ModalAgregarCuentaProps> = ({
           </button>
         </div>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="p-5 space-y-4">
+        <form onSubmit={(e) => void handleSubmit(e)} className="p-5 space-y-4 overflow-y-auto flex-1 min-h-0 overscroll-contain">
           {error && (
             <div
               role="alert"

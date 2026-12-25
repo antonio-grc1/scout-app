@@ -28,19 +28,21 @@ button:active:not(:disabled) { transform: translateY(1px); }
 @media (max-width: 40rem) { :root { --gutter: 16px; --section-gap-s: 56px; --section-gap: 72px; --section-gap-l: 96px; --gap-columns: 16px; } }
 @media (prefers-reduced-motion: reduce) { *:not(.keep-motion), *:not(.keep-motion)::before, *:not(.keep-motion)::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; } }
 
-/* Prevenir scroll encadenado hacia la pantalla de abajo al scrollear en modales o pantallas superpuestas */
+/* Prevenir scroll encadenado hacia la pantalla de abajo al scrollear en modales o pantallas superpuestas.
+   Solo se aplica al overlay/diálogo y a sus hijos scrolleables verticales directos: listas o tablas
+   anidadas dentro de un drawer/modal deben poder encadenar su scroll hacia el cuerpo del modal en móvil. */
 .fixed.inset-0,
 [role="dialog"],
 [aria-modal="true"] {
   overscroll-behavior: contain;
 }
 
-.fixed.inset-0 [class*="overflow-y-auto"],
-.fixed.inset-0 [class*="overflow-auto"],
-.fixed.inset-0 [class*="overflow-x-auto"],
-[role="dialog"] [class*="overflow-y-auto"],
-[role="dialog"] [class*="overflow-auto"],
-[role="dialog"] [class*="overflow-x-auto"] {
+.fixed.inset-0 > [class*="overflow-y-auto"],
+.fixed.inset-0 > [class*="overflow-auto"],
+[role="dialog"] > [class*="overflow-y-auto"],
+[role="dialog"] > [class*="overflow-auto"],
+[aria-modal="true"] > [class*="overflow-y-auto"],
+[aria-modal="true"] > [class*="overflow-auto"] {
   overscroll-behavior: contain;
 }
 

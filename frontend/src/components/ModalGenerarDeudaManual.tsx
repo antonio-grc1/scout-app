@@ -111,27 +111,27 @@ export const ModalGenerarDeudaManual: React.FC<Props> = ({
     <div
       className={
         embedded
-          ? 'bg-surface rounded-2xl border border-rule w-full overflow-hidden'
-          : 'bg-surface rounded-3xl border border-rule shadow-2xl w-full max-w-lg overflow-hidden motion-safe:animate-in motion-safe:fade-in motion-reduce:animate-none'
+          ? 'bg-surface rounded-2xl border border-rule w-full overflow-clip'
+          : 'bg-surface rounded-3xl border border-rule shadow-2xl w-full max-w-lg max-h-[92dvh] flex flex-col overflow-hidden motion-safe:animate-in motion-safe:fade-in motion-reduce:animate-none'
       }
       {...(embedded ? {} : contentProps)}
     >
       {/* Header */}
-      <div className="p-5 border-b border-rule flex items-center justify-between shrink-0 bg-paper-2">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-2xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
-            <PlusCircle className="w-5 h-5" />
+      {!embedded && (
+        <div className="p-5 border-b border-rule flex items-center justify-between shrink-0 bg-paper-2">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-2xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
+              <PlusCircle className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="font-bold text-ink text-lg">
+                Generar nueva deuda individual
+              </h3>
+              <p className="text-[13px] text-ink-muted">
+                Para: <strong>{miembro.nombre} {miembro.apellido}</strong> (DNI {miembro.dni})
+              </p>
+            </div>
           </div>
-          <div>
-            <h3 className="font-bold text-ink text-lg">
-              Generar nueva deuda individual
-            </h3>
-            <p className="text-[13px] text-ink-muted">
-              Para: <strong>{miembro.nombre} {miembro.apellido}</strong> (DNI {miembro.dni})
-            </p>
-          </div>
-        </div>
-        {!embedded && (
           <button
             type="button"
             onClick={onCerrar}
@@ -139,11 +139,18 @@ export const ModalGenerarDeudaManual: React.FC<Props> = ({
           >
             <X className="w-5 h-5" />
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Formulario */}
-      <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4">
+      <form
+        onSubmit={handleSubmit}
+        className={
+          embedded
+            ? 'p-4 sm:p-6 space-y-4'
+            : 'p-5 sm:p-6 space-y-4 overflow-y-auto flex-1 min-h-0 overscroll-contain'
+        }
+      >
         {error && (
           <div role="alert" className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-sm font-semibold">
             {error}
@@ -282,7 +289,7 @@ export const ModalGenerarDeudaManual: React.FC<Props> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60"
       {...backdropProps}
     >
       {contenido}

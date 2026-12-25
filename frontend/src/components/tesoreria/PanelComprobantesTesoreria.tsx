@@ -149,7 +149,7 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
     enabled: puedeCobrar && seleccionado?.estado === 'PENDIENTE',
     staleTime: 60_000,
     queryFn: async () => {
-      const res = await api.get('/tesoreria/cuentas');
+      const res = await api.get('/tesoreria/cuentas?ambito=cobranzas');
       const lista = Array.isArray(res.data) ? (res.data as CuentaFinancieraOpcion[]) : [];
       return lista.filter((c) => c.activa !== false);
     },

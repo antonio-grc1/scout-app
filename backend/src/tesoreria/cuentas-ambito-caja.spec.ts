@@ -65,4 +65,50 @@ describe('alcanceListadoCuentas', () => {
       alcanceListadoCuentas(jefeDeRama, alcanceRuta, 'otro'),
     ).toThrow(BadRequestException);
   });
+
+  it('con ámbito cobranzas usa solo cobranzas.editar/caja.editar aunque tenga caja.ver o eventos.editar global', () => {
+    const educadorSeccion = {
+      sub: 7,
+      dni: '30111222',
+      asignaciones: [
+        {
+          unidadId: 5,
+          rolId: 3,
+          alcance: AlcanceRol.UNIDAD,
+          permisos: ['caja.ver', 'eventos.editar', 'cobranzas.editar'],
+          permisosAlcance: {
+            'caja.ver': AlcanceRol.GLOBAL,
+            'eventos.editar': AlcanceRol.GLOBAL,
+            'cobranzas.editar': AlcanceRol.UNIDAD,
+          },
+        },
+      ],
+    } as unknown as AuthUser;
+
+    expect(alcanceListadoCuentas(educadorSeccion, alcanceRuta, 'cobranzas')).toEqual({
+      tipo: 'UNIDAD',
+      unidadIds: [5],
+      usuarioIdPropio: 7,
+    });
+  });
+
+  it('con ámbito cobranzas devuelve GLOBAL si tiene cobranzas.editar global', () => {
+    expect(alcanceListadoCuentas(jefeDeRama, alcanceRuta, 'cobranzas')).toEqual({
+      tipo: 'GLOBAL',
+    });
+  });
+
+  it('con ámbito cobranzas y sin permiso de cobro cae a PROPIO', () => {
+    const soloLectura = {
+      ...jefeDeRama,
+      asignaciones: [
+        { ...jefeDeRama.asignaciones[0], permisos: ['caja.ver', 'eventos.editar'] },
+      ],
+    } as AuthUser;
+
+    expect(alcanceListadoCuentas(soloLectura, alcanceRuta, 'cobranzas')).toEqual({
+      tipo: 'PROPIO',
+      usuarioId: 7,
+    });
+  });
 });
