@@ -393,7 +393,7 @@ const RaizApp: React.FC = () => {
             path="/programa"
             element={
               <RutaProtegida allow={(c) => c.canViewPrograma}>
-                <AppShell title="Programa" anchoCompleto>
+                <AppShell title="Programa">
                   <ProgramaPage />
                 </AppShell>
               </RutaProtegida>
