@@ -86,6 +86,7 @@ import {
   Drawer,
   EmptyState,
   Input,
+  KpiCard,
   Select,
   Skeleton,
   Textarea,
@@ -659,44 +660,46 @@ export const ProgramaPage: React.FC = () => {
 
   if (unidadesQ.isLoading) {
     return (
-      <div className="space-y-4">
-        <Skeleton className="h-12 w-full" />
-        <Skeleton className="h-64 w-full" />
+      <div className="s-anim-view max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5">
+        <Skeleton className="h-12 w-full rounded-2xl" />
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <Skeleton className="h-24 rounded-2xl" />
+          <Skeleton className="h-24 rounded-2xl" />
+          <Skeleton className="h-24 rounded-2xl" />
+          <Skeleton className="h-24 rounded-2xl" />
+        </div>
+        <Skeleton className="h-72 w-full rounded-2xl" />
       </div>
     );
   }
 
   const unidades = unidadesQ.data ?? [];
   const ciclos = ciclosQ.data ?? [];
+  const reunionesDelCiclo = cicloDetalle?.reuniones.length ?? 0;
+  const enCalendarioDelCiclo =
+    cicloDetalle?.reuniones.filter((r) => r.actividadCalendarioId != null).length ?? 0;
+  const actividadesDelCiclo =
+    cicloDetalle?.reuniones.reduce((acc, r) => acc + r.bloques.length, 0) ?? 0;
 
   return (
-    <div className="space-y-5">
-      {/* Barra superior: sección + acciones */}
+    <div className="s-anim-view max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5">
+      {/* Cabecera estándar */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="flex items-center gap-3 flex-wrap">
-          <div className="w-full sm:w-72">
-            <Select
-              aria-label="Sección"
-              value={unidadId ?? ''}
-              onChange={(e) => {
-                setUnidadId(Number(e.target.value));
-                setCicloSeleccionadoId(null);
-                setReunionesExpandidas({});
-              }}
-            >
-              {unidades.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.nombre} {u.puedeEditar ? '' : '(Solo lectura)'}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <Badge variant="neutral">Ciclo {cicloAnio}</Badge>
+        <div>
+          <h1 className="text-xl sm:text-2xl font-black text-ink tracking-tight">
+            Programa de rama
+          </h1>
+          <p className="text-sm text-ink-muted">
+            Planificación de ciclos, sábados, encargados y materiales integrados con la app.
+          </p>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
           {cicloDetalle && (
             <BotonExportar
+              size="md"
+              tituloSeccionPrincipal="Cronograma del ciclo"
+              tituloTooltip="Exportar cronograma del ciclo"
               onExportarExcel={() =>
                 exportarAExcel({
                   nombreArchivo: `programa-${cicloDetalle.unidad.nombre}-${cicloDetalle.titulo}`,
@@ -715,23 +718,89 @@ export const ProgramaPage: React.FC = () => {
             />
           )}
           {unidadActual?.puedeEditar && (
-            <Button onClick={abrirNuevoCiclo} className="gap-1.5">
+            <Button variant="primary" size="md" onClick={abrirNuevoCiclo}>
               <Plus className="w-4 h-4" />
-              Nuevo ciclo
+              <span>Nuevo ciclo</span>
             </Button>
           )}
         </div>
       </div>
 
+      {/* Selector de sección y ciclo */}
+      {unidades.length > 0 && (
+        <div className="s-card rounded-2xl p-4 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div className="w-full sm:w-80">
+            <Select
+              label="Sección"
+              value={unidadId ?? ''}
+              onChange={(e) => {
+                setUnidadId(Number(e.target.value));
+                setCicloSeleccionadoId(null);
+                setReunionesExpandidas({});
+              }}
+            >
+              {unidades.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.nombre} {u.puedeEditar ? '' : '(Solo lectura)'}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="flex items-center gap-2 pb-1">
+            <Badge variant="neutral">Ciclo {cicloAnio}</Badge>
+            {unidadActual && !unidadActual.puedeEditar && (
+              <Badge variant="warning" icon={<Eye className="w-3 h-3" />}>
+                Solo lectura
+              </Badge>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Resumen KPI */}
+      {unidades.length > 0 && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <KpiCard
+            label="Ciclos"
+            value={ciclosQ.isLoading ? '—' : String(ciclos.length)}
+            hint={`Año ${cicloAnio}`}
+            tone="neutral"
+          />
+          <KpiCard
+            label="Reuniones"
+            value={detalleQ.isLoading ? '—' : String(reunionesDelCiclo)}
+            hint={cicloDetalle ? 'En este ciclo' : 'Elegí un ciclo'}
+            tone="brand"
+          />
+          <KpiCard
+            label="En Calendario"
+            value={detalleQ.isLoading ? '—' : String(enCalendarioDelCiclo)}
+            hint={reunionesDelCiclo > 0 ? `de ${reunionesDelCiclo} fechas` : 'Sin publicar'}
+            tone={enCalendarioDelCiclo > 0 ? 'ok' : 'neutral'}
+          />
+          <KpiCard
+            label="Actividades"
+            value={detalleQ.isLoading ? '—' : String(actividadesDelCiclo)}
+            hint="Bloques planificados"
+            tone="neutral"
+          />
+        </div>
+      )}
+
       {/* Banner de solo lectura (Jefatura / otra sección) */}
       {unidadActual && !unidadActual.puedeEditar && (
-        <div className="flex items-start gap-2.5 rounded-xl border border-line bg-surface-muted/60 px-4 py-3 text-sm text-ink-secondary">
-          <Eye className="w-4 h-4 mt-0.5 shrink-0 text-brand" />
-          <span>
-            Vista de solo lectura (Jefatura / consulta). Solo los educadores asignados a{' '}
-            <strong className="text-ink-primary">{unidadActual.nombre}</strong> pueden planificar o
-            modificar su programa.
-          </span>
+        <div className="s-panel rounded-2xl px-4 py-3.5 flex items-start gap-3">
+          <div className="w-8 h-8 rounded-xl bg-brand-soft text-brand-soft-ink flex items-center justify-center shrink-0">
+            <Eye className="w-4 h-4" />
+          </div>
+          <div className="text-sm text-ink-2 leading-snug">
+            <p className="font-bold text-ink">Vista de solo lectura (Jefatura / consulta)</p>
+            <p className="mt-0.5">
+              Solo los educadores asignados a{' '}
+              <strong className="text-ink">{unidadActual.nombre}</strong> pueden planificar o
+              modificar su programa.
+            </p>
+          </div>
         </div>
       )}
 
@@ -744,21 +813,22 @@ export const ProgramaPage: React.FC = () => {
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Columna izquierda: lista de ciclos */}
-          <div className="lg:col-span-4 xl:col-span-3 space-y-2.5">
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-ink-muted px-1">
+          <div className="lg:col-span-4 space-y-2.5">
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-ink-muted px-1">
               Ciclos de programa ({ciclos.length})
             </h2>
             {ciclosQ.isLoading ? (
-              <Skeleton className="h-40 w-full" />
+              <Skeleton className="h-40 w-full rounded-2xl" />
             ) : ciclos.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-line p-5 text-center space-y-2">
-                <p className="text-sm text-ink-secondary">
-                  Todavía no hay ciclos cargados para {unidadActual?.nombre} en {cicloAnio}.
+              <div className="s-panel rounded-2xl border-dashed p-6 text-center space-y-3">
+                <Compass className="w-7 h-7 mx-auto text-ink-muted opacity-60" />
+                <p className="text-sm text-ink-2">
+                  Todavía no hay ciclos cargados para <strong className="text-ink">{unidadActual?.nombre}</strong> en {cicloAnio}.
                 </p>
                 {unidadActual?.puedeEditar && (
-                  <Button size="sm" variant="secondary" onClick={abrirNuevoCiclo} className="gap-1">
+                  <Button size="sm" variant="primary" onClick={abrirNuevoCiclo}>
                     <Plus className="w-3.5 h-3.5" />
-                    Crear primer ciclo
+                    <span>Crear primer ciclo</span>
                   </Button>
                 )}
               </div>
@@ -773,34 +843,36 @@ export const ProgramaPage: React.FC = () => {
                       setCicloSeleccionadoId(c.id);
                       setReunionesExpandidas({});
                     }}
-                    className={`w-full text-left rounded-xl border p-3.5 transition-colors space-y-1.5 ${
-                      activo
-                        ? 'border-brand bg-brand/5 ring-1 ring-brand/20'
-                        : 'border-line bg-surface hover:bg-surface-muted/50'
+                    className={`s-card s-card-hover w-full text-left rounded-2xl p-4 space-y-2 ${
+                      activo ? 'border-brand ring-1 ring-brand/25 bg-brand-soft/40' : ''
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <span className="font-semibold text-sm text-ink-primary line-clamp-2">
+                      <span className="font-extrabold text-sm text-ink line-clamp-2 leading-snug">
                         {c.titulo}
                       </span>
-                      <Badge variant={varianteEstadoCiclo(c.estado)}>
+                      <Badge size="sm" variant={varianteEstadoCiclo(c.estado)}>
                         {ESTADO_CICLO_LABEL[c.estado]}
                       </Badge>
                     </div>
-                    <p className="text-xs text-ink-muted">
+                    <p className="text-xs font-medium text-ink-muted">
                       {formatearFecha(c.fechaInicio)} – {formatearFecha(c.fechaFin)}
                     </p>
                     {c.marcoSimbolico && (
-                      <p className="text-xs text-brand flex items-center gap-1 truncate">
-                        <Sparkles className="w-3 h-3 shrink-0" />
-                        {c.marcoSimbolico}
+                      <p className="text-xs font-semibold text-brand-ink dark:text-brand flex items-center gap-1 truncate">
+                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                        <span>{c.marcoSimbolico}</span>
                       </p>
                     )}
-                    <div className="flex items-center gap-3 text-[11px] text-ink-muted pt-1">
-                      <span>{c.totalReuniones} sáb.</span>
-                      <span>{c.totalBloques} bloques</span>
+                    <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                      <span className="px-2 py-0.5 rounded-full bg-paper-2 border border-rule text-[11px] font-bold text-ink-2">
+                        {c.totalReuniones} sáb.
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-paper-2 border border-rule text-[11px] font-bold text-ink-2">
+                        {c.totalBloques} bloques
+                      </span>
                       {c.publicadasCalendario > 0 && (
-                        <span className="text-emerald-600 dark:text-emerald-400">
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-200 dark:border-emerald-700 text-[11px] font-bold">
                           {c.publicadasCalendario} en cal.
                         </span>
                       )}
@@ -812,9 +884,9 @@ export const ProgramaPage: React.FC = () => {
           </div>
 
           {/* Columna derecha: detalle del ciclo y sábados */}
-          <div className="lg:col-span-8 xl:col-span-9 space-y-4">
+          <div className="lg:col-span-8 space-y-4 min-w-0">
             {detalleQ.isLoading ? (
-              <Skeleton className="h-80 w-full" />
+              <Skeleton className="h-80 w-full rounded-2xl" />
             ) : !cicloDetalle ? (
               <EmptyState
                 icon={<Compass className="w-8 h-8" />}
@@ -824,113 +896,115 @@ export const ProgramaPage: React.FC = () => {
             ) : (
               <>
                 {/* Cabecera del ciclo */}
-                <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5 space-y-3">
-                  <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h1 className="text-lg font-bold text-ink-primary">
-                          {cicloDetalle.titulo}
-                        </h1>
-                        <Badge variant={varianteEstadoCiclo(cicloDetalle.estado)}>
-                          {ESTADO_CICLO_LABEL[cicloDetalle.estado]}
-                        </Badge>
+                <div className="s-card rounded-2xl p-5 space-y-4">
+                  <div className="flex flex-col gap-3">
+                    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h2 className="text-lg sm:text-xl font-extrabold text-ink tracking-tight">
+                            {cicloDetalle.titulo}
+                          </h2>
+                          <Badge variant={varianteEstadoCiclo(cicloDetalle.estado)}>
+                            {ESTADO_CICLO_LABEL[cicloDetalle.estado]}
+                          </Badge>
+                        </div>
+                        <p className="text-xs font-medium text-ink-muted">
+                          {formatearFecha(cicloDetalle.fechaInicio)} al{' '}
+                          {formatearFecha(cicloDetalle.fechaFin)} · {cicloDetalle.reuniones.length}{' '}
+                          reunión{cicloDetalle.reuniones.length === 1 ? '' : 'es'}
+                        </p>
                       </div>
-                      <p className="text-xs text-ink-muted">
-                        {formatearFecha(cicloDetalle.fechaInicio)} al{' '}
-                        {formatearFecha(cicloDetalle.fechaFin)} · {cicloDetalle.reuniones.length}{' '}
-                        reunión{cicloDetalle.reuniones.length === 1 ? '' : 'es'}
-                      </p>
-                    </div>
 
-                    {puedeEditar && (
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <Select
-                          aria-label="Estado del ciclo"
-                          className="h-8 text-xs w-32"
-                          value={cicloDetalle.estado}
-                          onChange={(e) =>
-                            cambiarEstadoCicloMut.mutate({
-                              id: cicloDetalle.id,
-                              estado: e.target.value as EstadoCicloPrograma,
-                            })
-                          }
-                        >
-                          <option value="BORRADOR">Borrador</option>
-                          <option value="ACTIVO">Activo</option>
-                          <option value="FINALIZADO">Finalizado</option>
-                        </Select>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => publicarCicloMut.mutate(cicloDetalle.id)}
-                          disabled={publicarCicloMut.isPending || cicloDetalle.reuniones.length === 0}
-                          className="gap-1"
-                        >
-                          <CalendarPlus className="w-3.5 h-3.5" />
-                          Publicar ciclo en Calendario
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          aria-label="Editar ciclo"
-                          onClick={() => abrirEditarCiclo(cicloDetalle)}
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          aria-label="Eliminar ciclo"
-                          className="text-danger hover:text-danger"
-                          onClick={() => {
-                            pedirConfirmacion(
-                              {
-                                titulo: 'Eliminar ciclo de programa',
-                                mensaje: `Se eliminará "${cicloDetalle.titulo}" junto con todas sus reuniones y actividades planificadas.`,
-                                textoConfirmar: 'Eliminar ciclo',
-                                peligroso: true,
-                                tipoImpacto: 'danger',
-                              },
-                              () => eliminarCicloMut.mutate(cicloDetalle.id),
-                            );
-                          }}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </Button>
-                      </div>
-                    )}
+                      {puedeEditar && (
+                        <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                          <div className="w-36">
+                            <Select
+                              aria-label="Estado del ciclo"
+                              className="min-h-[36px] py-1.5 text-xs font-bold"
+                              value={cicloDetalle.estado}
+                              onChange={(e) =>
+                                cambiarEstadoCicloMut.mutate({
+                                  id: cicloDetalle.id,
+                                  estado: e.target.value as EstadoCicloPrograma,
+                                })
+                              }
+                            >
+                              <option value="BORRADOR">Borrador</option>
+                              <option value="ACTIVO">Activo</option>
+                              <option value="FINALIZADO">Finalizado</option>
+                            </Select>
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="tonal"
+                            onClick={() => publicarCicloMut.mutate(cicloDetalle.id)}
+                            disabled={publicarCicloMut.isPending || cicloDetalle.reuniones.length === 0}
+                          >
+                            <CalendarPlus className="w-3.5 h-3.5" />
+                            <span>Publicar ciclo</span>
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label="Editar ciclo"
+                            onClick={() => abrirEditarCiclo(cicloDetalle)}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="danger-ghost"
+                            aria-label="Eliminar ciclo"
+                            onClick={() => {
+                              pedirConfirmacion(
+                                {
+                                  titulo: 'Eliminar ciclo de programa',
+                                  mensaje: `Se eliminará "${cicloDetalle.titulo}" junto con todas sus reuniones y actividades planificadas.`,
+                                  textoConfirmar: 'Eliminar ciclo',
+                                  peligroso: true,
+                                  tipoImpacto: 'danger',
+                                },
+                                () => eliminarCicloMut.mutate(cicloDetalle.id),
+                              );
+                            }}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </Button>
+                        </div>
+                      )}
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                    <div className="rounded-xl bg-surface-muted/50 p-3">
-                      <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted mb-1">
+                  <div className={`grid grid-cols-1 ${cicloDetalle.marcoSimbolico ? 'md:grid-cols-2' : ''} gap-3`}>
+                    <div className="s-panel rounded-xl p-3.5">
+                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-ink-muted mb-1">
                         Objetivo del ciclo
                       </p>
-                      <p className="text-sm text-ink-primary whitespace-pre-line">
+                      <p className="text-sm text-ink whitespace-pre-line leading-relaxed">
                         {cicloDetalle.objetivo}
                       </p>
                     </div>
                     {cicloDetalle.marcoSimbolico && (
-                      <div className="rounded-xl bg-brand/5 border border-brand/15 p-3">
-                        <p className="text-[11px] font-semibold uppercase tracking-wide text-brand mb-1 flex items-center gap-1">
-                          <Sparkles className="w-3 h-3" />
-                          Marco simbólico
+                      <div className="rounded-xl bg-brand-soft border border-brand/25 p-3.5">
+                        <p className="text-[11px] font-extrabold uppercase tracking-wider text-brand-soft-ink mb-1 flex items-center gap-1">
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>Marco simbólico</span>
                         </p>
-                        <p className="text-sm text-ink-primary">{cicloDetalle.marcoSimbolico}</p>
+                        <p className="text-sm font-medium text-ink">{cicloDetalle.marcoSimbolico}</p>
                       </div>
                     )}
                   </div>
                 </div>
 
                 {/* Encabezado reuniones */}
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-sm font-semibold text-ink-primary">
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <h3 className="text-sm font-extrabold text-ink">
                     Planificación por sábado
-                  </h2>
+                  </h3>
                   {puedeEditar && (
-                    <Button size="sm" variant="secondary" onClick={abrirNuevaReunion} className="gap-1">
+                    <Button size="sm" variant="secondary" onClick={abrirNuevaReunion}>
                       <Plus className="w-3.5 h-3.5" />
-                      Agregar fecha
+                      <span>Agregar fecha</span>
                     </Button>
                   )}
                 </div>
@@ -960,7 +1034,7 @@ export const ProgramaPage: React.FC = () => {
                       return (
                         <div
                           key={reunion.id}
-                          className="rounded-2xl border border-line bg-surface overflow-hidden"
+                          className="s-card rounded-2xl overflow-hidden"
                         >
                           {/* Cabecera reunión */}
                           <button
@@ -971,39 +1045,40 @@ export const ProgramaPage: React.FC = () => {
                                 [reunion.id]: !p[reunion.id],
                               }))
                             }
-                            className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-surface-muted/40 transition-colors"
+                            className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left bg-surface hover:bg-paper-2/70 transition-colors cursor-pointer"
                           >
                             <div className="flex items-center gap-3 min-w-0">
-                              {expandida ? (
-                                <ChevronDown className="w-4 h-4 text-ink-muted shrink-0" />
-                              ) : (
-                                <ChevronRight className="w-4 h-4 text-ink-muted shrink-0" />
-                              )}
+                              <span className="w-8 h-8 rounded-xl bg-paper-2 border border-rule flex items-center justify-center shrink-0 text-ink-muted">
+                                {expandida ? (
+                                  <ChevronDown className="w-4 h-4" />
+                                ) : (
+                                  <ChevronRight className="w-4 h-4" />
+                                )}
+                              </span>
                               <div className="min-w-0">
                                 <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="font-semibold text-sm text-ink-primary">
+                                  <span className="font-extrabold text-sm text-ink">
                                     {formatearFecha(reunion.fecha)} · {reunion.titulo}
                                   </span>
                                   {reunion.actividadCalendarioId && (
-                                    <Badge variant="success" className="gap-1">
-                                      <CheckCircle2 className="w-3 h-3" />
+                                    <Badge size="sm" variant="success" icon={<CheckCircle2 className="w-3 h-3" />}>
                                       En Calendario
                                     </Badge>
                                   )}
                                   {excedeHorario && (
-                                    <Badge variant="warning">
+                                    <Badge size="sm" variant="warning">
                                       +{cronograma.totalMinutos - duracionVentana} min
                                     </Badge>
                                   )}
                                 </div>
-                                <div className="flex items-center gap-3 text-xs text-ink-muted mt-0.5 flex-wrap">
-                                  <span className="flex items-center gap-1">
-                                    <Clock className="w-3 h-3" />
-                                    {reunion.horaInicio}–{reunion.horaFin}
+                                <div className="flex items-center gap-3 text-xs font-medium text-ink-muted mt-0.5 flex-wrap">
+                                  <span className="flex items-center gap-1 tabular-nums">
+                                    <Clock className="w-3.5 h-3.5" />
+                                    {reunion.horaInicio}–{reunion.horaFin} hs
                                   </span>
                                   {reunion.lugar && (
                                     <span className="flex items-center gap-1">
-                                      <MapPin className="w-3 h-3" />
+                                      <MapPin className="w-3.5 h-3.5" />
                                       {reunion.lugar}
                                     </span>
                                   )}
@@ -1021,93 +1096,93 @@ export const ProgramaPage: React.FC = () => {
 
                           {/* Contenido expandido */}
                           {expandida && (
-                            <div className="border-t border-line px-4 py-3.5 space-y-3.5 bg-surface-muted/20">
+                            <div className="border-t border-rule bg-paper-2/50 p-4 space-y-4">
                               {/* Meta + integraciones */}
-                              <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2.5">
-                                <div className="space-y-1 text-xs text-ink-secondary">
-                                  {reunion.objetivoReunion && (
-                                    <p>
-                                      <strong className="text-ink-primary">Objetivo:</strong>{' '}
-                                      {reunion.objetivoReunion}
-                                    </p>
-                                  )}
-                                  {reunion.materialesTraerFamilias && (
-                                    <p>
-                                      <strong className="text-ink-primary">
-                                        Traen los chicos:
-                                      </strong>{' '}
-                                      {reunion.materialesTraerFamilias}
-                                    </p>
-                                  )}
-                                </div>
+                              <div className="flex flex-col gap-3">
+                                {(reunion.objetivoReunion || reunion.materialesTraerFamilias) && (
+                                  <div className="s-card rounded-xl p-3 space-y-1.5 text-xs text-ink-2">
+                                    {reunion.objetivoReunion && (
+                                      <p>
+                                        <strong className="text-ink">Objetivo:</strong>{' '}
+                                        {reunion.objetivoReunion}
+                                      </p>
+                                    )}
+                                    {reunion.materialesTraerFamilias && (
+                                      <p>
+                                        <strong className="text-ink">Traen los chicos:</strong>{' '}
+                                        {reunion.materialesTraerFamilias}
+                                      </p>
+                                    )}
+                                  </div>
+                                )}
 
-                                <div className="flex items-center gap-1.5 flex-wrap">
+                                <div className="flex items-center gap-2 flex-wrap">
                                   <Link
                                     to={`/asistencia?unidadId=${cicloDetalle.unidadId}&fecha=${reunion.fecha}`}
-                                    className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-ink-primary hover:bg-surface-muted transition-colors"
+                                    className="s-btn-sec inline-flex items-center justify-center min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-3 py-1.5 rounded-[10px] text-[12.5px] font-semibold gap-1.5 text-ink"
                                   >
                                     <ClipboardCheck className="w-3.5 h-3.5 text-brand" />
-                                    Tomar asistencia
+                                    <span>Tomar asistencia</span>
                                   </Link>
                                   {puedeEditar && (
                                     <>
                                       <Button
                                         size="sm"
-                                        variant="secondary"
+                                        variant="tonal"
                                         onClick={() => publicarReunionMut.mutate(reunion.id)}
                                         disabled={publicarReunionMut.isPending}
-                                        className="gap-1 text-xs h-7"
                                       >
                                         <CalendarPlus className="w-3.5 h-3.5" />
-                                        {reunion.actividadCalendarioId
-                                          ? 'Actualizar Calendario'
-                                          : 'Publicar en Calendario'}
+                                        <span>
+                                          {reunion.actividadCalendarioId
+                                            ? 'Actualizar Calendario'
+                                            : 'Publicar en Calendario'}
+                                        </span>
                                       </Button>
                                       <Button
                                         size="sm"
                                         variant="secondary"
                                         onClick={() => abrirAvisarFamilias(reunion)}
-                                        className="gap-1 text-xs h-7"
                                       >
                                         <Bell className="w-3.5 h-3.5" />
-                                        Avisar a familias
+                                        <span>Avisar a familias</span>
                                       </Button>
-                                      <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        aria-label="Editar reunión"
-                                        onClick={() => abrirEditarReunion(reunion)}
-                                        className="h-7 px-2"
-                                      >
-                                        <Pencil className="w-3.5 h-3.5" />
-                                      </Button>
-                                      <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        aria-label="Eliminar reunión"
-                                        className="h-7 px-2 text-danger hover:text-danger"
-                                        onClick={() => {
-                                          pedirConfirmacion(
-                                            {
-                                              titulo: 'Eliminar reunión',
-                                              mensaje: `Se eliminará "${reunion.titulo}" (${formatearFecha(reunion.fecha)}) y sus actividades.`,
-                                              textoConfirmar: 'Eliminar',
-                                              peligroso: true,
-                                              tipoImpacto: 'danger',
-                                            },
-                                            () => eliminarReunionMut.mutate(reunion.id),
-                                          );
-                                        }}
-                                      >
-                                        <Trash2 className="w-3.5 h-3.5" />
-                                      </Button>
+                                      <div className="flex items-center gap-1 ml-auto">
+                                        <Button
+                                          size="sm"
+                                          variant="ghost"
+                                          aria-label="Editar reunión"
+                                          onClick={() => abrirEditarReunion(reunion)}
+                                        >
+                                          <Pencil className="w-3.5 h-3.5" />
+                                        </Button>
+                                        <Button
+                                          size="sm"
+                                          variant="danger-ghost"
+                                          aria-label="Eliminar reunión"
+                                          onClick={() => {
+                                            pedirConfirmacion(
+                                              {
+                                                titulo: 'Eliminar reunión',
+                                                mensaje: `Se eliminará "${reunion.titulo}" (${formatearFecha(reunion.fecha)}) y sus actividades.`,
+                                                textoConfirmar: 'Eliminar',
+                                                peligroso: true,
+                                                tipoImpacto: 'danger',
+                                              },
+                                              () => eliminarReunionMut.mutate(reunion.id),
+                                            );
+                                          }}
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </Button>
+                                      </div>
                                     </>
                                   )}
                                 </div>
                               </div>
 
                               {/* Cronograma de bloques */}
-                              <div className="space-y-2">
+                              <div className="space-y-2.5">
                                 {reunion.bloques.map((b, idx) => {
                                   const horario = cronograma.porBloque.get(b.id);
                                   const alertaStock =
@@ -1125,16 +1200,16 @@ export const ProgramaPage: React.FC = () => {
                                   return (
                                     <div
                                       key={b.id}
-                                      className="rounded-xl border border-line bg-surface p-3 flex flex-col sm:flex-row sm:items-start gap-3"
+                                      className="s-card rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-start gap-3"
                                     >
                                       {/* Horario auto-calculado */}
-                                      <div className="sm:w-28 shrink-0">
-                                        <div className="text-xs font-bold text-ink-primary tabular-nums">
+                                      <div className="sm:w-28 shrink-0 rounded-xl bg-paper-2 border border-rule px-2.5 py-2 text-center">
+                                        <div className="text-xs font-extrabold text-ink tabular-nums">
                                           {horario
                                             ? `${horario.horaInicio}–${horario.horaFin}`
                                             : ''}
                                         </div>
-                                        <div className="text-[11px] text-ink-muted">
+                                        <div className="text-[11px] font-semibold text-ink-muted">
                                           {b.duracionMinutos} min
                                         </div>
                                       </div>
@@ -1142,73 +1217,81 @@ export const ProgramaPage: React.FC = () => {
                                       {/* Contenido */}
                                       <div className="flex-1 min-w-0 space-y-1.5">
                                         <div className="flex items-center gap-2 flex-wrap">
-                                          <Badge variant={varianteTipoBloque(b.tipo)}>
+                                          <Badge size="sm" variant={varianteTipoBloque(b.tipo)}>
                                             {TIPO_BLOQUE_LABEL[b.tipo]}
                                           </Badge>
-                                          <span className="font-semibold text-sm text-ink-primary">
+                                          <span className="font-bold text-sm text-ink">
                                             {b.titulo}
                                           </span>
                                         </div>
                                         {b.descripcion && (
-                                          <p className="text-xs text-ink-secondary whitespace-pre-line">
+                                          <p className="text-xs text-ink-2 whitespace-pre-line leading-relaxed">
                                             {b.descripcion}
                                           </p>
                                         )}
-                                        <div className="flex items-center gap-3 text-xs text-ink-muted flex-wrap">
-                                          {encargados && (
-                                            <span className="flex items-center gap-1">
-                                              <Users className="w-3 h-3" />
-                                              {encargados}
-                                            </span>
-                                          )}
-                                          {b.materialesTexto && (
-                                            <span className="flex items-center gap-1">
-                                              <Package className="w-3 h-3" />
-                                              {b.materialesTexto}
-                                            </span>
-                                          )}
-                                        </div>
+                                        {(encargados || b.materialesTexto) && (
+                                          <div className="flex items-center gap-3 text-xs font-medium text-ink-muted flex-wrap">
+                                            {encargados && (
+                                              <span className="flex items-center gap-1">
+                                                <Users className="w-3.5 h-3.5" />
+                                                {encargados}
+                                              </span>
+                                            )}
+                                            {b.materialesTexto && (
+                                              <span className="flex items-center gap-1">
+                                                <Package className="w-3.5 h-3.5" />
+                                                {b.materialesTexto}
+                                              </span>
+                                            )}
+                                          </div>
+                                        )}
 
                                         {/* Chips de integración */}
-                                        <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                                          {b.elementoInventario && (
-                                            <Link
-                                              to="/inventario"
-                                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium border ${
-                                                alertaStock
-                                                  ? 'border-amber-400/50 bg-amber-500/10 text-amber-700 dark:text-amber-300'
-                                                  : 'border-line bg-surface-muted/60 text-ink-secondary'
-                                              }`}
-                                            >
-                                              {alertaStock ? (
-                                                <AlertTriangle className="w-3 h-3" />
-                                              ) : (
-                                                <Package className="w-3 h-3" />
-                                              )}
-                                              {b.elementoInventario.nombre} (
-                                              {ESTADO_ELEMENTO_LABEL[b.elementoInventario.estado]})
-                                            </Link>
-                                          )}
-                                          {b.recursoBiblioteca && (
-                                            <Link
-                                              to="/biblioteca"
-                                              className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-muted/60 px-2 py-0.5 text-[11px] font-medium text-ink-secondary hover:text-brand"
-                                            >
-                                              <BookOpen className="w-3 h-3" />
-                                              {b.recursoBiblioteca.titulo}
-                                            </Link>
-                                          )}
-                                          {b.hitoProgresion && (
-                                            <Link
-                                              to="/progresion"
-                                              className="inline-flex items-center gap-1 rounded-full border border-brand/30 bg-brand/5 px-2 py-0.5 text-[11px] font-medium text-brand"
-                                            >
-                                              <Award className="w-3 h-3" />
-                                              {b.hitoProgresion.etapa.nombre}:{' '}
-                                              {b.hitoProgresion.titulo}
-                                            </Link>
-                                          )}
-                                        </div>
+                                        {(b.elementoInventario || b.recursoBiblioteca || b.hitoProgresion) && (
+                                          <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                                            {b.elementoInventario && (
+                                              <Link
+                                                to="/inventario"
+                                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold transition-colors ${
+                                                  alertaStock
+                                                    ? 's-badge-warn'
+                                                    : 'border border-rule bg-paper-2 text-ink-2 hover:text-ink'
+                                                }`}
+                                              >
+                                                {alertaStock ? (
+                                                  <AlertTriangle className="w-3 h-3" />
+                                                ) : (
+                                                  <Package className="w-3 h-3" />
+                                                )}
+                                                <span>
+                                                  {b.elementoInventario.nombre} (
+                                                  {ESTADO_ELEMENTO_LABEL[b.elementoInventario.estado]})
+                                                </span>
+                                              </Link>
+                                            )}
+                                            {b.recursoBiblioteca && (
+                                              <Link
+                                                to="/biblioteca"
+                                                className="inline-flex items-center gap-1 rounded-full border border-rule bg-paper-2 px-2.5 py-0.5 text-[11px] font-bold text-ink-2 hover:text-brand transition-colors"
+                                              >
+                                                <BookOpen className="w-3 h-3" />
+                                                <span>{b.recursoBiblioteca.titulo}</span>
+                                              </Link>
+                                            )}
+                                            {b.hitoProgresion && (
+                                              <Link
+                                                to="/progresion"
+                                                className="inline-flex items-center gap-1 rounded-full border border-brand/30 bg-brand-soft px-2.5 py-0.5 text-[11px] font-bold text-brand-soft-ink"
+                                              >
+                                                <Award className="w-3 h-3" />
+                                                <span>
+                                                  {b.hitoProgresion.etapa.nombre}:{' '}
+                                                  {b.hitoProgresion.titulo}
+                                                </span>
+                                              </Link>
+                                            )}
+                                          </div>
+                                        )}
                                       </div>
 
                                       {/* Acciones bloque */}
@@ -1220,7 +1303,7 @@ export const ProgramaPage: React.FC = () => {
                                             aria-label="Mandar a lista de compras o arreglos"
                                             title="Mandar material a lista de compras/arreglos"
                                             onClick={() => abrirMandarInventario(b)}
-                                            className="h-7 px-1.5"
+                                            className="px-2"
                                           >
                                             <ShoppingCart className="w-3.5 h-3.5" />
                                           </Button>
@@ -1230,7 +1313,7 @@ export const ProgramaPage: React.FC = () => {
                                             aria-label="Subir"
                                             disabled={idx === 0}
                                             onClick={() => moverBloque(reunion, idx, -1)}
-                                            className="h-7 px-1"
+                                            className="px-1.5"
                                           >
                                             <ArrowUp className="w-3.5 h-3.5" />
                                           </Button>
@@ -1240,7 +1323,7 @@ export const ProgramaPage: React.FC = () => {
                                             aria-label="Bajar"
                                             disabled={idx === reunion.bloques.length - 1}
                                             onClick={() => moverBloque(reunion, idx, 1)}
-                                            className="h-7 px-1"
+                                            className="px-1.5"
                                           >
                                             <ArrowDown className="w-3.5 h-3.5" />
                                           </Button>
@@ -1249,15 +1332,15 @@ export const ProgramaPage: React.FC = () => {
                                             variant="ghost"
                                             aria-label="Editar actividad"
                                             onClick={() => abrirEditarBloque(b)}
-                                            className="h-7 px-1.5"
+                                            className="px-2"
                                           >
                                             <Pencil className="w-3.5 h-3.5" />
                                           </Button>
                                           <Button
                                             size="sm"
-                                            variant="ghost"
+                                            variant="danger-ghost"
                                             aria-label="Eliminar actividad"
-                                            className="h-7 px-1.5 text-danger hover:text-danger"
+                                            className="px-2"
                                             onClick={() => {
                                               pedirConfirmacion(
                                                 {
@@ -1284,21 +1367,21 @@ export const ProgramaPage: React.FC = () => {
                                     size="sm"
                                     variant="secondary"
                                     onClick={() => abrirNuevoBloque(reunion.id)}
-                                    className="w-full gap-1.5 border-dashed"
+                                    className="w-full border-dashed"
                                   >
                                     <Plus className="w-3.5 h-3.5" />
-                                    Agregar actividad al cronograma
+                                    <span>Agregar actividad al cronograma</span>
                                   </Button>
                                 )}
                               </div>
 
                               {/* Evaluación post-reunión */}
                               {reunion.evaluacion && (
-                                <div className="rounded-xl border border-line bg-surface p-3">
-                                  <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted mb-1">
+                                <div className="s-card rounded-xl p-3.5">
+                                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-ink-muted mb-1">
                                     Evaluación post-reunión
                                   </p>
-                                  <p className="text-xs text-ink-primary whitespace-pre-line">
+                                  <p className="text-xs text-ink whitespace-pre-line leading-relaxed">
                                     {reunion.evaluacion}
                                   </p>
                                 </div>
@@ -1328,6 +1411,7 @@ export const ProgramaPage: React.FC = () => {
                 Cancelar
               </Button>
               <Button
+                variant="primary"
                 disabled={guardarCicloMut.isPending || !formCiclo.titulo.trim() || !formCiclo.objetivo.trim()}
                 onClick={() => guardarCicloMut.mutate(formCiclo)}
               >
@@ -1339,88 +1423,77 @@ export const ProgramaPage: React.FC = () => {
       >
         {formCiclo && (
           <div className="space-y-4">
-            <div>
-              <label className="block text-xs font-medium text-ink-secondary mb-1">Título *</label>
-              <Input
-                value={formCiclo.titulo}
-                onChange={(e) => setFormCiclo({ ...formCiclo, titulo: e.target.value })}
-                placeholder="Ej. Ciclo de Otoño · Exploradores del bosque"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-ink-secondary mb-1">Objetivo *</label>
-              <Textarea
-                rows={3}
-                value={formCiclo.objetivo}
-                onChange={(e) => setFormCiclo({ ...formCiclo, objetivo: e.target.value })}
-                placeholder="Qué buscamos trabajar durante este ciclo..."
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-ink-secondary mb-1">
-                Marco simbólico (opcional)
-              </label>
-              <Input
-                value={formCiclo.marcoSimbolico}
-                onChange={(e) => setFormCiclo({ ...formCiclo, marcoSimbolico: e.target.value })}
-                placeholder="Ej. La expedición perdida"
-              />
-            </div>
+            <Input
+              label="Título"
+              required
+              value={formCiclo.titulo}
+              onChange={(e) => setFormCiclo({ ...formCiclo, titulo: e.target.value })}
+              placeholder="Ej. Ciclo de Otoño · Exploradores del bosque"
+            />
+            <Textarea
+              label="Objetivo"
+              required
+              rows={3}
+              value={formCiclo.objetivo}
+              onChange={(e) => setFormCiclo({ ...formCiclo, objetivo: e.target.value })}
+              placeholder="Qué buscamos trabajar durante este ciclo..."
+            />
+            <Input
+              label="Marco simbólico (opcional)"
+              value={formCiclo.marcoSimbolico}
+              onChange={(e) => setFormCiclo({ ...formCiclo, marcoSimbolico: e.target.value })}
+              placeholder="Ej. La expedición perdida"
+            />
             <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-ink-secondary mb-1">Desde *</label>
-                <Input
-                  type="date"
-                  value={formCiclo.fechaInicio}
-                  onChange={(e) => setFormCiclo({ ...formCiclo, fechaInicio: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-ink-secondary mb-1">Hasta *</label>
-                <Input
-                  type="date"
-                  value={formCiclo.fechaFin}
-                  onChange={(e) => setFormCiclo({ ...formCiclo, fechaFin: e.target.value })}
-                />
-              </div>
+              <Input
+                label="Desde"
+                required
+                type="date"
+                value={formCiclo.fechaInicio}
+                onChange={(e) => setFormCiclo({ ...formCiclo, fechaInicio: e.target.value })}
+              />
+              <Input
+                label="Hasta"
+                required
+                type="date"
+                value={formCiclo.fechaFin}
+                onChange={(e) => setFormCiclo({ ...formCiclo, fechaFin: e.target.value })}
+              />
             </div>
             {!formCiclo.id && (
-              <div className="rounded-xl border border-line bg-surface-muted/40 p-3 space-y-3">
-                <label className="flex items-center gap-2 text-sm text-ink-primary cursor-pointer">
+              <div className="s-panel rounded-xl p-3.5 space-y-3">
+                <label className="flex items-center gap-2.5 text-sm font-semibold text-ink cursor-pointer">
                   <input
                     type="checkbox"
+                    className="w-4 h-4 rounded border-rule text-brand cursor-pointer"
                     checked={formCiclo.generarSabados}
                     onChange={(e) =>
                       setFormCiclo({ ...formCiclo, generarSabados: e.target.checked })
                     }
                   />
-                  Generar automáticamente los sábados ({sabadosPreview.length})
+                  <span>Generar automáticamente los sábados ({sabadosPreview.length})</span>
                 </label>
                 {formCiclo.generarSabados && (
                   <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs text-ink-muted mb-1">Hora inicio</label>
-                      <Input
-                        type="time"
-                        value={formCiclo.horaInicioDefecto}
-                        onChange={(e) =>
-                          setFormCiclo({ ...formCiclo, horaInicioDefecto: e.target.value })
-                        }
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs text-ink-muted mb-1">Hora fin</label>
-                      <Input
-                        type="time"
-                        value={formCiclo.horaFinDefecto}
-                        onChange={(e) =>
-                          setFormCiclo({ ...formCiclo, horaFinDefecto: e.target.value })
-                        }
-                      />
-                    </div>
+                    <Input
+                      label="Hora inicio"
+                      type="time"
+                      value={formCiclo.horaInicioDefecto}
+                      onChange={(e) =>
+                        setFormCiclo({ ...formCiclo, horaInicioDefecto: e.target.value })
+                      }
+                    />
+                    <Input
+                      label="Hora fin"
+                      type="time"
+                      value={formCiclo.horaFinDefecto}
+                      onChange={(e) =>
+                        setFormCiclo({ ...formCiclo, horaFinDefecto: e.target.value })
+                      }
+                    />
                     <div className="col-span-2">
-                      <label className="block text-xs text-ink-muted mb-1">Lugar habitual</label>
                       <Input
+                        label="Lugar habitual"
                         value={formCiclo.lugarDefecto}
                         onChange={(e) =>
                           setFormCiclo({ ...formCiclo, lugarDefecto: e.target.value })
@@ -1448,6 +1521,7 @@ export const ProgramaPage: React.FC = () => {
                 Cancelar
               </Button>
               <Button
+                variant="primary"
                 disabled={guardarReunionMut.isPending || !formReunion.titulo.trim() || !formReunion.fecha}
                 onClick={() => guardarReunionMut.mutate(formReunion)}
               >
@@ -1459,84 +1533,65 @@ export const ProgramaPage: React.FC = () => {
       >
         {formReunion && (
           <div className="space-y-4">
-            <div>
-              <label className="block text-xs font-medium text-ink-secondary mb-1">Título *</label>
+            <Input
+              label="Título"
+              required
+              value={formReunion.titulo}
+              onChange={(e) => setFormReunion({ ...formReunion, titulo: e.target.value })}
+              placeholder="Ej. Reunión de patrullas y fogón"
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <Input
-                value={formReunion.titulo}
-                onChange={(e) => setFormReunion({ ...formReunion, titulo: e.target.value })}
-                placeholder="Ej. Reunión de patrullas y fogón"
+                label="Fecha"
+                required
+                type="date"
+                value={formReunion.fecha}
+                onChange={(e) => setFormReunion({ ...formReunion, fecha: e.target.value })}
               />
-            </div>
-            <div className="grid grid-cols-3 gap-2.5">
-              <div>
-                <label className="block text-xs font-medium text-ink-secondary mb-1">Fecha *</label>
-                <Input
-                  type="date"
-                  value={formReunion.fecha}
-                  onChange={(e) => setFormReunion({ ...formReunion, fecha: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-ink-secondary mb-1">Inicio</label>
-                <Input
-                  type="time"
-                  value={formReunion.horaInicio}
-                  onChange={(e) => setFormReunion({ ...formReunion, horaInicio: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-ink-secondary mb-1">Fin</label>
-                <Input
-                  type="time"
-                  value={formReunion.horaFin}
-                  onChange={(e) => setFormReunion({ ...formReunion, horaFin: e.target.value })}
-                />
-              </div>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-ink-secondary mb-1">Lugar</label>
               <Input
-                value={formReunion.lugar}
-                onChange={(e) => setFormReunion({ ...formReunion, lugar: e.target.value })}
-                placeholder="Ej. Patio del grupo / Parque"
+                label="Inicio"
+                type="time"
+                value={formReunion.horaInicio}
+                onChange={(e) => setFormReunion({ ...formReunion, horaInicio: e.target.value })}
+              />
+              <Input
+                label="Fin"
+                type="time"
+                value={formReunion.horaFin}
+                onChange={(e) => setFormReunion({ ...formReunion, horaFin: e.target.value })}
               />
             </div>
-            <div>
-              <label className="block text-xs font-medium text-ink-secondary mb-1">
-                Objetivo de la reunión
-              </label>
-              <Textarea
-                rows={2}
-                value={formReunion.objetivoReunion}
-                onChange={(e) =>
-                  setFormReunion({ ...formReunion, objetivoReunion: e.target.value })
-                }
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-ink-secondary mb-1">
-                Qué deben traer los chicos / familias (se usa al avisar)
-              </label>
-              <Textarea
-                rows={2}
-                value={formReunion.materialesTraerFamilias}
-                onChange={(e) =>
-                  setFormReunion({ ...formReunion, materialesTraerFamilias: e.target.value })
-                }
-                placeholder="Ej. Botella de agua, gorra, pañuelo, mate"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-ink-secondary mb-1">
-                Evaluación post-reunión
-              </label>
-              <Textarea
-                rows={3}
-                value={formReunion.evaluacion}
-                onChange={(e) => setFormReunion({ ...formReunion, evaluacion: e.target.value })}
-                placeholder="¿Qué salió bien? ¿Qué ajustar para el próximo sábado?"
-              />
-            </div>
+            <Input
+              label="Lugar"
+              value={formReunion.lugar}
+              onChange={(e) => setFormReunion({ ...formReunion, lugar: e.target.value })}
+              placeholder="Ej. Patio del grupo / Parque"
+            />
+            <Textarea
+              label="Objetivo de la reunión"
+              rows={2}
+              value={formReunion.objetivoReunion}
+              onChange={(e) =>
+                setFormReunion({ ...formReunion, objetivoReunion: e.target.value })
+              }
+            />
+            <Textarea
+              label="Qué deben traer los chicos / familias"
+              helperText="Se usa automáticamente al publicar en Calendario o enviar avisos."
+              rows={2}
+              value={formReunion.materialesTraerFamilias}
+              onChange={(e) =>
+                setFormReunion({ ...formReunion, materialesTraerFamilias: e.target.value })
+              }
+              placeholder="Ej. Botella de agua, gorra, pañuelo, mate"
+            />
+            <Textarea
+              label="Evaluación post-reunión"
+              rows={3}
+              value={formReunion.evaluacion}
+              onChange={(e) => setFormReunion({ ...formReunion, evaluacion: e.target.value })}
+              placeholder="¿Qué salió bien? ¿Qué ajustar para el próximo sábado?"
+            />
           </div>
         )}
       </Drawer>
@@ -1553,6 +1608,7 @@ export const ProgramaPage: React.FC = () => {
                 Cancelar
               </Button>
               <Button
+                variant="primary"
                 disabled={guardarBloqueMut.isPending || !formBloque.titulo.trim()}
                 onClick={() => guardarBloqueMut.mutate(formBloque)}
               >
@@ -1565,157 +1621,120 @@ export const ProgramaPage: React.FC = () => {
         {formBloque && (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-ink-secondary mb-1">Tipo</label>
-                <Select
-                  value={formBloque.tipo}
-                  onChange={(e) =>
-                    setFormBloque({ ...formBloque, tipo: e.target.value as TipoBloquePrograma })
-                  }
-                >
-                  {TIPO_BLOQUE_OPTIONS.map((t) => (
-                    <option key={t} value={t}>
-                      {TIPO_BLOQUE_LABEL[t]}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-ink-secondary mb-1">
-                  Duración (min)
-                </label>
-                <Input
-                  type="number"
-                  min={1}
-                  max={600}
-                  value={formBloque.duracionMinutos}
-                  onChange={(e) =>
-                    setFormBloque({ ...formBloque, duracionMinutos: e.target.value })
-                  }
-                />
-              </div>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-ink-secondary mb-1">
-                Actividad *
-              </label>
+              <Select
+                label="Tipo"
+                value={formBloque.tipo}
+                onChange={(e) =>
+                  setFormBloque({ ...formBloque, tipo: e.target.value as TipoBloquePrograma })
+                }
+              >
+                {TIPO_BLOQUE_OPTIONS.map((t) => (
+                  <option key={t} value={t}>
+                    {TIPO_BLOQUE_LABEL[t]}
+                  </option>
+                ))}
+              </Select>
               <Input
-                value={formBloque.titulo}
-                onChange={(e) => setFormBloque({ ...formBloque, titulo: e.target.value })}
-                placeholder="Ej. Juego de acecho"
+                label="Duración (min)"
+                type="number"
+                min={1}
+                max={600}
+                value={formBloque.duracionMinutos}
+                onChange={(e) =>
+                  setFormBloque({ ...formBloque, duracionMinutos: e.target.value })
+                }
               />
             </div>
-            <div>
-              <label className="block text-xs font-medium text-ink-secondary mb-1">
-                Descripción / desarrollo
-              </label>
-              <Textarea
-                rows={3}
-                value={formBloque.descripcion}
-                onChange={(e) => setFormBloque({ ...formBloque, descripcion: e.target.value })}
-              />
-            </div>
+            <Input
+              label="Actividad"
+              required
+              value={formBloque.titulo}
+              onChange={(e) => setFormBloque({ ...formBloque, titulo: e.target.value })}
+              placeholder="Ej. Juego de acecho"
+            />
+            <Textarea
+              label="Descripción / desarrollo"
+              rows={3}
+              value={formBloque.descripcion}
+              onChange={(e) => setFormBloque({ ...formBloque, descripcion: e.target.value })}
+            />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-ink-secondary mb-1">
-                  Educador responsable
-                </label>
-                <Select
-                  value={formBloque.responsableId}
-                  onChange={(e) => setFormBloque({ ...formBloque, responsableId: e.target.value })}
-                >
-                  <option value="">Sin asignar</option>
-                  {(recursosQ.data?.educadores ?? []).map((ed) => (
-                    <option key={ed.id} value={ed.id}>
-                      {ed.nombre} {ed.apellido}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-ink-secondary mb-1">
-                  Otros encargados
-                </label>
-                <Input
-                  value={formBloque.encargadosTexto}
-                  onChange={(e) =>
-                    setFormBloque({ ...formBloque, encargadosTexto: e.target.value })
-                  }
-                  placeholder="Ej. Patrulla Águila"
-                />
-              </div>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-ink-secondary mb-1">
-                Materiales necesarios (texto libre)
-              </label>
+              <Select
+                label="Educador responsable"
+                value={formBloque.responsableId}
+                onChange={(e) => setFormBloque({ ...formBloque, responsableId: e.target.value })}
+              >
+                <option value="">Sin asignar</option>
+                {(recursosQ.data?.educadores ?? []).map((ed) => (
+                  <option key={ed.id} value={ed.id}>
+                    {ed.nombre} {ed.apellido}
+                  </option>
+                ))}
+              </Select>
               <Input
-                value={formBloque.materialesTexto}
-                onChange={(e) => setFormBloque({ ...formBloque, materialesTexto: e.target.value })}
-                placeholder="Ej. 2 pelotas, conos, pañuelos"
+                label="Otros encargados"
+                value={formBloque.encargadosTexto}
+                onChange={(e) =>
+                  setFormBloque({ ...formBloque, encargadosTexto: e.target.value })
+                }
+                placeholder="Ej. Patrulla Águila"
               />
             </div>
+            <Input
+              label="Materiales necesarios (texto libre)"
+              value={formBloque.materialesTexto}
+              onChange={(e) => setFormBloque({ ...formBloque, materialesTexto: e.target.value })}
+              placeholder="Ej. 2 pelotas, conos, pañuelos"
+            />
 
-            <div className="border-t border-line pt-3 space-y-3">
-              <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
+            <div className="s-panel rounded-xl p-3.5 space-y-3">
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-ink-muted">
                 Vínculos con la app (opcional)
               </p>
-              <div>
-                <label className="block text-xs text-ink-secondary mb-1">
-                  Material de Inventario
-                </label>
-                <Select
-                  value={formBloque.elementoInventarioId}
-                  onChange={(e) =>
-                    setFormBloque({ ...formBloque, elementoInventarioId: e.target.value })
-                  }
-                >
-                  <option value="">Ninguno</option>
-                  {(recursosQ.data?.elementosInventario ?? []).map((el) => (
-                    <option key={el.id} value={el.id}>
-                      [{el.unidadId === null ? 'Grupo' : 'Sección'}] {el.nombre} (
-                      {ESTADO_ELEMENTO_LABEL[el.estado]})
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <div>
-                <label className="block text-xs text-ink-secondary mb-1">
-                  Recurso de Biblioteca
-                </label>
-                <Select
-                  value={formBloque.recursoBibliotecaId}
-                  onChange={(e) =>
-                    setFormBloque({ ...formBloque, recursoBibliotecaId: e.target.value })
-                  }
-                >
-                  <option value="">Ninguno</option>
-                  {(recursosQ.data?.recursosBiblioteca ?? []).map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.titulo}
-                    </option>
-                  ))}
-                </Select>
-              </div>
+              <Select
+                label="Material de Inventario"
+                value={formBloque.elementoInventarioId}
+                onChange={(e) =>
+                  setFormBloque({ ...formBloque, elementoInventarioId: e.target.value })
+                }
+              >
+                <option value="">Ninguno</option>
+                {(recursosQ.data?.elementosInventario ?? []).map((el) => (
+                  <option key={el.id} value={el.id}>
+                    [{el.unidadId === null ? 'Grupo' : 'Sección'}] {el.nombre} (
+                    {ESTADO_ELEMENTO_LABEL[el.estado]})
+                  </option>
+                ))}
+              </Select>
+              <Select
+                label="Recurso de Biblioteca"
+                value={formBloque.recursoBibliotecaId}
+                onChange={(e) =>
+                  setFormBloque({ ...formBloque, recursoBibliotecaId: e.target.value })
+                }
+              >
+                <option value="">Ninguno</option>
+                {(recursosQ.data?.recursosBiblioteca ?? []).map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.titulo}
+                  </option>
+                ))}
+              </Select>
               {(recursosQ.data?.hitosProgresion?.length ?? 0) > 0 && (
-                <div>
-                  <label className="block text-xs text-ink-secondary mb-1">
-                    Hito de Progresión
-                  </label>
-                  <Select
-                    value={formBloque.hitoProgresionId}
-                    onChange={(e) =>
-                      setFormBloque({ ...formBloque, hitoProgresionId: e.target.value })
-                    }
-                  >
-                    <option value="">Ninguno</option>
-                    {(recursosQ.data?.hitosProgresion ?? []).map((h) => (
-                      <option key={h.id} value={h.id}>
-                        {h.etapa.nombre} · {h.titulo}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
+                <Select
+                  label="Hito de Progresión"
+                  value={formBloque.hitoProgresionId}
+                  onChange={(e) =>
+                    setFormBloque({ ...formBloque, hitoProgresionId: e.target.value })
+                  }
+                >
+                  <option value="">Ninguno</option>
+                  {(recursosQ.data?.hitosProgresion ?? []).map((h) => (
+                    <option key={h.id} value={h.id}>
+                      {h.etapa.nombre} · {h.titulo}
+                    </option>
+                  ))}
+                </Select>
               )}
             </div>
           </div>
@@ -1734,6 +1753,7 @@ export const ProgramaPage: React.FC = () => {
                 Cancelar
               </Button>
               <Button
+                variant="primary"
                 disabled={mandarInventarioMut.isPending || !formInventario.titulo.trim()}
                 onClick={() => mandarInventarioMut.mutate(formInventario)}
               >
@@ -1746,94 +1766,75 @@ export const ProgramaPage: React.FC = () => {
         {formInventario && (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-ink-secondary mb-1">Lista</label>
-                <Select
-                  value={formInventario.ambito}
-                  onChange={(e) =>
-                    setFormInventario({
-                      ...formInventario,
-                      ambito: e.target.value as 'GRUPO' | 'SECCION',
-                    })
-                  }
-                >
-                  <option value="SECCION">De mi sección</option>
-                  <option value="GRUPO">Del grupo</option>
-                </Select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-ink-secondary mb-1">Acción</label>
-                <Select
-                  value={formInventario.tipo}
-                  onChange={(e) =>
-                    setFormInventario({
-                      ...formInventario,
-                      tipo: e.target.value as TipoNecesidadInventario,
-                    })
-                  }
-                >
-                  {Object.entries(TIPO_NECESIDAD_LABEL).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </Select>
-              </div>
+              <Select
+                label="Lista"
+                value={formInventario.ambito}
+                onChange={(e) =>
+                  setFormInventario({
+                    ...formInventario,
+                    ambito: e.target.value as 'GRUPO' | 'SECCION',
+                  })
+                }
+              >
+                <option value="SECCION">De mi sección</option>
+                <option value="GRUPO">Del grupo</option>
+              </Select>
+              <Select
+                label="Acción"
+                value={formInventario.tipo}
+                onChange={(e) =>
+                  setFormInventario({
+                    ...formInventario,
+                    tipo: e.target.value as TipoNecesidadInventario,
+                  })
+                }
+              >
+                {Object.entries(TIPO_NECESIDAD_LABEL).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </Select>
             </div>
-            <div>
-              <label className="block text-xs font-medium text-ink-secondary mb-1">
-                Qué se necesita *
-              </label>
-              <Input
-                value={formInventario.titulo}
-                onChange={(e) => setFormInventario({ ...formInventario, titulo: e.target.value })}
-              />
-            </div>
+            <Input
+              label="Qué se necesita"
+              required
+              value={formInventario.titulo}
+              onChange={(e) => setFormInventario({ ...formInventario, titulo: e.target.value })}
+            />
             <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-ink-secondary mb-1">
-                  Cantidad
-                </label>
-                <Input
-                  type="number"
-                  min={1}
-                  value={formInventario.cantidad}
-                  onChange={(e) =>
-                    setFormInventario({ ...formInventario, cantidad: e.target.value })
-                  }
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-ink-secondary mb-1">
-                  Prioridad
-                </label>
-                <Select
-                  value={formInventario.prioridad}
-                  onChange={(e) =>
-                    setFormInventario({
-                      ...formInventario,
-                      prioridad: e.target.value as PrioridadNecesidadInventario,
-                    })
-                  }
-                >
-                  {Object.entries(PRIORIDAD_NECESIDAD_LABEL).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-ink-secondary mb-1">
-                Notas (opcional)
-              </label>
-              <Textarea
-                rows={2}
-                value={formInventario.notas}
-                onChange={(e) => setFormInventario({ ...formInventario, notas: e.target.value })}
+              <Input
+                label="Cantidad"
+                type="number"
+                min={1}
+                value={formInventario.cantidad}
+                onChange={(e) =>
+                  setFormInventario({ ...formInventario, cantidad: e.target.value })
+                }
               />
+              <Select
+                label="Prioridad"
+                value={formInventario.prioridad}
+                onChange={(e) =>
+                  setFormInventario({
+                    ...formInventario,
+                    prioridad: e.target.value as PrioridadNecesidadInventario,
+                  })
+                }
+              >
+                {Object.entries(PRIORIDAD_NECESIDAD_LABEL).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </Select>
             </div>
+            <Textarea
+              label="Notas (opcional)"
+              rows={2}
+              value={formInventario.notas}
+              onChange={(e) => setFormInventario({ ...formInventario, notas: e.target.value })}
+            />
           </div>
         )}
       </Drawer>
@@ -1850,6 +1851,7 @@ export const ProgramaPage: React.FC = () => {
                 Cancelar
               </Button>
               <Button
+                variant="primary"
                 disabled={
                   avisarFamiliasMut.isPending ||
                   !formAviso.titulo.trim() ||
@@ -1865,56 +1867,50 @@ export const ProgramaPage: React.FC = () => {
       >
         {formAviso && (
           <div className="space-y-4">
-            <div>
-              <label className="block text-xs font-medium text-ink-secondary mb-1">
-                Destinatarios
-              </label>
-              <Select
-                value={formAviso.destinatarioTipo}
-                onChange={(e) =>
-                  setFormAviso({
-                    ...formAviso,
-                    destinatarioTipo: e.target.value as 'TODOS' | 'PROTAGONISTAS',
-                  })
-                }
-              >
-                <option value="TODOS">Toda la sección (protagonistas y educadores)</option>
-                <option value="PROTAGONISTAS">Solo protagonistas / familias</option>
-              </Select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-ink-secondary mb-1">Título *</label>
-              <Input
-                value={formAviso.titulo}
-                onChange={(e) => setFormAviso({ ...formAviso, titulo: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-ink-secondary mb-1">
-                Mensaje *
-              </label>
-              <Textarea
-                rows={4}
-                value={formAviso.mensaje}
-                onChange={(e) => setFormAviso({ ...formAviso, mensaje: e.target.value })}
-              />
-            </div>
-            <div className="flex items-center gap-4 text-sm text-ink-primary">
+            <Select
+              label="Destinatarios"
+              value={formAviso.destinatarioTipo}
+              onChange={(e) =>
+                setFormAviso({
+                  ...formAviso,
+                  destinatarioTipo: e.target.value as 'TODOS' | 'PROTAGONISTAS',
+                })
+              }
+            >
+              <option value="TODOS">Toda la sección (protagonistas y educadores)</option>
+              <option value="PROTAGONISTAS">Solo protagonistas / familias</option>
+            </Select>
+            <Input
+              label="Título"
+              required
+              value={formAviso.titulo}
+              onChange={(e) => setFormAviso({ ...formAviso, titulo: e.target.value })}
+            />
+            <Textarea
+              label="Mensaje"
+              required
+              rows={4}
+              value={formAviso.mensaje}
+              onChange={(e) => setFormAviso({ ...formAviso, mensaje: e.target.value })}
+            />
+            <div className="s-panel rounded-xl p-3.5 flex items-center gap-5 text-sm font-semibold text-ink">
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
+                  className="w-4 h-4 rounded border-rule text-brand cursor-pointer"
                   checked={formAviso.enviarPush}
                   onChange={(e) => setFormAviso({ ...formAviso, enviarPush: e.target.checked })}
                 />
-                Notificación push
+                <span>Notificación push</span>
               </label>
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
+                  className="w-4 h-4 rounded border-rule text-brand cursor-pointer"
                   checked={formAviso.enviarEmail}
                   onChange={(e) => setFormAviso({ ...formAviso, enviarEmail: e.target.checked })}
                 />
-                Correo electrónico
+                <span>Correo electrónico</span>
               </label>
             </div>
           </div>
