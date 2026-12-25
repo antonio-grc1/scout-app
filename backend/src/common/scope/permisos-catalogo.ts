@@ -274,6 +274,24 @@ export const CATALOGO_PERMISOS = [
     requiere: ['inventario.ver'],
   },
   {
+    clave: 'programa.ver',
+    modulo: 'Programa de Rama',
+    nombre: 'Programa: Solo lectura',
+    descripcion:
+      'Programa de Rama: Solo lectura de ciclos y reuniones (Jefatura ve todas en solo lectura)',
+    alcanceMinimo: AlcanceRol.UNIDAD,
+    requiere: [],
+  },
+  {
+    clave: 'programa.editar',
+    modulo: 'Programa de Rama',
+    nombre: 'Programa: Planificación',
+    descripcion:
+      'Programa de Rama: Planificar ciclos y reuniones (solo educadores asignados a la sección)',
+    alcanceMinimo: AlcanceRol.UNIDAD,
+    requiere: ['programa.ver'],
+  },
+  {
     clave: 'progresion.ver',
     modulo: 'Progresión Personal',
     nombre: 'Progresión: Solo lectura',

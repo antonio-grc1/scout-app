@@ -106,6 +106,10 @@ export interface Capabilities {
   canViewInventario: boolean;
   canEditInventario: boolean;
 
+  // Ciclos de programa y planificación de reuniones
+  canViewPrograma: boolean;
+  canEditPrograma: boolean;
+
   // Progresión personal
   canViewProgresion: boolean;
   canViewProgresionUnidad: boolean;
@@ -351,6 +355,14 @@ export function computeCapabilities(asignaciones: readonly AsignacionUsuario[]):
   );
   const canEditInventario = tienePermisoConAlcance(asignaciones, ['inventario.editar'], 'UNIDAD');
 
+  // 14c. Ciclos de programa y planificación de reuniones
+  const canViewPrograma = tienePermisoConAlcance(
+    asignaciones,
+    ['programa.ver', 'programa.editar'],
+    'UNIDAD',
+  );
+  const canEditPrograma = tienePermisoConAlcance(asignaciones, ['programa.editar'], 'UNIDAD');
+
   // 15. Progresión personal
   const canViewProgresion = asignaciones.length > 0;
   // El panel por rama lista protagonistas: sin padrón de alguna sección no hay a quién mostrar.
@@ -423,6 +435,8 @@ export function computeCapabilities(asignaciones: readonly AsignacionUsuario[]):
     canCreateGlobalBiblioteca,
     canViewInventario,
     canEditInventario,
+    canViewPrograma,
+    canEditPrograma,
     canViewProgresion,
     canViewProgresionUnidad,
     canEditProgresion,

@@ -246,6 +246,17 @@ export const PANELES_SISTEMA: readonly DefinicionPanelRol[] = [
     alcanceMinimoVer: 'UNIDAD',
     alcanceMinimoEditar: 'UNIDAD',
   },
+  {
+    id: 'programa',
+    titulo: 'Programa de rama',
+    pestanas: 'Menú programa (ciclos y reuniones por sábado)',
+    detalle:
+      'Solo lectura permite ver ciclos y reuniones (Jefatura ve todas las secciones sin editar). Planificación habilita editar únicamente en la sección donde el educador está asignado.',
+    permisoVer: 'programa.ver',
+    permisoEditar: 'programa.editar',
+    alcanceMinimoVer: 'UNIDAD',
+    alcanceMinimoEditar: 'UNIDAD',
+  },
 ];
 
 const ALCANCE_INFO: Record<

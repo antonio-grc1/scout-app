@@ -779,6 +779,13 @@ export const InicioPage: React.FC = () => {
       show: caps.canViewInventario,
     },
     {
+      to: '/programa',
+      title: 'Ciclos de programa',
+      desc: 'Planificación de sábados, actividades, encargados y materiales de tu rama.',
+      icon: <Compass className="w-5 h-5 text-brand" />,
+      show: caps.canViewPrograma,
+    },
+    {
       to: '/legajos',
       title: 'Legajos y plantillas',
       desc: 'Cumplimiento del ciclo, salud, colaboradores y PDFs.',

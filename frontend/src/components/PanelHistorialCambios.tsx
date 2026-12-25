@@ -69,6 +69,9 @@ const NOMBRE_ENTIDAD: Record<string, string> = {
   Encuesta: 'Encuesta rápida',
   DocumentoEducador: 'Documento de educador',
   Preinscripcion: 'Pre-inscripción',
+  CicloPrograma: 'Ciclo de programa',
+  PlanReunion: 'Plan de reunión',
+  ActividadPlanReunion: 'Bloque de actividad',
 };
 
 const ACCION: Record<string, { texto: string; variante: 'success' | 'warning' | 'danger' | 'brand' | 'neutral' }> = {

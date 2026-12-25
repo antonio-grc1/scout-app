@@ -105,6 +105,7 @@ model UnidadOrganizativa {
   necesidadesInventario  NecesidadInventario[]
   encuestas              Encuesta[]
   preinscripciones       Preinscripcion[]
+  ciclosPrograma         CicloPrograma[]
 
   @@map("unidades_organizativas")
 }
@@ -224,6 +225,8 @@ model Usuario {
   documentosEducadorRegistrados      DocumentoEducador[]        @relation("DocumentosEducadorRegistrados")
   preinscripcionOrigen               Preinscripcion?            @relation("PreinscripcionConvertida")
   preinscripcionesGestionadas        Preinscripcion[]           @relation("PreinscripcionesGestionadas")
+  ciclosProgramaCreados              CicloPrograma[]            @relation("CiclosProgramaCreados")
+  bloquesProgramaResponsable         ActividadPlanReunion[]     @relation("ProgramaBloqueResponsable")
   sesiones                           SesionUsuario[]
 
   @@index([grupoFamiliarId])
@@ -1182,8 +1185,9 @@ model ActividadCalendario {
   createdAt          DateTime                @default(now()) @map("created_at")
   updatedAt          DateTime                @updatedAt @map("updated_at")
 
-  unidad    UnidadOrganizativa? @relation(fields: [unidadId], references: [id], onDelete: SetNull)
-  creadoPor Usuario             @relation("ActividadesCalendarioCreadas", fields: [creadoPorUsuarioId], references: [id])
+  unidad      UnidadOrganizativa? @relation(fields: [unidadId], references: [id], onDelete: SetNull)
+  creadoPor   Usuario             @relation("ActividadesCalendarioCreadas", fields: [creadoPorUsuarioId], references: [id])
+  planReunion PlanReunion?
 
   @@index([fechaInicio, fechaFin])
   @@index([unidadId, fechaInicio])
@@ -1287,9 +1291,10 @@ model RecursoBiblioteca {
   createdAt        DateTime                   @default(now()) @map("created_at")
   updatedAt        DateTime                   @updatedAt @map("updated_at")
 
-  archivo   ArchivoAdjunto?     @relation(fields: [archivoId], references: [id], onDelete: SetNull)
-  unidad    UnidadOrganizativa? @relation(fields: [unidadId], references: [id], onDelete: SetNull)
-  creadoPor Usuario             @relation("RecursosBibliotecaCreados", fields: [creadoPorId], references: [id])
+  archivo         ArchivoAdjunto?        @relation(fields: [archivoId], references: [id], onDelete: SetNull)
+  unidad          UnidadOrganizativa?    @relation(fields: [unidadId], references: [id], onDelete: SetNull)
+  creadoPor       Usuario                @relation("RecursosBibliotecaCreados", fields: [creadoPorId], references: [id])
+  bloquesPrograma ActividadPlanReunion[]
 
   @@index([activo, unidadId])
   @@index([categoria, activo])
@@ -1334,8 +1339,9 @@ model HitoProgresion {
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
-  etapa     EtapaProgresion   @relation(fields: [etapaId], references: [id], onDelete: Cascade)
-  progresos ProgresoMiembro[]
+  etapa           EtapaProgresion        @relation(fields: [etapaId], references: [id], onDelete: Cascade)
+  progresos       ProgresoMiembro[]
+  bloquesPrograma ActividadPlanReunion[]
 
   @@index([etapaId, orden])
   @@map("hitos_progresion")
@@ -1635,10 +1641,11 @@ model ElementoInventario {
   createdAt                DateTime                 @default(now()) @map("created_at")
   updatedAt                DateTime                 @updatedAt @map("updated_at")
 
-  unidad      UnidadOrganizativa?   @relation(fields: [unidadId], references: [id], onDelete: Cascade)
-  responsable Usuario?              @relation("InventarioResponsable", fields: [responsableId], references: [id], onDelete: SetNull)
-  creadoPor   Usuario?              @relation("InventarioCreados", fields: [creadoPorId], references: [id], onDelete: SetNull)
-  necesidades NecesidadInventario[]
+  unidad          UnidadOrganizativa?    @relation(fields: [unidadId], references: [id], onDelete: Cascade)
+  responsable     Usuario?               @relation("InventarioResponsable", fields: [responsableId], references: [id], onDelete: SetNull)
+  creadoPor       Usuario?               @relation("InventarioCreados", fields: [creadoPorId], references: [id], onDelete: SetNull)
+  necesidades     NecesidadInventario[]
+  bloquesPrograma ActividadPlanReunion[]
 
   @@index([unidadId, estado])
   @@index([categoria])
@@ -1809,4 +1816,99 @@ model Preinscripcion {
   @@index([estado, createdAt])
   @@index([unidadSugeridaId, estado])
   @@map("preinscripciones")
+}
+
+// -------------------------------------------------------------
+// CICLOS DE PROGRAMA Y PLANIFICACIÓN DE REUNIONES DE RAMA
+// -------------------------------------------------------------
+
+enum EstadoCicloPrograma {
+  BORRADOR
+  ACTIVO
+  FINALIZADO
+}
+
+enum TipoBloquePrograma {
+  APERTURA
+  JUEGO
+  TECNICA
+  REFLEXION
+  SERVICIO
+  TALLER
+  CIERRE
+  OTRO
+}
+
+model CicloPrograma {
+  id             Int                 @id @default(autoincrement())
+  unidadId       Int                 @map("unidad_id")
+  cicloAnio      Int                 @map("ciclo_anio")
+  titulo         String              @db.VarChar(160)
+  objetivo       String              @db.Text
+  marcoSimbolico String?             @map("marco_simbolico") @db.VarChar(200)
+  fechaInicio    DateTime            @map("fecha_inicio") @db.Date
+  fechaFin       DateTime            @map("fecha_fin") @db.Date
+  estado         EstadoCicloPrograma @default(BORRADOR)
+  creadoPorId    Int?                @map("creado_por_id")
+  createdAt      DateTime            @default(now()) @map("created_at")
+  updatedAt      DateTime            @updatedAt @map("updated_at")
+
+  unidad    UnidadOrganizativa @relation(fields: [unidadId], references: [id], onDelete: Cascade)
+  creadoPor Usuario?           @relation("CiclosProgramaCreados", fields: [creadoPorId], references: [id], onDelete: SetNull)
+  reuniones PlanReunion[]
+
+  @@index([unidadId, cicloAnio])
+  @@index([unidadId, estado])
+  @@map("ciclos_programa")
+}
+
+model PlanReunion {
+  id                      Int      @id @default(autoincrement())
+  cicloProgramaId         Int      @map("ciclo_programa_id")
+  fecha                   DateTime @db.Date
+  horaInicio              String   @default("14:30") @map("hora_inicio") @db.VarChar(5)
+  horaFin                 String   @default("18:00") @map("hora_fin") @db.VarChar(5)
+  titulo                  String   @db.VarChar(160)
+  objetivoReunion         String?  @map("objetivo_reunion") @db.VarChar(500)
+  lugar                   String?  @db.VarChar(160)
+  materialesTraerFamilias String?  @map("materiales_traer_familias") @db.VarChar(500)
+  evaluacion              String?  @db.Text
+  actividadCalendarioId   Int?     @unique @map("actividad_calendario_id")
+  createdAt               DateTime @default(now()) @map("created_at")
+  updatedAt               DateTime @updatedAt @map("updated_at")
+
+  cicloPrograma       CicloPrograma          @relation(fields: [cicloProgramaId], references: [id], onDelete: Cascade)
+  actividadCalendario ActividadCalendario?   @relation(fields: [actividadCalendarioId], references: [id], onDelete: SetNull)
+  bloques             ActividadPlanReunion[]
+
+  @@unique([cicloProgramaId, fecha])
+  @@index([fecha])
+  @@map("planes_reunion")
+}
+
+model ActividadPlanReunion {
+  id                   Int                @id @default(autoincrement())
+  planReunionId        Int                @map("plan_reunion_id")
+  orden                Int                @default(0)
+  tipo                 TipoBloquePrograma @default(JUEGO)
+  titulo               String             @db.VarChar(160)
+  descripcion          String?            @db.Text
+  duracionMinutos      Int                @default(30) @map("duracion_minutos")
+  responsableId        Int?               @map("responsable_id")
+  encargadosTexto      String?            @map("encargados_texto") @db.VarChar(160)
+  materialesTexto      String?            @map("materiales_texto") @db.VarChar(400)
+  elementoInventarioId Int?               @map("elemento_inventario_id")
+  recursoBibliotecaId  Int?               @map("recurso_biblioteca_id")
+  hitoProgresionId     Int?               @map("hito_progresion_id")
+  createdAt            DateTime           @default(now()) @map("created_at")
+  updatedAt            DateTime           @updatedAt @map("updated_at")
+
+  planReunion        PlanReunion         @relation(fields: [planReunionId], references: [id], onDelete: Cascade)
+  responsable        Usuario?            @relation("ProgramaBloqueResponsable", fields: [responsableId], references: [id], onDelete: SetNull)
+  elementoInventario ElementoInventario? @relation(fields: [elementoInventarioId], references: [id], onDelete: SetNull)
+  recursoBiblioteca  RecursoBiblioteca?  @relation(fields: [recursoBibliotecaId], references: [id], onDelete: SetNull)
+  hitoProgresion     HitoProgresion?     @relation(fields: [hitoProgresionId], references: [id], onDelete: SetNull)
+
+  @@index([planReunionId, orden])
+  @@map("actividades_plan_reunion")
 }
