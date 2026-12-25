@@ -23,6 +23,7 @@ import {
   Tent,
   ClipboardCheck,
   Award,
+  Package,
   History,
   RotateCcw,
   PanelLeftClose,
@@ -342,6 +343,14 @@ export const AppShell: React.FC<AppShellProps> = ({
       group: 'Operación scout',
       show: !caps.esPropio && caps.canViewCampamentos,
       badge: campamentosPendientes > 0 ? campamentosPendientes : undefined,
+    },
+    {
+      id: 'inventario',
+      to: '/inventario',
+      label: 'Inventario',
+      icon: <Package className="w-[18px] h-[18px] shrink-0" />,
+      group: 'Operación scout',
+      show: caps.canViewInventario,
     },
     {
       id: 'legajos',

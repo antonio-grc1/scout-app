@@ -19,6 +19,7 @@ const datosJson = z
 const email = z.email('Email inválido').max(150);
 
 export const TipoMiembroSchema = z.enum(['PROTAGONISTA', 'EDUCADOR']);
+export const VinculoFamiliarSchema = z.enum(['PROTAGONISTA', 'ADULTO_RESPONSABLE']);
 
 export const CrearMiembroSchema = z.object({
   dni,
@@ -30,6 +31,7 @@ export const CrearMiembroSchema = z.object({
   emailContacto: email.nullish(),
   telefonoContacto: z.string().trim().max(50).nullish(),
   tipoMiembro: TipoMiembroSchema.optional(),
+  vinculoFamiliar: VinculoFamiliarSchema.optional(),
   datosFijosJson: datosJson.optional(),
   unidadId: z.number().int().positive().optional(),
   rolId: z.number().int().positive(),
@@ -130,3 +132,10 @@ export const SubirFotoPerfilSchema = z.object({
   contenidoBase64: z.string().min(10, 'Elegí una foto válida').max(280_000, 'La foto es demasiado pesada'),
 });
 export type SubirFotoPerfilDto = z.infer<typeof SubirFotoPerfilSchema>;
+
+export const VerificarCredencialQrSchema = z
+  .object({
+    tokenQr: z.string().trim().min(5, 'Código QR inválido').max(200),
+  })
+  .strict();
+export type VerificarCredencialQrDto = z.infer<typeof VerificarCredencialQrSchema>;

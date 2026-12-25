@@ -31,6 +31,11 @@ export interface GastoItem {
   descripcion: string;
   rubroId: number;
   cuentaId: number;
+  campamentoId?: number | null;
+  campamento?: {
+    id: number;
+    titulo: string;
+  } | null;
   comprobanteNro: string | null;
   comprobanteUrl: string | null;
   comprobanteArchivo?: ArchivoMeta | null;
@@ -451,7 +456,12 @@ export const PanelGastosTesoreria: React.FC<PanelGastosTesoreriaProps> = ({ onTo
                     </td>
 
                     <td className="py-3.5 px-4 text-ink font-bold">
-                      {gasto.descripcion}
+                      <div>{gasto.descripcion}</div>
+                      {gasto.campamento?.titulo && (
+                        <span className="inline-flex items-center mt-0.5 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-paper-2 border border-rule text-ink-muted">
+                          Camp.: {gasto.campamento.titulo}
+                        </span>
+                      )}
                     </td>
 
                     <td className="py-3.5 px-4 whitespace-nowrap">
@@ -584,6 +594,11 @@ export const PanelGastosTesoreria: React.FC<PanelGastosTesoreriaProps> = ({ onTo
                     <h5 className="font-bold text-ink text-[15px] leading-snug">
                       {gasto.descripcion}
                     </h5>
+                    {gasto.campamento?.titulo && (
+                      <span className="inline-flex items-center mt-0.5 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-paper-2 border border-rule text-ink-muted">
+                        Camp.: {gasto.campamento.titulo}
+                      </span>
+                    )}
                     <span className="text-xs text-ink-muted flex items-center gap-1 mt-0.5">
                       <Calendar className="w-3.5 h-3.5 shrink-0" />
                       <span>{formatearFechaHora(gasto.fecha)}</span>

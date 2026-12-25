@@ -401,9 +401,16 @@ export const EventosCatalogoPage: React.FC = () => {
                       {st.icon}
                       <span>{st.label}</span>
                     </span>
-                    <span className="px-2.5 py-0.5 rounded-lg bg-paper-2 border border-rule text-xs font-bold text-ink-2">
-                      {ev.tipo === 'FESTIVAL_ENTRADAS' ? 'Entradas / festival' : 'Recaudación'}
-                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="px-2 py-0.5 rounded-lg bg-brand/10 text-brand text-xs font-bold">
+                        {(ev as { unidad?: { nombre: string } | null }).unidad?.nombre
+                          ? `Rama: ${(ev as { unidad?: { nombre: string } | null }).unidad!.nombre}`
+                          : 'Evento de Grupo'}
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-lg bg-paper-2 border border-rule text-xs font-bold text-ink-2">
+                        {ev.tipo === 'FESTIVAL_ENTRADAS' ? 'Entradas / festival' : 'Recaudación'}
+                      </span>
+                    </div>
                   </div>
 
                   <div className="min-w-0">

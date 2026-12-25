@@ -96,6 +96,14 @@ export interface CampamentoInscripcionDetalle {
   estado: EstadoInscripcionCampamento;
   observaciones: string | null;
   confirmadoAt: string | null;
+  checkinSalidaAt?: string | null;
+  checkinSalidaPor?: CampamentoResumenPersona | null;
+  retiroAt?: string | null;
+  retiroPor?: CampamentoResumenPersona | null;
+  retiroResponsableNombre?: string | null;
+  retiroResponsableDni?: string | null;
+  retiroResponsableVinculo?: string | null;
+  retiroVerificadoAutorizado?: boolean;
   fichaValidada: boolean;
   estadoFicha: string;
   usuario: {
@@ -119,9 +127,31 @@ export interface CampamentoInscripcionDetalle {
   } | null;
 }
 
+export interface CampamentoGastoResumen {
+  id: number;
+  fecha: string;
+  monto: number;
+  descripcion: string;
+  comprobanteNro: string | null;
+  rubro: { id: number; nombre: string } | null;
+  cuenta: { id: number; nombre: string; tipo: string } | null;
+  registradoPor: CampamentoResumenPersona | null;
+}
+
+export interface CampamentoBalanceResumen {
+  totalFacturado: number;
+  totalRecaudado: number;
+  pendienteCobro: number;
+  totalGastos: number | null;
+  resultadoNeto: number | null;
+  puedeVerGastos: boolean;
+  gastos: CampamentoGastoResumen[];
+}
+
 export interface CampamentoDetalleResponse {
   campamento: Omit<CampamentoGestionItem, 'createdAt' | 'resumen'>;
   resumen: CampamentoGestionItem['resumen'];
+  balance?: CampamentoBalanceResumen;
   inscripciones: CampamentoInscripcionDetalle[];
 }
 
@@ -178,10 +208,12 @@ export async function responderCampamento(
   campamentoId: number,
   accion: 'CONFIRMAR' | 'NO_ASISTE',
   observaciones?: string | null,
+  usuarioId?: number,
 ) {
   const res = await api.post(`/campamentos/${campamentoId}/responder`, {
     accion,
     observaciones,
+    ...(usuarioId !== undefined ? { usuarioId } : {}),
   });
   return res.data;
 }
@@ -232,5 +264,31 @@ export async function gestionarInscripcionCampamento(
 
 export async function eliminarCampamento(campamentoId: number) {
   const res = await api.delete(`/campamentos/${campamentoId}`);
+  return res.data;
+}
+
+export async function registrarCheckinCampamento(
+  campamentoId: number,
+  usuarioId: number,
+  presente: boolean,
+) {
+  const res = await api.patch(`/campamentos/${campamentoId}/inscripciones/${usuarioId}/checkin`, {
+    presente,
+  });
+  return res.data;
+}
+
+export async function registrarRetiroCampamento(
+  campamentoId: number,
+  usuarioId: number,
+  payload: {
+    retirado: boolean;
+    responsableNombre?: string | null;
+    responsableDni?: string | null;
+    responsableVinculo?: string | null;
+    verificadoAutorizado?: boolean;
+  },
+) {
+  const res = await api.patch(`/campamentos/${campamentoId}/inscripciones/${usuarioId}/retiro`, payload);
   return res.data;
 }

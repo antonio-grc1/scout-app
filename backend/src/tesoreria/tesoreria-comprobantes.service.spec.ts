@@ -267,7 +267,7 @@ describe('TesoreriaComprobantesService', () => {
     });
 
     const res = await service.aprobar(tesoreroGlobal, { tipo: 'GLOBAL' }, 15, { cuentaId: 2 });
-    expect(res.pago.id).toBe(300);
+    expect(res.pago?.id).toBe(300);
     expect(res.comprobante.pagoId).toBe(300);
     expect(cuotas.registrarPago).toHaveBeenCalledWith(
       tesoreroGlobal,
@@ -520,5 +520,138 @@ describe('Datos para transferir y cuotas de la familia', () => {
       id: 33,
     });
     expect(storage.eliminar).toHaveBeenCalledWith(12);
+  });
+
+  it('informar y aprobar comprobante de pedidoEventoId acredita INGRESO_COBRANZA en rama propia', async () => {
+    const prisma: any = {
+      usuario: { findUnique: vi.fn() },
+      cargoMiembro: { findMany: vi.fn() },
+      comprobanteTransferencia: {
+        create: vi.fn(),
+        count: vi.fn(),
+        findFirst: vi.fn(),
+        findUnique: vi.fn(),
+        findUniqueOrThrow: vi.fn(),
+        updateMany: vi.fn(),
+      },
+      pedidoEvento: {
+        findUnique: vi.fn().mockResolvedValueOnce({
+          id: 77,
+          eventoId: 10,
+          vendedorUsuarioId: 50,
+          registradoPorUsuarioId: 50,
+          estado: 'PENDIENTE',
+          total: 8000,
+          compradorNombre: 'Juan',
+          evento: { id: 10, titulo: 'Venta Pizzas', estado: 'PUBLICADO', unidadId: 2, cuentaId: 9 },
+          vendedorUsuario: { id: 50, grupoFamiliarId: 5 },
+        }),
+      },
+    };
+    const storage: any = {
+      guardarBase64: vi.fn().mockResolvedValue({ id: 44 }),
+      eliminar: vi.fn().mockResolvedValue(undefined),
+    };
+    const cuotas: any = { registrarPago: vi.fn() };
+    const avisos: any = { crearDelSistema: vi.fn().mockResolvedValue(undefined) };
+    const archivoMock = {
+      nombreOriginal: 'comp.jpg',
+      mimeType: 'image/jpeg' as const,
+      contenidoBase64: 'aG9sYWFhYWFhYQ==',
+    };
+    prisma.usuario.findUnique.mockResolvedValueOnce({ id: 50, activo: true, grupoFamiliarId: 5 });
+    prisma.comprobanteTransferencia.findFirst.mockResolvedValueOnce(null);
+    prisma.comprobanteTransferencia.count.mockResolvedValueOnce(0);
+    prisma.comprobanteTransferencia.create.mockResolvedValueOnce({
+      id: 90,
+      pedidoEventoId: 77,
+      usuarioId: 50,
+      estado: EstadoComprobanteTransferencia.PENDIENTE,
+    });
+
+    const service = new TesoreriaComprobantesService(prisma, storage, cuotas, avisos);
+
+    // No se pueden mezclar cargosIds y pedidoEventoId
+    prisma.usuario.findUnique.mockResolvedValueOnce({ id: 50, activo: true, grupoFamiliarId: 5 });
+    await expect(
+      service.informar(familiaActor, {
+        pedidoEventoId: 77,
+        cargosIds: [1],
+        montoInformado: 8000,
+        fechaTransferencia: '2026-12-20',
+        archivo: archivoMock,
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    // Reponer usuario.findUnique para el caso válido
+    prisma.usuario.findUnique.mockResolvedValueOnce({ id: 50, activo: true, grupoFamiliarId: 5 });
+    const creado = await service.informar(familiaActor, {
+      pedidoEventoId: 77,
+      cargosIds: [],
+      montoInformado: 8000,
+      fechaTransferencia: '2026-12-20',
+      archivo: archivoMock,
+    });
+    expect(creado.pedidoEventoId).toBe(77);
+
+    // Aprobación por educador de la misma rama (unidadId = 2) sin tesorería central
+    const txMock: any = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      pedidoEvento: {
+        findUnique: vi.fn().mockResolvedValueOnce({
+          id: 77,
+          estado: 'PENDIENTE',
+          total: 8000,
+          compradorNombre: 'Juan',
+        }),
+        update: vi.fn().mockResolvedValueOnce({ id: 77, estado: 'PAGADO', cuentaId: 9 }),
+      },
+      cuentaFinanciera: {
+        findUnique: vi.fn().mockResolvedValueOnce({ id: 9, activa: true, unidadId: 2 }),
+      },
+      comprobanteTransferencia: {
+        updateMany: vi.fn().mockResolvedValueOnce({ count: 1 }),
+      },
+      movimientoFinanciero: {
+        create: vi.fn().mockResolvedValueOnce({ id: 501 }),
+      },
+    };
+    prisma.$transaction = vi.fn().mockImplementation((cb: any) => cb(txMock));
+    prisma.comprobanteTransferencia.findUnique.mockResolvedValueOnce({
+      id: 90,
+      usuarioId: 50,
+      enviadoPorUsuarioId: 50,
+      pedidoEventoId: 77,
+      estado: EstadoComprobanteTransferencia.PENDIENTE,
+      montoInformado: 8000,
+      pedidoEvento: {
+        id: 77,
+        total: 8000,
+        evento: { id: 10, titulo: 'Venta Pizzas', unidadId: 2, rubroId: 3, cuentaId: 9 },
+      },
+      usuario: { id: 50, nombre: 'Ana', apellido: 'P', grupoFamiliarId: 5, asignaciones: [{ unidadId: 2 }] },
+    });
+    prisma.comprobanteTransferencia.findUniqueOrThrow.mockResolvedValueOnce({
+      id: 90,
+      estado: EstadoComprobanteTransferencia.APROBADO,
+      montoInformado: 8000,
+      pedidoEventoId: 77,
+      archivo: { id: 44, nombreOriginal: 'comp.jpg', mimeType: 'image/jpeg', tamanoBytes: 1000 },
+      pedidoEvento: { id: 77, compradorNombre: 'Juan', total: 8000, estado: 'PAGADO', evento: { id: 10, titulo: 'Venta Pizzas', unidadId: 2 } },
+    });
+
+    const eduRama: any = { sub: 99, dni: '20999888', requiereCambioClave: false, asignaciones: [] };
+    const res = await service.aprobar(eduRama, { tipo: 'UNIDAD', unidadIds: [2], usuarioIdPropio: 99 }, 90, {});
+    expect(res.pedidoEvento?.estado).toBe('PAGADO');
+    expect(txMock.movimientoFinanciero.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          cuentaId: 9,
+          tipo: 'INGRESO_COBRANZA',
+          pedidoEventoId: 77,
+        }),
+      }),
+    );
+    expect(cuotas.registrarPago).not.toHaveBeenCalled();
   });
 });

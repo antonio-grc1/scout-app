@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   ArrowDown,
@@ -83,9 +83,11 @@ import { MiembroCard } from '../../components/MiembroCard';
 import { ModalAltaMiembro } from '../../components/ModalAltaMiembro';
 import { ModalImportarMiembros } from '../../components/ModalImportarMiembros';
 import { PanelSolicitudesPase } from '../../components/PanelSolicitudesPase';
-import { AvatarMiembro, BotonExportar, Button, Drawer } from '../../components/ui';
+import { AvatarMiembro, BotonExportar, Button, Drawer, SegmentedTabs } from '../../components/ui';
 import { exportarACSV, exportarAExcel, type ColumnaExportacion } from '../../utils/exportadorPlanillas';
+import { listarPreinscripciones } from '../../services/preinscripciones.service';
 import { DrawerMiembro } from './DrawerMiembro';
+import { PanelPreinscripciones } from './PanelPreinscripciones';
 import type { TabExpediente } from './ExpedienteMiembro';
 
 type CampoOrden = 'miembro' | 'edad' | 'seccion' | 'ficha';
@@ -230,7 +232,33 @@ export const MiembrosPage: React.FC = () => {
   const [validandoId, setValidandoId] = useState<number | null>(null);
 
   // Modales / Drawers
+  const vistaUrl = searchParams.get('vista');
+  const [vistaPadron, setVistaPadron] = useState<'padron' | 'preinscripciones'>(() =>
+    vistaUrl === 'preinscripciones' ? 'preinscripciones' : 'padron',
+  );
+  useEffect(() => {
+    if (vistaUrl === 'preinscripciones') {
+      setVistaPadron('preinscripciones');
+    } else if (vistaUrl === 'padron') {
+      setVistaPadron('padron');
+    }
+  }, [vistaUrl]);
   const [modalAltaAbierto, setModalAltaAbierto] = useState(false);
+
+  const preinscripcionesResumenQuery = useQuery({
+    queryKey: ['preinscripciones', 'BADGE', activeUnitId],
+    enabled: !esHistorico && caps.canViewMiembros && !caps.esPropio,
+    staleTime: 30_000,
+    queryFn: () =>
+      listarPreinscripciones(activeUnitId !== 'ALL' ? { unidadId: activeUnitId } : undefined),
+  });
+  const preinscripcionesPendientesCount = useMemo(
+    () =>
+      (preinscripcionesResumenQuery.data ?? []).filter(
+        (p) => p.estado === 'NUEVA' || p.estado === 'EN_LISTA_ESPERA',
+      ).length,
+    [preinscripcionesResumenQuery.data],
+  );
   const [modalImportarAbierto, setModalImportarAbierto] = useState(false);
   const [importacionEnCurso, setImportacionEnCurso] = useState(false);
   const [drawerFamiliasAbierto, setDrawerFamiliasAbierto] = useState(false);
@@ -1567,6 +1595,40 @@ export const MiembrosPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Selector Padrón vs Pre-inscripciones */}
+      {!esHistorico && !caps.esPropio && (
+        <SegmentedTabs<'padron' | 'preinscripciones'>
+          variant="underline"
+          activeId={vistaPadron}
+          onChange={setVistaPadron}
+          ariaLabel="Vistas de miembros"
+          items={[
+            {
+              id: 'padron',
+              label: 'Padrón',
+              badge: miembrosFiltrados.length > 0 ? miembrosFiltrados.length : undefined,
+            },
+            {
+              id: 'preinscripciones',
+              label: 'Pre-inscripciones',
+              badge:
+                preinscripcionesPendientesCount > 0
+                  ? preinscripcionesPendientesCount
+                  : undefined,
+            },
+          ]}
+        />
+      )}
+
+      {!esHistorico && vistaPadron === 'preinscripciones' ? (
+        <PanelPreinscripciones
+          unidades={unidades}
+          roles={roles}
+          unidadIdFiltro={activeUnitId !== 'ALL' ? activeUnitId : undefined}
+          onMiembroCreado={() => void cargarDatos(true)}
+        />
+      ) : (
+        <>
       {/* Buscador Único en Vivo y Botón de Filtros Móvil */}
       <div className="flex items-center gap-2.5">
         <div className="relative flex-1 min-w-0">
@@ -2793,6 +2855,8 @@ export const MiembrosPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+        </>
+      )}
         </>
       )}
 

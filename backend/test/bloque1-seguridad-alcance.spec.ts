@@ -992,7 +992,12 @@ describe('BLOQUE 1 - Blindaje de Seguridad, Alcances y RBAC', () => {
         expect.objectContaining({
           include: expect.objectContaining({
             pedidos: expect.objectContaining({
-              where: { vendedorUsuario: expect.anything() },
+              where: {
+                OR: expect.arrayContaining([
+                  expect.objectContaining({ vendedorUsuario: expect.anything() }),
+                  expect.objectContaining({ evento: { unidadId: { in: [1, 2] } } }),
+                ]),
+              },
             }),
           }),
         }),

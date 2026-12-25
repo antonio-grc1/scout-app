@@ -70,6 +70,7 @@ export interface Capabilities {
   // Eventos Económicos
   canViewEventos: boolean;
   canSellEventos: boolean;
+  canCreateEventos: boolean;
   canConfigureEventos: boolean;
   canCreateGlobalEventos: boolean;
 
@@ -100,6 +101,10 @@ export interface Capabilities {
   canViewBiblioteca: boolean;
   canEditBiblioteca: boolean;
   canCreateGlobalBiblioteca: boolean;
+
+  // Inventario e intendencia
+  canViewInventario: boolean;
+  canEditInventario: boolean;
 
   // Progresión personal
   canViewProgresion: boolean;
@@ -261,14 +266,18 @@ export function computeCapabilities(asignaciones: readonly AsignacionUsuario[]):
     ['eventos.editar', 'caja.editar'],
     'UNIDAD',
   );
+  const canCreateEventos = tienePermisoConAlcance(
+    asignaciones,
+    ['eventos.editar', 'caja.editar'],
+    'UNIDAD',
+  );
   const canCreateGlobalEventos = tienePermisoConAlcance(
     asignaciones,
     ['eventos.editar', 'caja.editar'],
     'GLOBAL',
   );
-  // Crear, editar, eliminar y acreditar ganancias de eventos es solo GLOBAL en el backend
-  // (tesoreria-eventos.service.ts); con alcance UNIDAD esas acciones siempre daban 403.
-  const canConfigureEventos = canCreateGlobalEventos;
+  // Bloque 4.1: ramas con alcance UNIDAD pueden crear y gestionar eventos propios de su rama.
+  const canConfigureEventos = canCreateEventos;
 
   // 9 & 10. Panel Organización, Roles y Correo (A5)
   const canViewOrganizacion = panelGlobal.puedeVerOrganizacion;
@@ -334,6 +343,14 @@ export function computeCapabilities(asignaciones: readonly AsignacionUsuario[]):
     'GLOBAL',
   );
 
+  // 14b. Inventario e intendencia (grupo + sección propia)
+  const canViewInventario = tienePermisoConAlcance(
+    asignaciones,
+    ['inventario.ver', 'inventario.editar'],
+    'UNIDAD',
+  );
+  const canEditInventario = tienePermisoConAlcance(asignaciones, ['inventario.editar'], 'UNIDAD');
+
   // 15. Progresión personal
   const canViewProgresion = asignaciones.length > 0;
   // El panel por rama lista protagonistas: sin padrón de alguna sección no hay a quién mostrar.
@@ -384,6 +401,7 @@ export function computeCapabilities(asignaciones: readonly AsignacionUsuario[]):
     canGestionarRubros,
     canViewEventos,
     canSellEventos,
+    canCreateEventos,
     canConfigureEventos,
     canCreateGlobalEventos,
     canViewOrganizacion,
@@ -403,6 +421,8 @@ export function computeCapabilities(asignaciones: readonly AsignacionUsuario[]):
     canViewBiblioteca,
     canEditBiblioteca,
     canCreateGlobalBiblioteca,
+    canViewInventario,
+    canEditInventario,
     canViewProgresion,
     canViewProgresionUnidad,
     canEditProgresion,

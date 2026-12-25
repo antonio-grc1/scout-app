@@ -22,6 +22,8 @@ export const GrillaQuerySchema = z
   });
 export type GrillaQueryDto = z.infer<typeof GrillaQuerySchema>;
 
+export const EstadoAsistenciaSchema = z.enum(['PRESENTE', 'AUSENTE', 'AUSENTE_CON_AVISO']);
+
 /** Cambios de la planilla: por cada fecha, título opcional y la lista completa marcada (sin marcas ni título = borrar ese día). */
 export const GuardarGrillaSchema = z.object({
   cambios: z
@@ -30,7 +32,19 @@ export const GuardarGrillaSchema = z.object({
         fecha,
         titulo: tituloOpcional,
         registros: z
-          .array(z.object({ usuarioId: z.number().int().positive(), presente: z.boolean() }))
+          .array(
+            z
+              .object({
+                usuarioId: z.number().int().positive(),
+                presente: z.boolean().optional(),
+                estado: EstadoAsistenciaSchema.optional(),
+                motivoAviso: z.string().trim().max(200).nullable().optional(),
+              })
+              .refine(
+                (r) => r.estado !== undefined || r.presente !== undefined,
+                'Debe indicar estado o presente',
+              ),
+          )
           .max(300)
           .refine((r) => new Set(r.map((x) => x.usuarioId)).size === r.length, 'Hay personas repetidas'),
       }),
@@ -40,3 +54,11 @@ export const GuardarGrillaSchema = z.object({
     .refine((c) => new Set(c.map((x) => x.fecha)).size === c.length, 'Hay fechas repetidas'),
 });
 export type GuardarGrillaDto = z.infer<typeof GuardarGrillaSchema>;
+
+export const AvisarInasistenciaSchema = z.object({
+  fecha,
+  motivo: z.string().trim().max(200).nullable().optional(),
+  usuarioId: z.number().int().positive().optional(),
+  cancelar: z.boolean().optional(),
+});
+export type AvisarInasistenciaDto = z.infer<typeof AvisarInasistenciaSchema>;

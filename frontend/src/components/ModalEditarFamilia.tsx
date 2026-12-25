@@ -4,7 +4,13 @@ import { useConfirmar } from '../hooks/useConfirmar';
 import { api } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import { X, Users, Percent, Check, AlertCircle, UserMinus, Trash2 } from 'lucide-react';
-import { obtenerRolPrincipal, traducirErrorAmigable } from '../lib/formatters';
+import {
+  contarProtagonistasActivosFamilia,
+  esAdultoResponsableEnFamilia,
+  obtenerRolPrincipal,
+  traducirErrorAmigable,
+  type VinculoFamiliar,
+} from '../lib/formatters';
 import { puedeDesvincularIntegrantePorAlcance } from '../lib/permisos';
 import { Button } from './ui';
 
@@ -45,6 +51,7 @@ export const ModalEditarFamilia: React.FC<Props> = ({
   const [nombreFamilia, setNombreFamilia] = useState('');
   const [porcentajeDescuento, setPorcentajeDescuento] = useState<number>(0);
   const [miembrosLocal, setMiembrosLocal] = useState<any[]>([]);
+  const [vinculosEditados, setVinculosEditados] = useState<Record<number, VinculoFamiliar>>({});
   const [guardando, setGuardando] = useState(false);
   const [desvinculandoId, setDesvinculandoId] = useState<number | null>(null);
   const [eliminandoGrupo, setEliminandoGrupo] = useState(false);
@@ -61,12 +68,26 @@ export const ModalEditarFamilia: React.FC<Props> = ({
     if (familia) {
       setNombreFamilia(familia.nombreFamilia || '');
       setPorcentajeDescuento(Number(familia.porcentajeDescuentoHermanos ?? 0));
-      setMiembrosLocal(familia.miembros || []);
+      const lista = familia.miembros || [];
+      setMiembrosLocal(lista);
+      const mapa: Record<number, VinculoFamiliar> = {};
+      for (const m of lista) {
+        mapa[m.id] = esAdultoResponsableEnFamilia(m) ? 'ADULTO_RESPONSABLE' : 'PROTAGONISTA';
+      }
+      setVinculosEditados(mapa);
       setError(null);
     }
   }, [familia]);
 
   if (!abierto || !familia) return null;
+
+  const miembrosConVinculoLocal = miembrosLocal.map((m) => ({
+    ...m,
+    vinculoFamiliar:
+      vinculosEditados[m.id] ??
+      (esAdultoResponsableEnFamilia(m) ? 'ADULTO_RESPONSABLE' : 'PROTAGONISTA'),
+  }));
+  const protagonistasActivos = contarProtagonistasActivosFamilia(miembrosConVinculoLocal);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,9 +103,16 @@ export const ModalEditarFamilia: React.FC<Props> = ({
     setGuardando(true);
     setError(null);
     try {
+      const vinculos = miembrosLocal.map((m) => ({
+        usuarioId: m.id,
+        vinculoFamiliar:
+          vinculosEditados[m.id] ??
+          (esAdultoResponsableEnFamilia(m) ? 'ADULTO_RESPONSABLE' : 'PROTAGONISTA'),
+      }));
       await api.patch(`/tesoreria/familias/${familia.id}`, {
         nombreFamilia: nombreFamilia.trim(),
         porcentajeDescuentoHermanos: porcentajeDescuento,
+        ...(vinculos.length > 0 ? { vinculos } : {}),
       });
       onGuardado('Grupo familiar y descuento actualizados.');
       onCerrar();
@@ -224,7 +252,9 @@ export const ModalEditarFamilia: React.FC<Props> = ({
           </div>
 
           <p className="text-xs text-ink-muted leading-relaxed">
-            Este porcentaje se aplica a todas las cuotas pendientes y futuras de los integrantes de la familia.
+            {protagonistasActivos >= 2
+              ? `Aplica a ${protagonistasActivos} protagonistas activos en cuotas pendientes y futuras (nunca a adultos responsables/Cooperadora).`
+              : 'Este porcentaje se activará automáticamente cuando haya 2 o más protagonistas activos en la familia. Los adultos responsables / Cooperadora no suman.'}
           </p>
 
           <div className="flex items-center gap-3 pt-1">
@@ -279,12 +309,15 @@ export const ModalEditarFamilia: React.FC<Props> = ({
             <div className="space-y-2">
               {miembrosLocal.map((m: any) => {
                 const unidadNombre = obtenerRolPrincipal(m)?.unidad?.nombre || 'Sin sección';
+                const vinculoActual: VinculoFamiliar =
+                  vinculosEditados[m.id] ??
+                  (esAdultoResponsableEnFamilia(m) ? 'ADULTO_RESPONSABLE' : 'PROTAGONISTA');
                 return (
                   <div
                     key={m.id}
-                    className="p-3 rounded-xl bg-paper-2 border border-rule flex items-center justify-between gap-2.5 text-[13px]"
+                    className="p-3 rounded-xl bg-paper-2 border border-rule flex flex-wrap items-center justify-between gap-2.5 text-[13px]"
                   >
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <span className="font-bold text-ink block truncate">
                         {m.nombre} {m.apellido}
                       </span>
@@ -292,10 +325,28 @@ export const ModalEditarFamilia: React.FC<Props> = ({
                         DNI {m.dni} • {unidadNombre}
                       </span>
                     </div>
+                    <select
+                      aria-label={`Rol familiar de ${m.nombre} ${m.apellido}`}
+                      value={vinculoActual}
+                      onChange={(e) =>
+                        setVinculosEditados((prev) => ({
+                          ...prev,
+                          [m.id]: e.target.value as VinculoFamiliar,
+                        }))
+                      }
+                      className="min-h-[34px] px-2.5 py-1 rounded-lg border border-rule bg-surface text-ink text-xs font-semibold outline-none focus:border-brand cursor-pointer"
+                    >
+                      <option value="PROTAGONISTA">Protagonista</option>
+                      <option value="ADULTO_RESPONSABLE">Adulto resp.</option>
+                    </select>
                     {puedeOperarFamilia &&
                       puedeDesvincularIntegrantePorAlcance(m, {
                         esGlobal: esGlobalFamilia,
                         unidadesEnAlcanceIds: unidadesFamiliaIds,
+                        familia: {
+                          porcentajeDescuentoHermanos: porcentajeDescuento,
+                          miembros: miembrosLocal,
+                        },
                       }) && (
                         <button
                           type="button"

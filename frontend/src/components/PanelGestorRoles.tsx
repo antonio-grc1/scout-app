@@ -235,6 +235,17 @@ export const PANELES_SISTEMA: readonly DefinicionPanelRol[] = [
     alcanceMinimoVer: 'PROPIO',
     alcanceMinimoEditar: 'UNIDAD',
   },
+  {
+    id: 'inventario',
+    titulo: 'Inventario e intendencia',
+    pestanas: 'Menú inventario (stock y compras/arreglos)',
+    detalle:
+      'Todos los educadores ven y editan los materiales del grupo y los de su propia sección en listas separadas.',
+    permisoVer: 'inventario.ver',
+    permisoEditar: 'inventario.editar',
+    alcanceMinimoVer: 'UNIDAD',
+    alcanceMinimoEditar: 'UNIDAD',
+  },
 ];
 
 const ALCANCE_INFO: Record<

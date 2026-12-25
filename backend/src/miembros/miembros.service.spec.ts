@@ -1176,7 +1176,7 @@ describe('MiembrosService - Eliminación definitiva de miembros dados de baja', 
     expect(prisma.usuario.delete).toHaveBeenCalledWith({ where: { id: 50 } });
     expect(prisma.usuario.update).toHaveBeenCalledWith({
       where: { id: 51 },
-      data: { grupoFamiliarId: null },
+      data: { grupoFamiliarId: null, vinculoFamiliar: null },
     });
     expect(tesoreriaMock.recalcularCargosPendientesDeUsuariosEnTx).toHaveBeenCalledWith(prisma, [51]);
     expect(prisma.grupoFamiliar.deleteMany).toHaveBeenCalledWith({ where: { id: 9 } });
@@ -1932,5 +1932,453 @@ describe('MiembrosService - rol principal', () => {
     await expect(
       service.marcarAsignacionPrincipal(actorGlobal, { tipo: 'PROPIO', usuarioId: 5 }, 5, 20),
     ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('Bloque 1.1: buscarHermanosPorCriterio permite a UNIDAD encontrar adultos no-GLOBAL en SIN_RAMA_APOYO redactando contacto', async () => {
+    const mockPrisma: any = {
+      usuario: {
+        findMany: vi
+          .fn()
+          .mockResolvedValueOnce([
+            { id: 30, dni: '25111222', nombre: 'Marta', apellido: 'López', grupoFamiliar: null },
+            { id: 31, dni: '25333444', nombre: 'Carlos', apellido: 'López', grupoFamiliar: null },
+          ])
+          .mockResolvedValueOnce([
+            {
+              id: 30,
+              dni: '25111222',
+              nombre: 'Marta',
+              apellido: 'López',
+              tipoMiembro: 'EDUCADOR',
+              vinculoFamiliar: 'ADULTO_RESPONSABLE',
+              emailContacto: 'marta@test.com',
+              telefonoContacto: '3512222222',
+              datosFijosJson: { domicilio: 'Calle Cooperadora 1' },
+              grupoFamiliar: null,
+              asignaciones: [
+                {
+                  unidad: { id: 9, nombre: 'Cooperadora', tipo: 'SIN_RAMA_APOYO' },
+                  rol: { tipoMiembro: 'EDUCADOR', alcancePorDefecto: 'UNIDAD' },
+                },
+              ],
+            },
+            {
+              id: 31,
+              dni: '25333444',
+              nombre: 'Carlos',
+              apellido: 'López',
+              tipoMiembro: 'EDUCADOR',
+              vinculoFamiliar: null,
+              emailContacto: 'carlos@test.com',
+              telefonoContacto: '3513333333',
+              datosFijosJson: {},
+              grupoFamiliar: null,
+              asignaciones: [
+                {
+                  unidad: { id: 2, nombre: 'Rama Caminantes', tipo: 'SECCION_RAMA' },
+                  rol: { tipoMiembro: 'EDUCADOR', alcancePorDefecto: 'UNIDAD' },
+                },
+              ],
+            },
+          ]),
+      },
+      plantillaFormulario: { findMany: vi.fn().mockResolvedValue([]) },
+    };
+
+    const service = new MiembrosService(mockPrisma);
+    const res = await service.buscarHermanosPorCriterio(
+      { tipo: 'UNIDAD', unidadIds: [1], usuarioIdPropio: 10 },
+      'Lopez',
+    );
+
+    expect(res).toHaveLength(1);
+    expect(res[0].id).toBe(30);
+    expect(res[0].emailContacto).toBeNull();
+    expect(res[0].telefonoContacto).toBeNull();
+    expect(res[0].datosCompartidos).toEqual({});
+  });
+
+  it('Bloque 1.1: editar recalcula cargos pendientes de otros integrantes del grupo familiar al dar de baja a un miembro', async () => {
+    const recalcularSpy = vi.fn().mockResolvedValue(undefined);
+    const anularSpy = vi.fn().mockResolvedValue(undefined);
+    const mockTesoreria: any = {
+      anularCargosImpagosDeMiembroEnTx: anularSpy,
+      recalcularCargosPendientesDeUsuariosEnTx: recalcularSpy,
+    };
+    const mockPrisma: any = {
+      usuario: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: 11,
+          activo: true,
+          tipoMiembro: 'PROTAGONISTA',
+          grupoFamiliarId: 77,
+          datosFijosJson: {},
+          asignaciones: [
+            {
+              unidadId: 1,
+              rol: { alcancePorDefecto: AlcanceRol.PROPIO, tipoMiembro: 'PROTAGONISTA', permisos: [] },
+            },
+          ],
+        }),
+        findMany: vi.fn().mockResolvedValue([{ id: 12 }]),
+        update: vi.fn().mockResolvedValue({
+          id: 11,
+          activo: false,
+          tipoMiembro: 'PROTAGONISTA',
+          grupoFamiliarId: 77,
+          datosFijosJson: {},
+        }),
+        findUniqueOrThrow: vi.fn().mockResolvedValue({
+          id: 11,
+          activo: false,
+          tipoMiembro: 'PROTAGONISTA',
+          grupoFamiliarId: 77,
+          datosFijosJson: {},
+          asignaciones: [],
+        }),
+      },
+      solicitudPase: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      $transaction: vi.fn((cb: any) => cb(mockPrisma)),
+    };
+
+    const actorAdmin: AuthUser = {
+      sub: 99,
+      dni: '99999999',
+      requiereCambioClave: false,
+      asignaciones: [
+        {
+          unidadId: 1,
+          unidadNombre: 'Jefatura',
+          rolId: 1,
+          rol: 'Jefe de Grupo',
+          alcance: AlcanceRol.GLOBAL,
+          permisos: ['padron.ver', 'padron.editar'],
+          permisosAlcance: {
+            'padron.ver': AlcanceRol.GLOBAL,
+            'padron.editar': AlcanceRol.GLOBAL,
+          },
+        },
+      ],
+    };
+    const service = new MiembrosService(mockPrisma, mockTesoreria);
+    await service.editar(actorAdmin, { tipo: 'GLOBAL' }, 11, { activo: false });
+
+    expect(anularSpy).toHaveBeenCalledWith(mockPrisma, 11);
+    expect(recalcularSpy).toHaveBeenCalledWith(mockPrisma, [12]);
+  });
+
+  describe('Bloque 1.2: obtenerMiFamiliaResumen', () => {
+    it('retorna null si el usuario no pertenece a ningún grupo familiar', async () => {
+      const mockPrisma: any = {
+        usuario: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 1,
+            activo: true,
+            tipoMiembro: 'PROTAGONISTA',
+            vinculoFamiliar: null,
+            grupoFamiliarId: null,
+          }),
+        },
+      };
+      const service = new MiembrosService(mockPrisma);
+      expect(await service.obtenerMiFamiliaResumen(1)).toBeNull();
+    });
+
+    it('devuelve resumen consolidado de hijos protagonistas para un adulto responsable (Cooperadora)', async () => {
+      const mockPrisma: any = {
+        usuario: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 100,
+            activo: true,
+            tipoMiembro: 'EDUCADOR',
+            vinculoFamiliar: 'ADULTO_RESPONSABLE',
+            grupoFamiliarId: 5,
+          }),
+        },
+        grupoFamiliar: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 5,
+            nombreFamilia: 'Familia Pérez',
+            porcentajeDescuentoHermanos: '20.00',
+            miembros: [
+              {
+                id: 100,
+                nombre: 'Marta',
+                apellido: 'Pérez',
+                dni: '20111222',
+                tipoMiembro: 'EDUCADOR',
+                vinculoFamiliar: 'ADULTO_RESPONSABLE',
+                fotoArchivoId: null,
+                saldoAFavor: '0.00',
+                asignaciones: [{ unidad: { id: 9, nombre: 'Cooperadora' }, rol: { nombre: 'Apoyo' } }],
+              },
+              {
+                id: 10,
+                nombre: 'Ana',
+                apellido: 'Pérez',
+                dni: '45111222',
+                tipoMiembro: 'PROTAGONISTA',
+                vinculoFamiliar: 'PROTAGONISTA',
+                fotoArchivoId: null,
+                saldoAFavor: '500.00',
+                asignaciones: [{ unidad: { id: 1, nombre: 'Lobatos' }, rol: { nombre: 'Protagonista' } }],
+              },
+              {
+                id: 11,
+                nombre: 'Tomás',
+                apellido: 'Pérez',
+                dni: '46111222',
+                tipoMiembro: 'PROTAGONISTA',
+                vinculoFamiliar: 'PROTAGONISTA',
+                fotoArchivoId: null,
+                saldoAFavor: '0.00',
+                asignaciones: [{ unidad: { id: 2, nombre: 'Scout' }, rol: { nombre: 'Protagonista' } }],
+              },
+            ],
+          }),
+        },
+        cargoMiembro: {
+          findMany: vi.fn().mockResolvedValue([
+            {
+              id: 501,
+              usuarioId: 10,
+              montoFinal: '8000.00',
+              montoPagado: '0.00',
+              estado: 'PENDIENTE',
+              concepto: { fechaVencimiento: new Date('2025-01-10T00:00:00.000Z') },
+            },
+          ]),
+        },
+        entregaFormulario: {
+          findMany: vi.fn().mockResolvedValue([
+            { usuarioId: 10, estado: 'VALIDADO_FISICAMENTE' },
+          ]),
+        },
+        campamentoInscripcion: {
+          findMany: vi.fn().mockResolvedValue([
+            {
+              id: 301,
+              usuarioId: 11,
+              estado: 'PENDIENTE',
+              cargo: null,
+              campamento: {
+                id: 77,
+                titulo: 'Campamento de Verano',
+                lugar: 'Sierra',
+                fechaInicio: new Date('2027-01-20T00:00:00.000Z'),
+                fechaFin: new Date('2027-01-24T00:00:00.000Z'),
+                fechaLimiteConfirmacion: new Date('2027-01-10T00:00:00.000Z'),
+                costoBase: '25000.00',
+              },
+            },
+          ]),
+        },
+        avisoDestinatario: {
+          findMany: vi.fn().mockResolvedValue([
+            {
+              usuarioId: 10,
+              aviso: {
+                id: 90,
+                titulo: 'Traer pañuelo',
+                prioridad: 'NORMAL',
+                createdAt: new Date('2026-12-20T12:00:00.000Z'),
+                unidad: { nombre: 'Lobatos' },
+              },
+            },
+            {
+              usuarioId: 11,
+              aviso: {
+                id: 90,
+                titulo: 'Traer pañuelo',
+                prioridad: 'NORMAL',
+                createdAt: new Date('2026-12-20T12:00:00.000Z'),
+                unidad: { nombre: 'Lobatos' },
+              },
+            },
+          ]),
+        },
+        asistenciaRegistro: {
+          findMany: vi.fn().mockResolvedValue([
+            { usuarioId: 10, presente: true },
+            { usuarioId: 10, presente: false },
+          ]),
+        },
+      };
+
+      const service = new MiembrosService(mockPrisma);
+      const res = await service.obtenerMiFamiliaResumen(100, 2026);
+      expect(res).not.toBeNull();
+      expect(res!.actorEsAdulto).toBe(true);
+      expect(res!.integrantes.map((i) => i.id)).toEqual([10, 11]);
+      expect(res!.totales.saldoVencido).toBe(8000);
+      expect(res!.totales.cargosVencidosIds).toEqual([501]);
+      expect(res!.totales.legajosPendientes).toBe(1);
+      expect(res!.totales.campamentosSinConfirmar).toBe(1);
+      expect(res!.totales.avisosSinLeer).toBe(1);
+      expect(res!.avisosRecientes[0].paraNombres).toEqual(['Ana', 'Tomás']);
+    });
+
+    it('excluye adultos responsables cuando consulta un protagonista y retorna null si es único protagonista', async () => {
+      const mockPrisma: any = {
+        usuario: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 10,
+            activo: true,
+            tipoMiembro: 'PROTAGONISTA',
+            vinculoFamiliar: 'PROTAGONISTA',
+            grupoFamiliarId: 5,
+          }),
+        },
+        grupoFamiliar: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 5,
+            nombreFamilia: 'Familia Única',
+            porcentajeDescuentoHermanos: '0.00',
+            miembros: [
+              {
+                id: 10,
+                nombre: 'Ana',
+                apellido: 'Pérez',
+                dni: '45111222',
+                tipoMiembro: 'PROTAGONISTA',
+                vinculoFamiliar: 'PROTAGONISTA',
+                fotoArchivoId: null,
+                saldoAFavor: '0.00',
+                asignaciones: [],
+              },
+              {
+                id: 100,
+                nombre: 'Marta',
+                apellido: 'Pérez',
+                dni: '20111222',
+                tipoMiembro: 'EDUCADOR',
+                vinculoFamiliar: 'ADULTO_RESPONSABLE',
+                fotoArchivoId: null,
+                saldoAFavor: '0.00',
+                asignaciones: [],
+              },
+            ],
+          }),
+        },
+      };
+      const service = new MiembrosService(mockPrisma);
+      expect(await service.obtenerMiFamiliaResumen(10, 2026)).toBeNull();
+    });
+  });
+
+  describe('Credencial Digital Scout offline y verificación QR (Bloque 3.4)', () => {
+    it('obtenerMiCredencial emite datos del miembro, ficha y tokenQr verificable', async () => {
+      const mockPrisma: any = {
+        usuario: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 42,
+            nombre: 'Sofía',
+            apellido: 'Álvarez',
+            dni: '50111222',
+            activo: true,
+            tipoMiembro: 'PROTAGONISTA',
+            fotoArchivoId: 7,
+            datosFijosJson: { grupo_sanguineo: 'O+', obra_social: 'OSDE' },
+            asignaciones: [
+              {
+                esPrincipal: true,
+                unidad: { id: 2, nombre: 'Unidad Scout', rama: { id: 2, nombre: 'Scout' } },
+                rol: { nombre: 'Protagonista' },
+              },
+            ],
+          }),
+        },
+        entregaFormulario: {
+          findMany: vi.fn().mockResolvedValue([{ estado: 'VALIDADO_FISICAMENTE' }]),
+        },
+      };
+
+      const service = new MiembrosService(mockPrisma);
+      const cred = await service.obtenerMiCredencial(42);
+      expect(cred.usuarioId).toBe(42);
+      expect(cred.fichaValidada).toBe(true);
+      expect(cred.grupoSanguineo).toBe('O+');
+      expect(cred.obraSocial).toBe('OSDE');
+      expect(cred.tokenQr.startsWith('SCOUT_ID:42:50111222:')).toBe(true);
+    });
+
+    it('verificarCredencialQr oculta DNI/salud fuera de alcance y rechaza QR adulterado', async () => {
+      const mockPrisma: any = {
+        usuario: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 42,
+            nombre: 'Sofía',
+            apellido: 'Álvarez',
+            dni: '50111222',
+            activo: true,
+            tipoMiembro: 'PROTAGONISTA',
+            fotoArchivoId: null,
+            datosFijosJson: { grupo_sanguineo: 'O+' },
+            asignaciones: [
+              {
+                unidadId: 2,
+                unidad: { id: 2, nombre: 'Unidad Scout', rama: { id: 2, nombre: 'Scout' } },
+                rol: { nombre: 'Protagonista' },
+              },
+            ],
+          }),
+        },
+        entregaFormulario: {
+          findMany: vi.fn().mockResolvedValue([{ estado: 'VALIDADO_FISICAMENTE' }]),
+        },
+      };
+
+      const service = new MiembrosService(mockPrisma);
+      const invalida = await service.verificarCredencialQr(
+        { sub: 1, dni: '1', requiereCambioClave: false, asignaciones: [] },
+        { tipo: 'GLOBAL' },
+        'SCOUT_ID:42:50111222:2026.' + '0'.repeat(32),
+      );
+      expect(invalida.valida).toBe(false);
+      expect(invalida.miembro).toBeNull();
+
+      const cred = await service.obtenerMiCredencial(42);
+      const actorOtraUnidad: any = {
+        sub: 99,
+        dni: '20999888',
+        requiereCambioClave: false,
+        asignaciones: [
+          {
+            unidadId: 1,
+            unidadNombre: 'Manada',
+            rol: 'Educador',
+            tipoMiembro: 'EDUCADOR',
+            alcance: 'UNIDAD',
+            permisos: ['padron.ver', 'legajos.ver'],
+          },
+        ],
+      };
+
+      const fuera = await service.verificarCredencialQr(
+        actorOtraUnidad,
+        { tipo: 'UNIDAD', unidadIds: [1], usuarioIdPropio: 99 },
+        cred.tokenQr,
+      );
+      expect(fuera.valida).toBe(true);
+      expect(fuera.fueraDeAlcance).toBe(true);
+      expect(fuera.miembro?.dni).toBeNull();
+      expect(fuera.miembro?.grupoSanguineo).toBeNull();
+      expect(fuera.miembro?.fichaValidada).toBeNull();
+
+      const actorMismaUnidad: any = {
+        ...actorOtraUnidad,
+        asignaciones: [{ ...actorOtraUnidad.asignaciones[0], unidadId: 2 }],
+      };
+      const dentro = await service.verificarCredencialQr(
+        actorMismaUnidad,
+        { tipo: 'UNIDAD', unidadIds: [2], usuarioIdPropio: 99 },
+        cred.tokenQr,
+      );
+      expect(dentro.valida).toBe(true);
+      expect(dentro.fueraDeAlcance).toBe(false);
+      expect(dentro.miembro?.dni).toBe('50111222');
+      expect(dentro.miembro?.grupoSanguineo).toBe('O+');
+      expect(dentro.miembro?.fichaValidada).toBe(true);
+    });
   });
 });

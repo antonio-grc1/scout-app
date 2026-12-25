@@ -21,22 +21,41 @@ export interface PersonaGrilla {
   actual: boolean;
 }
 
+export type EstadoAsistencia = 'PRESENTE' | 'AUSENTE' | 'AUSENTE_CON_AVISO';
+
 export interface GrillaAsistencia {
   unidad: { id: number; nombre: string };
   desde: string;
   hasta: string;
   hoy: string;
   personas: PersonaGrilla[];
-  /** Días con asistencia cargada; `registros` va de usuarioId a presente. */
-  reuniones: Array<{ id: number; fecha: string; titulo: string | null; registros: Record<string, boolean> }>;
+  /** Días con asistencia cargada; `registros` va de usuarioId a presente, `estados` a EstadoAsistencia. */
+  reuniones: Array<{
+    id: number;
+    fecha: string;
+    titulo: string | null;
+    registros: Record<string, boolean>;
+    estados?: Record<string, EstadoAsistencia>;
+    motivos?: Record<string, string>;
+  }>;
 }
 
 export interface MiAsistencia {
   anio: number;
   presentes: number;
+  ausentes?: number;
+  ausentesConAviso?: number;
   total: number;
   porcentaje: number | null;
-  registros: Array<{ fecha: string; unidad: string; titulo: string | null; presente: boolean }>;
+  registros: Array<{
+    fecha: string;
+    unidad: string;
+    titulo: string | null;
+    presente: boolean;
+    estado?: EstadoAsistencia;
+    motivoAviso?: string | null;
+    esFutura?: boolean;
+  }>;
 }
 
 export const obtenerUnidadesAsistencia = async () =>
@@ -51,11 +70,23 @@ export const guardarGrillaAsistencia = async (
   cambios: Array<{
     fecha: string;
     titulo?: string | null;
-    registros: Array<{ usuarioId: number; presente: boolean }>;
+    registros: Array<{
+      usuarioId: number;
+      presente: boolean;
+      estado?: EstadoAsistencia;
+      motivoAviso?: string | null;
+    }>;
   }>,
 ) =>
   (await api.put<{ guardados: number; borrados: number }>(`/asistencia/unidades/${unidadId}/grilla`, { cambios }, { timeout: 30000 }))
     .data;
+
+export const avisarInasistencia = async (payload: {
+  fecha: string;
+  motivo?: string | null;
+  usuarioId?: number;
+  cancelar?: boolean;
+}) => (await api.post('/asistencia/avisar-inasistencia', payload)).data;
 
 export const obtenerMiAsistencia = async (anio?: number) =>
   (await api.get<MiAsistencia>('/asistencia/mia', { params: anio ? { anio } : undefined })).data;

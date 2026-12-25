@@ -3,8 +3,10 @@ import { useModalOverlay } from '../hooks/useModalOverlay';
 import { api } from '../api/client';
 import {
   agruparCandidatosPorFamilia,
+  esAdultoResponsableEnFamilia,
   type OpcionGrupoHermanos,
   traducirErrorAmigable,
+  type VinculoFamiliar,
 } from '../lib/formatters';
 import {
   X,
@@ -22,6 +24,8 @@ interface Props {
   abierto: boolean;
   usuarioId: number;
   usuarioNombre: string;
+  usuarioTipoMiembro?: string | null;
+  usuarioVinculoFamiliar?: VinculoFamiliar | null;
   grupoFamiliarActualId?: number | null;
   onCerrar: () => void;
   onVinculado: () => void;
@@ -32,6 +36,8 @@ export const ModalVincularHermano: React.FC<Props> = ({
   abierto,
   usuarioId,
   usuarioNombre,
+  usuarioTipoMiembro,
+  usuarioVinculoFamiliar,
   grupoFamiliarActualId,
   onCerrar,
   onVinculado,
@@ -40,9 +46,16 @@ export const ModalVincularHermano: React.FC<Props> = ({
   const [busqueda, setBusqueda] = useState('');
   const [gruposOpciones, setGruposOpciones] = useState<OpcionGrupoHermanos[]>([]);
   const [grupoSeleccionado, setGrupoSeleccionado] = useState<OpcionGrupoHermanos | null>(null);
+  const [vinculoUsuario, setVinculoUsuario] = useState<VinculoFamiliar>('PROTAGONISTA');
+  const [vinculoHermano, setVinculoHermano] = useState<VinculoFamiliar>('PROTAGONISTA');
   const [buscando, setBuscando] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const esAdultoPorDefectoUsuario = esAdultoResponsableEnFamilia({
+    tipoMiembro: usuarioTipoMiembro,
+    vinculoFamiliar: usuarioVinculoFamiliar,
+  });
 
   const { backdropProps, contentProps } = useModalOverlay({
     abierto: !embedded && abierto,
@@ -55,9 +68,26 @@ export const ModalVincularHermano: React.FC<Props> = ({
       setBusqueda('');
       setGruposOpciones([]);
       setGrupoSeleccionado(null);
+      setVinculoUsuario(esAdultoPorDefectoUsuario ? 'ADULTO_RESPONSABLE' : 'PROTAGONISTA');
+      setVinculoHermano('PROTAGONISTA');
       setError(null);
     }
-  }, [abierto]);
+  }, [abierto, esAdultoPorDefectoUsuario]);
+
+  useEffect(() => {
+    if (!grupoSeleccionado?.representante) return;
+    const rep = grupoSeleccionado.representante;
+    const asigs: any[] = Array.isArray(rep.asignaciones) ? rep.asignaciones : [];
+    const soloApoyo =
+      asigs.length > 0 && asigs.every((a) => a?.unidad?.tipo === 'SIN_RAMA_APOYO');
+    const esAdultoRep =
+      esAdultoResponsableEnFamilia({
+        tipoMiembro: rep.tipoMiembro,
+        vinculoFamiliar: rep.vinculoFamiliar,
+      }) || soloApoyo;
+    setVinculoUsuario(esAdultoPorDefectoUsuario ? 'ADULTO_RESPONSABLE' : 'PROTAGONISTA');
+    setVinculoHermano(esAdultoRep ? 'ADULTO_RESPONSABLE' : 'PROTAGONISTA');
+  }, [grupoSeleccionado, esAdultoPorDefectoUsuario]);
 
   // Búsqueda automática en vivo al escribir DNI, Nombre o Apellido
   useEffect(() => {
@@ -107,6 +137,8 @@ export const ModalVincularHermano: React.FC<Props> = ({
       await api.post('/tesoreria/familias/vincular-hermano', {
         usuarioId,
         hermanoDni: grupoSeleccionado.representante.dni,
+        vinculoUsuario,
+        vinculoHermano,
       });
       onVinculado();
       onCerrar();
@@ -174,7 +206,7 @@ export const ModalVincularHermano: React.FC<Props> = ({
 
         <div>
           <label className="block text-[13px] font-semibold text-ink-2 mb-1.5">
-            DNI, nombre o apellido del hermano/a
+            DNI, nombre o apellido del familiar (hermano/a o madre/padre)
           </label>
           <div className="relative">
             <Search className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -225,7 +257,7 @@ export const ModalVincularHermano: React.FC<Props> = ({
                         <Users className="w-4 h-4 text-brand shrink-0" />
                         <span className="text-sm font-extrabold text-ink">
                           {grupo.esGrupoExistente
-                            ? `${grupo.nombreFamilia} (${grupo.integrantes.length} hermanos)`
+                            ? `${grupo.nombreFamilia} (${grupo.integrantes.length} integrantes)`
                             : `Nuevo grupo con ${grupo.representante.nombre} ${grupo.representante.apellido}`}
                         </span>
                       </div>
@@ -236,19 +268,27 @@ export const ModalVincularHermano: React.FC<Props> = ({
 
                     {/* Integrantes del grupo familiar */}
                     <div className="flex flex-wrap gap-1.5">
-                      {grupo.integrantes.map((m) => (
-                        <span
-                          key={m.id}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface border border-rule text-xs font-bold text-ink"
-                        >
-                          <span>
-                            {m.nombre} {m.apellido}
+                      {grupo.integrantes.map((m) => {
+                        const esAdulto = esAdultoResponsableEnFamilia(m);
+                        return (
+                          <span
+                            key={m.id}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface border border-rule text-xs font-bold text-ink"
+                          >
+                            <span>
+                              {m.nombre} {m.apellido}
+                            </span>
+                            {esAdulto && (
+                              <span className="px-1.5 py-0.5 rounded bg-paper-3 text-[11px] font-bold text-ink-2">
+                                Adulto
+                              </span>
+                            )}
+                            <span className="text-xs font-normal text-ink-muted">
+                              (DNI {m.dni} • {m.ramaNombre})
+                            </span>
                           </span>
-                          <span className="text-xs font-normal text-ink-muted">
-                            (DNI {m.dni} • {m.ramaNombre})
-                          </span>
-                        </span>
-                      ))}
+                        );
+                      })}
                     </div>
 
                     {/* Datos adicionales para diferenciar familias con el mismo apellido */}
@@ -271,21 +311,64 @@ export const ModalVincularHermano: React.FC<Props> = ({
           </div>
         )}
 
-        {/* Resumen de adhesión al grupo seleccionado */}
-        {grupoSeleccionado && (
-          <div className="p-4 rounded-2xl bg-brand/10 border border-brand/30 space-y-1.5 animate-in fade-in">
-            <div className="flex items-center gap-2 text-ink font-extrabold text-[13px]">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>
-                Se vinculará a {usuarioNombre} con{' '}
-                {grupoSeleccionado.integrantes.map((i) => `${i.nombre} ${i.apellido}`).join(', ')}
-              </span>
+        {/* Selector de rol en la familia y resumen */}
+        {grupoSeleccionado && (() => {
+          const rep = grupoSeleccionado.representante;
+          const otrosProtagonistas = grupoSeleccionado.integrantes.filter((m) =>
+            m.id === rep.id
+              ? vinculoHermano === 'PROTAGONISTA'
+              : !esAdultoResponsableEnFamilia(m),
+          ).length;
+          const totalProtagonistas =
+            otrosProtagonistas + (vinculoUsuario === 'PROTAGONISTA' ? 1 : 0);
+          return (
+            <div className="p-4 rounded-2xl bg-brand/10 border border-brand/30 space-y-3 animate-in fade-in">
+              <div className="flex items-center gap-2 text-ink font-extrabold text-[13px]">
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-brand" />
+                <span>
+                  Se vinculará a {usuarioNombre} con{' '}
+                  {grupoSeleccionado.integrantes.map((i) => `${i.nombre} ${i.apellido}`).join(', ')}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-ink-2 block truncate">
+                    Rol de {usuarioNombre}
+                  </span>
+                  <select
+                    value={vinculoUsuario}
+                    onChange={(e) => setVinculoUsuario(e.target.value as VinculoFamiliar)}
+                    className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border border-rule bg-surface text-ink text-xs font-semibold outline-none focus:border-brand"
+                  >
+                    <option value="PROTAGONISTA">Hermano/a protagonista</option>
+                    <option value="ADULTO_RESPONSABLE">Madre / Padre / Cooperadora</option>
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-ink-2 block truncate">
+                    Rol de {rep.nombre} {rep.apellido}
+                  </span>
+                  <select
+                    value={vinculoHermano}
+                    onChange={(e) => setVinculoHermano(e.target.value as VinculoFamiliar)}
+                    className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border border-rule bg-surface text-ink text-xs font-semibold outline-none focus:border-brand"
+                  >
+                    <option value="PROTAGONISTA">Hermano/a protagonista</option>
+                    <option value="ADULTO_RESPONSABLE">Madre / Padre / Cooperadora</option>
+                  </select>
+                </label>
+              </div>
+
+              <p className="text-xs text-ink-muted leading-relaxed">
+                {totalProtagonistas >= 2
+                  ? `Quedarán ${totalProtagonistas} protagonistas activos en la familia: aplicará descuento por hermanos cuando esté configurado.`
+                  : 'Vínculo familiar registrado sin descuento por hermanos (el descuento requiere 2 o más protagonistas activos; los adultos responsables/Cooperadora no suman).'}
+              </p>
             </div>
-            <p className="text-xs text-ink-muted leading-relaxed">
-              Todos los miembros quedarán unidos en el mismo grupo familiar y compartirán los descuentos y teléfonos familiares.
-            </p>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Pie de Botones */}
         <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-rule">

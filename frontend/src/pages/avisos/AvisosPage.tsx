@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  BarChart3,
   Bell,
   BellRing,
   CheckCheck,
@@ -36,10 +37,12 @@ import {
   PRIORIDAD_AVISO_CONFIG,
 } from '../../components/avisos/avisosUi';
 import { BannerActivarPush } from '../../components/avisos/BannerActivarPush';
+import { listarEncuestas } from '../../services/encuestas.service';
 import { DrawerLecturasAviso } from './DrawerLecturasAviso';
 import { ModalNuevoAviso } from './ModalNuevoAviso';
+import { PanelEncuestasAvisos } from './PanelEncuestasAvisos';
 
-type TabAvisos = 'recibidos' | 'enviados';
+type TabAvisos = 'recibidos' | 'encuestas' | 'enviados';
 
 export const AvisosPage: React.FC = () => {
   const usuario = useAuthStore((s) => s.usuario);
@@ -58,8 +61,16 @@ export const AvisosPage: React.FC = () => {
   const [marcandoId, setMarcandoId] = useState<number | null>(null);
   const [marcandoTodos, setMarcandoTodos] = useState(false);
 
-  // Abrir modal automáticamente si viene con ?nuevo=1
+  // Abrir modal automáticamente si viene con ?nuevo=1 o pestaña encuestas con ?tab=encuestas
   useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    if (tabParam === 'encuestas') {
+      setTab('encuestas');
+      const next = new URLSearchParams(searchParams);
+      next.delete('tab');
+      setSearchParams(next, { replace: true });
+      return;
+    }
     if (searchParams.get('nuevo') === '1' && caps.canSendAvisos) {
       setModalNuevoAbierto(true);
       const next = new URLSearchParams(searchParams);
@@ -77,6 +88,21 @@ export const AvisosPage: React.FC = () => {
 
   const { data: countData } = useAvisosNoLeidosCount();
   const noLeidos = countData ?? 0;
+
+  const encuestasResumenQuery = useQuery({
+    queryKey: ['avisos-encuestas', usuario?.id, 'ABIERTA', 'BADGE'],
+    enabled: Boolean(usuario?.id),
+    staleTime: 30_000,
+    queryFn: () => listarEncuestas({ estado: 'ABIERTA' }),
+  });
+
+  const encuestasPendientes = useMemo(
+    () =>
+      (encuestasResumenQuery.data ?? []).filter(
+        (e) => e.puedeVotar && e.misOpcionesIds.length === 0,
+      ).length,
+    [encuestasResumenQuery.data],
+  );
 
   const unidadesQuery = useQuery({
     queryKey: ['unidades-org', usuario?.id],
@@ -172,6 +198,12 @@ export const AvisosPage: React.FC = () => {
       label: 'Recibidos',
       icon: <Inbox className="w-4 h-4" />,
       badge: noLeidos > 0 ? noLeidos : undefined,
+    },
+    {
+      id: 'encuestas',
+      label: 'Encuestas',
+      icon: <BarChart3 className="w-4 h-4" />,
+      badge: encuestasPendientes > 0 ? encuestasPendientes : undefined,
     },
     ...(caps.canViewAvisosEnviados
       ? [
@@ -504,6 +536,13 @@ export const AvisosPage: React.FC = () => {
             </div>
           )}
         </section>
+      )}
+
+      {tab === 'encuestas' && (
+        <PanelEncuestasAvisos
+          unidadesActivas={unidadesActivas}
+          unidadIdFiltro={activeUnitId !== 'ALL' ? activeUnitId : undefined}
+        />
       )}
 
       <ModalNuevoAviso

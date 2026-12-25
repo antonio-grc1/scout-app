@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBlobUrl } from '../../hooks/useBlobUrl';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { validarNuevaContrasena } from '../../lib/formValidation';
 import { BotonVerContrasena } from '../../components/ui/BotonVerContrasena';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -11,6 +11,7 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
+  Copy,
   CreditCard,
   Download,
   Edit2,
@@ -52,8 +53,12 @@ import {
   invalidarComprobantesQueries,
   listarMisComprobantes,
   obtenerBlobArchivoComprobante,
+  obtenerDatosParaPagar,
   type ComprobanteMioItem,
 } from '../../services/comprobantes.service';
+import { obtenerResumenMiFamilia } from '../../services/familia.service';
+import { PanelMiFamilia } from '../../components/familia/PanelMiFamilia';
+import { TarjetaCredencialScout } from '../../components/miembros/TarjetaCredencialScout';
 import { api } from '../../api/client';
 import {
   eliminarBorradorLegajoLocal,
@@ -93,7 +98,11 @@ import {
   seleccionarPlantillaPorMiembro,
   traducirErrorAmigable,
 } from '../../lib/formatters';
-import { esCargoVencido, ordenarCargosParaFamilia } from '../../lib/cuotas';
+import {
+  esCargoVencido,
+  obtenerCargosVencidosPagablesIds,
+  ordenarCargosParaFamilia,
+} from '../../lib/cuotas';
 import {
   crearUrlPdfBlob,
   descargarPdfBlob,
@@ -106,9 +115,10 @@ const PdfViewerModal = lazy(() =>
   import('../../components/PdfViewerModal').then((m) => ({ default: m.PdfViewerModal })),
 );
 
-export type TabMiEspacio = 'cuotas' | 'progresion' | 'pedidos' | 'asistencia' | 'legajo' | 'perfil';
+export type TabMiEspacio = 'cuotas' | 'familia' | 'progresion' | 'pedidos' | 'asistencia' | 'legajo' | 'perfil';
 const TABS_VALIDAS: readonly TabMiEspacio[] = [
   'cuotas',
+  'familia',
   'progresion',
   'pedidos',
   'asistencia',
@@ -207,6 +217,38 @@ export const MiEspacioPage: React.FC = () => {
   const [cancelandoCompId, setCancelandoCompId] = useState<number | null>(null);
   const [misComprobantes, setMisComprobantes] = useState<ComprobanteMioItem[]>([]);
   const [abriendoArchivoCompId, setAbriendoArchivoCompId] = useState<number | null>(null);
+
+  const miFamiliaQuery = useQuery({
+    queryKey: ['mi-familia-resumen', usuario?.id, cicloActual],
+    enabled: Boolean(usuario?.id),
+    staleTime: 60_000,
+    queryFn: () => obtenerResumenMiFamilia(cicloActual),
+  });
+
+  const datosParaPagarQuery = useQuery({
+    queryKey: ['datos-para-pagar', usuario?.id],
+    enabled:
+      Boolean(usuario?.id) &&
+      !esHistorico &&
+      (tabActiva === 'cuotas' || tabActiva === 'familia'),
+    staleTime: 60_000,
+    queryFn: obtenerDatosParaPagar,
+  });
+
+  const cuentasParaPagar = datosParaPagarQuery.data?.cuentas ?? [];
+  const cargosVencidosPropiosIds = useMemo(
+    () => obtenerCargosVencidosPagablesIds(datosParaPagarQuery.data?.cargos ?? []),
+    [datosParaPagarQuery.data?.cargos],
+  );
+
+  const copiarDatoBancario = async (texto: string, etiqueta: string) => {
+    try {
+      await navigator.clipboard.writeText(texto);
+      mostrarToast(`${etiqueta} copiado.`);
+    } catch {
+      mostrarToast(`No se pudo copiar. Anotá el ${etiqueta}: ${texto}`, 'error');
+    }
+  };
 
   const recargarMisComprobantes = useCallback(async () => {
     if (!usuario?.id) return;
@@ -1053,12 +1095,27 @@ export const MiEspacioPage: React.FC = () => {
   const unidadPrincipalNombre =
     obtenerRolPrincipal(precarga?.usuario)?.unidad?.nombre || asignaciones?.[0]?.unidadNombre || '';
 
+  const tieneMiFamilia = Boolean(miFamiliaQuery.data);
+  const pendientesFamiliaBadge = miFamiliaQuery.data
+    ? (miFamiliaQuery.data.totales.saldoVencido > 0
+        ? formatearMoneda(miFamiliaQuery.data.totales.saldoVencido)
+        : miFamiliaQuery.data.totales.campamentosSinConfirmar + miFamiliaQuery.data.totales.legajosPendientes > 0
+          ? miFamiliaQuery.data.totales.campamentosSinConfirmar + miFamiliaQuery.data.totales.legajosPendientes
+          : undefined)
+    : undefined;
+
   const tabsItemsTodos: readonly SegmentedTabItem<TabMiEspacio>[] = [
     {
       id: 'cuotas',
       label: 'Mis cuotas',
       icon: <CreditCard className="w-4 h-4" />,
       badge: saldoVencido > 0 ? formatearMoneda(saldoVencido) : undefined,
+    },
+    {
+      id: 'familia',
+      label: 'Mi familia',
+      icon: <Users className="w-4 h-4" />,
+      badge: pendientesFamiliaBadge,
     },
     {
       id: 'progresion',
@@ -1089,6 +1146,7 @@ export const MiEspacioPage: React.FC = () => {
   ];
   const tabsItems = tabsItemsTodos.filter(
     (t) =>
+      (t.id !== 'familia' || tieneMiFamilia) &&
       (t.id !== 'pedidos' || puedeVerPedidos) &&
       (t.id !== 'asistencia' || puedeVerAsistencia) &&
       (t.id !== 'progresion' || puedeVerProgresion),
@@ -1167,6 +1225,33 @@ export const MiEspacioPage: React.FC = () => {
           />
         </div>
       </section>
+
+      {/* ================================================================= */}
+      {/* MI FAMILIA                                                        */}
+      {/* ================================================================= */}
+      {tabActiva === 'familia' && miFamiliaQuery.data && (
+        <div className="s-anim-tab">
+          <PanelMiFamilia
+            resumen={miFamiliaQuery.data}
+            esHistorico={esHistorico}
+            onPagarVencidos={(cargosIds) => {
+              if (!isOnline) {
+                mostrarToast(
+                  'Sin conexión. Conectate para informar una transferencia.',
+                  'advertencia',
+                );
+                return;
+              }
+              setDatosReenvioComprobante({ cargosIds });
+              setModalComprobanteAbierto(true);
+            }}
+            onActualizado={() => {
+              void miFamiliaQuery.refetch();
+              void recargarEstadoCuenta();
+            }}
+          />
+        </div>
+      )}
 
       {/* ================================================================= */}
       {/* MI LEGAJO                                                         */}
@@ -1361,27 +1446,108 @@ export const MiEspacioPage: React.FC = () => {
                 </>
               )}
               {!esHistorico && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!isOnline) {
-                      mostrarToast(
-                        'Sin conexión. Conectate para informar una transferencia.',
-                        'advertencia',
-                      );
-                      return;
-                    }
-                    setDatosReenvioComprobante(null);
-                    setModalComprobanteAbierto(true);
-                  }}
-                  className="s-btn-tonal min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-3 rounded-[10px] text-xs sm:text-[13px] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-                >
-                  <UploadCloud className="w-4 h-4 shrink-0" />
-                  <span>Informar transferencia</span>
-                </button>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {cargosVencidosPropiosIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!isOnline) {
+                          mostrarToast(
+                            'Sin conexión. Conectate para informar una transferencia.',
+                            'advertencia',
+                          );
+                          return;
+                        }
+                        setDatosReenvioComprobante({ cargosIds: cargosVencidosPropiosIds });
+                        setModalComprobanteAbierto(true);
+                      }}
+                      className="s-btn-brand min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-3 rounded-[10px] text-xs sm:text-[13px] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                    >
+                      <UploadCloud className="w-4 h-4 shrink-0" />
+                      <span>Pagar todo lo vencido</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!isOnline) {
+                        mostrarToast(
+                          'Sin conexión. Conectate para informar una transferencia.',
+                          'advertencia',
+                        );
+                        return;
+                      }
+                      setDatosReenvioComprobante(null);
+                      setModalComprobanteAbierto(true);
+                    }}
+                    className="s-btn-tonal min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-3 rounded-[10px] text-xs sm:text-[13px] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <UploadCloud className="w-4 h-4 shrink-0" />
+                    <span>Informar transferencia</span>
+                  </button>
+                </div>
               )}
             </div>
           </div>
+
+          {!esHistorico && cuentasParaPagar.length > 0 && (
+            <div className="rounded-xl bg-brand/5 border border-brand/25 p-3.5 sm:p-4 space-y-2.5">
+              <div className="flex items-center gap-2">
+                <CreditCard className="w-4 h-4 text-brand shrink-0" />
+                <h2 className="text-xs sm:text-[13px] font-extrabold text-ink uppercase tracking-wider">
+                  Datos para transferir
+                </h2>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {cuentasParaPagar.map((cta) => (
+                  <div
+                    key={cta.id}
+                    className="p-3 rounded-xl bg-surface border border-rule space-y-1.5 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-extrabold text-ink truncate">{cta.nombre}</span>
+                      <span className="text-[11px] font-semibold text-ink-muted shrink-0">
+                        {cta.unidadNombre || 'Cuenta del grupo'}
+                      </span>
+                    </div>
+                    {cta.titular && (
+                      <p className="text-ink-muted truncate">Titular: {cta.titular}</p>
+                    )}
+                    {cta.alias && (
+                      <div className="flex items-center justify-between gap-2 pt-0.5">
+                        <span className="text-ink-2 truncate">
+                          Alias: <strong className="text-ink font-mono">{cta.alias}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void copiarDatoBancario(cta.alias!, 'Alias')}
+                          className="min-h-[28px] px-2 rounded-lg bg-paper-2 hover:bg-paper-3 border border-rule text-ink font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          <Copy className="w-3 h-3" />
+                          <span>Copiar</span>
+                        </button>
+                      </div>
+                    )}
+                    {cta.cbu && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-ink-2 truncate">
+                          CBU/CVU: <strong className="text-ink font-mono">{cta.cbu}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void copiarDatoBancario(cta.cbu!, 'CBU/CVU')}
+                          className="min-h-[28px] px-2 rounded-lg bg-paper-2 hover:bg-paper-3 border border-rule text-ink font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          <Copy className="w-3 h-3" />
+                          <span>Copiar</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {estadoCuentaEstado !== 'error' && saldoAFavor > 0 && saldoVencido + saldoProximo > 0 && (
             <p className="text-[13px] text-ink-muted -mt-2">
@@ -2210,6 +2376,8 @@ export const MiEspacioPage: React.FC = () => {
               <BannerActivarPush permitirDesactivar />
 
               {/* Formulario de Contacto y Teléfonos (11 campos) */}
+              <TarjetaCredencialScout />
+
               <form onSubmit={handleGuardarContacto} className="s-card rounded-2xl p-5 sm:p-6 space-y-5">
                 <div className="flex items-center gap-2.5 border-b border-rule pb-3.5">
                   <Phone className="w-5 h-5 text-brand" />
@@ -2581,7 +2749,11 @@ export const MiEspacioPage: React.FC = () => {
           setModalComprobanteAbierto(false);
           setDatosReenvioComprobante(null);
         }}
-        onEnviado={() => void recargarMisComprobantes()}
+        onEnviado={() => {
+          void recargarMisComprobantes();
+          void datosParaPagarQuery.refetch();
+          void miFamiliaQuery.refetch();
+        }}
       />
       {perfil && (
         <ModalFotoMiembro

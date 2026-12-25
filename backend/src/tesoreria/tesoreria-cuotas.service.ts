@@ -14,6 +14,7 @@ import {
   TipoCuenta,
   TipoMovimientoFinanciero,
   TipoRubro,
+  VinculoFamiliar,
 } from '@prisma/client';
 import {
   anioActual,
@@ -66,7 +67,12 @@ import {
   assertSaldoCuentaDisponibleEnTx,
   calcularEstadoCargo,
   calcularMontosCargo,
+  contarProtagonistasActivosEnFamilia,
   difiereDelMontoGeneral,
+  esProtagonistaEnFamilia,
+  prepararGrupoFamiliarCalculo,
+  resolverVinculoFamiliarEfectivo,
+  SELECT_GRUPO_FAMILIAR_CALCULO,
   TX_MASIVA,
   calcularResumenRecaudacion,
   centavosADecimal,
@@ -403,7 +409,7 @@ export class TesoreriaCuotasService {
 
     const candidatos = await tx.usuario.findMany({
       where: usuariosWhere,
-      include: { grupoFamiliar: true },
+      include: { grupoFamiliar: { select: SELECT_GRUPO_FAMILIAR_CALCULO } },
     });
 
     const candidatosMap = new Map<number, any>(candidatos.map((u) => [u.id, u]));
@@ -425,6 +431,22 @@ export class TesoreriaCuotasService {
     }
 
     const montoBaseNum = Number(concepto.montoBase);
+    const esCampamentoConcepto = concepto.tipo === 'CAMPAMENTO';
+    const becaPorUsuario = new Map<number, Prisma.Decimal>();
+    if (candidatos.length > 0 && tx.becaMiembro?.findMany) {
+      const becas = await tx.becaMiembro.findMany({
+        where: {
+          usuarioId: { in: candidatos.map((u) => u.id) },
+          cicloAnio: concepto.cicloAnio,
+          activa: true,
+          ...(esCampamentoConcepto ? { aplicaACampamentos: true } : { aplicaACuotas: true }),
+        },
+        select: { usuarioId: true, porcentaje: true },
+      });
+      for (const b of Array.isArray(becas) ? becas : []) {
+        becaPorUsuario.set(b.usuarioId, b.porcentaje);
+      }
+    }
 
     for (const cargo of cargosExistentes) {
       // Si el cargo estaba ANULADO manualmente o ya estaba PAGADO al 100%, se respeta y no se toca
@@ -451,11 +473,17 @@ export class TesoreriaCuotasService {
       if (cargo.montoManual) continue;
 
       // Recalcular cargo PENDIENTE o PARCIAL
+      const { grupoCalculo, aplicaDescuentoAlMiembro } = prepararGrupoFamiliarCalculo(
+        candidato,
+        candidato.grupoFamiliar,
+      );
       const { montoOriginal, montoDescuento, montoFinal } = calcularMontosCargo(
         montoBaseNum,
         concepto.permiteDescuentoHermanos ?? true,
         concepto.porcentajeDescuentoHermanos,
-        candidato.grupoFamiliar,
+        grupoCalculo,
+        aplicaDescuentoAlMiembro,
+        becaPorUsuario.get(candidato.id),
       );
 
       const pagadoActualCts = aCentavos(cargo.montoPagado);
@@ -501,11 +529,17 @@ export class TesoreriaCuotasService {
     for (const u of candidatosMap.values()) {
       // Cuota mensual de un mes anterior a su ingreso al grupo: no se le cobra (los cargos ya existentes no se tocan)
       if (esCuotaAnteriorAlIngreso(concepto, u.fechaIngreso)) continue;
+      const { grupoCalculo, aplicaDescuentoAlMiembro } = prepararGrupoFamiliarCalculo(
+        u,
+        u.grupoFamiliar,
+      );
       const { montoOriginal, montoDescuento, montoFinal } = calcularMontosCargo(
         montoBaseNum,
         concepto.permiteDescuentoHermanos ?? true,
         concepto.porcentajeDescuentoHermanos,
-        u.grupoFamiliar,
+        grupoCalculo,
+        aplicaDescuentoAlMiembro,
+        becaPorUsuario.get(u.id),
       );
       const nuevoFinalNum = Number(montoFinal);
       const estadoInicial = nuevoFinalNum <= 0 ? EstadoCargo.PAGADO : EstadoCargo.PENDIENTE;
@@ -572,7 +606,7 @@ export class TesoreriaCuotasService {
     const usuarios = await tx.usuario.findMany({
       where: { id: { in: usuarioIds } },
       include: {
-        grupoFamiliar: true,
+        grupoFamiliar: { select: SELECT_GRUPO_FAMILIAR_CALCULO },
         cargos: {
           where: {
             estado: { in: [EstadoCargo.PENDIENTE, EstadoCargo.PARCIAL] },
@@ -582,16 +616,65 @@ export class TesoreriaCuotasService {
       },
     });
 
+    const becaPorUsuarioCiclo = new Map<
+      string,
+      { porcentaje: Prisma.Decimal; aplicaACuotas: boolean; aplicaACampamentos: boolean }
+    >();
+    const ciclosPresentes = [
+      ...new Set(
+        usuarios.flatMap((u) =>
+          u.cargos
+            .map((c) => c.concepto?.cicloAnio)
+            .filter((n): n is number => typeof n === 'number'),
+        ),
+      ),
+    ];
+    if (ciclosPresentes.length > 0 && tx.becaMiembro?.findMany) {
+      const becas = await tx.becaMiembro.findMany({
+        where: {
+          usuarioId: { in: usuarioIds },
+          cicloAnio: { in: ciclosPresentes },
+          activa: true,
+        },
+        select: {
+          usuarioId: true,
+          cicloAnio: true,
+          porcentaje: true,
+          aplicaACuotas: true,
+          aplicaACampamentos: true,
+        },
+      });
+      for (const b of Array.isArray(becas) ? becas : []) {
+        becaPorUsuarioCiclo.set(`${b.usuarioId}:${b.cicloAnio}`, b);
+      }
+    }
+
     for (const u of usuarios) {
       for (const cargo of u.cargos) {
         if (!cargo.concepto || cargo.concepto.destinatarioTipo === 'INDIVIDUAL' || cargo.montoManual) continue;
 
         const montoBaseNum = Number(cargo.concepto.montoBase);
+        const { grupoCalculo, aplicaDescuentoAlMiembro } = prepararGrupoFamiliarCalculo(
+          u,
+          u.grupoFamiliar,
+        );
+        const beca = becaPorUsuarioCiclo.get(`${u.id}:${cargo.concepto.cicloAnio}`);
+        const porcentajeBeca = beca
+          ? cargo.concepto.tipo === 'CAMPAMENTO'
+            ? beca.aplicaACampamentos
+              ? beca.porcentaje
+              : null
+            : beca.aplicaACuotas
+              ? beca.porcentaje
+              : null
+          : null;
         const { montoOriginal, montoDescuento, montoFinal } = calcularMontosCargo(
           montoBaseNum,
           cargo.concepto.permiteDescuentoHermanos ?? true,
           cargo.concepto.porcentajeDescuentoHermanos,
-          u.grupoFamiliar,
+          grupoCalculo,
+          aplicaDescuentoAlMiembro,
+          porcentajeBeca,
         );
 
         const pagadoActualCts = aCentavos(cargo.montoPagado);
@@ -652,7 +735,7 @@ export class TesoreriaCuotasService {
     const usuario = await tx.usuario.findUnique({
       where: { id: usuarioId },
       include: {
-        grupoFamiliar: true,
+        grupoFamiliar: { select: SELECT_GRUPO_FAMILIAR_CALCULO },
         asignaciones: {
           where: { activo: true },
           include: { rol: true, unidad: true },
@@ -732,6 +815,30 @@ export class TesoreriaCuotasService {
 
     const hoy = hoyArg;
 
+    const becaPorCicloUsuario = new Map<
+      number,
+      { porcentaje: Prisma.Decimal; aplicaACuotas: boolean; aplicaACampamentos: boolean }
+    >();
+    const ciclosConceptos = [...new Set(conceptosVigentes.map((c) => c.cicloAnio))];
+    if (ciclosConceptos.length > 0 && tx.becaMiembro?.findMany) {
+      const becas = await tx.becaMiembro.findMany({
+        where: {
+          usuarioId: usuario.id,
+          cicloAnio: { in: ciclosConceptos },
+          activa: true,
+        },
+        select: {
+          cicloAnio: true,
+          porcentaje: true,
+          aplicaACuotas: true,
+          aplicaACampamentos: true,
+        },
+      });
+      for (const b of Array.isArray(becas) ? becas : []) {
+        becaPorCicloUsuario.set(b.cicloAnio, b);
+      }
+    }
+
     for (const concepto of conceptosVigentes) {
       // Si es cuota mensual, solo asignar desde mesDesde en adelante (el ciclo siguiente va completo)
       if (
@@ -772,13 +879,29 @@ export class TesoreriaCuotasService {
         cargosDelConcepto.find((c) => c.estado !== EstadoCargo.ANULADO) ??
         cargosDelConcepto.find((c) => c.anuladoManual) ??
         cargosDelConcepto[0];
+      const { grupoCalculo, aplicaDescuentoAlMiembro } = prepararGrupoFamiliarCalculo(
+        usuario,
+        usuario.grupoFamiliar,
+      );
+      const becaConcepto = becaPorCicloUsuario.get(concepto.cicloAnio);
+      const porcentajeBecaConcepto = becaConcepto
+        ? concepto.tipo === 'CAMPAMENTO'
+          ? becaConcepto.aplicaACampamentos
+            ? becaConcepto.porcentaje
+            : null
+          : becaConcepto.aplicaACuotas
+            ? becaConcepto.porcentaje
+            : null
+        : null;
       const { montoOriginal, montoDescuento, montoFinal } = cargoExistente?.montoManual
         ? cargoExistente
         : calcularMontosCargo(
             Number(concepto.montoBase),
             concepto.permiteDescuentoHermanos ?? true,
             concepto.porcentajeDescuentoHermanos,
-            usuario.grupoFamiliar,
+            grupoCalculo,
+            aplicaDescuentoAlMiembro,
+            porcentajeBecaConcepto,
           );
 
       if (cargoExistente) {
@@ -823,7 +946,19 @@ export class TesoreriaCuotasService {
    */
   private async reactivarCargosDeCampamentosConfirmadosEnTx(
     tx: Prisma.TransactionClient,
-    usuario: { id: number; grupoFamiliar: { porcentajeDescuentoHermanos: Prisma.Decimal } | null },
+    usuario: {
+      id: number;
+      tipoMiembro?: string | null;
+      vinculoFamiliar?: VinculoFamiliar | null;
+      grupoFamiliar: {
+        porcentajeDescuentoHermanos: Prisma.Decimal;
+        miembros?: Array<{
+          activo?: boolean;
+          tipoMiembro?: string | null;
+          vinculoFamiliar?: VinculoFamiliar | null;
+        }>;
+      } | null;
+    },
   ) {
     if (!tx.campamentoInscripcion?.findMany) return;
     const inscripciones = await tx.campamentoInscripcion.findMany({
@@ -835,6 +970,26 @@ export class TesoreriaCuotasService {
       },
       include: { cargo: true, campamento: true },
     });
+    const { grupoCalculo, aplicaDescuentoAlMiembro } = prepararGrupoFamiliarCalculo(
+      usuario,
+      usuario.grupoFamiliar,
+    );
+    const becaCampPorCiclo = new Map<number, Prisma.Decimal>();
+    const ciclosCamp = [...new Set(inscripciones.map((i) => i.campamento.cicloAnio))];
+    if (ciclosCamp.length > 0 && tx.becaMiembro?.findMany) {
+      const becas = await tx.becaMiembro.findMany({
+        where: {
+          usuarioId: usuario.id,
+          cicloAnio: { in: ciclosCamp },
+          activa: true,
+          aplicaACampamentos: true,
+        },
+        select: { cicloAnio: true, porcentaje: true },
+      });
+      for (const b of Array.isArray(becas) ? becas : []) {
+        becaCampPorCiclo.set(b.cicloAnio, b.porcentaje);
+      }
+    }
     for (const { cargo, campamento } of inscripciones) {
       if (!cargo) continue;
       const { montoOriginal, montoDescuento, montoFinal } = cargo.montoManual
@@ -843,7 +998,9 @@ export class TesoreriaCuotasService {
             campamento.costoBase,
             campamento.permiteDescuentoHermanos,
             campamento.porcentajeDescuentoHermanos,
-            usuario.grupoFamiliar,
+            grupoCalculo,
+            aplicaDescuentoAlMiembro,
+            becaCampPorCiclo.get(campamento.cicloAnio),
           );
       await tx.cargoMiembro.update({
         where: { id: cargo.id },
@@ -1769,7 +1926,7 @@ export class TesoreriaCuotasService {
           }
         : {};
 
-    return this.prisma.grupoFamiliar.findMany({
+    const grupos = await this.prisma.grupoFamiliar.findMany({
       where,
       orderBy: { nombreFamilia: 'asc' },
       include: {
@@ -1780,16 +1937,26 @@ export class TesoreriaCuotasService {
             nombre: true,
             apellido: true,
             activo: true,
+            tipoMiembro: true,
+            vinculoFamiliar: true,
             asignaciones: {
               where: { activo: true },
               select: {
-                unidad: { select: { id: true, nombre: true } },
+                unidad: { select: { id: true, nombre: true, tipo: true } },
                 rol: { select: { id: true, nombre: true } },
               },
             },
           },
         },
       },
+    });
+    return grupos.map((g) => {
+      const protagonistasActivos = contarProtagonistasActivosEnFamilia(g.miembros) ?? 0;
+      return {
+        ...g,
+        protagonistasActivos,
+        aplicaDescuentoHermanos: protagonistasActivos >= 2,
+      };
     });
   }
 
@@ -1828,7 +1995,27 @@ export class TesoreriaCuotasService {
       }
     }
 
+    const idsMiembrosFamilia = new Set(familiar.miembros.map((m) => m.id));
+    if (dto.vinculos && dto.vinculos.length > 0) {
+      for (const v of dto.vinculos) {
+        if (!idsMiembrosFamilia.has(v.usuarioId)) {
+          throw new BadRequestException(
+            `El usuario #${v.usuarioId} no pertenece a este grupo familiar`,
+          );
+        }
+      }
+    }
+
     return this.prisma.$transaction(async (tx) => {
+      if (dto.vinculos && dto.vinculos.length > 0) {
+        for (const v of dto.vinculos) {
+          await tx.usuario.update({
+            where: { id: v.usuarioId },
+            data: { vinculoFamiliar: v.vinculoFamiliar },
+          });
+        }
+      }
+
       const actualizado = await tx.grupoFamiliar.update({
         where: { id },
         data: {
@@ -1853,6 +2040,8 @@ export class TesoreriaCuotasService {
         id: true,
         activo: true,
         apellido: true,
+        tipoMiembro: true,
+        vinculoFamiliar: true,
         grupoFamiliarId: true,
         datosFijosJson: true,
         asignaciones: { where: { activo: true }, select: { unidadId: true } },
@@ -1875,13 +2064,21 @@ export class TesoreriaCuotasService {
         activo: true,
         apellido: true,
         tipoMiembro: true,
+        vinculoFamiliar: true,
         grupoFamiliarId: true,
         datosFijosJson: true,
         asignaciones: {
           where: { activo: true },
           select: {
             unidadId: true,
-            rol: { select: { alcancePorDefecto: true, tipoMiembro: true } },
+            unidad: { select: { id: true, tipo: true } },
+            rol: {
+              select: {
+                alcancePorDefecto: true,
+                tipoMiembro: true,
+                permisos: { select: { alcance: true } },
+              },
+            },
           },
         },
       },
@@ -1895,12 +2092,17 @@ export class TesoreriaCuotasService {
       hermanoEnAlcanceUnidad = hermano.asignaciones.some((a) => alcance.unidadIds.includes(a.unidadId));
       if (!hermanoEnAlcanceUnidad) {
         const hermanoEsGlobal = hermano.asignaciones.some(
-          (a) => a.rol?.alcancePorDefecto === 'GLOBAL',
+          (a) =>
+            a.rol?.alcancePorDefecto === 'GLOBAL' ||
+            a.rol?.permisos?.some((p) => p.alcance === 'GLOBAL'),
         );
+        const soloUnidadesApoyo =
+          hermano.asignaciones.length > 0 &&
+          hermano.asignaciones.every((a) => a.unidad?.tipo === 'SIN_RAMA_APOYO');
         const hermanoEsEducador =
           hermano.tipoMiembro === 'EDUCADOR' ||
           hermano.asignaciones.some((a) => a.rol?.tipoMiembro === 'EDUCADOR');
-        if (hermanoEsGlobal || hermanoEsEducador) {
+        if (hermanoEsGlobal || (hermanoEsEducador && !soloUnidadesApoyo)) {
           throw new ForbiddenException(
             'Solo usuarios con alcance global pueden vincular a un educador o usuario global de otra sección',
           );
@@ -1912,13 +2114,23 @@ export class TesoreriaCuotasService {
       throw new BadRequestException('Este miembro ya pertenece a ese grupo familiar');
     }
 
+    const vinculoUsuarioFinal: VinculoFamiliar =
+      dto.vinculoUsuario ?? usuario.vinculoFamiliar ?? resolverVinculoFamiliarEfectivo(usuario);
+    const vinculoHermanoFinal: VinculoFamiliar =
+      dto.vinculoHermano ?? hermano.vinculoFamiliar ?? resolverVinculoFamiliarEfectivo(hermano);
+
     const datosUsuario = ((usuario.datosFijosJson ?? {}) as Record<string, unknown>);
     const datosHermano = ((hermano.datosFijosJson ?? {}) as Record<string, unknown>);
     const mergedUsuario = { ...datosUsuario };
     const mergedHermano = { ...datosHermano };
 
-    // No copiar datos de contacto/familiares desde un hermano de otra rama fuera del alcance.
-    if (hermanoEnAlcanceUnidad) {
+    // No copiar datos de contacto/familiares desde un hermano de otra rama fuera del alcance
+    // ni cuando alguno de los dos es adulto responsable (Cooperadora/padre/madre).
+    if (
+      hermanoEnAlcanceUnidad &&
+      vinculoUsuarioFinal === VinculoFamiliar.PROTAGONISTA &&
+      vinculoHermanoFinal === VinculoFamiliar.PROTAGONISTA
+    ) {
       for (const clave of CLAVES_FAMILIARES_ESTANDAR) {
         const valU = asTrimmedString(mergedUsuario[clave]);
         const valH = asTrimmedString(mergedHermano[clave]);
@@ -1998,6 +2210,7 @@ export class TesoreriaCuotasService {
         where: { id: usuario.id },
         data: {
           grupoFamiliarId: grupoId,
+          vinculoFamiliar: vinculoUsuarioFinal,
           datosFijosJson: mergedUsuario as Prisma.InputJsonObject,
         },
       });
@@ -2005,6 +2218,7 @@ export class TesoreriaCuotasService {
         where: { id: hermano.id },
         data: {
           grupoFamiliarId: grupoId,
+          vinculoFamiliar: vinculoHermanoFinal,
           datosFijosJson: mergedHermano as Prisma.InputJsonObject,
         },
       });
@@ -2019,10 +2233,12 @@ export class TesoreriaCuotasService {
               nombre: true,
               apellido: true,
               activo: true,
+              tipoMiembro: true,
+              vinculoFamiliar: true,
               asignaciones: {
                 where: { activo: true },
                 select: {
-                  unidad: { select: { id: true, nombre: true } },
+                  unidad: { select: { id: true, nombre: true, tipo: true } },
                   rol: { select: { id: true, nombre: true } },
                 },
               },
@@ -2045,7 +2261,10 @@ export class TesoreriaCuotasService {
       where: { id: dto.usuarioId },
       select: {
         id: true,
+        tipoMiembro: true,
+        vinculoFamiliar: true,
         grupoFamiliarId: true,
+        grupoFamiliar: { select: { porcentajeDescuentoHermanos: true } },
         asignaciones: { where: { activo: true }, select: { unidadId: true } },
       },
     });
@@ -2067,6 +2286,9 @@ export class TesoreriaCuotasService {
             where: { grupoFamiliarId: grupoIdAnterior, activo: true },
             select: {
               id: true,
+              activo: true,
+              tipoMiembro: true,
+              vinculoFamiliar: true,
               asignaciones: { where: { activo: true }, select: { unidadId: true } },
             },
           })
@@ -2078,9 +2300,20 @@ export class TesoreriaCuotasService {
         (m) => !m.asignaciones.some((a) => alcance.unidadIds.includes(a.unidadId)),
       );
       if (tieneMiembroFueraDeAlcance) {
-        throw new ForbiddenException(
-          'Solo un usuario con alcance global puede desvincular integrantes de una familia con miembros en otras ramas',
-        );
+        const descuentoEsCero =
+          usuario.grupoFamiliar != null &&
+          Number(usuario.grupoFamiliar.porcentajeDescuentoHermanos ?? 0) === 0;
+        const esAdulto = !esProtagonistaEnFamilia(usuario);
+        const protagonistasRestantes = miembrosFamilia.filter(
+          (m) => m.id !== usuario.id && m.activo !== false && esProtagonistaEnFamilia(m),
+        ).length;
+        const noAlteraDescuentoAjeno =
+          descuentoEsCero || esAdulto || protagonistasRestantes >= 2;
+        if (!noAlteraDescuentoAjeno) {
+          throw new ForbiddenException(
+            'Desvincular a este integrante quitaría el descuento por hermanos a miembros de otra rama; requiere alcance global.',
+          );
+        }
       }
     }
 
@@ -2088,7 +2321,7 @@ export class TesoreriaCuotasService {
       await this.bloquearCargosYUsuariosEnTx(tx, [usuario.id], [grupoIdAnterior]);
       await tx.usuario.update({
         where: { id: usuario.id },
-        data: { grupoFamiliarId: null },
+        data: { grupoFamiliarId: null, vinculoFamiliar: null },
       });
 
       // Recalcular cuotas del miembro desvinculado (ahora sin descuento familiar)
@@ -2100,11 +2333,12 @@ export class TesoreriaCuotasService {
         select: { id: true },
       });
 
+      let grupoEliminado = false;
       if (restantes.length <= 1) {
         if (restantes.length === 1) {
           await tx.usuario.update({
             where: { id: restantes[0].id },
-            data: { grupoFamiliarId: null },
+            data: { grupoFamiliarId: null, vinculoFamiliar: null },
           });
           await this.recalcularCargosPendientesDeUsuariosEnTx(tx, [restantes[0].id]);
         }
@@ -2113,9 +2347,13 @@ export class TesoreriaCuotasService {
         } else {
           await tx.grupoFamiliar.delete({ where: { id: grupoIdAnterior } });
         }
+        grupoEliminado = true;
       }
 
-      return { mensaje: 'Miembro desvinculado del grupo familiar y cuotas recalculadas.' };
+      return {
+        mensaje: 'Miembro desvinculado del grupo familiar y cuotas recalculadas.',
+        grupoEliminado,
+      };
     }, TX_MASIVA);
   }
 
@@ -2246,7 +2484,7 @@ export class TesoreriaCuotasService {
     const candidatos = await this.prisma.usuario.findMany({
       where: usuariosWhere,
       include: {
-        grupoFamiliar: true,
+        grupoFamiliar: { select: SELECT_GRUPO_FAMILIAR_CALCULO },
         cargos: {
           where: { conceptoId: concepto.id, estado: { not: EstadoCargo.ANULADO } },
         },
@@ -2275,6 +2513,21 @@ export class TesoreriaCuotasService {
         });
         for (const c of Array.isArray(existentes) ? existentes : []) yaConCargo.add(c.usuarioId);
       }
+      const becaPorUsuario = new Map<number, Prisma.Decimal>();
+      if (tx.becaMiembro?.findMany) {
+        const becas = await tx.becaMiembro.findMany({
+          where: {
+            usuarioId: { in: candidatos.map((u) => u.id) },
+            cicloAnio: concepto.cicloAnio,
+            activa: true,
+            aplicaACuotas: true,
+          },
+          select: { usuarioId: true, porcentaje: true },
+        });
+        for (const b of Array.isArray(becas) ? becas : []) {
+          becaPorUsuario.set(b.usuarioId, b.porcentaje);
+        }
+      }
       const cargosCreados = [];
 
       for (const u of candidatos) {
@@ -2282,11 +2535,17 @@ export class TesoreriaCuotasService {
         if (esCuotaAnteriorAlIngreso(concepto, u.fechaIngreso)) continue;
 
         const permiteDesc = Boolean(dto.aplicarDescuentoFamiliar && (concepto.permiteDescuentoHermanos ?? true));
+        const { grupoCalculo, aplicaDescuentoAlMiembro } = prepararGrupoFamiliarCalculo(
+          u,
+          u.grupoFamiliar,
+        );
         const { montoOriginal, montoDescuento, montoFinal } = calcularMontosCargo(
           montoBaseNum,
           permiteDesc,
           concepto.porcentajeDescuentoHermanos,
-          u.grupoFamiliar,
+          grupoCalculo,
+          aplicaDescuentoAlMiembro,
+          becaPorUsuario.get(u.id),
         );
         const nuevoFinalNum = Number(montoFinal);
         const estadoInicial = nuevoFinalNum <= 0 ? EstadoCargo.PAGADO : EstadoCargo.PENDIENTE;
@@ -2327,7 +2586,10 @@ export class TesoreriaCuotasService {
 
     const usuario = await this.prisma.usuario.findUnique({
       where: { id: dto.usuarioId },
-      include: { grupoFamiliar: true, asignaciones: { where: { activo: true }, select: { unidadId: true } } },
+      include: {
+        grupoFamiliar: { select: SELECT_GRUPO_FAMILIAR_CALCULO },
+        asignaciones: { where: { activo: true }, select: { unidadId: true } },
+      },
     });
     if (!usuario) throw new NotFoundException('Miembro no encontrado');
     if (usuario.activo === false) {
@@ -2374,7 +2636,17 @@ export class TesoreriaCuotasService {
           'Solo usuarios con alcance global pueden generar cargos individuales sobre conceptos generales',
         );
       }
-      montoManual = difiereDelMontoGeneral(conceptoExistente, usuario.grupoFamiliar, dto.monto, dto.montoDescuento ?? 0);
+      const { grupoCalculo, aplicaDescuentoAlMiembro } = prepararGrupoFamiliarCalculo(
+        usuario,
+        usuario.grupoFamiliar,
+      );
+      montoManual = difiereDelMontoGeneral(
+        conceptoExistente,
+        grupoCalculo,
+        dto.monto,
+        dto.montoDescuento ?? 0,
+        aplicaDescuentoAlMiembro,
+      );
     }
 
     const originalCts = aCentavos(dto.monto);
@@ -2452,7 +2724,9 @@ export class TesoreriaCuotasService {
           usuario: {
             select: {
               id: true,
-              grupoFamiliar: { select: { porcentajeDescuentoHermanos: true } },
+              tipoMiembro: true,
+              vinculoFamiliar: true,
+              grupoFamiliar: { select: SELECT_GRUPO_FAMILIAR_CALCULO },
               asignaciones: { where: { activo: true }, select: { unidadId: true } },
             },
           },
@@ -2520,7 +2794,19 @@ export class TesoreriaCuotasService {
           montoManual:
             cargo.concepto != null &&
             cargo.concepto.destinatarioTipo !== 'INDIVIDUAL' &&
-            difiereDelMontoGeneral(cargo.concepto, cargo.usuario.grupoFamiliar, dto.montoOriginal, dto.montoDescuento),
+            (() => {
+              const { grupoCalculo, aplicaDescuentoAlMiembro } = prepararGrupoFamiliarCalculo(
+                cargo.usuario,
+                cargo.usuario.grupoFamiliar,
+              );
+              return difiereDelMontoGeneral(
+                cargo.concepto,
+                grupoCalculo,
+                dto.montoOriginal,
+                dto.montoDescuento,
+                aplicaDescuentoAlMiembro,
+              );
+            })(),
           montoPagado: montoPagadoFinal,
           estado: nuevoEstado,
         },
@@ -2603,7 +2889,9 @@ export class TesoreriaCuotasService {
             select: {
               id: true,
               activo: true,
-              grupoFamiliar: true,
+              tipoMiembro: true,
+              vinculoFamiliar: true,
+              grupoFamiliar: { select: SELECT_GRUPO_FAMILIAR_CALCULO },
               asignaciones: { where: { activo: true }, select: { unidadId: true } },
             },
           },
@@ -2642,11 +2930,30 @@ export class TesoreriaCuotasService {
       let montoFinal = cargo.montoFinal;
 
       if (cargo.concepto && cargo.concepto.destinatarioTipo !== 'INDIVIDUAL' && !cargo.montoManual) {
+        const { grupoCalculo, aplicaDescuentoAlMiembro } = prepararGrupoFamiliarCalculo(
+          cargo.usuario,
+          cargo.usuario.grupoFamiliar,
+        );
+        const beca = tx.becaMiembro?.findFirst
+          ? await tx.becaMiembro.findFirst({
+              where: {
+                usuarioId: cargo.usuarioId,
+                cicloAnio: cargo.concepto.cicloAnio,
+                activa: true,
+                ...(cargo.concepto.tipo === 'CAMPAMENTO'
+                  ? { aplicaACampamentos: true }
+                  : { aplicaACuotas: true }),
+              },
+              select: { porcentaje: true },
+            })
+          : null;
         const calc = calcularMontosCargo(
           Number(cargo.concepto.montoBase),
           cargo.concepto.permiteDescuentoHermanos ?? true,
           cargo.concepto.porcentajeDescuentoHermanos,
-          cargo.usuario.grupoFamiliar,
+          grupoCalculo,
+          aplicaDescuentoAlMiembro,
+          beca?.porcentaje,
         );
         montoOriginal = calc.montoOriginal;
         montoDescuento = calc.montoDescuento;
@@ -2808,7 +3115,14 @@ export class TesoreriaCuotasService {
             porcentajeDescuentoHermanos: true,
             miembros: {
               where: { activo: true },
-              select: { id: true, nombre: true, apellido: true, dni: true },
+              select: {
+                id: true,
+                nombre: true,
+                apellido: true,
+                dni: true,
+                tipoMiembro: true,
+                vinculoFamiliar: true,
+              },
             },
           },
         },
@@ -2879,8 +3193,20 @@ export class TesoreriaCuotasService {
 
     const saldoPendienteCts = Math.max(0, totalFinalCts - totalPagadoCts);
 
+    const protagonistasActivos = contarProtagonistasActivosEnFamilia(usuario.grupoFamiliar?.miembros) ?? 0;
+    const usuarioConMetaFamilia = usuario.grupoFamiliar
+      ? {
+          ...usuario,
+          grupoFamiliar: {
+            ...usuario.grupoFamiliar,
+            protagonistasActivos,
+            aplicaDescuentoHermanos: protagonistasActivos >= 2,
+          },
+        }
+      : usuario;
+
     return {
-      usuario,
+      usuario: usuarioConMetaFamilia,
       resumen: {
         totalCargos: cargos.length,
         totalAnulados: cargosAnulados.length,

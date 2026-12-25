@@ -15,6 +15,11 @@ import {
   RegistrarPagoSchema,
 } from './tesoreria.dto.js';
 import { TesoreriaService } from './tesoreria.service.js';
+import {
+  calcularMontosCargo,
+  contarProtagonistasActivosEnFamilia,
+  prepararGrupoFamiliarCalculo,
+} from './tesoreria-shared.js';
 
 describe('TesoreriaService - Flujo Completo Reversible y Modificable', () => {
   const alcanceGlobal: AlcanceAcceso = {
@@ -2271,7 +2276,16 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
           },
         ],
       };
-      const service = new TesoreriaService({} as any);
+      const service = new TesoreriaService({
+        evento: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 1,
+            estado: 'PUBLICADO',
+            unidadId: null,
+            items: [],
+          }),
+        },
+      } as any);
 
       await expect(
         service.crearPedidoEvento(actorMixto, { tipo: 'GLOBAL' }, {
@@ -2300,7 +2314,16 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
           },
         ],
       };
-      const service = new TesoreriaService({} as any);
+      const service = new TesoreriaService({
+        evento: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 1,
+            estado: 'PUBLICADO',
+            unidadId: null,
+            items: [],
+          }),
+        },
+      } as any);
 
       await expect(
         service.crearPedidoEvento(actorLector, { tipo: 'UNIDAD', unidadIds: [3], usuarioIdPropio: 31 }, {
@@ -2899,7 +2922,16 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
     });
 
     it('eliminarEvento: rechaza si el alcance es PROPIO', async () => {
-      const service = new TesoreriaService({} as any);
+      const service = new TesoreriaService({
+        evento: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 1,
+            estado: 'PUBLICADO',
+            unidadId: null,
+            items: [],
+          }),
+        },
+      } as any);
       await expect(service.eliminarEvento(alcancePropio, 1)).rejects.toThrow(ForbiddenException);
     });
 
@@ -3024,7 +3056,16 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
         },
       } as any;
 
-      const service = new TesoreriaService({} as any);
+      const service = new TesoreriaService({
+        evento: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 1,
+            estado: 'PUBLICADO',
+            unidadId: null,
+            items: [],
+          }),
+        },
+      } as any);
       await service.sincronizarCuotasMiembroActivoEnTx(txMock, 20, 4, 2026);
 
       // Debería haberse creado cargo para el concepto 102 (Protagonistas) pero NO para el 101 (Educadores)
@@ -4345,6 +4386,268 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
         }),
       );
       expect(cargoDelete).toHaveBeenCalledWith({ where: { id: 902 } });
+    });
+  });
+
+  describe('Bloque 1.1: Grupo Familiar con Cooperadora / Adulto Responsable y familias multi-rama', () => {
+    it('no aplica descuento de hermanos con 1 protagonista + 1 adulto responsable y sí con 2+ protagonistas solo a protagonistas', () => {
+      const familiaUnHijoYPadre = {
+        porcentajeDescuentoHermanos: 20,
+        miembros: [
+          { id: 1, activo: true, tipoMiembro: 'PROTAGONISTA', vinculoFamiliar: 'PROTAGONISTA' as const },
+          { id: 2, activo: true, tipoMiembro: 'EDUCADOR', vinculoFamiliar: 'ADULTO_RESPONSABLE' as const },
+        ],
+      };
+      expect(contarProtagonistasActivosEnFamilia(familiaUnHijoYPadre.miembros)).toBe(1);
+
+      const calcHijoUnico = prepararGrupoFamiliarCalculo(
+        familiaUnHijoYPadre.miembros[0],
+        familiaUnHijoYPadre,
+      );
+      const montoHijoUnico = calcularMontosCargo(10000, true, null, calcHijoUnico.grupoCalculo, calcHijoUnico.aplicaDescuentoAlMiembro);
+      expect(Number(montoHijoUnico.montoDescuento)).toBe(0);
+      expect(Number(montoHijoUnico.montoFinal)).toBe(10000);
+
+      const familiaDosHijosYPadre = {
+        porcentajeDescuentoHermanos: 20,
+        miembros: [
+          { id: 1, activo: true, tipoMiembro: 'PROTAGONISTA', vinculoFamiliar: 'PROTAGONISTA' as const },
+          { id: 2, activo: true, tipoMiembro: 'PROTAGONISTA', vinculoFamiliar: 'PROTAGONISTA' as const },
+          { id: 3, activo: true, tipoMiembro: 'EDUCADOR', vinculoFamiliar: 'ADULTO_RESPONSABLE' as const },
+        ],
+      };
+      expect(contarProtagonistasActivosEnFamilia(familiaDosHijosYPadre.miembros)).toBe(2);
+
+      const calcHijo = prepararGrupoFamiliarCalculo(
+        familiaDosHijosYPadre.miembros[0],
+        familiaDosHijosYPadre,
+      );
+      const montoHijo = calcularMontosCargo(10000, true, null, calcHijo.grupoCalculo, calcHijo.aplicaDescuentoAlMiembro);
+      expect(Number(montoHijo.montoDescuento)).toBe(2000);
+      expect(Number(montoHijo.montoFinal)).toBe(8000);
+
+      const calcPadre = prepararGrupoFamiliarCalculo(
+        familiaDosHijosYPadre.miembros[2],
+        familiaDosHijosYPadre,
+      );
+      const montoPadre = calcularMontosCargo(10000, true, null, calcPadre.grupoCalculo, calcPadre.aplicaDescuentoAlMiembro);
+      expect(Number(montoPadre.montoDescuento)).toBe(0);
+      expect(Number(montoPadre.montoFinal)).toBe(10000);
+    });
+
+    it('vincularHermano permite a alcance UNIDAD vincular protagonista propio con adulto de SIN_RAMA_APOYO (Cooperadora) sin copiar datosFijosJson', async () => {
+      const updateUsuario = vi.fn().mockResolvedValue({});
+      const mockTx: any = {
+        grupoFamiliar: {
+          create: vi.fn().mockResolvedValue({ id: 55 }),
+          findUnique: vi.fn().mockResolvedValue({ id: 55, miembros: [{ id: 10 }, { id: 20 }] }),
+        },
+        usuario: {
+          findMany: vi.fn().mockResolvedValue([]),
+          update: updateUsuario,
+        },
+        cargoMiembro: {
+          findMany: vi.fn().mockResolvedValue([]),
+        },
+      };
+      const mockPrisma: any = {
+        usuario: {
+          findUnique: vi
+            .fn()
+            .mockResolvedValueOnce({
+              id: 10,
+              activo: true,
+              apellido: 'Gómez',
+              tipoMiembro: 'PROTAGONISTA',
+              vinculoFamiliar: null,
+              grupoFamiliarId: null,
+              datosFijosJson: { domicilio: 'Calle Uno 123' },
+              asignaciones: [{ unidadId: 1 }],
+            })
+            .mockResolvedValueOnce({
+              id: 20,
+              activo: true,
+              apellido: 'Gómez',
+              tipoMiembro: 'EDUCADOR',
+              vinculoFamiliar: null,
+              grupoFamiliarId: null,
+              datosFijosJson: { madre_telefono: '3519999999' },
+              asignaciones: [
+                {
+                  unidadId: 9,
+                  unidad: { id: 9, tipo: 'SIN_RAMA_APOYO' },
+                  rol: { alcancePorDefecto: 'UNIDAD', tipoMiembro: 'EDUCADOR', permisos: [] },
+                },
+              ],
+            }),
+        },
+        $transaction: vi.fn((cb: any) => cb(mockTx)),
+      };
+
+      const service = new TesoreriaService(mockPrisma);
+      await service.vincularHermano(
+        { tipo: 'UNIDAD', unidadIds: [1], usuarioIdPropio: 99 },
+        {
+          usuarioId: 10,
+          hermanoDni: '20111222',
+          vinculoUsuario: 'PROTAGONISTA',
+          vinculoHermano: 'ADULTO_RESPONSABLE',
+        },
+      );
+
+      expect(updateUsuario).toHaveBeenNthCalledWith(1, {
+        where: { id: 10 },
+        data: {
+          grupoFamiliarId: 55,
+          vinculoFamiliar: 'PROTAGONISTA',
+          datosFijosJson: { domicilio: 'Calle Uno 123' },
+        },
+      });
+      expect(updateUsuario).toHaveBeenNthCalledWith(2, {
+        where: { id: 20 },
+        data: {
+          grupoFamiliarId: 55,
+          vinculoFamiliar: 'ADULTO_RESPONSABLE',
+          datosFijosJson: { madre_telefono: '3519999999' },
+        },
+      });
+    });
+
+    it('desvincularHermano permite a UNIDAD desvincular adulto responsable en familia multi-rama, pero bloquea si quitaría descuento de otro hermano fuera de alcance', async () => {
+      const mockTx: any = {
+        usuario: {
+          update: vi.fn().mockResolvedValue({}),
+          findMany: vi.fn().mockResolvedValue([
+            { id: 2, cargos: [] },
+            { id: 3, cargos: [] },
+          ]),
+        },
+        cargoMiembro: { findMany: vi.fn().mockResolvedValue([]) },
+        grupoFamiliar: { deleteMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      };
+
+      // Caso 1: adulto responsable en familia multi-rama con 20% descuento -> PERMITIDO
+      const serviceAdulto = new TesoreriaService({
+        usuario: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 1,
+            tipoMiembro: 'EDUCADOR',
+            vinculoFamiliar: 'ADULTO_RESPONSABLE',
+            grupoFamiliarId: 7,
+            grupoFamiliar: { porcentajeDescuentoHermanos: '20.00' },
+            asignaciones: [{ unidadId: 1 }],
+          }),
+          findMany: vi.fn().mockResolvedValue([
+            { id: 1, activo: true, tipoMiembro: 'EDUCADOR', vinculoFamiliar: 'ADULTO_RESPONSABLE', asignaciones: [{ unidadId: 1 }] },
+            { id: 2, activo: true, tipoMiembro: 'PROTAGONISTA', vinculoFamiliar: 'PROTAGONISTA', asignaciones: [{ unidadId: 2 }] },
+            { id: 3, activo: true, tipoMiembro: 'PROTAGONISTA', vinculoFamiliar: 'PROTAGONISTA', asignaciones: [{ unidadId: 3 }] },
+          ]),
+        },
+        $transaction: vi.fn((cb: any) => cb(mockTx)),
+      } as any);
+
+      const resAdulto = await serviceAdulto.desvincularHermano(
+        { tipo: 'UNIDAD', unidadIds: [1], usuarioIdPropio: 99 },
+        { usuarioId: 1 },
+      );
+      expect(resAdulto.grupoEliminado).toBe(false);
+      expect(mockTx.usuario.update).toHaveBeenCalledWith({
+        where: { id: 1 },
+        data: { grupoFamiliarId: null, vinculoFamiliar: null },
+      });
+
+      // Caso 2: 1 de 2 protagonistas con 20% descuento y otro hermano en otra rama -> BLOQUEADO
+      const serviceProtagonista = new TesoreriaService({
+        usuario: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 1,
+            tipoMiembro: 'PROTAGONISTA',
+            vinculoFamiliar: 'PROTAGONISTA',
+            grupoFamiliarId: 7,
+            grupoFamiliar: { porcentajeDescuentoHermanos: '20.00' },
+            asignaciones: [{ unidadId: 1 }],
+          }),
+          findMany: vi.fn().mockResolvedValue([
+            { id: 1, activo: true, tipoMiembro: 'PROTAGONISTA', vinculoFamiliar: 'PROTAGONISTA', asignaciones: [{ unidadId: 1 }] },
+            { id: 2, activo: true, tipoMiembro: 'PROTAGONISTA', vinculoFamiliar: 'PROTAGONISTA', asignaciones: [{ unidadId: 99 }] },
+          ]),
+        },
+      } as any);
+
+      await expect(
+        serviceProtagonista.desvincularHermano(
+          { tipo: 'UNIDAD', unidadIds: [1], usuarioIdPropio: 99 },
+          { usuarioId: 1 },
+        ),
+      ).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('Eventos propios de rama (Bloque 4.1)', () => {
+    it('permite a UNIDAD crear y editar evento propio de su rama usando su cuenta de rama y bloquea eventos/cuentas del grupo', async () => {
+      const mockPrisma: any = {
+        unidadOrganizativa: { findUnique: vi.fn().mockResolvedValue({ id: 2, activa: true }) },
+        cuentaFinanciera: {
+          findUnique: vi
+            .fn()
+            .mockResolvedValueOnce({ id: 20, activa: true, unidadId: 2 })
+            .mockResolvedValueOnce({ id: 1, activa: true, unidadId: null }),
+        },
+        evento: {
+          create: vi.fn().mockResolvedValue({ id: 100, unidadId: 2, cuentaId: 20 }),
+          findUnique: vi.fn().mockResolvedValue({ id: 50, unidadId: null, estado: 'PUBLICADO' }),
+        },
+        $transaction: vi.fn().mockImplementation((cb: any) => cb(mockPrisma)),
+      };
+      const service = new TesoreriaService(mockPrisma);
+      const eduRama: any = {
+        sub: 20,
+        dni: '30111222',
+        requiereCambioClave: false,
+        asignaciones: [
+          { unidadId: 2, unidadNombre: 'Unidad Scout', rol: 'Educador', alcance: 'UNIDAD', permisos: ['eventos.editar'] },
+        ],
+      };
+      const alcanceUnidad: any = { tipo: 'UNIDAD', unidadIds: [2], usuarioIdPropio: 20 };
+
+      // Rechaza crear evento de grupo (unidadId: null)
+      await expect(
+        service.crearEvento(eduRama, alcanceUnidad, {
+          titulo: 'Rifa grupo',
+          tipo: 'RECAUDACION_PEDIDOS',
+          fechaEvento: '2026-12-28',
+          unidadId: null,
+          items: [{ nombre: 'Número', precioVenta: 1000 }],
+        }),
+      ).rejects.toThrow(ForbiddenException);
+
+      // Crea evento propio de rama con cuenta propia
+      const creado = await service.crearEvento(eduRama, alcanceUnidad, {
+        titulo: 'Pizzas Scout',
+        tipo: 'RECAUDACION_PEDIDOS',
+        fechaEvento: '2026-12-28',
+        unidadId: 2,
+        cuentaId: 20,
+        items: [{ nombre: 'Pizza', precioVenta: 5000 }],
+      });
+      expect(creado.unidadId).toBe(2);
+
+      // Rechaza usar cuenta general del grupo desde UNIDAD
+      await expect(
+        service.crearEvento(eduRama, alcanceUnidad, {
+          titulo: 'Pizzas Scout 2',
+          tipo: 'RECAUDACION_PEDIDOS',
+          fechaEvento: '2026-12-28',
+          unidadId: 2,
+          cuentaId: 1,
+          items: [{ nombre: 'Pizza', precioVenta: 5000 }],
+        }),
+      ).rejects.toThrow(ForbiddenException);
+
+      // Rechaza editar evento de grupo desde UNIDAD
+      await expect(
+        service.actualizarEvento(eduRama, alcanceUnidad, 50, { titulo: 'Hack' }),
+      ).rejects.toThrow(ForbiddenException);
     });
   });
 });

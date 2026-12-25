@@ -107,6 +107,11 @@ const ORIGEN_EDICION: Record<string, { modelo: string; param: string }> = {
   RubroContable: { modelo: 'rubroContable', param: 'id' },
   Evento: { modelo: 'evento', param: 'id' },
   PedidoEvento: { modelo: 'pedidoEvento', param: 'id' },
+  ElementoInventario: { modelo: 'elementoInventario', param: 'id' },
+  NecesidadInventario: { modelo: 'necesidadInventario', param: 'id' },
+  Encuesta: { modelo: 'encuesta', param: 'id' },
+  DocumentoEducador: { modelo: 'documentoEducador', param: 'id' },
+  Preinscripcion: { modelo: 'preinscripcion', param: 'id' },
 };
 
 /** De lo que tenía el registro, solo los campos que se mandaron a cambiar. */

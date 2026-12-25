@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BotonVerContrasena } from '../components/ui/BotonVerContrasena';
-import { useNavigate, Navigate } from 'react-router-dom';
+import { useNavigate, Navigate, Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import { obtenerRutaInicialUsuario } from '../lib/permisos';
@@ -326,6 +326,13 @@ export const Login: React.FC = () => {
                 >
                   {cargando ? 'Ingresando…' : 'Ingresar'}
                 </Button>
+
+                <p className="text-center text-xs text-ink-muted pt-1">
+                  ¿Querés sumarte al grupo?{' '}
+                  <Link to="/preinscripcion" className="font-bold text-brand hover:underline">
+                    Completá la pre-inscripción
+                  </Link>
+                </p>
               </form>
             )}
           </div>

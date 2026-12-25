@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
   Globe,
   Info,
   Loader2,
@@ -32,6 +33,7 @@ import {
   crearInsigniaMiembro,
   eliminarInsigniaMiembro,
   listarInsigniasMiembro,
+  type EstadoEntregaInsignia,
   type InsigniaMiembroEstado,
   type RespuestaInsigniasMiembro,
 } from '../../services/progresion.service';
@@ -98,6 +100,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
   const [area, setArea] = useState('Ambiente');
   const [fase, setFase] = useState('EXPLORACION');
   const [personaExperta, setPersonaExperta] = useState('');
+  const [estadoEntrega, setEstadoEntrega] = useState<EstadoEntregaInsignia>('ENTREGADA');
   const [fechaEntrega, setFechaEntrega] = useState('');
   const [observaciones, setObservaciones] = useState('');
   const [guardando, setGuardando] = useState(false);
@@ -184,18 +187,27 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
         area: tipo === 'ESPECIALIDAD' ? area : null,
         fase: tipo === 'ESPECIALIDAD' ? fase : null,
         personaExperta: tipo === 'ESPECIALIDAD' ? personaExperta.trim() || null : null,
-        fechaEntrega: fechaEntrega || null,
+        estadoEntrega,
+        fechaEntrega: estadoEntrega === 'PENDIENTE_ENTREGA' ? null : fechaEntrega || null,
         observaciones: observaciones.trim() || null,
       });
       queryClient.setQueryData<RespuestaInsigniasMiembro>(queryKey, (prev) =>
         prev ? { ...prev, insignias: [creada, ...prev.insignias] } : prev,
       );
+      void queryClient.invalidateQueries({ queryKey: ['progresion-ceremonias-pendientes'] });
+      void queryClient.invalidateQueries({ queryKey: ['progresion-panel'] });
       setNombre('');
       setPersonaExperta('');
+      setEstadoEntrega('ENTREGADA');
       setFechaEntrega('');
       setObservaciones('');
       setMostrandoForm(false);
-      mostrarToast('Insignia o reconocimiento registrado.', 'exito');
+      mostrarToast(
+        estadoEntrega === 'PENDIENTE_ENTREGA'
+          ? 'Insignia anotada como pendiente de entrega para ceremonia.'
+          : 'Insignia o reconocimiento registrado.',
+        'exito',
+      );
     } catch (err) {
       mostrarToast(traducirErrorAmigable(err, 'No se pudo registrar la insignia.'), 'error');
     } finally {
@@ -224,6 +236,29 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
     }
   };
 
+  const handleMarcarEntregada = async (ins: InsigniaMiembroEstado) => {
+    if (!puedeEditar || !isOnline) return;
+    setProcesandoId(ins.id);
+    try {
+      const hoy = new Date().toISOString().slice(0, 10);
+      const act = await actualizarInsigniaMiembro(usuarioId, ins.id, {
+        estadoEntrega: 'ENTREGADA',
+        fechaEntrega: hoy,
+      });
+      queryClient.setQueryData<RespuestaInsigniasMiembro>(queryKey, (prev) =>
+        prev
+          ? { ...prev, insignias: prev.insignias.map((x) => (x.id === ins.id ? act : x)) }
+          : prev,
+      );
+      void queryClient.invalidateQueries({ queryKey: ['progresion-ceremonias-pendientes'] });
+      mostrarToast('Insignia marcada como entregada.', 'exito');
+    } catch (err) {
+      mostrarToast(traducirErrorAmigable(err, 'No se pudo marcar como entregada.'), 'error');
+    } finally {
+      setProcesandoId(null);
+    }
+  };
+
   const handleEliminar = async (ins: InsigniaMiembroEstado) => {
     if (!puedeEditar || !isOnline) return;
     setProcesandoId(ins.id);
@@ -232,6 +267,8 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
       queryClient.setQueryData<RespuestaInsigniasMiembro>(queryKey, (prev) =>
         prev ? { ...prev, insignias: prev.insignias.filter((x) => x.id !== ins.id) } : prev,
       );
+      void queryClient.invalidateQueries({ queryKey: ['progresion-ceremonias-pendientes'] });
+      void queryClient.invalidateQueries({ queryKey: ['progresion-panel'] });
       mostrarToast('Registro eliminado.', 'exito');
     } catch (err) {
       mostrarToast(traducirErrorAmigable(err, 'No se pudo eliminar el registro.'), 'error');
@@ -277,9 +314,10 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
   const infoSeleccionada = buscarInfoInsigniaOficial(nombre, tipo);
   const infoTipoActual = TIPOS_INSIGNIA_CATALOGO.find((t) => t.id === tipo);
 
-  const entregadasEnRamaGuia = catalogoRamaGuia.items.filter((item) =>
-    Boolean(buscarRegistradaParaItem(item)),
-  ).length;
+  const entregadasEnRamaGuia = catalogoRamaGuia.items.filter((item) => {
+    const reg = buscarRegistradaParaItem(item);
+    return Boolean(reg && reg.estadoEntrega !== 'PENDIENTE_ENTREGA');
+  }).length;
 
   return (
     <div className="space-y-4">
@@ -381,7 +419,14 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                         </span>
                       </div>
                       {reg ? (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        reg.estadoEntrega === 'PENDIENTE_ENTREGA' ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold s-badge-warn shrink-0">
+                            <Clock className="w-3 h-3" />
+                            Pendiente
+                          </span>
+                        ) : (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        )
                       ) : puedeEditar && ramaGuiaClave === (ramaActivaClave ?? ramaGuiaClave) ? (
                         <button
                           type="button"
@@ -402,11 +447,15 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                     <p className="text-xs text-ink-2 leading-snug">{item.descripcion}</p>
                   </div>
 
-                  {reg?.fechaEntrega && (
+                  {reg?.estadoEntrega === 'PENDIENTE_ENTREGA' ? (
+                    <div className="text-xs font-bold text-amber-700 dark:text-amber-400 pt-1 border-t border-rule">
+                      Pendiente de entrega en ceremonia
+                    </div>
+                  ) : reg?.fechaEntrega ? (
                     <div className="text-xs font-bold text-emerald-700 dark:text-emerald-400 pt-1 border-t border-rule">
                       Entregada el {fmtFechaCorta(reg.fechaEntrega)}
                     </div>
-                  )}
+                  ) : null}
                 </div>
               );
             })}
@@ -545,14 +594,32 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
               </label>
 
               <label className="space-y-1 text-[13px] font-bold text-ink-2">
-                <span>Fecha de entrega (opcional)</span>
-                <input
-                  type="date"
-                  value={fechaEntrega}
-                  onChange={(e) => setFechaEntrega(e.target.value)}
+                <span>Estado de entrega</span>
+                <select
+                  value={estadoEntrega}
+                  onChange={(e) => {
+                    const nuevo = e.target.value as EstadoEntregaInsignia;
+                    setEstadoEntrega(nuevo);
+                    if (nuevo === 'PENDIENTE_ENTREGA') setFechaEntrega('');
+                  }}
                   className="s-input w-full px-3 py-2.5 rounded-xl text-sm"
-                />
+                >
+                  <option value="ENTREGADA">Entregada</option>
+                  <option value="PENDIENTE_ENTREGA">Pendiente de entrega (ceremonia)</option>
+                </select>
               </label>
+
+              {estadoEntrega === 'ENTREGADA' && (
+                <label className="space-y-1 text-[13px] font-bold text-ink-2 sm:col-span-2">
+                  <span>Fecha de entrega (opcional)</span>
+                  <input
+                    type="date"
+                    value={fechaEntrega}
+                    onChange={(e) => setFechaEntrega(e.target.value)}
+                    className="s-input w-full px-3 py-2.5 rounded-xl text-sm"
+                  />
+                </label>
+              )}
             </div>
 
             {tipo === 'ESPECIALIDAD' && (
@@ -800,6 +867,12 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                                 {ins.area}
                               </span>
                             )}
+                            {ins.estadoEntrega === 'PENDIENTE_ENTREGA' && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-extrabold s-badge-warn">
+                                <Clock className="w-3.5 h-3.5" />
+                                Pendiente de entrega
+                              </span>
+                            )}
                           </div>
 
                           {puedeEditar && (
@@ -845,6 +918,22 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
                           </p>
                         )}
                       </div>
+
+                      {ins.estadoEntrega === 'PENDIENTE_ENTREGA' && puedeEditar && (
+                        <div className="pt-2 border-t border-rule">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            loading={cargando}
+                            disabled={!isOnline}
+                            onClick={() => void handleMarcarEntregada(ins)}
+                          >
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                            Marcar entregada
+                          </Button>
+                        </div>
+                      )}
 
                       {ins.tipo === 'ESPECIALIDAD' && (
                         <div className="pt-2 border-t border-rule flex items-center gap-1 flex-wrap">

@@ -26,6 +26,7 @@ import { ThemeCustomizerModal } from './components/ThemeCustomizerModal';
 import { BannerOffline } from './components/BannerOffline';
 import { useEnviarAsistenciaPendiente } from './hooks/useEnviarAsistenciaPendiente';
 import { useEnviarBorradoresLegajo } from './hooks/useEnviarBorradoresLegajo';
+import { useEnviarColaOffline } from './hooks/useEnviarColaOffline';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
 const MiEspacioPage = lazy(() =>
@@ -75,6 +76,14 @@ const CalendarioPage = lazy(() =>
 );
 const BibliotecaPage = lazy(() =>
   import('./pages/biblioteca/BibliotecaPage').then((m) => ({ default: m.BibliotecaPage })),
+);
+const InventarioPage = lazy(() =>
+  import('./pages/inventario/InventarioPage').then((m) => ({ default: m.InventarioPage })),
+);
+const PreinscripcionPublicaPage = lazy(() =>
+  import('./pages/PreinscripcionPublicaPage').then((m) => ({
+    default: m.PreinscripcionPublicaPage,
+  })),
 );
 
 const queryClient = new QueryClient({
@@ -251,6 +260,7 @@ const BloqueoCambiosSinGuardar: React.FC = () => {
 const RaizApp: React.FC = () => {
   useEnviarBorradoresLegajo();
   useEnviarAsistenciaPendiente();
+  useEnviarColaOffline();
   const autenticado = useAuthStore((s) => s.autenticado);
   const requiereCambioClave = useAuthStore((s) => s.requiereCambioClave);
   const rutaDefault = () =>
@@ -275,6 +285,7 @@ const RaizApp: React.FC = () => {
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/restablecer-clave" element={<RestablecerClave />} />
+          <Route path="/preinscripcion" element={<PreinscripcionPublicaPage />} />
           <Route
             path="/cambiar-clave"
             element={
@@ -361,6 +372,16 @@ const RaizApp: React.FC = () => {
               <RutaProtegida allow={(c) => c.canViewBiblioteca}>
                 <AppShell title="Biblioteca">
                   <BibliotecaPage />
+                </AppShell>
+              </RutaProtegida>
+            }
+          />
+          <Route
+            path="/inventario"
+            element={
+              <RutaProtegida allow={(c) => c.canViewInventario}>
+                <AppShell title="Inventario">
+                  <InventarioPage />
                 </AppShell>
               </RutaProtegida>
             }

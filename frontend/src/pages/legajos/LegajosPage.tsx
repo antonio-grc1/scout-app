@@ -82,6 +82,7 @@ import {
   Select,
 } from '../../components/ui';
 import { ModalPrepararDocumentosCiclo } from './ModalPrepararDocumentosCiclo';
+import { PanelDocsEducadores } from './PanelDocsEducadores';
 import { VisualPdfEditorDrawer } from './VisualPdfEditorDrawer';
 import { useTextoFiltroUrl } from '../../hooks/useTextoFiltroUrl';
 import {
@@ -96,7 +97,7 @@ const PdfViewerModal = lazy(() =>
   import('../../components/PdfViewerModal').then((m) => ({ default: m.PdfViewerModal })),
 );
 
-type TabLegajos = 'cumplimiento' | 'salud' | 'colaboradores' | 'plantillas';
+type TabLegajos = 'cumplimiento' | 'salud' | 'colaboradores' | 'educadores' | 'plantillas';
 type FiltroEstadoEntrega =
   | 'TODOS'
   | 'PENDIENTES' // Sin ficha + Borrador (lo que cuenta la KPI "Sin ficha / Borrador")
@@ -217,7 +218,9 @@ export const LegajosPage: React.FC = () => {
         ? 'salud'
         : tabUrl === 'colaboradores'
           ? 'colaboradores'
-          : 'cumplimiento';
+          : tabUrl === 'educadores'
+            ? 'educadores'
+            : 'cumplimiento';
   const [tab, setTab] = useState<TabLegajos>(tabInicial);
 
   useEffect(() => {
@@ -225,6 +228,7 @@ export const LegajosPage: React.FC = () => {
     else if (!puedeVerDatosLegajos) return;
     else if (tabUrl === 'salud') setTab('salud');
     else if (tabUrl === 'colaboradores') setTab('colaboradores');
+    else if (tabUrl === 'educadores') setTab('educadores');
     else if (tabUrl === 'cumplimiento') setTab('cumplimiento');
   }, [tabUrl, puedeVerPlantillasTab, puedeVerDatosLegajos]);
 
@@ -1131,6 +1135,11 @@ export const LegajosPage: React.FC = () => {
         label: 'Adultos colaboradores',
         icon: <HeartHandshake className="w-3.5 h-3.5" />,
       },
+      {
+        id: 'educadores',
+        label: 'Docs. educadores',
+        icon: <FileText className="w-3.5 h-3.5" />,
+      },
     ];
     const items: ItemTab[] = puedeVerDatosLegajos ? tabsDatos : [];
     if (puedeVerPlantillasTab) {
@@ -1840,6 +1849,12 @@ export const LegajosPage: React.FC = () => {
       )}
 
       {/* TAB 3: ADULTOS COLABORADORES */}
+      {tab === 'educadores' && (
+        <PanelDocsEducadores
+          unidadIdFiltro={activeUnitId !== 'ALL' ? activeUnitId : undefined}
+        />
+      )}
+
       {tab === 'colaboradores' && (
         <div className="space-y-4 s-anim-tab">
           <div className="s-card rounded-2xl p-4 space-y-3">

@@ -128,3 +128,86 @@ export function verifyTokenQR(
     ...(pedidoId !== undefined ? { pedidoId } : {}),
   };
 }
+
+export interface CredencialQrPayload {
+  usuarioId: number;
+  dni: string;
+  cicloAnio: number;
+}
+
+export interface CredencialQrVerificationResult {
+  valid: boolean;
+  usuarioId?: number;
+  dni?: string;
+  cicloAnio?: number;
+}
+
+/**
+ * Genera un token compacto y verificable para la credencial digital Scout.
+ * Formato: `SCOUT_ID:<usuarioId>:<dni>:<cicloAnio>.<32 hex HMAC-SHA256>`
+ */
+export function generateCredencialToken(payload: CredencialQrPayload): string {
+  const dniLimpio = payload.dni.trim();
+  if (!Number.isInteger(payload.usuarioId) || payload.usuarioId <= 0 || !dniLimpio) {
+    throw new Error('Datos inválidos para generar token de credencial');
+  }
+  const body = `SCOUT_ID:${payload.usuarioId}:${dniLimpio}:${payload.cicloAnio}`;
+  const secret = getQrHmacSecret();
+  const signature = crypto
+    .createHmac('sha256', secret)
+    .update(body)
+    .digest('hex')
+    .slice(0, 32);
+  return `${body}.${signature}`;
+}
+
+/**
+ * Verifica autenticidad e integridad de un token de credencial digital Scout.
+ */
+export function verifyCredencialToken(token: string): CredencialQrVerificationResult {
+  if (!token || typeof token !== 'string') {
+    return { valid: false };
+  }
+
+  const trimmed = token.trim();
+  const dotIdx = trimmed.lastIndexOf('.');
+  if (dotIdx <= 0) return { valid: false };
+
+  const body = trimmed.slice(0, dotIdx);
+  const signature = trimmed.slice(dotIdx + 1);
+  if (!/^[a-f0-9]{32}$/i.test(signature)) return { valid: false };
+
+  const match = body.match(/^SCOUT_ID:(\d+):([^:\s.]+):(\d{4})$/);
+  if (!match) return { valid: false };
+
+  const usuarioId = Number(match[1]);
+  const dni = match[2];
+  const cicloAnio = Number(match[3]);
+  if (
+    !Number.isInteger(usuarioId) ||
+    usuarioId <= 0 ||
+    !Number.isInteger(cicloAnio) ||
+    cicloAnio < 2020 ||
+    cicloAnio > 2100
+  ) {
+    return { valid: false };
+  }
+
+  const secret = getQrHmacSecret();
+  const expectedSig = crypto
+    .createHmac('sha256', secret)
+    .update(body)
+    .digest('hex')
+    .slice(0, 32);
+
+  const providedBuf = Buffer.from(signature, 'hex');
+  const expectedBuf = Buffer.from(expectedSig, 'hex');
+  if (providedBuf.length !== expectedBuf.length) {
+    return { valid: false };
+  }
+  if (!crypto.timingSafeEqual(providedBuf, expectedBuf)) {
+    return { valid: false };
+  }
+
+  return { valid: true, usuarioId, dni, cicloAnio };
+}

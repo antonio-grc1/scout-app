@@ -121,6 +121,10 @@ export const PestanaDatosMiembro: React.FC<PestanaDatosMiembroProps> = ({
     required?: boolean;
   };
 
+  const familiar = miembro?.grupoFamiliar || estadoCuenta?.grupoFamiliar;
+  const integrantesFamilia = familiar?.miembros || [];
+  const pctDesc = familiar ? Number(familiar.porcentajeDescuentoHermanos ?? 0) : 0;
+
   const habilitarVincularHermano = puedeVincularHermano ?? Boolean(puedeGestionarTesoreria);
   const habilitarEditarDescuento =
     puedeEditarDescuentoFamilia ?? Boolean(puedeGestionarTesoreria);
@@ -130,7 +134,16 @@ export const PestanaDatosMiembro: React.FC<PestanaDatosMiembroProps> = ({
       esGlobal,
       unidadesEnAlcanceIds,
       miembroActualId: miembro?.id,
+      familia: familiar
+        ? { porcentajeDescuentoHermanos: pctDesc, miembros: integrantesFamilia }
+        : null,
     });
+  const esFamiliaMultiRamaSoloLectura = Boolean(
+    familiar &&
+      !esGlobal &&
+      !habilitarEditarDescuento &&
+      integrantesFamilia.length > 0,
+  );
 
   const campos: Campo[] = [
     { key: 'nombre', label: 'Nombre', editable: puedeEditarIdentidad, required: true },
@@ -160,10 +173,6 @@ export const PestanaDatosMiembro: React.FC<PestanaDatosMiembroProps> = ({
     if (c.type === 'date') return new Date(`${v}T00:00:00`).toLocaleDateString('es-AR');
     return v;
   };
-
-  const familiar = miembro?.grupoFamiliar || estadoCuenta?.grupoFamiliar;
-  const integrantesFamilia = familiar?.miembros || [];
-  const pctDesc = familiar ? Number(familiar.porcentajeDescuentoHermanos ?? 0) : 0;
 
   return (
     <>
@@ -504,6 +513,7 @@ export const PestanaDatosMiembro: React.FC<PestanaDatosMiembroProps> = ({
           integrantesFamilia={integrantesFamilia}
           habilitarVincularHermano={habilitarVincularHermano}
           habilitarEditarDescuento={habilitarEditarDescuento}
+          esFamiliaMultiRamaSoloLectura={esFamiliaMultiRamaSoloLectura}
           onEditarFamilia={onAbrirEditarFamilia}
           onVincularHermano={onAbrirVincularHermano}
           puedeDesvincularIntegrante={puedeDesvincularIntegrante}

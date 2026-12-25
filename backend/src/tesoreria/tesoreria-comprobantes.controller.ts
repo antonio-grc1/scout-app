@@ -66,18 +66,19 @@ export class TesoreriaComprobantesController {
     return this.comprobantes.informar(u, dto);
   }
 
-  /** Bandeja de revisión para Tesorería / Educadores según alcance. */
-  @RequireAnyPermission('cobranzas.ver', 'cobranzas.editar', 'caja.ver', 'caja.editar')
+  /** Bandeja de revisión para Tesorería / Educadores / Eventos de rama según alcance. */
+  @RequireAnyPermission('cobranzas.ver', 'cobranzas.editar', 'caja.ver', 'caja.editar', 'eventos.editar')
   @Get()
   listarGestion(
+    @CurrentUser() u: AuthUser,
     @Alcance() a: AlcanceAcceso,
     @Query(new ZodValidationPipe(ListarComprobantesQuerySchema)) q: ListarComprobantesQueryDto,
   ) {
-    return this.comprobantes.listarGestion(a, q);
+    return this.comprobantes.listarGestion(a, q, u);
   }
 
   /** Descarga/vista previa autenticada del archivo adjunto del comprobante. */
-  @RequirePermission('cobranzas.ver')
+  @RequireAnyPermission('cobranzas.ver', 'eventos.editar')
   @PermitirAutogestionPropia()
   @Get(':id/archivo')
   async descargarArchivo(
@@ -90,8 +91,8 @@ export class TesoreriaComprobantesController {
     enviarArchivoInline(res, archivo);
   }
 
-  /** Aprobar comprobante y acreditar el pago real en Tesorería. */
-  @RequireAnyPermission('cobranzas.editar', 'caja.editar')
+  /** Aprobar comprobante y acreditar el pago real en Tesorería o en el evento de rama. */
+  @RequireAnyPermission('cobranzas.editar', 'caja.editar', 'eventos.editar')
   @Auditar({ entidad: 'ComprobanteTransferencia', accion: 'APROBAR' })
   @Post(':id/aprobar')
   aprobar(
@@ -104,7 +105,7 @@ export class TesoreriaComprobantesController {
   }
 
   /** Rechazar comprobante con motivo visible para la familia. */
-  @RequireAnyPermission('cobranzas.editar', 'caja.editar')
+  @RequireAnyPermission('cobranzas.editar', 'caja.editar', 'eventos.editar')
   @Auditar({ entidad: 'ComprobanteTransferencia', accion: 'RECHAZAR' })
   @Post(':id/rechazar')
   rechazar(

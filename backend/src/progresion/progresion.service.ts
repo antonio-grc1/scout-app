@@ -7,7 +7,13 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { EstadoMetaRover, EstadoProgresoMiembro, type Prisma, TipoUnidad } from '@prisma/client';
+import {
+  EstadoEntregaInsignia,
+  EstadoMetaRover,
+  EstadoProgresoMiembro,
+  type Prisma,
+  TipoUnidad,
+} from '@prisma/client';
 import { AvisosService } from '../avisos/avisos.service.js';
 import {
   alcanceSobreMiembros,
@@ -28,6 +34,7 @@ import type {
   ActualizarCartaMiembroDto,
   ActualizarDesafioCartaDto,
   ActualizarExperienciaRamaDto,
+  ActualizarHitoLoteDto,
   ActualizarInsigniaMiembroDto,
   ActualizarMetaPlanPersonalDto,
   ActualizarPlanPersonalRoverDto,
@@ -37,9 +44,11 @@ import type {
   CrearExperienciaRamaDto,
   CrearHitoProgresionDto,
   CrearInsigniaMiembroDto,
+  CrearInsigniasLoteDto,
   CrearMetaPlanPersonalDto,
   EditarEtapaProgresionDto,
   EditarHitoProgresionDto,
+  EntregarInsigniasLoteDto,
   ListarCatalogoProgresionQueryDto,
   ListarExperienciasQueryDto,
   PanelProgresionQueryDto,
@@ -2217,6 +2226,7 @@ export class ProgresionService {
         area: i.area,
         fase: i.fase,
         personaExperta: i.personaExperta,
+        estadoEntrega: i.estadoEntrega ?? EstadoEntregaInsignia.ENTREGADA,
         fechaEntrega: fmtFecha(i.fechaEntrega),
         observaciones: i.observaciones,
         registradoPor: i.registradoPor,
@@ -2243,6 +2253,12 @@ export class ProgresionService {
       if (!rama) throw new BadRequestException('La rama seleccionada no existe');
     }
 
+    const estadoEntrega = dto.estadoEntrega ?? EstadoEntregaInsignia.ENTREGADA;
+    const fechaEntrega =
+      estadoEntrega === EstadoEntregaInsignia.PENDIENTE_ENTREGA
+        ? null
+        : (parsearFechaOpcional(dto.fechaEntrega) ?? null);
+
     const creada = await this.prisma.insigniaMiembro.create({
       data: {
         usuarioId,
@@ -2252,7 +2268,8 @@ export class ProgresionService {
         area: dto.area?.trim() || null,
         fase: dto.fase ?? null,
         personaExperta: dto.personaExperta?.trim() || null,
-        fechaEntrega: parsearFechaOpcional(dto.fechaEntrega) ?? null,
+        estadoEntrega,
+        fechaEntrega,
         observaciones: dto.observaciones?.trim() || null,
         registradoPorId: actor.sub,
       },
@@ -2262,12 +2279,14 @@ export class ProgresionService {
       },
     });
 
-    await this.avisarLogro(
-      actor,
-      usuarioId,
-      `¡Nueva insignia! ${creada.nombre}`,
-      `Se registró «${creada.nombre}» en tu progresión. ¡Felicitaciones! Podés verla en Mi espacio > Mi progresión.`,
-    );
+    if (estadoEntrega === EstadoEntregaInsignia.ENTREGADA) {
+      await this.avisarLogro(
+        actor,
+        usuarioId,
+        `¡Nueva insignia! ${creada.nombre}`,
+        `Se registró «${creada.nombre}» en tu progresión. ¡Felicitaciones! Podés verla en Mi espacio > Mi progresión.`,
+      );
+    }
 
     return {
       id: creada.id,
@@ -2278,6 +2297,7 @@ export class ProgresionService {
       area: creada.area,
       fase: creada.fase,
       personaExperta: creada.personaExperta,
+      estadoEntrega: creada.estadoEntrega ?? estadoEntrega,
       fechaEntrega: fmtFecha(creada.fechaEntrega),
       observaciones: creada.observaciones,
       registradoPor: creada.registradoPor,
@@ -2309,7 +2329,18 @@ export class ProgresionService {
       if (!rama) throw new BadRequestException('La rama seleccionada no existe');
     }
 
-    const fechaEntrega = parsearFechaOpcional(dto.fechaEntrega);
+    const pasaAEntregada =
+      dto.estadoEntrega === EstadoEntregaInsignia.ENTREGADA &&
+      existente.estadoEntrega !== EstadoEntregaInsignia.ENTREGADA;
+    const pasaAPendiente = dto.estadoEntrega === EstadoEntregaInsignia.PENDIENTE_ENTREGA;
+    const fechaParsed = parsearFechaOpcional(dto.fechaEntrega);
+    const fechaEntregaData = pasaAPendiente
+      ? null
+      : fechaParsed !== undefined
+        ? fechaParsed
+        : pasaAEntregada && !existente.fechaEntrega
+          ? hoyUtc()
+          : undefined;
 
     const guardada = await this.prisma.insigniaMiembro.update({
       where: { id: insigniaId },
@@ -2322,7 +2353,8 @@ export class ProgresionService {
         ...(dto.personaExperta !== undefined
           ? { personaExperta: dto.personaExperta?.trim() || null }
           : {}),
-        ...(fechaEntrega !== undefined ? { fechaEntrega } : {}),
+        ...(dto.estadoEntrega !== undefined ? { estadoEntrega: dto.estadoEntrega } : {}),
+        ...(fechaEntregaData !== undefined ? { fechaEntrega: fechaEntregaData } : {}),
         ...(dto.observaciones !== undefined
           ? { observaciones: dto.observaciones?.trim() || null }
           : {}),
@@ -2333,6 +2365,15 @@ export class ProgresionService {
       },
     });
 
+    if (pasaAEntregada) {
+      await this.avisarLogro(
+        actor,
+        usuarioId,
+        `¡Insignia entregada! ${guardada.nombre}`,
+        `Se entregó «${guardada.nombre}» en tu progresión. ¡Felicitaciones! Podés verla en Mi espacio > Mi progresión.`,
+      );
+    }
+
     return {
       id: guardada.id,
       ramaId: guardada.ramaId,
@@ -2342,10 +2383,438 @@ export class ProgresionService {
       area: guardada.area,
       fase: guardada.fase,
       personaExperta: guardada.personaExperta,
+      estadoEntrega: guardada.estadoEntrega ?? existente.estadoEntrega ?? EstadoEntregaInsignia.ENTREGADA,
       fechaEntrega: fmtFecha(guardada.fechaEntrega),
       observaciones: guardada.observaciones,
       registradoPor: guardada.registradoPor,
     };
+  }
+
+  async crearInsigniasLote(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    dto: CrearInsigniasLoteDto,
+  ) {
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('Solo los educadores pueden asignar insignias en masa');
+    }
+    if (dto.usuariosIds.includes(actor.sub)) {
+      throw new ForbiddenException('No podés asignarte insignias a vos mismo');
+    }
+
+    const nombreLimpio = dto.nombre.trim();
+    const [miembros, rama] = await Promise.all([
+      this.prisma.usuario.findMany({
+        where: { id: { in: dto.usuariosIds }, activo: true },
+        select: {
+          id: true,
+          nombre: true,
+          apellido: true,
+          asignaciones: {
+            where: { activo: true },
+            orderBy: [{ esPrincipal: 'desc' }, { id: 'asc' }],
+            select: {
+              unidadId: true,
+              unidad: { select: { ramaId: true } },
+            },
+          },
+        },
+      }),
+      dto.ramaId
+        ? this.prisma.rama.findUnique({ where: { id: dto.ramaId }, select: { id: true } })
+        : Promise.resolve(null),
+    ]);
+
+    if (dto.ramaId && !rama) {
+      throw new BadRequestException('La rama seleccionada no existe');
+    }
+    if (miembros.length !== dto.usuariosIds.length) {
+      throw new NotFoundException('Alguno de los protagonistas seleccionados no existe o está inactivo');
+    }
+
+    for (const m of miembros) {
+      this.assertMiembroEnAlcance(
+        actor,
+        alcance,
+        m.asignaciones.map((a) => a.unidadId),
+      );
+    }
+
+    const estadoEntrega = dto.estadoEntrega ?? EstadoEntregaInsignia.ENTREGADA;
+    const fechaEntrega =
+      estadoEntrega === EstadoEntregaInsignia.PENDIENTE_ENTREGA
+        ? null
+        : (parsearFechaOpcional(dto.fechaEntrega) ?? hoyUtc());
+
+    // Evitar duplicar insignias pendientes con mismo tipo y nombre (sin distinguir mayúsculas)
+    const pendientesExistentes = await this.prisma.insigniaMiembro.findMany({
+      where: {
+        usuarioId: { in: dto.usuariosIds },
+        tipo: dto.tipo,
+        estadoEntrega: EstadoEntregaInsignia.PENDIENTE_ENTREGA,
+      },
+      select: { usuarioId: true, nombre: true },
+    });
+    const nombreNorm = nombreLimpio.toLocaleLowerCase('es');
+    const yaPendientes = new Set(
+      pendientesExistentes
+        .filter((p) => p.nombre.trim().toLocaleLowerCase('es') === nombreNorm)
+        .map((p) => p.usuarioId),
+    );
+
+    const destinos = miembros.filter((m) => !yaPendientes.has(m.id));
+    const omitidasDuplicadas = miembros.length - destinos.length;
+
+    if (destinos.length === 0) {
+      return { creadas: 0, omitidasDuplicadas, ids: [] as number[] };
+    }
+
+    const creadas = await this.prisma.$transaction(async (tx) => {
+      const resultados: { id: number; usuarioId: number }[] = [];
+      for (const m of destinos) {
+        const ramaFallback = m.asignaciones.find((a) => a.unidad?.ramaId != null)?.unidad?.ramaId ?? null;
+        const creada = await tx.insigniaMiembro.create({
+          data: {
+            usuarioId: m.id,
+            ramaId: dto.ramaId ?? ramaFallback,
+            tipo: dto.tipo,
+            nombre: nombreLimpio,
+            area: dto.area?.trim() || null,
+            fase: dto.fase ?? null,
+            personaExperta: dto.personaExperta?.trim() || null,
+            estadoEntrega,
+            fechaEntrega,
+            observaciones: dto.observaciones?.trim() || null,
+            registradoPorId: actor.sub,
+          },
+          select: { id: true, usuarioId: true },
+        });
+        resultados.push(creada);
+      }
+      return resultados;
+    });
+
+    if (estadoEntrega === EstadoEntregaInsignia.ENTREGADA) {
+      for (const c of creadas) {
+        await this.avisarLogro(
+          actor,
+          c.usuarioId,
+          `¡Nueva insignia! ${nombreLimpio}`,
+          `Se registró «${nombreLimpio}» en tu progresión. ¡Felicitaciones! Podés verla en Mi espacio > Mi progresión.`,
+        );
+      }
+    }
+
+    return {
+      creadas: creadas.length,
+      omitidasDuplicadas,
+      ids: creadas.map((c) => c.id),
+    };
+  }
+
+  async listarCeremoniasPendientes(
+    actor: AuthUser,
+    alcanceModulo: AlcanceAcceso,
+    unidadId?: number,
+  ) {
+    const alcance = alcanceSobreMiembros(actor, alcanceModulo);
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('La bandeja de ceremonias es solo para educadores');
+    }
+    if (unidadId !== undefined) {
+      assertUnidadEnAlcance(alcance, unidadId);
+    }
+
+    const filtroUsuarios = filtroUsuariosPorAlcance(alcance);
+    const whereUsuario: Prisma.UsuarioWhereInput = {
+      activo: true,
+      id: { not: actor.sub },
+      ...filtroUsuarios,
+      ...(unidadId !== undefined
+        ? { asignaciones: { some: { activo: true, unidadId } } }
+        : {}),
+    };
+
+    const pendientes = await this.prisma.insigniaMiembro.findMany({
+      where: {
+        estadoEntrega: EstadoEntregaInsignia.PENDIENTE_ENTREGA,
+        usuario: whereUsuario,
+      },
+      include: {
+        rama: { select: { id: true, nombre: true } },
+        usuario: {
+          select: {
+            id: true,
+            nombre: true,
+            apellido: true,
+            asignaciones: {
+              where: { activo: true },
+              orderBy: [{ esPrincipal: 'desc' }, { id: 'asc' }],
+              select: {
+                unidadId: true,
+                unidad: { select: { id: true, nombre: true, rama: { select: { nombre: true } } } },
+              },
+            },
+          },
+        },
+        registradoPor: { select: { id: true, nombre: true, apellido: true } },
+      },
+      orderBy: [{ tipo: 'asc' }, { nombre: 'asc' }, { createdAt: 'asc' }],
+    });
+
+    const resumenMap = new Map<
+      string,
+      { tipo: string; nombre: string; ramaNombre: string | null; cantidad: number }
+    >();
+
+    const items = pendientes.map((p) => {
+      const asig = p.usuario.asignaciones[0];
+      const ramaNombre = p.rama?.nombre ?? asig?.unidad?.rama?.nombre ?? null;
+      const key = `${p.tipo}::${p.nombre.trim().toLocaleLowerCase('es')}::${(ramaNombre ?? '').toLocaleLowerCase('es')}`;
+      const existing = resumenMap.get(key);
+      if (existing) {
+        existing.cantidad += 1;
+      } else {
+        resumenMap.set(key, {
+          tipo: p.tipo,
+          nombre: p.nombre.trim(),
+          ramaNombre,
+          cantidad: 1,
+        });
+      }
+
+      return {
+        id: p.id,
+        usuarioId: p.usuarioId,
+        nombreMiembro: p.usuario.nombre,
+        apellidoMiembro: p.usuario.apellido,
+        unidadId: asig?.unidad?.id ?? null,
+        unidadNombre: asig?.unidad?.nombre ?? null,
+        ramaId: p.ramaId,
+        ramaNombre,
+        tipo: p.tipo,
+        nombre: p.nombre,
+        area: p.area,
+        observaciones: p.observaciones,
+        createdAt: p.createdAt.toISOString(),
+        registradoPor: p.registradoPor,
+      };
+    });
+
+    const resumenCompras = [...resumenMap.values()].sort(
+      (a, b) =>
+        (a.ramaNombre ?? '').localeCompare(b.ramaNombre ?? '', 'es') ||
+        a.tipo.localeCompare(b.tipo) ||
+        a.nombre.localeCompare(b.nombre, 'es'),
+    );
+
+    return {
+      totalPendientes: items.length,
+      resumenCompras,
+      items,
+    };
+  }
+
+  async entregarInsigniasLote(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    dto: EntregarInsigniasLoteDto,
+  ) {
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('Solo los educadores pueden registrar entregas de ceremonia');
+    }
+
+    const insignias = await this.prisma.insigniaMiembro.findMany({
+      where: { id: { in: dto.insigniasIds } },
+      select: {
+        id: true,
+        usuarioId: true,
+        nombre: true,
+        estadoEntrega: true,
+        usuario: {
+          select: {
+            asignaciones: { where: { activo: true }, select: { unidadId: true } },
+          },
+        },
+      },
+    });
+
+    if (insignias.length !== dto.insigniasIds.length) {
+      throw new NotFoundException('Alguna de las insignias seleccionadas no existe');
+    }
+
+    for (const ins of insignias) {
+      if (ins.usuarioId === actor.sub) {
+        throw new ForbiddenException('No podés entregarte insignias a vos mismo');
+      }
+      this.assertMiembroEnAlcance(
+        actor,
+        alcance,
+        ins.usuario.asignaciones.map((a) => a.unidadId),
+      );
+    }
+
+    const pendientes = insignias.filter(
+      (ins) => ins.estadoEntrega === EstadoEntregaInsignia.PENDIENTE_ENTREGA,
+    );
+    const fechaEntrega = parsearFechaOpcional(dto.fechaEntrega) ?? hoyUtc();
+
+    if (pendientes.length === 0) {
+      return {
+        entregadas: 0,
+        omitidas: insignias.length,
+        fechaEntrega: fmtFecha(fechaEntrega),
+      };
+    }
+
+    const idsPendientes = pendientes.map((p) => p.id);
+    const result = await this.prisma.$transaction(async (tx) =>
+      tx.insigniaMiembro.updateMany({
+        where: {
+          id: { in: idsPendientes },
+          estadoEntrega: EstadoEntregaInsignia.PENDIENTE_ENTREGA,
+        },
+        data: {
+          estadoEntrega: EstadoEntregaInsignia.ENTREGADA,
+          fechaEntrega,
+        },
+      }),
+    );
+
+    for (const ins of pendientes) {
+      await this.avisarLogro(
+        actor,
+        ins.usuarioId,
+        `¡Insignia entregada! ${ins.nombre}`,
+        `Recibiste «${ins.nombre}» en ceremonia. ¡Felicitaciones! Podés verla en Mi espacio > Mi progresión.`,
+      );
+    }
+
+    return {
+      entregadas: result.count,
+      omitidas: insignias.length - result.count,
+      fechaEntrega: fmtFecha(fechaEntrega),
+    };
+  }
+
+  async actualizarHitoLote(
+    actor: AuthUser,
+    alcance: AlcanceAcceso,
+    dto: ActualizarHitoLoteDto,
+  ) {
+    if (alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('Solo los educadores pueden validar hitos en masa');
+    }
+    if (dto.usuariosIds.includes(actor.sub)) {
+      throw new ForbiddenException('No podés validar tu propia progresión');
+    }
+
+    const [miembros, hito] = await Promise.all([
+      this.prisma.usuario.findMany({
+        where: { id: { in: dto.usuariosIds }, activo: true },
+        select: {
+          id: true,
+          asignaciones: { where: { activo: true }, select: { unidadId: true } },
+        },
+      }),
+      this.prisma.hitoProgresion.findUnique({
+        where: { id: dto.hitoId },
+        select: {
+          id: true,
+          activo: true,
+          titulo: true,
+          etapa: { select: { id: true, ramaId: true, activa: true } },
+        },
+      }),
+    ]);
+
+    if (!hito) throw new NotFoundException('Hito de progresión no encontrado');
+    if (miembros.length !== dto.usuariosIds.length) {
+      throw new NotFoundException('Alguno de los protagonistas seleccionados no existe o está inactivo');
+    }
+
+    for (const m of miembros) {
+      this.assertMiembroEnAlcance(
+        actor,
+        alcance,
+        m.asignaciones.map((a) => a.unidadId),
+      );
+    }
+    if (alcance.tipo === 'UNIDAD' && hito.etapa?.ramaId != null) {
+      await this.assertPuedeGestionarRama(alcance, hito.etapa.ramaId);
+    }
+    if (dto.estado !== 'PENDIENTE' && (!hito.activo || (hito.etapa && !hito.etapa.activa))) {
+      throw new BadRequestException('No se puede registrar avance sobre un hito o etapa inactiva');
+    }
+
+    if (dto.estado === 'PENDIENTE') {
+      const del = await this.prisma.$transaction(async (tx) =>
+        tx.progresoMiembro.deleteMany({
+          where: { usuarioId: { in: dto.usuariosIds }, hitoId: dto.hitoId },
+        }),
+      );
+      return { actualizados: del.count, estado: 'PENDIENTE' as const };
+    }
+
+    const fechaLogro =
+      dto.estado === EstadoProgresoMiembro.LOGRADO
+        ? (parsearFechaOpcional(dto.fechaLogro) ?? hoyUtc())
+        : null;
+
+    const previosLogrados =
+      dto.estado === EstadoProgresoMiembro.LOGRADO
+        ? new Set(
+            (
+              await this.prisma.progresoMiembro.findMany({
+                where: {
+                  usuarioId: { in: dto.usuariosIds },
+                  hitoId: dto.hitoId,
+                  estado: EstadoProgresoMiembro.LOGRADO,
+                },
+                select: { usuarioId: true },
+              })
+            ).map((p) => p.usuarioId),
+          )
+        : new Set<number>();
+
+    const nuevoEstado: EstadoProgresoMiembro = dto.estado;
+    const observaciones = dto.observaciones !== undefined ? dto.observaciones?.trim() || null : undefined;
+
+    await this.prisma.$transaction(async (tx) => {
+      for (const uid of dto.usuariosIds) {
+        await tx.progresoMiembro.upsert({
+          where: { usuarioId_hitoId: { usuarioId: uid, hitoId: dto.hitoId } },
+          create: {
+            usuarioId: uid,
+            hitoId: dto.hitoId,
+            estado: nuevoEstado,
+            fechaLogro,
+            validadoPorId: actor.sub,
+            observaciones: observaciones ?? null,
+          },
+          update: {
+            estado: nuevoEstado,
+            fechaLogro,
+            validadoPorId: actor.sub,
+            ...(observaciones !== undefined ? { observaciones } : {}),
+          },
+        });
+      }
+    });
+
+    if (dto.estado === EstadoProgresoMiembro.LOGRADO) {
+      for (const uid of dto.usuariosIds) {
+        if (previosLogrados.has(uid)) continue;
+        await this.avisarLogro(
+          actor,
+          uid,
+          `¡Lograste un objetivo! ${hito.titulo}`,
+          `Tu educador registró como logrado «${hito.titulo}» en tu progresión. ¡Felicitaciones! Podés verlo en Mi espacio > Mi progresión.`,
+        );
+      }
+    }
+
+    return { actualizados: dto.usuariosIds.length, estado: dto.estado };
   }
 
   async eliminarInsigniaMiembro(

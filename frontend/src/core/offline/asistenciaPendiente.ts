@@ -2,11 +2,27 @@ import { create } from 'zustand';
 import { api } from '../../api/client';
 import { esErrorOffline, traducirErrorAmigable } from '../../lib/formatters';
 import { DURACION_SIN_CONEXION_MS } from '../../lib/offlineCache';
-import { guardarGrillaAsistencia, type GrillaAsistencia } from '../../services/asistencia.service';
+import {
+  guardarGrillaAsistencia,
+  type EstadoAsistencia,
+  type GrillaAsistencia,
+} from '../../services/asistencia.service';
 import { useAuthStore } from '../../store/authStore';
 
-/** true presente, false ausente; null o sin la clave = sin marcar. */
-export type MarcasDia = Record<number, boolean | null>;
+export type MarcaAsistencia = EstadoAsistencia | null;
+
+/** Normaliza marcas nuevas (`EstadoAsistencia`) y legacy booleanas (`true`/`false`) de IndexedDB. */
+export function normalizarMarcaAsistencia(
+  v: EstadoAsistencia | boolean | null | undefined,
+): MarcaAsistencia {
+  if (v === 'PRESENTE' || v === 'AUSENTE' || v === 'AUSENTE_CON_AVISO') return v;
+  if (v === true) return 'PRESENTE';
+  if (v === false) return 'AUSENTE';
+  return null;
+}
+
+/** true/PRESENTE presente, false/AUSENTE ausente, AUSENTE_CON_AVISO; null o sin la clave = sin marcar. */
+export type MarcasDia = Record<number, EstadoAsistencia | boolean | null>;
 
 export interface DiaAsistencia {
   marcas: MarcasDia;
@@ -35,7 +51,8 @@ export interface AsistenciaPendiente {
   problema?: { tipo: 'CONFLICTO'; diferencias: DiferenciaAsistencia[] } | { tipo: 'RECHAZADA'; mensaje: string };
 }
 
-const marcaDe = (m: MarcasDia, id: number) => m[id] ?? null;
+const marcaDe = (m: MarcasDia, id: number): MarcaAsistencia =>
+  normalizarMarcaAsistencia(m[id]);
 
 /**
  * Junta lo guardado sin señal con lo que hay ahora en el servidor, marca por marca: guardar un día
@@ -173,7 +190,13 @@ export async function olvidarAsistenciaEnviada(unidadId: number, fechas: string[
   for (const fecha of fechas) await descartarAsistenciaPendiente(`${owner}:${unidadId}:${fecha}`);
 }
 
-const textoMarca = (m: boolean | null) => (m === null ? 'sin marcar' : m ? 'presente' : 'ausente');
+const textoMarca = (m: EstadoAsistencia | boolean | null) => {
+  const n = normalizarMarcaAsistencia(m);
+  if (n === 'PRESENTE') return 'presente';
+  if (n === 'AUSENTE') return 'ausente';
+  if (n === 'AUSENTE_CON_AVISO') return 'ausente con aviso';
+  return 'sin marcar';
+};
 
 export interface ResultadoEnvio {
   enviados: number;
@@ -203,7 +226,8 @@ async function enviarDia(
     if (res.headers?.['x-from-cache'] === 'true') throw new Error('Sin conexión');
     const { personas, reuniones } = res.data;
     const reunion = reuniones.find((r) => r.fecha === p.fecha);
-    const servidor: DiaAsistencia = { marcas: { ...reunion?.registros }, titulo: reunion?.titulo ?? null };
+    const servidorMarcasRaw = reunion?.estados ?? reunion?.registros ?? {};
+    const servidor: DiaAsistencia = { marcas: { ...servidorMarcasRaw }, titulo: reunion?.titulo ?? null };
     const { conflictos, conflictoTitulo, ...combinado } = combinarDia(p.base, p.local, servidor);
 
     if (!forzar && (conflictos.length > 0 || conflictoTitulo)) {
@@ -229,8 +253,13 @@ async function enviarDia(
       ...Object.keys(servidor.marcas).map(Number),
     ]);
     const registros = Object.entries(combinado.marcas)
-      .filter(([id, v]) => v !== null && admitidos.has(Number(id)))
-      .map(([id, v]) => ({ usuarioId: Number(id), presente: v as boolean }));
+      .map(([id, v]) => [Number(id), normalizarMarcaAsistencia(v)] as const)
+      .filter(([id, estado]) => estado !== null && admitidos.has(id))
+      .map(([id, estado]) => ({
+        usuarioId: id,
+        presente: estado === 'PRESENTE',
+        estado: estado!,
+      }));
     await guardarGrillaAsistencia(p.unidadId, [{ fecha: p.fecha, titulo: combinado.titulo, registros }]);
     enviado = combinado;
   } catch (e) {

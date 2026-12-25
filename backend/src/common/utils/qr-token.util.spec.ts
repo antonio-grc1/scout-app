@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { generateTokenQR, verifyTokenQR } from './qr-token.util.js';
+import {
+  generateCredencialToken,
+  generateTokenQR,
+  verifyCredencialToken,
+  verifyTokenQR,
+} from './qr-token.util.js';
 
 describe('QR Token HMAC Security Utility', () => {
   it('genera un token válido con UUID y firma HMAC de 64 caracteres hex', () => {
@@ -71,5 +76,22 @@ describe('QR Token HMAC Security Utility', () => {
 
     const tokenLegacy = generateTokenQR();
     expect(verifyTokenQR(tokenLegacy, { eventoId: 12, pedidoId: 45 }).valid).toBe(true);
+  });
+
+  it('genera y verifica token HMAC de credencial Scout y rechaza alteraciones o formato inválido', () => {
+    const token = generateCredencialToken({ usuarioId: 42, dni: '40123456', cicloAnio: 2026 });
+    expect(token.startsWith('SCOUT_ID:42:40123456:2026.')).toBe(true);
+
+    const ver = verifyCredencialToken(token);
+    expect(ver).toEqual({ valid: true, usuarioId: 42, dni: '40123456', cicloAnio: 2026 });
+
+    const adulterado = token.replace('40123456', '40123457');
+    expect(verifyCredencialToken(adulterado).valid).toBe(false);
+
+    const firmaAlterada = token.slice(0, -1) + (token.slice(-1) === '0' ? '1' : '0');
+    expect(verifyCredencialToken(firmaAlterada).valid).toBe(false);
+
+    expect(verifyCredencialToken('').valid).toBe(false);
+    expect(verifyCredencialToken('SCOUT_ID:abc:40123456:2026.0000').valid).toBe(false);
   });
 });

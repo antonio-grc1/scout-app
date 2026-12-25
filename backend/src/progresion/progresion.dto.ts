@@ -213,6 +213,9 @@ export type ActualizarExperienciaRamaDto = z.infer<typeof ActualizarExperienciaR
 
 // ---------------- Insignias, Promesa, Especialidades y Reconocimientos ----------------
 
+export const EstadoEntregaInsigniaSchema = z.enum(['PENDIENTE_ENTREGA', 'ENTREGADA']);
+export type EstadoEntregaInsigniaDto = z.infer<typeof EstadoEntregaInsigniaSchema>;
+
 export const CrearInsigniaMiembroSchema = z
   .object({
     ramaId: z.number().int().positive().nullish(),
@@ -221,6 +224,7 @@ export const CrearInsigniaMiembroSchema = z
     area: z.string().trim().max(80).nullish(),
     fase: z.enum(FASES_ESPECIALIDAD).nullish(),
     personaExperta: z.string().trim().max(120).nullish(),
+    estadoEntrega: EstadoEntregaInsigniaSchema.optional(),
     fechaEntrega: fechaIso.nullish(),
     observaciones: z.string().trim().max(500).nullish(),
   })
@@ -235,8 +239,51 @@ export const ActualizarInsigniaMiembroSchema = z
     area: z.string().trim().max(80).nullable().optional(),
     fase: z.enum(FASES_ESPECIALIDAD).nullable().optional(),
     personaExperta: z.string().trim().max(120).nullable().optional(),
+    estadoEntrega: EstadoEntregaInsigniaSchema.optional(),
     fechaEntrega: fechaIso.nullable().optional(),
     observaciones: z.string().trim().max(500).nullable().optional(),
   })
   .strict();
 export type ActualizarInsigniaMiembroDto = z.infer<typeof ActualizarInsigniaMiembroSchema>;
+
+const idsUnicosSchema = (mensajeVacio: string) =>
+  z
+    .array(z.number().int().positive())
+    .min(1, mensajeVacio)
+    .max(200, 'Máximo 200 registros por operación')
+    .transform((ids) => [...new Set(ids)]);
+
+export const CrearInsigniasLoteSchema = z
+  .object({
+    usuariosIds: idsUnicosSchema('Seleccioná al menos un protagonista'),
+    ramaId: z.number().int().positive().nullish(),
+    tipo: z.enum(TIPOS_INSIGNIA),
+    nombre: z.string().trim().min(1, 'El nombre es obligatorio').max(160),
+    area: z.string().trim().max(80).nullish(),
+    fase: z.enum(FASES_ESPECIALIDAD).nullish(),
+    personaExperta: z.string().trim().max(120).nullish(),
+    estadoEntrega: EstadoEntregaInsigniaSchema.default('ENTREGADA'),
+    fechaEntrega: fechaIso.nullish(),
+    observaciones: z.string().trim().max(500).nullish(),
+  })
+  .strict();
+export type CrearInsigniasLoteDto = z.infer<typeof CrearInsigniasLoteSchema>;
+
+export const EntregarInsigniasLoteSchema = z
+  .object({
+    insigniasIds: idsUnicosSchema('Seleccioná al menos una insignia'),
+    fechaEntrega: fechaIso.nullish(),
+  })
+  .strict();
+export type EntregarInsigniasLoteDto = z.infer<typeof EntregarInsigniasLoteSchema>;
+
+export const ActualizarHitoLoteSchema = z
+  .object({
+    usuariosIds: idsUnicosSchema('Seleccioná al menos un protagonista'),
+    hitoId: z.number().int().positive('Elegí un hito'),
+    estado: z.enum(['PENDIENTE', 'EN_PROGRESO', 'LOGRADO']),
+    fechaLogro: fechaIso.nullish(),
+    observaciones: z.string().trim().max(500).nullish(),
+  })
+  .strict();
+export type ActualizarHitoLoteDto = z.infer<typeof ActualizarHitoLoteSchema>;

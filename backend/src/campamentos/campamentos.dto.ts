@@ -117,6 +117,7 @@ export type EditarCampamentoDto = z.infer<typeof EditarCampamentoSchema>;
 export const ResponderCampamentoSchema = z.object({
   accion: z.enum(['CONFIRMAR', 'NO_ASISTE']),
   observaciones: z.string().trim().max(500).nullable().optional(),
+  usuarioId: z.number().int().positive().optional(),
 });
 export type ResponderCampamentoDto = z.infer<typeof ResponderCampamentoSchema>;
 
@@ -125,3 +126,30 @@ export const GestionarInscripcionSchema = z.object({
   observaciones: z.string().trim().max(500).nullable().optional(),
 });
 export type GestionarInscripcionDto = z.infer<typeof GestionarInscripcionSchema>;
+
+export const CheckinCampamentoSchema = z
+  .object({
+    presente: z.boolean(),
+  })
+  .strict();
+export type CheckinCampamentoDto = z.infer<typeof CheckinCampamentoSchema>;
+
+export const RetiroCampamentoSchema = z
+  .object({
+    retirado: z.boolean(),
+    responsableNombre: z.string().trim().min(2).max(160).nullable().optional(),
+    responsableDni: z.string().trim().max(30).nullable().optional(),
+    responsableVinculo: z.string().trim().max(80).nullable().optional(),
+    verificadoAutorizado: z.boolean().optional(),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.retirado && (!data.responsableNombre || data.responsableNombre.trim().length < 2)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['responsableNombre'],
+        message: 'Indicá el nombre de la persona que retira',
+      });
+    }
+  });
+export type RetiroCampamentoDto = z.infer<typeof RetiroCampamentoSchema>;

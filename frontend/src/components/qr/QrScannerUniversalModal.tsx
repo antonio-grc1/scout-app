@@ -25,6 +25,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import { api } from '../../api/client';
+import {
+  verificarCredencialQr,
+  type ResultadoVerificacionCredencial,
+} from '../../services/credencial.service';
 import { useCapabilities } from '../../core/capabilities';
 import { useQrModalStore, type QrScope } from '../../core/qrModalStore';
 import { useHtml5QrScanner } from '../../hooks/useHtml5QrScanner';
@@ -125,7 +129,7 @@ export const QrScannerUniversalModal: React.FC = () => {
 
   const puedeLegajo = caps.canValidateQr;
   const puedeEvento = caps.canSellEventos;
-  const puedeCobrarEventoPuerta = caps.canCreateGlobalEventos;
+  const puedeCobrarEventoPuerta = caps.canCreateEventos;
   const tieneAmbos = puedeLegajo && puedeEvento;
 
   const resolverScopeInicial = useCallback(
@@ -150,6 +154,8 @@ export const QrScannerUniversalModal: React.FC = () => {
 
   const [resultadoLegajo, setResultadoLegajo] = useState<any | null>(null);
   const [resultadoEvento, setResultadoEvento] = useState<ValidacionEventoResultado | null>(null);
+  const [resultadoCredencial, setResultadoCredencial] =
+    useState<ResultadoVerificacionCredencial | null>(null);
   // Retiro parcial: QR en elección y unidades a entregar por vale (ticketId → cantidad)
   const [tokenSeleccion, setTokenSeleccion] = useState<string | null>(null);
   const tokenPendientePagoRef = useRef<string | null>(null);
@@ -195,13 +201,17 @@ export const QrScannerUniversalModal: React.FC = () => {
     abierto &&
     modo === 'camara' &&
     !subVistaCobro &&
-    (continuo ? !enSeleccion && !enPagoPendiente : !resultadoLegajo && !resultadoEvento);
+    (continuo
+      ? !enSeleccion && !enPagoPendiente
+      : !resultadoLegajo && !resultadoEvento && !resultadoCredencial);
 
   const camaraActiva =
     abierto &&
     modo === 'camara' &&
     !subVistaCobro &&
-    (continuo ? !enSeleccion && !enPagoPendiente : !resultadoLegajo && !resultadoEvento);
+    (continuo
+      ? !enSeleccion && !enPagoPendiente
+      : !resultadoLegajo && !resultadoEvento && !resultadoCredencial);
 
   const filtrarCuentasPorMetodo = useCallback(
     (listaCuentas: CuentaFinancieraItem[], metodo: 'EFECTIVO' | 'TRANSFERENCIA' | 'OTRO') => {
@@ -238,7 +248,7 @@ export const QrScannerUniversalModal: React.FC = () => {
       setErrorCobro(null);
       setErrorCuentas(null);
 
-      if (caps.canCreateGlobalEventos) {
+      if (caps.canCreateEventos) {
         setCargandoCuentas(true);
         try {
           const res = await api.get('/tesoreria/cuentas');
@@ -258,8 +268,30 @@ export const QrScannerUniversalModal: React.FC = () => {
         setCuentas([]);
       }
     },
-    [caps.canCreateGlobalEventos, limpiarCooldown, seleccionarCuentaPorMetodo],
+    [caps.canCreateEventos, limpiarCooldown, seleccionarCuentaPorMetodo],
   );
+
+  const procesarCredencial = useCallback(async (raw: string): Promise<boolean> => {
+    setCargando(true);
+    setError(null);
+    setExito(null);
+    setResultadoLegajo(null);
+    setResultadoEvento(null);
+    try {
+      const data = await verificarCredencialQr(raw);
+      setResultadoCredencial(data);
+      playFeedbackTone(data.valida ? 880 : 220);
+      return true;
+    } catch (err) {
+      playFeedbackTone(220);
+      setError(traducirErrorAmigable(err, 'No se pudo verificar la credencial Scout.'));
+      setResultadoCredencial(null);
+      return false;
+    } finally {
+      setCargando(false);
+      setCodigoManual('');
+    }
+  }, []);
 
   const procesarLegajo = useCallback(
     async (raw: string): Promise<boolean> => {
@@ -267,6 +299,7 @@ export const QrScannerUniversalModal: React.FC = () => {
       setError(null);
       setExito(null);
       setResultadoEvento(null);
+      setResultadoCredencial(null);
       try {
         const res = await api.get(`/legajos/qr/verificar/${encodeURIComponent(raw)}`);
         setResultadoLegajo(res.data);
@@ -300,6 +333,7 @@ export const QrScannerUniversalModal: React.FC = () => {
       setError(null);
       setExito(null);
       setResultadoLegajo(null);
+      setResultadoCredencial(null);
       try {
         const res = await api.post('/tesoreria/eventos/validar-qr', {
           tokenQr: raw,
@@ -395,6 +429,12 @@ export const QrScannerUniversalModal: React.FC = () => {
         return false;
       }
 
+      if (/^SCOUT_ID:\d+:/i.test(raw)) {
+        const ok = await procesarCredencial(raw);
+        if (continuo) programarResetScan();
+        return ok;
+      }
+
       if (scope === 'legajo' || (!puedeEvento && puedeLegajo)) {
         const ok = await procesarLegajo(raw);
         if (continuo) programarResetScan();
@@ -414,7 +454,16 @@ export const QrScannerUniversalModal: React.FC = () => {
       }
       return procesarEvento(raw);
     },
-    [scope, puedeEvento, puedeLegajo, procesarLegajo, procesarEvento, continuo, programarResetScan],
+    [
+      scope,
+      puedeEvento,
+      puedeLegajo,
+      procesarCredencial,
+      procesarLegajo,
+      procesarEvento,
+      continuo,
+      programarResetScan,
+    ],
   );
 
   const { iniciandoCamara, errorCamara, setErrorCamara, detenerCamara } = useHtml5QrScanner({
@@ -451,6 +500,7 @@ export const QrScannerUniversalModal: React.FC = () => {
       setExito(null);
       setResultadoLegajo(null);
       setResultadoEvento(null);
+      setResultadoCredencial(null);
       setTokenSeleccion(null);
       tokenPendientePagoRef.current = null;
       confirmarSinPagoEnSeleccionRef.current = false;
@@ -530,17 +580,17 @@ export const QrScannerUniversalModal: React.FC = () => {
       return;
     }
 
-    if (caps.canCreateGlobalEventos && errorCuentas) {
+    if (caps.canCreateEventos && errorCuentas) {
       setErrorCobro(errorCuentas);
       return;
     }
-    if (caps.canCreateGlobalEventos && cuentasCompatibles.length === 0) {
+    if (caps.canCreateEventos && cuentasCompatibles.length === 0) {
       setErrorCobro(
         'No hay una cuenta activa compatible con este método de pago. Creala en Tesorería o elegí otro método.',
       );
       return;
     }
-    if (caps.canCreateGlobalEventos && !cuentaId) {
+    if (caps.canCreateEventos && !cuentaId) {
       setErrorCobro('Seleccioná la cuenta financiera donde ingresa el dinero.');
       return;
     }
@@ -550,7 +600,7 @@ export const QrScannerUniversalModal: React.FC = () => {
     try {
       const payload: Record<string, unknown> = {
         metodoPago,
-        cuentaId: caps.canCreateGlobalEventos && cuentaId ? Number(cuentaId) : undefined,
+        cuentaId: caps.canCreateEventos && cuentaId ? Number(cuentaId) : undefined,
       };
       if (observaciones.trim()) {
         payload.observaciones = observaciones.trim();
@@ -602,6 +652,7 @@ export const QrScannerUniversalModal: React.FC = () => {
     setExito(null);
     setResultadoLegajo(null);
     setResultadoEvento(null);
+    setResultadoCredencial(null);
     setTokenSeleccion(null);
     setCodigoManual('');
     setReinicioCamara((n) => n + 1);
@@ -678,7 +729,7 @@ export const QrScannerUniversalModal: React.FC = () => {
               disabled={
                 guardandoCobro ||
                 (estaAbonado &&
-                  caps.canCreateGlobalEventos &&
+                  caps.canCreateEventos &&
                   (cargandoCuentas || cuentasCompatibles.length === 0 || !cuentaId))
               }
             >
@@ -871,7 +922,7 @@ export const QrScannerUniversalModal: React.FC = () => {
                   </div>
                 </div>
 
-                {caps.canCreateGlobalEventos && (
+                {caps.canCreateEventos && (
                   <div>
                     <label htmlFor="qr-cuenta-destino" className="block text-[13px] font-bold text-ink mb-1.5">
                       Cuenta de destino
@@ -975,7 +1026,7 @@ export const QrScannerUniversalModal: React.FC = () => {
           )}
 
           {/* Selector Cámara vs Manual */}
-          {(!resultadoLegajo && !resultadoEvento) || continuo ? (
+          {(!resultadoLegajo && !resultadoEvento && !resultadoCredencial) || continuo ? (
             <div className="grid grid-cols-2 gap-1.5 p-1.5 rounded-xl s-panel">
               <button
                 aria-pressed={modo === 'camara'}
@@ -1016,7 +1067,8 @@ export const QrScannerUniversalModal: React.FC = () => {
           )}
 
           {/* Formulario manual */}
-          {modo === 'manual' && (continuo || (!resultadoLegajo && !resultadoEvento)) && (
+          {modo === 'manual' &&
+            (continuo || (!resultadoLegajo && !resultadoEvento && !resultadoCredencial)) && (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -1061,6 +1113,92 @@ export const QrScannerUniversalModal: React.FC = () => {
             <div className="flex items-center justify-center gap-2 py-2 text-[13px] font-bold text-brand">
               <Loader2 className="w-4 h-4 animate-spin" />
               <span>Consultando código…</span>
+            </div>
+          )}
+
+          {/* Resultado Credencial Digital Scout */}
+          {resultadoCredencial && (
+            <div className="s-card rounded-2xl p-4 space-y-3" role="status" aria-live="polite">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                      resultadoCredencial.valida
+                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                        : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {resultadoCredencial.valida ? (
+                      <ShieldCheck className="w-5 h-5" />
+                    ) : (
+                      <XCircle className="w-5 h-5" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <h4 className="font-extrabold text-ink text-[15px] truncate">
+                      {resultadoCredencial.miembro
+                        ? `${resultadoCredencial.miembro.apellido}, ${resultadoCredencial.miembro.nombre}`
+                        : 'Credencial no válida'}
+                    </h4>
+                    <p className="text-[13px] text-ink-muted truncate">
+                      {resultadoCredencial.miembro
+                        ? [
+                            resultadoCredencial.miembro.unidadNombre || 'Sin sección',
+                            resultadoCredencial.miembro.rolNombre,
+                            resultadoCredencial.cicloAnio
+                              ? `Ciclo ${resultadoCredencial.cicloAnio}`
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')
+                        : resultadoCredencial.motivo || 'Código QR inválido o adulterado.'}
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={`shrink-0 px-2.5 py-1 rounded-full text-xs font-bold ${
+                    resultadoCredencial.valida ? 's-badge-ok' : 's-badge-err'
+                  }`}
+                >
+                  {resultadoCredencial.valida ? 'Válida' : 'Inválida'}
+                </span>
+              </div>
+
+              {resultadoCredencial.miembro && (
+                <div className="flex flex-wrap gap-1.5 text-xs">
+                  {resultadoCredencial.miembro.dni && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-paper-2 border border-rule font-bold text-ink-2">
+                      DNI {resultadoCredencial.miembro.dni}
+                    </span>
+                  )}
+                  {resultadoCredencial.miembro.fichaValidada !== null && (
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full font-bold ${
+                        resultadoCredencial.miembro.fichaValidada ? 's-badge-ok' : 's-badge-warn'
+                      }`}
+                    >
+                      {resultadoCredencial.miembro.fichaValidada
+                        ? 'Ficha médica al día'
+                        : 'Ficha médica pendiente'}
+                    </span>
+                  )}
+                  {resultadoCredencial.miembro.grupoSanguineo && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-paper-2 border border-rule font-bold text-ink-2">
+                      Grupo {resultadoCredencial.miembro.grupoSanguineo}
+                    </span>
+                  )}
+                  {resultadoCredencial.fueraDeAlcance && (
+                    <span className="px-2.5 py-0.5 rounded-full s-badge-warn font-bold">
+                      Otra sección (datos restringidos)
+                    </span>
+                  )}
+                </div>
+              )}
+
+              <Button type="button" variant="secondary" size="sm" onClick={handleReintentar}>
+                <RotateCcw className="w-4 h-4" />
+                <span>Escanear otro código</span>
+              </Button>
             </div>
           )}
 

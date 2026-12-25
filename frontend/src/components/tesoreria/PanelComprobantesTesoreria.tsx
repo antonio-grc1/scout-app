@@ -233,11 +233,16 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
     };
   }, [seleccionadoId, seleccionadoMime, reintentoArchivo]);
 
-  // Preseleccionar primera cuenta bancaria disponible o limpiar si no hay ninguna
+  // Preseleccionar cuenta del evento (si existe) o primera cuenta bancaria disponible
   useEffect(() => {
     if (seleccionado?.estado !== 'PENDIENTE') return;
     if (cuentasOrdenadas.length === 0) {
       if (cuentaId) setCuentaId('');
+      return;
+    }
+    const cuentaEventoId = seleccionado.pedidoEvento?.evento?.cuentaId;
+    if (cuentaEventoId && cuentasOrdenadas.some((c) => c.id === cuentaEventoId)) {
+      if (String(cuentaEventoId) !== cuentaId) setCuentaId(String(cuentaEventoId));
       return;
     }
     if (!cuentasOrdenadas.some((c) => String(c.id) === cuentaId)) {
@@ -287,11 +292,18 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
       });
       invalidarComprobantesQueries(queryClient);
       onPagoAprobado?.();
+      const fueEvento = Boolean(seleccionado.pedidoEventoId);
       setSeleccionado(null);
-      avisarCobroConRecibo(
-        `Comprobante aprobado y pago de ${formatearMoneda(montoAprobadoNum)} acreditado.`,
-        res?.pago?.id,
-      );
+      if (fueEvento) {
+        mostrarToast(
+          `Transferencia de evento por ${formatearMoneda(montoAprobadoNum)} aprobada y acreditada.`,
+        );
+      } else {
+        avisarCobroConRecibo(
+          `Comprobante aprobado y pago de ${formatearMoneda(montoAprobadoNum)} acreditado.`,
+          res?.pago?.id,
+        );
+      }
     } catch (err) {
       mostrarToast(traducirErrorAmigable(err), 'error');
     } finally {
@@ -426,18 +438,26 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
                 <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${badge.cls}`}
-                      >
-                        {badge.icon}
-                        <span>{badge.label}</span>
-                      </span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${badge.cls}`}
+                        >
+                          {badge.icon}
+                          <span>{badge.label}</span>
+                        </span>
+                        {comp.pedidoEvento && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-brand/10 text-brand">
+                            Evento: {comp.pedidoEvento.evento.titulo}
+                          </span>
+                        )}
+                      </div>
                       <h3 className="text-base font-extrabold text-ink mt-1.5 truncate">
                         {comp.titular.apellido}, {comp.titular.nombre}
                       </h3>
                       <p className="text-xs text-ink-muted">
                         DNI {comp.titular.dni}
                         {comp.titular.unidadNombre ? ` · ${comp.titular.unidadNombre}` : ''}
+                        {comp.pedidoEvento ? ` · Pedido #${comp.pedidoEvento.id} (${comp.pedidoEvento.compradorNombre})` : ''}
                       </p>
                     </div>
                     <span className="text-lg font-extrabold text-brand s-tabular shrink-0">
@@ -886,7 +906,22 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
                         maxLength={500}
                       />
 
-                      {/* Selección de cuotas a imputar */}
+                      {/* Selección de cuotas a imputar (solo comprobantes de cuotas) */}
+                      {seleccionado.pedidoEvento ? (
+                        <div className="s-panel rounded-xl p-3 text-xs text-ink-2 space-y-1">
+                          <span className="font-extrabold text-brand block">
+                            Transferencia de pedido de evento #{seleccionado.pedidoEvento.id}
+                          </span>
+                          <p>
+                            Evento: <strong>{seleccionado.pedidoEvento.evento.titulo}</strong> ·
+                            Comprador: <strong>{seleccionado.pedidoEvento.compradorNombre}</strong> ·
+                            Total: <strong>{formatearMoneda(seleccionado.pedidoEvento.total)}</strong>
+                          </p>
+                          <p className="text-ink-muted">
+                            Al aprobar, el pedido pasa a PAGADO y se acredita el ingreso en la cuenta bancaria seleccionada.
+                          </p>
+                        </div>
+                      ) : (
                       <div className="space-y-2">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-extrabold uppercase tracking-wider text-ink-muted inline-flex items-center gap-1.5">
@@ -962,6 +997,7 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
                           </div>
                         )}
                       </div>
+                      )}
                     </div>
                   )
                 ) : (

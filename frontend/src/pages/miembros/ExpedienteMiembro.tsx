@@ -32,6 +32,7 @@ import {
 } from '../../store/cambiosSinGuardarStore';
 import { avisarCobroConRecibo } from '../../lib/reciboPago';
 import { computeCapabilities } from '../../core/capabilities';
+import { encolarOperacionOffline } from '../../core/offline/colaOperacionesOffline';
 import { ModalCobrarDeuda } from '../../components/ModalCobrarDeuda';
 import { ModalGenerarDeudaManual } from '../../components/ModalGenerarDeudaManual';
 import { ModalEditarFamilia } from '../../components/ModalEditarFamilia';
@@ -57,6 +58,7 @@ import { extraerInfoMedicaMiembro } from '../../lib/alertasMedicas';
 import { obtenerConfigRama } from '../../lib/ramaColors';
 import {
   calcularEdad,
+  esErrorOffline,
   esRolAlcanceGlobal,
   esRolDeEducador,
   esRolDeProtagonista,
@@ -857,7 +859,16 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
   };
 
   const handleAgregarNota = async (contenido: string): Promise<boolean> => {
-    if (!miembro || guardOffline('agregar una nota')) return false;
+    if (!miembro) return false;
+    if (!useOfflineStore.getState().isOnline) {
+      await encolarOperacionOffline({
+        tipo: 'NOTA_MIEMBRO',
+        etiqueta: `Nota en ${miembro.nombre} ${miembro.apellido}`,
+        payload: { miembroId: miembro.id, contenido },
+      });
+      mostrarToast('Nota guardada sin señal: se enviará al volver la conexión.', 'advertencia');
+      return true;
+    }
     setGuardandoNota(true);
     try {
       const res = await api.post(`/miembros/${miembro.id}/notas`, { contenido });
@@ -867,6 +878,15 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
       mostrarToast('Nota agregada.', 'exito');
       return true;
     } catch (err: any) {
+      if (esErrorOffline(err)) {
+        await encolarOperacionOffline({
+          tipo: 'NOTA_MIEMBRO',
+          etiqueta: `Nota en ${miembro.nombre} ${miembro.apellido}`,
+          payload: { miembroId: miembro.id, contenido },
+        });
+        mostrarToast('Nota guardada sin señal: se enviará al volver la conexión.', 'advertencia');
+        return true;
+      }
       mostrarToast(traducirErrorAmigable(err, 'No se pudo guardar la nota.'), 'error');
       return false;
     } finally {
@@ -1910,7 +1930,7 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
     cobrar: 'Registrar cobro',
     'nuevo-cargo': 'Generar cargo individual',
     'editar-familia': 'Descuento y grupo familiar',
-    'vincular-hermano': 'Vincular con hermano / familia',
+    'vincular-hermano': 'Vincular familiar',
     llamar: 'Contactos de emergencia',
     pdf: `Ficha Médica · ${miembro?.apellido || ''}, ${miembro?.nombre || ''}`,
     confirmar: confirmInline?.titulo || 'Confirmar Acción',
@@ -2211,11 +2231,13 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
               embedded={true}
               usuarioId={miembro.id}
               usuarioNombre={`${miembro.nombre} ${miembro.apellido}`}
+              usuarioTipoMiembro={miembro.tipoMiembro}
+              usuarioVinculoFamiliar={miembro.vinculoFamiliar}
               grupoFamiliarActualId={familiaActual?.id ?? null}
               onCerrar={() => setSubVista(null)}
               onVinculado={() => {
                 setSubVista(null);
-                setAlerta({ tipo: 'exito', texto: 'Hermano vinculado.' });
+                setAlerta({ tipo: 'exito', texto: 'Familiar vinculado.' });
                 void cargarDatos(miembro.id);
                 onActualizado?.();
               }}

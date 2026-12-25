@@ -62,6 +62,13 @@ const NOMBRE_ENTIDAD: Record<string, string> = {
   MetaProgresion: 'Meta de progresión',
   PlanPersonalRover: 'Plan personal Rover',
   InsigniaProgresion: 'Insignia de progresión',
+  BecaMiembro: 'Beca',
+  SeguimientoMorosidad: 'Seguimiento de morosidad',
+  ElementoInventario: 'Elemento de inventario',
+  NecesidadInventario: 'Lista de compras / arreglos',
+  Encuesta: 'Encuesta rápida',
+  DocumentoEducador: 'Documento de educador',
+  Preinscripcion: 'Pre-inscripción',
 };
 
 const ACCION: Record<string, { texto: string; variante: 'success' | 'warning' | 'danger' | 'brand' | 'neutral' }> = {

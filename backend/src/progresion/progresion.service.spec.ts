@@ -88,8 +88,10 @@ describe('ProgresionService', () => {
       findUnique: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
       delete: vi.fn(),
     },
+    $transaction: vi.fn(),
   });
 
   it('conserva el historial de progresión de una rama anterior tras un pase y calcula porcentajes', async () => {
@@ -1080,5 +1082,195 @@ describe('ProgresionService', () => {
       }),
     );
     expect(items.map((i) => i.tipo)).toEqual(['ACCION_PROPIA', 'DESAFIO_CARTA']);
+  });
+
+  it('crearInsigniasLote bloquea auto-asignación y omite duplicadas pendientes', async () => {
+    const prisma = crearPrisma();
+    prisma.$transaction.mockImplementation(async (fn: any) => fn(prisma));
+    const service = new ProgresionService(prisma as any);
+    const alcanceEdu = { tipo: 'UNIDAD' as const, unidadIds: [2], usuarioIdPropio: 20 };
+
+    await expect(
+      service.crearInsigniasLote(educadorScout, alcanceEdu, {
+        usuariosIds: [20],
+        tipo: 'PROMESA',
+        nombre: 'Promesa Scout',
+        estadoEntrega: 'PENDIENTE_ENTREGA',
+      }),
+    ).rejects.toThrow(ForbiddenException);
+
+    prisma.usuario.findMany.mockResolvedValueOnce([
+      { id: 50, nombre: 'Ana', apellido: 'Pérez', asignaciones: [{ unidadId: 2, unidad: { ramaId: 2 } }] },
+      { id: 51, nombre: 'Luis', apellido: 'Gómez', asignaciones: [{ unidadId: 2, unidad: { ramaId: 2 } }] },
+    ]);
+    prisma.insigniaMiembro.findMany.mockResolvedValueOnce([
+      { usuarioId: 50, nombre: 'promesa scout' },
+    ]);
+    prisma.insigniaMiembro.create.mockResolvedValueOnce({ id: 201, usuarioId: 51 });
+
+    const res = await service.crearInsigniasLote(educadorScout, alcanceEdu, {
+      usuariosIds: [50, 51],
+      tipo: 'PROMESA',
+      nombre: 'Promesa Scout',
+      estadoEntrega: 'PENDIENTE_ENTREGA',
+    });
+
+    expect(res).toEqual({ creadas: 1, omitidasDuplicadas: 1, ids: [201] });
+    expect(prisma.insigniaMiembro.create).toHaveBeenCalledTimes(1);
+    expect(prisma.insigniaMiembro.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          usuarioId: 51,
+          ramaId: 2,
+          estadoEntrega: 'PENDIENTE_ENTREGA',
+          fechaEntrega: null,
+        }),
+      }),
+    );
+  });
+
+  it('entregarInsigniasLote bloquea auto-entrega y marca pendientes como ENTREGADA', async () => {
+    const prisma = crearPrisma();
+    prisma.$transaction.mockImplementation(async (fn: any) => fn(prisma));
+    const avisos = { crearDelSistema: vi.fn().mockResolvedValue(undefined) };
+    const service = new ProgresionService(prisma as any, avisos as any);
+    const alcanceEdu = { tipo: 'UNIDAD' as const, unidadIds: [2], usuarioIdPropio: 20 };
+
+    prisma.insigniaMiembro.findMany.mockResolvedValueOnce([
+      {
+        id: 1,
+        usuarioId: 20,
+        nombre: 'Promesa Scout',
+        estadoEntrega: 'PENDIENTE_ENTREGA',
+        usuario: { asignaciones: [{ unidadId: 2 }] },
+      },
+    ]);
+    await expect(
+      service.entregarInsigniasLote(educadorScout, alcanceEdu, { insigniasIds: [1] }),
+    ).rejects.toThrow(ForbiddenException);
+
+    prisma.insigniaMiembro.findMany.mockResolvedValueOnce([
+      {
+        id: 10,
+        usuarioId: 50,
+        nombre: 'Etapa Aventura',
+        estadoEntrega: 'PENDIENTE_ENTREGA',
+        usuario: { asignaciones: [{ unidadId: 2 }] },
+      },
+      {
+        id: 11,
+        usuarioId: 51,
+        nombre: 'Etapa Aventura',
+        estadoEntrega: 'ENTREGADA',
+        usuario: { asignaciones: [{ unidadId: 2 }] },
+      },
+    ]);
+    prisma.insigniaMiembro.updateMany.mockResolvedValueOnce({ count: 1 });
+
+    const res = await service.entregarInsigniasLote(educadorScout, alcanceEdu, {
+      insigniasIds: [10, 11],
+      fechaEntrega: '2026-12-20',
+    });
+
+    expect(res).toEqual({ entregadas: 1, omitidas: 1, fechaEntrega: '2026-12-20' });
+    expect(prisma.insigniaMiembro.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: { in: [10] }, estadoEntrega: 'PENDIENTE_ENTREGA' },
+      }),
+    );
+    expect(avisos.crearDelSistema).toHaveBeenCalledTimes(1);
+  });
+
+  it('listarCeremoniasPendientes agrupa el resumen de compras', async () => {
+    const prisma = crearPrisma();
+    prisma.insigniaMiembro.findMany.mockResolvedValueOnce([
+      {
+        id: 1,
+        usuarioId: 50,
+        ramaId: 2,
+        rama: { id: 2, nombre: 'Scout' },
+        tipo: 'PROMESA',
+        nombre: 'Promesa Scout',
+        area: null,
+        observaciones: null,
+        createdAt: new Date('2026-12-01T12:00:00.000Z'),
+        registradoPor: null,
+        usuario: {
+          id: 50,
+          nombre: 'Ana',
+          apellido: 'Pérez',
+          asignaciones: [{ unidadId: 2, unidad: { id: 2, nombre: 'Unidad Scout', rama: { nombre: 'Scout' } } }],
+        },
+      },
+      {
+        id: 2,
+        usuarioId: 51,
+        ramaId: 2,
+        rama: { id: 2, nombre: 'Scout' },
+        tipo: 'PROMESA',
+        nombre: 'promesa scout',
+        area: null,
+        observaciones: null,
+        createdAt: new Date('2026-12-02T12:00:00.000Z'),
+        registradoPor: null,
+        usuario: {
+          id: 51,
+          nombre: 'Luis',
+          apellido: 'Gómez',
+          asignaciones: [{ unidadId: 2, unidad: { id: 2, nombre: 'Unidad Scout', rama: { nombre: 'Scout' } } }],
+        },
+      },
+    ]);
+
+    const service = new ProgresionService(prisma as any);
+    const res = await service.listarCeremoniasPendientes(
+      educadorScout,
+      { tipo: 'UNIDAD', unidadIds: [2], usuarioIdPropio: 20 },
+      2,
+    );
+
+    expect(res.totalPendientes).toBe(2);
+    expect(res.resumenCompras).toEqual([
+      { tipo: 'PROMESA', nombre: 'Promesa Scout', ramaNombre: 'Scout', cantidad: 2 },
+    ]);
+  });
+
+  it('actualizarHitoLote valida alcance, bloquea auto-validación y hace upsert en transacción', async () => {
+    const prisma = crearPrisma();
+    prisma.$transaction.mockImplementation(async (fn: any) => fn(prisma));
+    const service = new ProgresionService(prisma as any);
+    const alcanceEdu = { tipo: 'UNIDAD' as const, unidadIds: [2], usuarioIdPropio: 20 };
+
+    await expect(
+      service.actualizarHitoLote(educadorScout, alcanceEdu, {
+        usuariosIds: [20],
+        hitoId: 5,
+        estado: 'LOGRADO',
+      }),
+    ).rejects.toThrow(ForbiddenException);
+
+    prisma.usuario.findMany.mockResolvedValueOnce([
+      { id: 50, asignaciones: [{ unidadId: 2 }] },
+      { id: 51, asignaciones: [{ unidadId: 2 }] },
+    ]);
+    prisma.hitoProgresion.findUnique.mockResolvedValueOnce({
+      id: 5,
+      activo: true,
+      titulo: 'Nudos básicos',
+      etapa: { id: 1, ramaId: 2, activa: true },
+    });
+    prisma.unidadOrganizativa.findFirst.mockResolvedValueOnce({ id: 2 });
+    prisma.progresoMiembro.findMany.mockResolvedValueOnce([{ usuarioId: 50 }]);
+    prisma.progresoMiembro.upsert.mockResolvedValue({});
+
+    const res = await service.actualizarHitoLote(educadorScout, alcanceEdu, {
+      usuariosIds: [50, 51],
+      hitoId: 5,
+      estado: 'LOGRADO',
+      fechaLogro: '2026-12-20',
+    });
+
+    expect(res).toEqual({ actualizados: 2, estado: 'LOGRADO' });
+    expect(prisma.progresoMiembro.upsert).toHaveBeenCalledTimes(2);
   });
 });

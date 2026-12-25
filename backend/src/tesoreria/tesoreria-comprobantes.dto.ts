@@ -19,6 +19,8 @@ export const InformarComprobanteSchema = z
   .object({
     /** Opcional: si lo envía un familiar para un hermano del mismo GrupoFamiliar. */
     usuarioId: z.number().int().positive().optional(),
+    /** Opcional: si el comprobante paga un pedido de un evento económico en vez de cuotas. */
+    pedidoEventoId: z.number().int().positive().optional(),
     montoInformado: montoPositivo,
     fechaTransferencia: fechaIso,
     referencia: referenciaComprobanteSchema.nullish(),
@@ -42,6 +44,7 @@ export const ListarComprobantesQuerySchema = z.object({
       'TODOS',
     ])
     .default(EstadoComprobanteTransferencia.PENDIENTE),
+  origen: z.enum(['TODOS', 'CUOTAS', 'EVENTOS']).optional(),
   unidadId: z.coerce.number().int().positive().optional(),
 });
 export type ListarComprobantesQueryDto = z.infer<typeof ListarComprobantesQuerySchema>;

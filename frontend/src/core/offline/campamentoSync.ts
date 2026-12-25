@@ -548,13 +548,19 @@ export async function sincronizarParaCampamento(
   const hoyIso = hoyArgentinaIso();
   const desdeCal = `${hoyIso.slice(0, 7)}-01`;
   const hastaCal = isoHace(-35);
-  const [resCampMios, resCampTodos, resCalendario, resAvisos, resBiblioteca] = await Promise.all([
-    api.get('/campamentos/mios').catch(() => null),
-    api.get(`/campamentos?cicloAnio=${ciclo}&incluirPosteriores=true`).catch(() => null),
-    api.get(`/calendario?desde=${desdeCal}&hasta=${hastaCal}`).catch(() => null),
-    api.get('/avisos/bandeja?porPagina=50').catch(() => null),
-    api.get<RecursoBibliotecaItem[]>('/biblioteca').catch(() => null),
-  ]);
+  const [resCampMios, resCampTodos, resCalendario, resAvisos, resBiblioteca, resCredencial] =
+    await Promise.all([
+      api.get('/campamentos/mios').catch(() => null),
+      api.get(`/campamentos?cicloAnio=${ciclo}&incluirPosteriores=true`).catch(() => null),
+      api.get(`/calendario?desde=${desdeCal}&hasta=${hastaCal}`).catch(() => null),
+      api.get('/avisos/bandeja?porPagina=50').catch(() => null),
+      api.get<RecursoBibliotecaItem[]>('/biblioteca').catch(() => null),
+      api.get('/miembros/mi-credencial').catch(() => null),
+    ]);
+
+  if (resCredencial?.data) {
+    guardarEnCache('/miembros/mi-credencial', undefined, resCredencial.data, SIN_CONEXION);
+  }
 
   let totalCampamentos = 0;
   if (resCampMios && resCampMios.data !== undefined) {
@@ -565,8 +571,11 @@ export async function sincronizarParaCampamento(
     guardarEnCache('/campamentos', undefined, resCampTodos.data, SIN_CONEXION);
     totalCampamentos = Math.max(totalCampamentos, resCampTodos.data.length);
     const activos = resCampTodos.data
-      .filter((c: { id?: number; estado?: string }) => c?.estado === 'PUBLICADO' && typeof c?.id === 'number')
-      .slice(0, 3);
+      .filter(
+        (c: { id?: number; estado?: string }) =>
+          (c?.estado === 'PUBLICADO' || c?.estado === 'CERRADO') && typeof c?.id === 'number',
+      )
+      .slice(0, 6);
     await Promise.allSettled(
       activos.map(async (c: { id: number }) => {
         const det = await api.get(`/campamentos/${c.id}`).catch(() => null);

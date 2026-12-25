@@ -1293,4 +1293,334 @@ describe('CampamentosService', () => {
       }
     });
   });
+
+  describe('Bloque 1.2: respuesta de campamento por adulto responsable vinculado', () => {
+    it('permite a un ADULTO_RESPONSABLE del mismo GrupoFamiliar confirmar por su hijo protagonista', async () => {
+      const prisma = crearMockPrisma();
+      prisma.usuario.findUnique
+        .mockResolvedValueOnce({
+          id: 100,
+          activo: true,
+          tipoMiembro: 'EDUCADOR',
+          vinculoFamiliar: 'ADULTO_RESPONSABLE',
+          grupoFamiliarId: 5,
+        })
+        .mockResolvedValueOnce({
+          id: 10,
+          activo: true,
+          tipoMiembro: 'PROTAGONISTA',
+          vinculoFamiliar: 'PROTAGONISTA',
+          grupoFamiliarId: 5,
+        })
+        .mockResolvedValueOnce({
+          id: 10,
+          tipoMiembro: 'PROTAGONISTA',
+          vinculoFamiliar: 'PROTAGONISTA',
+          grupoFamiliar: null,
+        });
+      prisma.campamentoInscripcion.findUnique.mockResolvedValueOnce({
+        id: 55,
+        campamentoId: 9,
+        usuarioId: 10,
+        estado: 'PENDIENTE',
+        cargoId: null,
+        cargo: null,
+        campamento: {
+          id: 9,
+          titulo: 'Campamento Verano',
+          estado: 'PUBLICADO',
+          cicloAnio: 2026,
+          costoBase: 0,
+          fechaInicio: new Date('2027-01-20T00:00:00.000Z'),
+          fechaFin: new Date('2027-01-25T00:00:00.000Z'),
+          fechaLimiteConfirmacion: new Date('2027-01-10T00:00:00.000Z'),
+          permiteDescuentoHermanos: true,
+          porcentajeDescuentoHermanos: null,
+          conceptoCuotaId: null,
+        },
+      });
+      prisma.entregaFormulario.findFirst.mockResolvedValueOnce({ id: 1 });
+      prisma.campamentoInscripcion.update.mockResolvedValueOnce({
+        id: 55,
+        estado: 'CONFIRMADO',
+        confirmadoAt: new Date(),
+      });
+
+      const service = new CampamentosService(prisma);
+      const res = await service.responder(100, 9, { accion: 'CONFIRMAR', usuarioId: 10 });
+
+      expect(res.estado).toBe('CONFIRMADO');
+      expect(prisma.campamentoInscripcion.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 55 },
+          data: expect.objectContaining({
+            estado: 'CONFIRMADO',
+            confirmadoPorUsuarioId: 100,
+          }),
+        }),
+      );
+    });
+
+    it('rechaza con ForbiddenException si no es adulto responsable o es de otra familia', async () => {
+      const prisma = crearMockPrisma();
+      prisma.usuario.findUnique
+        .mockResolvedValueOnce({
+          id: 10,
+          activo: true,
+          tipoMiembro: 'PROTAGONISTA',
+          vinculoFamiliar: 'PROTAGONISTA',
+          grupoFamiliarId: 5,
+        })
+        .mockResolvedValueOnce({
+          id: 11,
+          activo: true,
+          tipoMiembro: 'PROTAGONISTA',
+          vinculoFamiliar: 'PROTAGONISTA',
+          grupoFamiliarId: 5,
+        });
+
+      const service = new CampamentosService(prisma);
+      await expect(service.responder(10, 9, { accion: 'CONFIRMAR', usuarioId: 11 })).rejects.toThrow(
+        ForbiddenException,
+      );
+
+      prisma.usuario.findUnique
+        .mockResolvedValueOnce({
+          id: 100,
+          activo: true,
+          tipoMiembro: 'EDUCADOR',
+          vinculoFamiliar: 'ADULTO_RESPONSABLE',
+          grupoFamiliarId: 5,
+        })
+        .mockResolvedValueOnce({
+          id: 22,
+          activo: true,
+          tipoMiembro: 'PROTAGONISTA',
+          vinculoFamiliar: 'PROTAGONISTA',
+          grupoFamiliarId: 99,
+        });
+
+      await expect(service.responder(100, 9, { accion: 'CONFIRMAR', usuarioId: 22 })).rejects.toThrow(
+        ForbiddenException,
+      );
+    });
+  });
+
+  describe('check-in de salida, retiro y balance (Bloques 3.1-3.3)', () => {
+    it('registrarCheckinSalida rechaza no confirmados y registra/quita para confirmados', async () => {
+      const prisma = crearMockPrisma();
+      const actor = { sub: 1, dni: '1', requiereCambioClave: false, asignaciones: [] } as any;
+      const alcance = { tipo: 'GLOBAL' as const };
+      const service = new CampamentosService(prisma);
+
+      prisma.campamento.findUnique.mockResolvedValue({
+        id: 5,
+        unidadId: 2,
+        creadoPorUsuarioId: 1,
+        destinatarioTipo: 'PROTAGONISTAS',
+        unidades: [{ unidadId: 2 }],
+      });
+      prisma.campamentoInscripcion.findFirst = vi
+        .fn()
+        .mockResolvedValueOnce({ id: 50, estado: 'PENDIENTE' })
+        .mockResolvedValueOnce({ id: 50, estado: 'CONFIRMADO' });
+
+      await expect(
+        service.registrarCheckinSalida(alcance, actor, 5, 10, { presente: true }),
+      ).rejects.toThrow(BadRequestException);
+
+      prisma.campamentoInscripcion.update.mockResolvedValueOnce({
+        id: 50,
+        usuarioId: 10,
+        checkinSalidaAt: new Date('2026-12-25T10:00:00.000Z'),
+        checkinSalidaPor: { id: 1, nombre: 'Admin', apellido: 'Test' },
+      });
+
+      const res = await service.registrarCheckinSalida(alcance, actor, 5, 10, { presente: true });
+      expect(res.checkinSalidaAt).toBeTruthy();
+      expect(prisma.campamentoInscripcion.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 50 },
+          data: expect.objectContaining({ checkinSalidaPorId: 1 }),
+        }),
+      );
+    });
+
+    it('registrarRetiro guarda responsable y flag verificadoAutorizado y permite revertir', async () => {
+      const prisma = crearMockPrisma();
+      const actor = { sub: 1, dni: '1', requiereCambioClave: false, asignaciones: [] } as any;
+      const alcance = { tipo: 'GLOBAL' as const };
+      const service = new CampamentosService(prisma);
+
+      prisma.campamento.findUnique.mockResolvedValue({
+        id: 5,
+        unidadId: 2,
+        creadoPorUsuarioId: 1,
+        destinatarioTipo: 'PROTAGONISTAS',
+        unidades: [{ unidadId: 2 }],
+      });
+      prisma.campamentoInscripcion.findFirst = vi.fn().mockResolvedValue({ id: 50, estado: 'CONFIRMADO' });
+      prisma.campamentoInscripcion.update.mockResolvedValueOnce({
+        id: 50,
+        usuarioId: 10,
+        retiroAt: new Date('2026-12-27T18:00:00.000Z'),
+        retiroResponsableNombre: 'María Gómez',
+        retiroResponsableDni: '28111222',
+        retiroResponsableVinculo: 'Madre',
+        retiroVerificadoAutorizado: true,
+        retiroPor: { id: 1, nombre: 'Admin', apellido: 'Test' },
+      });
+
+      const res = await service.registrarRetiro(alcance, actor, 5, 10, {
+        retirado: true,
+        responsableNombre: 'María Gómez',
+        responsableDni: '28111222',
+        responsableVinculo: 'Madre',
+        verificadoAutorizado: true,
+      });
+      expect(res.retiroVerificadoAutorizado).toBe(true);
+      expect(prisma.campamentoInscripcion.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            retiroResponsableNombre: 'María Gómez',
+            retiroVerificadoAutorizado: true,
+          }),
+        }),
+      );
+
+      prisma.campamentoInscripcion.update.mockResolvedValueOnce({
+        id: 50,
+        usuarioId: 10,
+        retiroAt: null,
+        retiroResponsableNombre: null,
+        retiroResponsableDni: null,
+        retiroResponsableVinculo: null,
+        retiroVerificadoAutorizado: false,
+        retiroPor: null,
+      });
+      await service.registrarRetiro(alcance, actor, 5, 10, { retirado: false });
+      expect(prisma.campamentoInscripcion.update).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            retiroAt: null,
+            retiroResponsableNombre: null,
+            retiroVerificadoAutorizado: false,
+          }),
+        }),
+      );
+    });
+
+    it('obtenerDetalle calcula balance con gastos si actor tiene caja.ver y los oculta si no', async () => {
+      const prisma = crearMockPrisma();
+      prisma.gasto = {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: 7,
+            fecha: new Date('2026-12-20T00:00:00.000Z'),
+            monto: 25000,
+            descripcion: 'Micro',
+            comprobanteNro: '0001',
+            rubro: { id: 1, nombre: 'Transporte' },
+            cuenta: { id: 1, nombre: 'Caja Grupo', tipo: 'CAJA_EFECTIVO' },
+            registradoPor: { id: 1, nombre: 'Admin', apellido: 'Test' },
+          },
+        ]),
+      };
+      const campFixture = {
+        id: 5,
+        titulo: 'Verano',
+        descripcion: null,
+        lugar: 'Sierra',
+        fechaInicio: new Date('2027-01-10T00:00:00.000Z'),
+        fechaFin: new Date('2027-01-15T00:00:00.000Z'),
+        fechaLimiteConfirmacion: null,
+        estado: 'PUBLICADO',
+        destinatarioTipo: 'PROTAGONISTAS',
+        unidadId: 2,
+        unidad: { id: 2, nombre: 'Scout' },
+        unidades: [{ unidad: { id: 2, nombre: 'Scout' } }],
+        cicloAnio: 2027,
+        costoBase: 40000,
+        permiteDescuentoHermanos: false,
+        porcentajeDescuentoHermanos: null,
+        rubroId: null,
+        rubro: null,
+        creadoPor: { id: 1, nombre: 'Admin', apellido: 'Test' },
+        creadoPorUsuarioId: 1,
+        inscripciones: [
+          {
+            id: 1,
+            usuarioId: 10,
+            estado: 'CONFIRMADO',
+            observaciones: null,
+            confirmadoAt: new Date(),
+            checkinSalidaAt: null,
+            checkinSalidaPor: null,
+            retiroAt: null,
+            retiroPor: null,
+            retiroResponsableNombre: null,
+            retiroResponsableDni: null,
+            retiroResponsableVinculo: null,
+            retiroVerificadoAutorizado: false,
+            usuario: {
+              id: 10,
+              nombre: 'Ana',
+              apellido: 'Pérez',
+              dni: '50111222',
+              telefonoContacto: null,
+              datosFijosJson: {},
+              tipoMiembro: 'PROTAGONISTA',
+              asignaciones: [{ unidad: { id: 2, nombre: 'Scout' } }],
+            },
+            cargo: {
+              id: 1,
+              montoOriginal: 40000,
+              montoDescuento: 0,
+              montoFinal: 40000,
+              montoPagado: 40000,
+              estado: 'PAGADO',
+            },
+          },
+        ],
+      };
+      prisma.campamento.findUnique.mockResolvedValue(campFixture);
+      prisma.entregaFormulario.findMany.mockResolvedValue([]);
+
+      const service = new CampamentosService(prisma);
+      const actorSinCaja = {
+        sub: 2,
+        dni: '2',
+        requiereCambioClave: false,
+        asignaciones: [
+          {
+            unidadId: 2,
+            unidadNombre: 'Scout',
+            rol: 'Edu',
+            tipoMiembro: 'EDUCADOR',
+            alcance: 'GLOBAL',
+            permisos: ['campamentos.ver'],
+          },
+        ],
+      } as any;
+      const sinCaja = await service.obtenerDetalle({ tipo: 'GLOBAL' }, 2, 5, actorSinCaja);
+      expect(sinCaja.balance.puedeVerGastos).toBe(false);
+      expect(sinCaja.balance.totalGastos).toBeNull();
+      expect(sinCaja.balance.gastos).toEqual([]);
+
+      const actorConCaja = {
+        ...actorSinCaja,
+        asignaciones: [
+          {
+            ...actorSinCaja.asignaciones[0],
+            permisos: ['campamentos.ver', 'caja.ver'],
+          },
+        ],
+      } as any;
+      const conCaja = await service.obtenerDetalle({ tipo: 'GLOBAL' }, 2, 5, actorConCaja);
+      expect(conCaja.balance.puedeVerGastos).toBe(true);
+      expect(conCaja.balance.totalGastos).toBe(25000);
+      expect(conCaja.balance.resultadoNeto).toBe(15000);
+      expect(conCaja.balance.gastos).toHaveLength(1);
+    });
+  });
 });
