@@ -72,6 +72,7 @@ const NOMBRE_ENTIDAD: Record<string, string> = {
   CicloPrograma: 'Ciclo de programa',
   PlanReunion: 'Plan de reunión',
   ActividadPlanReunion: 'Bloque de actividad',
+  TipoActividadPrograma: 'Tipo de actividad de programa',
 };
 
 const ACCION: Record<string, { texto: string; variante: 'success' | 'warning' | 'danger' | 'brand' | 'neutral' }> = {

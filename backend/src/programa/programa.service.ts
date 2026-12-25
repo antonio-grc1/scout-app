@@ -7,6 +7,7 @@ import {
 import {
   DestinatarioAvisoTipo,
   EstadoCicloPrograma,
+  EstadoPlanReunion,
   TipoActividadCalendario,
   TipoBloquePrograma,
   TipoUnidad,
@@ -21,15 +22,103 @@ import type {
   ActualizarBloqueProgramaDto,
   ActualizarCicloProgramaDto,
   ActualizarPlanReunionDto,
+  ActualizarTipoActividadDto,
   AvisarFamiliasReunionDto,
   CrearBloqueProgramaDto,
   CrearCicloProgramaDto,
   CrearPlanReunionDto,
+  CrearTipoActividadDto,
+  DuplicarCicloProgramaDto,
   ListarCiclosProgramaQueryDto,
   MandarBloqueInventarioDto,
 } from './programa.dto.js';
 
 const DIA_MS = 24 * 60 * 60 * 1000;
+
+const BLOQUE_INCLUDE = {
+  tipoPersonalizado: {
+    select: { id: true, nombre: true, color: true },
+  },
+  responsable: { select: { id: true, nombre: true, apellido: true } },
+  responsables: {
+    include: {
+      usuario: { select: { id: true, nombre: true, apellido: true } },
+    },
+    orderBy: [{ usuario: { apellido: 'asc' as const } }, { usuario: { nombre: 'asc' as const } }],
+  },
+  elementoInventario: {
+    select: {
+      id: true,
+      nombre: true,
+      categoria: true,
+      cantidad: true,
+      estado: true,
+      unidadId: true,
+    },
+  },
+  recursoBiblioteca: {
+    select: {
+      id: true,
+      titulo: true,
+      categoria: true,
+      tipo: true,
+      urlExterna: true,
+      archivoId: true,
+    },
+  },
+  hitoProgresion: {
+    select: {
+      id: true,
+      titulo: true,
+      areaCrecimiento: true,
+      etapa: { select: { id: true, nombre: true, color: true } },
+    },
+  },
+} satisfies Prisma.ActividadPlanReunionInclude;
+
+const PLANTILLA_BASE_SABADO: ReadonlyArray<{
+  tipo: TipoBloquePrograma;
+  titulo: string;
+  descripcion: string;
+  duracionMinutos: number;
+}> = [
+  {
+    tipo: TipoBloquePrograma.APERTURA,
+    titulo: 'Apertura e izamiento',
+    descripcion: 'Formación inicial, saludo, oración / reflexión breve y novedades del día.',
+    duracionMinutos: 15,
+  },
+  {
+    tipo: TipoBloquePrograma.JUEGO,
+    titulo: 'Juego rompehielo',
+    descripcion: 'Dinámica activa para integrar a todos al inicio de la tarde.',
+    duracionMinutos: 25,
+  },
+  {
+    tipo: TipoBloquePrograma.JUEGO,
+    titulo: 'Actividad central',
+    descripcion: 'Desarrollo del eje pedagógico principal del sábado.',
+    duracionMinutos: 75,
+  },
+  {
+    tipo: TipoBloquePrograma.OTRO,
+    titulo: 'Merienda y descanso',
+    descripcion: 'Pausa para hidratarse, merendar y compartir en patrulla / grupo.',
+    duracionMinutos: 20,
+  },
+  {
+    tipo: TipoBloquePrograma.TALLER,
+    titulo: 'Taller / técnica scout',
+    descripcion: 'Espacio práctico de aprendizaje, progresión o preparación de salidas.',
+    duracionMinutos: 45,
+  },
+  {
+    tipo: TipoBloquePrograma.CIERRE,
+    titulo: 'Cierre y arriado',
+    descripcion: 'Evaluación breve con los chicos, avisos para familias y saludo final.',
+    duracionMinutos: 15,
+  },
+];
 
 function fechaADateIso(fecha: Date): string {
   return fecha.toISOString().slice(0, 10);
@@ -89,7 +178,9 @@ export class ProgramaService {
     }
   }
 
-  private assertNoPropio(alcance: AlcanceAcceso): asserts alcance is Exclude<AlcanceAcceso, { tipo: 'PROPIO' }> {
+  private assertNoPropio(
+    alcance: AlcanceAcceso,
+  ): asserts alcance is Exclude<AlcanceAcceso, { tipo: 'PROPIO' }> {
     if (alcance.tipo === 'PROPIO') {
       throw new ForbiddenException('No tenés permiso para acceder al programa de rama');
     }
@@ -98,23 +189,47 @@ export class ProgramaService {
   private async validarReferenciasBloque(
     unidadId: number,
     dto: {
+      tipoPersonalizadoId?: number | null;
       responsableId?: number | null;
+      responsablesIds?: number[];
       elementoInventarioId?: number | null;
       recursoBibliotecaId?: number | null;
       hitoProgresionId?: number | null;
     },
   ): Promise<void> {
-    if (dto.responsableId != null) {
-      const resp = await this.prisma.usuario.findFirst({
+    if (dto.tipoPersonalizadoId != null) {
+      const tipo = await this.prisma.tipoActividadPrograma.findFirst({
+        where: { id: dto.tipoPersonalizadoId, unidadId },
+        select: { id: true },
+      });
+      if (!tipo) {
+        throw new BadRequestException(
+          'El tipo de actividad seleccionado no existe en esta sección',
+        );
+      }
+    }
+
+    const idsResponsables = new Set<number>();
+    if (dto.responsableId != null) idsResponsables.add(dto.responsableId);
+    if (Array.isArray(dto.responsablesIds)) {
+      for (const id of dto.responsablesIds) {
+        if (Number.isInteger(id) && id > 0) idsResponsables.add(id);
+      }
+    }
+    if (idsResponsables.size > 0) {
+      const lista = [...idsResponsables];
+      const encontrados = await this.prisma.usuario.findMany({
         where: {
-          id: dto.responsableId,
+          id: { in: lista },
           activo: true,
           asignaciones: { some: { activo: true, unidadId } },
         },
         select: { id: true },
       });
-      if (!resp) {
-        throw new BadRequestException('El encargado seleccionado no está activo en esta sección');
+      if (encontrados.length !== lista.length) {
+        throw new BadRequestException(
+          'Uno o más organizadores seleccionados no están activos en esta sección',
+        );
       }
     }
 
@@ -213,6 +328,7 @@ export class ProgramaService {
     const bloque = await this.prisma.actividadPlanReunion.findUnique({
       where: { id },
       include: {
+        responsables: { select: { usuarioId: true } },
         elementoInventario: {
           select: { id: true, nombre: true, unidadId: true, estado: true },
         },
@@ -233,16 +349,35 @@ export class ProgramaService {
   }
 
   private mapearBloque(b: any) {
+    const listaRespMap = new Map<number, { id: number; nombre: string; apellido: string }>();
+    if (Array.isArray(b.responsables)) {
+      for (const r of b.responsables) {
+        const u = r?.usuario;
+        if (u?.id) listaRespMap.set(u.id, { id: u.id, nombre: u.nombre, apellido: u.apellido });
+      }
+    }
+    if (listaRespMap.size === 0 && b.responsable?.id) {
+      listaRespMap.set(b.responsable.id, {
+        id: b.responsable.id,
+        nombre: b.responsable.nombre,
+        apellido: b.responsable.apellido,
+      });
+    }
+    const responsables = [...listaRespMap.values()];
+
     return {
       id: b.id,
       planReunionId: b.planReunionId,
       orden: b.orden,
       tipo: b.tipo,
+      tipoPersonalizadoId: b.tipoPersonalizadoId ?? null,
+      tipoPersonalizado: b.tipoPersonalizado ?? null,
       titulo: b.titulo,
       descripcion: b.descripcion,
       duracionMinutos: b.duracionMinutos,
-      responsableId: b.responsableId,
-      responsable: b.responsable ?? null,
+      responsableId: b.responsableId ?? responsables[0]?.id ?? null,
+      responsable: b.responsable ?? responsables[0] ?? null,
+      responsables,
       encargadosTexto: b.encargadosTexto,
       materialesTexto: b.materialesTexto,
       elementoInventarioId: b.elementoInventarioId,
@@ -264,6 +399,7 @@ export class ProgramaService {
       horaInicio: r.horaInicio,
       horaFin: r.horaFin,
       titulo: r.titulo,
+      estado: r.estado ?? EstadoPlanReunion.PLANIFICADA,
       objetivoReunion: r.objetivoReunion,
       lugar: r.lugar,
       materialesTraerFamilias: r.materialesTraerFamilias,
@@ -308,7 +444,7 @@ export class ProgramaService {
       throw new NotFoundException('Sección no encontrada');
     }
 
-    const [educadores, elementosInventario, recursosBiblioteca, hitosProgresion] =
+    const [educadores, elementosInventario, recursosBiblioteca, hitosProgresion, tiposActividad] =
       await Promise.all([
         this.prisma.usuario.findMany({
           where: {
@@ -356,6 +492,13 @@ export class ProgramaService {
               orderBy: [{ etapa: { orden: 'asc' } }, { orden: 'asc' }],
             })
           : Promise.resolve([]),
+        this.prisma.tipoActividadPrograma?.findMany
+          ? this.prisma.tipoActividadPrograma.findMany({
+              where: { unidadId },
+              select: { id: true, unidadId: true, nombre: true, color: true },
+              orderBy: [{ nombre: 'asc' }],
+            })
+          : Promise.resolve([]),
       ]);
 
     return {
@@ -363,8 +506,96 @@ export class ProgramaService {
       elementosInventario,
       recursosBiblioteca,
       hitosProgresion,
+      tiposActividad,
     };
   }
+
+  // -------------------------------------------------------------
+  // TIPOS DE ACTIVIDAD PERSONALIZADOS POR SECCIÓN
+  // -------------------------------------------------------------
+
+  async crearTipoActividad(actor: AuthUser, unidadId: number, dto: CrearTipoActividadDto) {
+    this.assertPuedeEditarUnidad(actor, unidadId);
+
+    const unidad = await this.prisma.unidadOrganizativa.findUnique({
+      where: { id: unidadId },
+      select: { id: true, activa: true },
+    });
+    if (!unidad || !unidad.activa) {
+      throw new NotFoundException('La sección seleccionada no existe o está inactiva');
+    }
+
+    const existente = await this.prisma.tipoActividadPrograma.findFirst({
+      where: {
+        unidadId,
+        nombre: { equals: dto.nombre, mode: 'insensitive' },
+      },
+      select: { id: true },
+    });
+    if (existente) {
+      throw new BadRequestException(`Ya existe un tipo de actividad llamado "${dto.nombre}"`);
+    }
+
+    return this.prisma.tipoActividadPrograma.create({
+      data: {
+        unidadId,
+        nombre: dto.nombre,
+        color: dto.color,
+      },
+      select: { id: true, unidadId: true, nombre: true, color: true },
+    });
+  }
+
+  async actualizarTipoActividad(actor: AuthUser, id: number, dto: ActualizarTipoActividadDto) {
+    const actual = await this.prisma.tipoActividadPrograma.findUnique({
+      where: { id },
+      select: { id: true, unidadId: true, nombre: true, color: true },
+    });
+    if (!actual) {
+      throw new NotFoundException('Tipo de actividad no encontrado');
+    }
+    this.assertPuedeEditarUnidad(actor, actual.unidadId);
+
+    if (dto.nombre !== undefined && dto.nombre.toLowerCase() !== actual.nombre.toLowerCase()) {
+      const conflicto = await this.prisma.tipoActividadPrograma.findFirst({
+        where: {
+          unidadId: actual.unidadId,
+          id: { not: id },
+          nombre: { equals: dto.nombre, mode: 'insensitive' },
+        },
+        select: { id: true },
+      });
+      if (conflicto) {
+        throw new BadRequestException(`Ya existe un tipo de actividad llamado "${dto.nombre}"`);
+      }
+    }
+
+    return this.prisma.tipoActividadPrograma.update({
+      where: { id },
+      data: {
+        ...(dto.nombre !== undefined ? { nombre: dto.nombre } : {}),
+        ...(dto.color !== undefined ? { color: dto.color } : {}),
+      },
+      select: { id: true, unidadId: true, nombre: true, color: true },
+    });
+  }
+
+  async eliminarTipoActividad(actor: AuthUser, id: number) {
+    const actual = await this.prisma.tipoActividadPrograma.findUnique({
+      where: { id },
+      select: { id: true, unidadId: true },
+    });
+    if (!actual) {
+      throw new NotFoundException('Tipo de actividad no encontrado');
+    }
+    this.assertPuedeEditarUnidad(actor, actual.unidadId);
+    await this.prisma.tipoActividadPrograma.delete({ where: { id } });
+    return { ok: true, id };
+  }
+
+  // -------------------------------------------------------------
+  // CICLOS DE PROGRAMA
+  // -------------------------------------------------------------
 
   async listarCiclos(alcance: AlcanceAcceso, actor: AuthUser, query: ListarCiclosProgramaQueryDto) {
     this.assertNoPropio(alcance);
@@ -446,37 +677,7 @@ export class ProgramaService {
             },
             bloques: {
               orderBy: [{ orden: 'asc' }, { id: 'asc' }],
-              include: {
-                responsable: { select: { id: true, nombre: true, apellido: true } },
-                elementoInventario: {
-                  select: {
-                    id: true,
-                    nombre: true,
-                    categoria: true,
-                    cantidad: true,
-                    estado: true,
-                    unidadId: true,
-                  },
-                },
-                recursoBiblioteca: {
-                  select: {
-                    id: true,
-                    titulo: true,
-                    categoria: true,
-                    tipo: true,
-                    urlExterna: true,
-                    archivoId: true,
-                  },
-                },
-                hitoProgresion: {
-                  select: {
-                    id: true,
-                    titulo: true,
-                    areaCrecimiento: true,
-                    etapa: { select: { id: true, nombre: true, color: true } },
-                  },
-                },
-              },
+              include: BLOQUE_INCLUDE,
             },
           },
         },
@@ -573,6 +774,116 @@ export class ProgramaService {
     };
   }
 
+  async duplicarCiclo(actor: AuthUser, cicloOrigenId: number, dto: DuplicarCicloProgramaDto) {
+    const origen = await this.prisma.cicloPrograma.findUnique({
+      where: { id: cicloOrigenId },
+      include: {
+        reuniones: {
+          orderBy: [{ fecha: 'asc' }, { id: 'asc' }],
+          include: {
+            bloques: {
+              orderBy: [{ orden: 'asc' }, { id: 'asc' }],
+              include: { responsables: { select: { usuarioId: true } } },
+            },
+          },
+        },
+      },
+    });
+    if (!origen) {
+      throw new NotFoundException('Ciclo de programa origen no encontrado');
+    }
+    this.assertPuedeEditarUnidad(actor, origen.unidadId);
+
+    const fechaInicio = parsearDiaCalendario(dto.fechaInicio);
+    const fechaFin = parsearDiaCalendario(dto.fechaFin);
+    if (fechaInicio > fechaFin) {
+      throw new BadRequestException('La fecha de inicio debe ser anterior o igual a la fecha de fin');
+    }
+
+    const sabados = calcularSabadosEntre(dto.fechaInicio, dto.fechaFin);
+    const horaInicio = dto.horaInicioDefecto ?? origen.reuniones[0]?.horaInicio ?? '14:30';
+    const horaFin = dto.horaFinDefecto ?? origen.reuniones[0]?.horaFin ?? '18:00';
+    const lugar = dto.lugarDefecto ?? origen.reuniones[0]?.lugar ?? null;
+
+    const nuevoCiclo = await this.prisma.cicloPrograma.create({
+      data: {
+        unidadId: origen.unidadId,
+        cicloAnio: dto.cicloAnio,
+        titulo: dto.titulo,
+        objetivo: origen.objetivo,
+        marcoSimbolico: origen.marcoSimbolico,
+        fechaInicio,
+        fechaFin,
+        estado: EstadoCicloPrograma.BORRADOR,
+        creadoPorId: actor.sub,
+      },
+    });
+
+    const copiarBloques = dto.copiarBloques !== false;
+    let reunionesCreadas = 0;
+
+    for (let i = 0; i < sabados.length; i++) {
+      const reunionOrigen = origen.reuniones[i];
+      const creada = await this.prisma.planReunion.create({
+        data: {
+          cicloProgramaId: nuevoCiclo.id,
+          fecha: sabados[i],
+          horaInicio: reunionOrigen?.horaInicio ?? horaInicio,
+          horaFin: reunionOrigen?.horaFin ?? horaFin,
+          titulo: reunionOrigen?.titulo ?? `Reunión #${i + 1}`,
+          estado: EstadoPlanReunion.BORRADOR,
+          objetivoReunion: reunionOrigen?.objetivoReunion ?? null,
+          lugar: reunionOrigen?.lugar ?? lugar,
+          materialesTraerFamilias: reunionOrigen?.materialesTraerFamilias ?? null,
+        },
+      });
+      reunionesCreadas++;
+
+      if (copiarBloques && reunionOrigen?.bloques?.length) {
+        for (let j = 0; j < reunionOrigen.bloques.length; j++) {
+          const b = reunionOrigen.bloques[j];
+          const respIds = b.responsables.length
+            ? b.responsables.map((r) => r.usuarioId)
+            : b.responsableId
+              ? [b.responsableId]
+              : [];
+          await this.prisma.actividadPlanReunion.create({
+            data: {
+              planReunionId: creada.id,
+              orden: j,
+              tipo: b.tipo,
+              tipoPersonalizadoId: b.tipoPersonalizadoId,
+              titulo: b.titulo,
+              descripcion: b.descripcion,
+              duracionMinutos: b.duracionMinutos,
+              responsableId: respIds[0] ?? null,
+              encargadosTexto: b.encargadosTexto,
+              materialesTexto: b.materialesTexto,
+              elementoInventarioId: b.elementoInventarioId,
+              recursoBibliotecaId: b.recursoBibliotecaId,
+              hitoProgresionId: b.hitoProgresionId,
+              ...(respIds.length > 0
+                ? {
+                    responsables: {
+                      createMany: {
+                        data: respIds.map((usuarioId) => ({ usuarioId })),
+                        skipDuplicates: true,
+                      },
+                    },
+                  }
+                : {}),
+            },
+          });
+        }
+      }
+    }
+
+    return {
+      id: nuevoCiclo.id,
+      reunionesGeneradas: reunionesCreadas,
+    };
+  }
+
   async actualizarCiclo(actor: AuthUser, id: number, dto: ActualizarCicloProgramaDto) {
     const actual = await this.obtenerCicloBase(id);
     this.assertPuedeEditarUnidad(actor, actual.unidadId);
@@ -613,6 +924,10 @@ export class ProgramaService {
     return { ok: true, id };
   }
 
+  // -------------------------------------------------------------
+  // REUNIONES
+  // -------------------------------------------------------------
+
   async crearReunion(actor: AuthUser, cicloId: number, dto: CrearPlanReunionDto) {
     const ciclo = await this.obtenerCicloBase(cicloId);
     this.assertPuedeEditarUnidad(actor, ciclo.unidadId);
@@ -633,6 +948,7 @@ export class ProgramaService {
         horaInicio: dto.horaInicio ?? '14:30',
         horaFin: dto.horaFin ?? '18:00',
         titulo: dto.titulo,
+        estado: dto.estado ?? EstadoPlanReunion.PLANIFICADA,
         objetivoReunion: dto.objetivoReunion ?? null,
         lugar: dto.lugar ?? null,
         materialesTraerFamilias: dto.materialesTraerFamilias ?? null,
@@ -674,6 +990,7 @@ export class ProgramaService {
         ...(dto.horaInicio !== undefined ? { horaInicio: dto.horaInicio } : {}),
         ...(dto.horaFin !== undefined ? { horaFin: dto.horaFin } : {}),
         ...(dto.titulo !== undefined ? { titulo: dto.titulo } : {}),
+        ...(dto.estado !== undefined ? { estado: dto.estado } : {}),
         ...(dto.objetivoReunion !== undefined ? { objetivoReunion: dto.objetivoReunion } : {}),
         ...(dto.lugar !== undefined ? { lugar: dto.lugar } : {}),
         ...(dto.materialesTraerFamilias !== undefined
@@ -693,6 +1010,128 @@ export class ProgramaService {
     return { ok: true, id };
   }
 
+  async cargarPlantillaBaseReunion(actor: AuthUser, reunionId: number) {
+    const reunion = await this.obtenerReunionConCiclo(reunionId);
+    this.assertPuedeEditarUnidad(actor, reunion.cicloPrograma.unidadId);
+
+    const ultimo = await this.prisma.actividadPlanReunion.findFirst({
+      where: { planReunionId: reunionId },
+      orderBy: { orden: 'desc' },
+      select: { orden: true },
+    });
+    const baseOrden = (ultimo?.orden ?? -1) + 1;
+
+    await this.prisma.actividadPlanReunion.createMany({
+      data: PLANTILLA_BASE_SABADO.map((item, idx) => ({
+        planReunionId: reunionId,
+        orden: baseOrden + idx,
+        tipo: item.tipo,
+        titulo: item.titulo,
+        descripcion: item.descripcion,
+        duracionMinutos: item.duracionMinutos,
+      })),
+    });
+
+    return { ok: true, agregadas: PLANTILLA_BASE_SABADO.length };
+  }
+
+  async copiarBloquesDesdeReunion(
+    actor: AuthUser,
+    reunionDestinoId: number,
+    reunionOrigenId: number,
+  ) {
+    if (reunionDestinoId === reunionOrigenId) {
+      throw new BadRequestException('Elegí una reunión distinta para copiar sus actividades');
+    }
+    const [destino, origen] = await Promise.all([
+      this.obtenerReunionConCiclo(reunionDestinoId),
+      this.prisma.planReunion.findUnique({
+        where: { id: reunionOrigenId },
+        include: {
+          cicloPrograma: { select: { id: true, unidadId: true } },
+          bloques: {
+            orderBy: [{ orden: 'asc' }, { id: 'asc' }],
+            include: { responsables: { select: { usuarioId: true } } },
+          },
+        },
+      }),
+    ]);
+    if (!origen) {
+      throw new NotFoundException('La reunión de origen no existe');
+    }
+    const unidadId = destino.cicloPrograma.unidadId;
+    this.assertPuedeEditarUnidad(actor, unidadId);
+    if (origen.cicloPrograma.unidadId !== unidadId) {
+      throw new ForbiddenException('Solo podés copiar actividades de reuniones de la misma sección');
+    }
+
+    if (origen.bloques.length === 0) {
+      throw new BadRequestException('La reunión elegida no tiene actividades para copiar');
+    }
+
+    const ultimo = await this.prisma.actividadPlanReunion.findFirst({
+      where: { planReunionId: reunionDestinoId },
+      orderBy: { orden: 'desc' },
+      select: { orden: true },
+    });
+    const baseOrden = (ultimo?.orden ?? -1) + 1;
+
+    for (let i = 0; i < origen.bloques.length; i++) {
+      const b = origen.bloques[i];
+      const respIds = b.responsables.length
+        ? b.responsables.map((r) => r.usuarioId)
+        : b.responsableId
+          ? [b.responsableId]
+          : [];
+      await this.prisma.actividadPlanReunion.create({
+        data: {
+          planReunionId: reunionDestinoId,
+          orden: baseOrden + i,
+          tipo: b.tipo,
+          tipoPersonalizadoId: b.tipoPersonalizadoId,
+          titulo: b.titulo,
+          descripcion: b.descripcion,
+          duracionMinutos: b.duracionMinutos,
+          responsableId: respIds[0] ?? null,
+          encargadosTexto: b.encargadosTexto,
+          materialesTexto: b.materialesTexto,
+          elementoInventarioId: b.elementoInventarioId,
+          recursoBibliotecaId: b.recursoBibliotecaId,
+          hitoProgresionId: b.hitoProgresionId,
+          ...(respIds.length > 0
+            ? {
+                responsables: {
+                  createMany: {
+                    data: respIds.map((usuarioId) => ({ usuarioId })),
+                    skipDuplicates: true,
+                  },
+                },
+              }
+            : {}),
+        },
+      });
+    }
+
+    return { ok: true, copiadas: origen.bloques.length };
+  }
+
+  // -------------------------------------------------------------
+  // BLOQUES / ACTIVIDADES
+  // -------------------------------------------------------------
+
+  private resolverResponsablesIds(dto: {
+    responsableId?: number | null;
+    responsablesIds?: number[];
+  }): number[] | undefined {
+    if (dto.responsablesIds !== undefined) {
+      return [...new Set(dto.responsablesIds.filter((id) => Number.isInteger(id) && id > 0))];
+    }
+    if (dto.responsableId !== undefined) {
+      return dto.responsableId != null ? [dto.responsableId] : [];
+    }
+    return undefined;
+  }
+
   async crearBloque(actor: AuthUser, reunionId: number, dto: CrearBloqueProgramaDto) {
     const reunion = await this.obtenerReunionConCiclo(reunionId);
     this.assertPuedeEditarUnidad(actor, reunion.cicloPrograma.unidadId);
@@ -704,34 +1143,35 @@ export class ProgramaService {
       select: { orden: true },
     });
     const orden = (ultimo?.orden ?? -1) + 1;
+    const respIds = this.resolverResponsablesIds(dto) ?? [];
 
     const creado = await this.prisma.actividadPlanReunion.create({
       data: {
         planReunionId: reunionId,
         orden,
         tipo: dto.tipo ?? TipoBloquePrograma.JUEGO,
+        tipoPersonalizadoId: dto.tipoPersonalizadoId ?? null,
         titulo: dto.titulo,
         descripcion: dto.descripcion ?? null,
         duracionMinutos: dto.duracionMinutos,
-        responsableId: dto.responsableId ?? null,
+        responsableId: respIds[0] ?? null,
         encargadosTexto: dto.encargadosTexto ?? null,
         materialesTexto: dto.materialesTexto ?? null,
         elementoInventarioId: dto.elementoInventarioId ?? null,
         recursoBibliotecaId: dto.recursoBibliotecaId ?? null,
         hitoProgresionId: dto.hitoProgresionId ?? null,
+        ...(respIds.length > 0
+          ? {
+              responsables: {
+                createMany: {
+                  data: respIds.map((usuarioId) => ({ usuarioId })),
+                  skipDuplicates: true,
+                },
+              },
+            }
+          : {}),
       },
-      include: {
-        responsable: { select: { id: true, nombre: true, apellido: true } },
-        elementoInventario: {
-          select: { id: true, nombre: true, categoria: true, cantidad: true, estado: true, unidadId: true },
-        },
-        recursoBiblioteca: {
-          select: { id: true, titulo: true, categoria: true, tipo: true, urlExterna: true, archivoId: true },
-        },
-        hitoProgresion: {
-          select: { id: true, titulo: true, areaCrecimiento: true, etapa: { select: { id: true, nombre: true, color: true } } },
-        },
-      },
+      include: BLOQUE_INCLUDE,
     });
 
     return this.mapearBloque(creado);
@@ -743,14 +1183,19 @@ export class ProgramaService {
     this.assertPuedeEditarUnidad(actor, unidadId);
     await this.validarReferenciasBloque(unidadId, dto);
 
+    const respIds = this.resolverResponsablesIds(dto);
+
     const actualizado = await this.prisma.actividadPlanReunion.update({
       where: { id },
       data: {
         ...(dto.tipo !== undefined ? { tipo: dto.tipo } : {}),
+        ...(dto.tipoPersonalizadoId !== undefined
+          ? { tipoPersonalizadoId: dto.tipoPersonalizadoId }
+          : {}),
         ...(dto.titulo !== undefined ? { titulo: dto.titulo } : {}),
         ...(dto.descripcion !== undefined ? { descripcion: dto.descripcion } : {}),
         ...(dto.duracionMinutos !== undefined ? { duracionMinutos: dto.duracionMinutos } : {}),
-        ...(dto.responsableId !== undefined ? { responsableId: dto.responsableId } : {}),
+        ...(respIds !== undefined ? { responsableId: respIds[0] ?? null } : {}),
         ...(dto.encargadosTexto !== undefined ? { encargadosTexto: dto.encargadosTexto } : {}),
         ...(dto.materialesTexto !== undefined ? { materialesTexto: dto.materialesTexto } : {}),
         ...(dto.elementoInventarioId !== undefined
@@ -760,22 +1205,78 @@ export class ProgramaService {
           ? { recursoBibliotecaId: dto.recursoBibliotecaId }
           : {}),
         ...(dto.hitoProgresionId !== undefined ? { hitoProgresionId: dto.hitoProgresionId } : {}),
+        ...(respIds !== undefined
+          ? {
+              responsables: {
+                deleteMany: {},
+                ...(respIds.length > 0
+                  ? {
+                      createMany: {
+                        data: respIds.map((usuarioId) => ({ usuarioId })),
+                        skipDuplicates: true,
+                      },
+                    }
+                  : {}),
+              },
+            }
+          : {}),
       },
-      include: {
-        responsable: { select: { id: true, nombre: true, apellido: true } },
-        elementoInventario: {
-          select: { id: true, nombre: true, categoria: true, cantidad: true, estado: true, unidadId: true },
-        },
-        recursoBiblioteca: {
-          select: { id: true, titulo: true, categoria: true, tipo: true, urlExterna: true, archivoId: true },
-        },
-        hitoProgresion: {
-          select: { id: true, titulo: true, areaCrecimiento: true, etapa: { select: { id: true, nombre: true, color: true } } },
-        },
-      },
+      include: BLOQUE_INCLUDE,
     });
 
     return this.mapearBloque(actualizado);
+  }
+
+  async duplicarBloque(actor: AuthUser, id: number) {
+    const actual = await this.obtenerBloqueConContexto(id);
+    this.assertPuedeEditarUnidad(actor, actual.planReunion.cicloPrograma.unidadId);
+
+    const respIds = actual.responsables.length
+      ? actual.responsables.map((r) => r.usuarioId)
+      : actual.responsableId
+        ? [actual.responsableId]
+        : [];
+
+    const copia = await this.prisma.$transaction(async (tx) => {
+      await tx.actividadPlanReunion.updateMany({
+        where: {
+          planReunionId: actual.planReunionId,
+          orden: { gt: actual.orden },
+        },
+        data: { orden: { increment: 1 } },
+      });
+
+      return tx.actividadPlanReunion.create({
+        data: {
+          planReunionId: actual.planReunionId,
+          orden: actual.orden + 1,
+          tipo: actual.tipo,
+          tipoPersonalizadoId: actual.tipoPersonalizadoId,
+          titulo: `${actual.titulo} (copia)`.slice(0, 160),
+          descripcion: actual.descripcion,
+          duracionMinutos: actual.duracionMinutos,
+          responsableId: respIds[0] ?? null,
+          encargadosTexto: actual.encargadosTexto,
+          materialesTexto: actual.materialesTexto,
+          elementoInventarioId: actual.elementoInventarioId,
+          recursoBibliotecaId: actual.recursoBibliotecaId,
+          hitoProgresionId: actual.hitoProgresionId,
+          ...(respIds.length > 0
+            ? {
+                responsables: {
+                  createMany: {
+                    data: respIds.map((usuarioId) => ({ usuarioId })),
+                    skipDuplicates: true,
+                  },
+                },
+              }
+            : {}),
+        },
+        include: BLOQUE_INCLUDE,
+      });
+    });
+
+    return this.mapearBloque(copia);
   }
 
   async eliminarBloque(actor: AuthUser, id: number) {
@@ -812,6 +1313,10 @@ export class ProgramaService {
 
     return { ok: true, ordenIds: ordenFinal };
   }
+
+  // -------------------------------------------------------------
+  // INTEGRACIONES (CALENDARIO, INVENTARIO, AVISOS)
+  // -------------------------------------------------------------
 
   private construirDescripcionCalendario(reunion: {
     objetivoReunion: string | null;

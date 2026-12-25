@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   DestinatarioAvisoTipo,
   EstadoCicloPrograma,
+  EstadoPlanReunion,
   PrioridadNecesidadInventario,
   TipoBloquePrograma,
   TipoNecesidadInventario,
@@ -9,6 +10,28 @@ import {
 
 const FECHA_ISO_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const HORA_HHMM_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export const COLORES_TIPO_ACTIVIDAD = [
+  'brand',
+  'emerald',
+  'sky',
+  'violet',
+  'amber',
+  'rose',
+  'neutral',
+] as const;
+
+export const CrearTipoActividadSchema = z.object({
+  nombre: z.string().trim().min(2, 'Ingresá un nombre para el tipo de actividad').max(60),
+  color: z.enum(COLORES_TIPO_ACTIVIDAD).default('brand'),
+});
+export type CrearTipoActividadDto = z.infer<typeof CrearTipoActividadSchema>;
+
+export const ActualizarTipoActividadSchema = z.object({
+  nombre: z.string().trim().min(2, 'Ingresá un nombre válido').max(60).optional(),
+  color: z.enum(COLORES_TIPO_ACTIVIDAD).optional(),
+});
+export type ActualizarTipoActividadDto = z.infer<typeof ActualizarTipoActividadSchema>;
 
 export const ListarCiclosProgramaQuerySchema = z.object({
   unidadId: z.coerce.number().int().positive().optional(),
@@ -44,6 +67,30 @@ export const CrearCicloProgramaSchema = z
   );
 export type CrearCicloProgramaDto = z.infer<typeof CrearCicloProgramaSchema>;
 
+export const DuplicarCicloProgramaSchema = z
+  .object({
+    titulo: z.string().trim().min(2, 'Ingresá un título para el nuevo ciclo').max(160),
+    cicloAnio: z.coerce.number().int().min(2020).max(2100),
+    fechaInicio: z.string().regex(FECHA_ISO_REGEX, 'Fecha de inicio inválida (YYYY-MM-DD)'),
+    fechaFin: z.string().regex(FECHA_ISO_REGEX, 'Fecha de fin inválida (YYYY-MM-DD)'),
+    copiarBloques: z.boolean().optional().default(true),
+    horaInicioDefecto: z.string().regex(HORA_HHMM_REGEX, 'Hora inválida (HH:mm)').optional(),
+    horaFinDefecto: z.string().regex(HORA_HHMM_REGEX, 'Hora inválida (HH:mm)').optional(),
+    lugarDefecto: z.string().trim().max(160).nullable().optional(),
+  })
+  .refine((d) => d.fechaInicio <= d.fechaFin, {
+    message: 'La fecha de inicio debe ser anterior o igual a la fecha de fin',
+    path: ['fechaFin'],
+  })
+  .refine(
+    (d) => !d.horaInicioDefecto || !d.horaFinDefecto || d.horaInicioDefecto < d.horaFinDefecto,
+    {
+      message: 'La hora de fin debe ser posterior a la hora de inicio',
+      path: ['horaFinDefecto'],
+    },
+  );
+export type DuplicarCicloProgramaDto = z.infer<typeof DuplicarCicloProgramaSchema>;
+
 export const ActualizarCicloProgramaSchema = z
   .object({
     titulo: z.string().trim().min(2).max(160).optional(),
@@ -65,6 +112,7 @@ export const CrearPlanReunionSchema = z
     horaInicio: z.string().regex(HORA_HHMM_REGEX, 'Hora inválida (HH:mm)').optional(),
     horaFin: z.string().regex(HORA_HHMM_REGEX, 'Hora inválida (HH:mm)').optional(),
     titulo: z.string().trim().min(2, 'Ingresá un título').max(160),
+    estado: z.nativeEnum(EstadoPlanReunion).optional(),
     objetivoReunion: z.string().trim().max(500).nullable().optional(),
     lugar: z.string().trim().max(160).nullable().optional(),
     materialesTraerFamilias: z.string().trim().max(500).nullable().optional(),
@@ -82,6 +130,7 @@ export const ActualizarPlanReunionSchema = z
     horaInicio: z.string().regex(HORA_HHMM_REGEX, 'Hora inválida (HH:mm)').optional(),
     horaFin: z.string().regex(HORA_HHMM_REGEX, 'Hora inválida (HH:mm)').optional(),
     titulo: z.string().trim().min(2).max(160).optional(),
+    estado: z.nativeEnum(EstadoPlanReunion).optional(),
     objetivoReunion: z.string().trim().max(500).nullable().optional(),
     lugar: z.string().trim().max(160).nullable().optional(),
     materialesTraerFamilias: z.string().trim().max(500).nullable().optional(),
@@ -93,12 +142,19 @@ export const ActualizarPlanReunionSchema = z
   });
 export type ActualizarPlanReunionDto = z.infer<typeof ActualizarPlanReunionSchema>;
 
+export const CopiarBloquesReunionSchema = z.object({
+  reunionOrigenId: z.coerce.number().int().positive(),
+});
+export type CopiarBloquesReunionDto = z.infer<typeof CopiarBloquesReunionSchema>;
+
 export const CrearBloqueProgramaSchema = z.object({
   tipo: z.nativeEnum(TipoBloquePrograma).optional(),
+  tipoPersonalizadoId: z.coerce.number().int().positive().nullable().optional(),
   titulo: z.string().trim().min(2, 'Ingresá un título para la actividad').max(160),
   descripcion: z.string().trim().max(3000).nullable().optional(),
   duracionMinutos: z.coerce.number().int().min(1).max(600).default(30),
   responsableId: z.coerce.number().int().positive().nullable().optional(),
+  responsablesIds: z.array(z.coerce.number().int().positive()).max(30).optional(),
   encargadosTexto: z.string().trim().max(160).nullable().optional(),
   materialesTexto: z.string().trim().max(400).nullable().optional(),
   elementoInventarioId: z.coerce.number().int().positive().nullable().optional(),
@@ -109,10 +165,12 @@ export type CrearBloqueProgramaDto = z.infer<typeof CrearBloqueProgramaSchema>;
 
 export const ActualizarBloqueProgramaSchema = z.object({
   tipo: z.nativeEnum(TipoBloquePrograma).optional(),
+  tipoPersonalizadoId: z.coerce.number().int().positive().nullable().optional(),
   titulo: z.string().trim().min(2).max(160).optional(),
   descripcion: z.string().trim().max(3000).nullable().optional(),
   duracionMinutos: z.coerce.number().int().min(1).max(600).optional(),
   responsableId: z.coerce.number().int().positive().nullable().optional(),
+  responsablesIds: z.array(z.coerce.number().int().positive()).max(30).optional(),
   encargadosTexto: z.string().trim().max(160).nullable().optional(),
   materialesTexto: z.string().trim().max(400).nullable().optional(),
   elementoInventarioId: z.coerce.number().int().positive().nullable().optional(),

@@ -10,29 +10,39 @@ import {
   BookOpen,
   Calendar,
   CalendarPlus,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   ClipboardCheck,
   Clock,
   Compass,
+  Copy,
   Eye,
+  ExternalLink,
+  ListChecks,
   MapPin,
+  MessageCircle,
   Package,
   Pencil,
   Plus,
+  Printer,
+  Search,
   ShoppingCart,
   Sparkles,
+  Tag,
   Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import { useActiveUnitStore } from '../../core/capabilities';
 import { useConfirmar } from '../../hooks/useConfirmar';
 import { hoyArgentinaIso } from '../../lib/cuotas';
-import { formatearFecha, traducirErrorAmigable } from '../../lib/formatters';
+import { formatearFecha, normalizarTextoBusqueda, traducirErrorAmigable } from '../../lib/formatters';
 import {
   calcularCronogramaBloques,
   formatearDuracion,
+  generarTextoWhatsappReunion,
   horaAMinutos,
   listarSabadosEnRango,
 } from '../../lib/programaHorarios';
@@ -44,16 +54,26 @@ import {
   type TipoNecesidadInventario,
 } from '../../services/inventario.service';
 import {
+  COLOR_TIPO_ACTIVIDAD_LABEL,
+  COLOR_TIPO_ACTIVIDAD_OPTIONS,
+  COLOR_TIPO_BADGE_CLASS,
+  DURACION_PRESETS,
   ESTADO_CICLO_LABEL,
+  ESTADO_REUNION_LABEL,
   TIPO_BLOQUE_LABEL,
   TIPO_BLOQUE_OPTIONS,
   actualizarBloquePrograma,
   actualizarCicloPrograma,
   actualizarReunionPrograma,
   avisarFamiliasReunion,
+  cargarPlantillaBaseReunion,
+  copiarBloquesReunion,
   crearBloquePrograma,
   crearCicloPrograma,
   crearReunionPrograma,
+  crearTipoActividadPrograma,
+  duplicarBloquePrograma,
+  duplicarCicloPrograma,
   eliminarBloquePrograma,
   eliminarCicloPrograma,
   eliminarReunionPrograma,
@@ -68,7 +88,9 @@ import {
   type BloqueProgramaItem,
   type BloqueProgramaPayload,
   type CicloProgramaDetalle,
+  type ColorTipoActividad,
   type EstadoCicloPrograma,
+  type EstadoPlanReunion,
   type PlanReunionItem,
   type TipoBloquePrograma,
 } from '../../services/programa.service';
@@ -87,15 +109,28 @@ import {
   EmptyState,
   Input,
   KpiCard,
+  SegmentedTabs,
   Select,
   Skeleton,
   Textarea,
 } from '../../components/ui';
+import { imprimirHojaReunion } from './programaImprimir';
+import { TabEncargadosCiclo, TabMaterialesCiclo } from './ProgramaResumenTabs';
+import { ProgramaTiposDrawer } from './ProgramaTiposDrawer';
 
 function varianteEstadoCiclo(estado: EstadoCicloPrograma): 'success' | 'warning' | 'neutral' {
   if (estado === 'ACTIVO') return 'success';
   if (estado === 'BORRADOR') return 'warning';
   return 'neutral';
+}
+
+function varianteEstadoReunion(
+  estado: EstadoPlanReunion,
+): 'success' | 'warning' | 'danger' | 'brand' | 'neutral' {
+  if (estado === 'REALIZADA') return 'success';
+  if (estado === 'PLANIFICADA') return 'brand';
+  if (estado === 'SUSPENDIDA') return 'danger';
+  return 'warning';
 }
 
 function varianteTipoBloque(tipo: TipoBloquePrograma): 'brand' | 'success' | 'warning' | 'neutral' {
@@ -104,6 +139,8 @@ function varianteTipoBloque(tipo: TipoBloquePrograma): 'brand' | 'success' | 'wa
   if (tipo === 'REFLEXION') return 'warning';
   return 'neutral';
 }
+
+type CicloTab = 'sabados' | 'materiales' | 'encargados';
 
 interface FormCicloState {
   id?: number;
@@ -119,12 +156,22 @@ interface FormCicloState {
   lugarDefecto: string;
 }
 
+interface FormDuplicarCicloState {
+  origenId: number;
+  titulo: string;
+  cicloAnio: string;
+  fechaInicio: string;
+  fechaFin: string;
+  copiarBloques: boolean;
+}
+
 interface FormReunionState {
   id?: number;
   fecha: string;
   horaInicio: string;
   horaFin: string;
   titulo: string;
+  estado: EstadoPlanReunion;
   objetivoReunion: string;
   lugar: string;
   materialesTraerFamilias: string;
@@ -135,10 +182,11 @@ interface FormBloqueState {
   id?: number;
   planReunionId: number;
   tipo: TipoBloquePrograma;
+  tipoPersonalizadoId: string;
   titulo: string;
   descripcion: string;
   duracionMinutos: string;
-  responsableId: string;
+  responsablesIds: number[];
   encargadosTexto: string;
   materialesTexto: string;
   elementoInventarioId: string;
@@ -167,12 +215,13 @@ interface FormAvisoState {
 
 const COLUMNAS_EXPORT: ColumnaExportacion<Record<string, unknown>>[] = [
   { clave: 'fecha', header: 'Fecha', ancho: 14 },
+  { clave: 'estadoReunion', header: 'Estado reunión', ancho: 15 },
   { clave: 'reunion', header: 'Reunión', ancho: 26 },
   { clave: 'horarioBloque', header: 'Horario', ancho: 14 },
-  { clave: 'tipo', header: 'Tipo', ancho: 18 },
+  { clave: 'tipo', header: 'Tipo', ancho: 20 },
   { clave: 'actividad', header: 'Actividad', ancho: 28 },
   { clave: 'duracion', header: 'Duración (min)', ancho: 14 },
-  { clave: 'encargados', header: 'Encargados', ancho: 24 },
+  { clave: 'encargados', header: 'Organizadores', ancho: 28 },
   { clave: 'materiales', header: 'Materiales', ancho: 28 },
   { clave: 'hitoProgresion', header: 'Progresión', ancho: 24 },
   { clave: 'traerFamilias', header: 'Traer (familias)', ancho: 28 },
@@ -187,13 +236,29 @@ export const ProgramaPage: React.FC = () => {
 
   const [unidadId, setUnidadId] = useState<number | null>(null);
   const [cicloSeleccionadoId, setCicloSeleccionadoId] = useState<number | null>(null);
+  const [cicloTab, setCicloTab] = useState<CicloTab>('sabados');
   const [reunionesExpandidas, setReunionesExpandidas] = useState<Record<number, boolean>>({});
 
+  // Filtros
+  const [busquedaCiclo, setBusquedaCiclo] = useState('');
+  const [filtroEstadoCiclo, setFiltroEstadoCiclo] = useState<'TODOS' | EstadoCicloPrograma>('TODOS');
+  const [busquedaActividad, setBusquedaActividad] = useState('');
+
+  // Drawers
+  const [tiposDrawerAbierto, setTiposDrawerAbierto] = useState(false);
   const [formCiclo, setFormCiclo] = useState<FormCicloState | null>(null);
+  const [formDuplicarCiclo, setFormDuplicarCiclo] = useState<FormDuplicarCicloState | null>(null);
   const [formReunion, setFormReunion] = useState<FormReunionState | null>(null);
+  const [copiarDestinoId, setCopiarDestinoId] = useState<number | null>(null);
+  const [copiarOrigenId, setCopiarOrigenId] = useState<string>('');
   const [formBloque, setFormBloque] = useState<FormBloqueState | null>(null);
   const [formInventario, setFormInventario] = useState<FormInventarioState | null>(null);
   const [formAviso, setFormAviso] = useState<FormAvisoState | null>(null);
+
+  // Mini-form inline para crear un tipo personalizado sin salir del drawer de actividad
+  const [nuevoTipoInlineAbierto, setNuevoTipoInlineAbierto] = useState(false);
+  const [nuevoTipoInlineNombre, setNuevoTipoInlineNombre] = useState('');
+  const [nuevoTipoInlineColor, setNuevoTipoInlineColor] = useState<ColorTipoActividad>('violet');
 
   const unidadesQ = useQuery({
     queryKey: ['programa-unidades'],
@@ -226,6 +291,19 @@ export const ProgramaPage: React.FC = () => {
     queryFn: () => listarCiclosPrograma({ unidadId: unidadId!, cicloAnio }),
   });
 
+  const ciclosFiltrados = useMemo(() => {
+    const lista = ciclosQ.data ?? [];
+    const q = normalizarTextoBusqueda(busquedaCiclo);
+    return lista.filter((c) => {
+      if (filtroEstadoCiclo !== 'TODOS' && c.estado !== filtroEstadoCiclo) return false;
+      if (q) {
+        const txt = `${c.titulo} ${c.objetivo} ${c.marcoSimbolico ?? ''}`;
+        if (!normalizarTextoBusqueda(txt).includes(q)) return false;
+      }
+      return true;
+    });
+  }, [ciclosQ.data, busquedaCiclo, filtroEstadoCiclo]);
+
   useEffect(() => {
     const lista = ciclosQ.data;
     if (!lista?.length) {
@@ -252,12 +330,17 @@ export const ProgramaPage: React.FC = () => {
 
   const cicloDetalle: CicloProgramaDetalle | null = detalleQ.data ?? null;
   const puedeEditar = Boolean(cicloDetalle?.puedeEditar ?? unidadActual?.puedeEditar);
+  const tiposPersonalizados = recursosQ.data?.tiposActividad ?? [];
 
+  // Auto-expandir el próximo sábado vigente (fecha >= hoyArgentinaIso)
   useEffect(() => {
     if (!cicloDetalle?.reuniones.length) return;
     setReunionesExpandidas((prev) => {
       if (Object.keys(prev).length > 0) return prev;
-      return { [cicloDetalle.reuniones[0].id]: true };
+      const hoy = hoyArgentinaIso();
+      const proxima =
+        cicloDetalle.reuniones.find((r) => r.fecha >= hoy) ?? cicloDetalle.reuniones[0];
+      return { [proxima.id]: true };
     });
   }, [cicloDetalle?.id, cicloDetalle?.reuniones]);
 
@@ -265,6 +348,29 @@ export const ProgramaPage: React.FC = () => {
     void queryClient.invalidateQueries({ queryKey: ['programa-ciclos'] });
     void queryClient.invalidateQueries({ queryKey: ['programa-ciclo'] });
   };
+
+  const invalidarRecursos = () => {
+    void queryClient.invalidateQueries({ queryKey: ['programa-recursos', unidadId] });
+    invalidar();
+  };
+
+  const crearTipoInlineMut = useMutation({
+    mutationFn: () =>
+      crearTipoActividadPrograma(unidadId!, {
+        nombre: nuevoTipoInlineNombre.trim(),
+        color: nuevoTipoInlineColor,
+      }),
+    onSuccess: (nuevo) => {
+      invalidarRecursos();
+      setFormBloque((prev) =>
+        prev ? { ...prev, tipoPersonalizadoId: String(nuevo.id) } : prev,
+      );
+      setNuevoTipoInlineNombre('');
+      setNuevoTipoInlineAbierto(false);
+      mostrarToast(`Tipo "${nuevo.nombre}" creado y seleccionado.`, 'exito');
+    },
+    onError: (err) => mostrarToast(traducirErrorAmigable(err), 'error'),
+  });
 
   const guardarCicloMut = useMutation({
     mutationFn: async (f: FormCicloState) => {
@@ -300,13 +406,37 @@ export const ProgramaPage: React.FC = () => {
         setReunionesExpandidas({});
         const n = res.reunionesGeneradas ?? 0;
         mostrarToast(
-          n > 0 ? `Ciclo creado con ${n} sábado${n === 1 ? '' : 's'} listo${n === 1 ? '' : 's'} para planificar.` : 'Ciclo creado.',
+          n > 0
+            ? `Ciclo creado con ${n} sábado${n === 1 ? '' : 's'} listo${n === 1 ? '' : 's'} para planificar.`
+            : 'Ciclo creado.',
           'exito',
         );
       } else {
         mostrarToast('Ciclo actualizado.', 'exito');
       }
       setFormCiclo(null);
+    },
+    onError: (err) => mostrarToast(traducirErrorAmigable(err), 'error'),
+  });
+
+  const duplicarCicloMut = useMutation({
+    mutationFn: (f: FormDuplicarCicloState) =>
+      duplicarCicloPrograma(f.origenId, {
+        titulo: f.titulo.trim(),
+        cicloAnio: Number(f.cicloAnio) || cicloAnio,
+        fechaInicio: f.fechaInicio,
+        fechaFin: f.fechaFin,
+        copiarBloques: f.copiarBloques,
+      }),
+    onSuccess: (res) => {
+      invalidar();
+      setCicloSeleccionadoId(res.id);
+      setReunionesExpandidas({});
+      setFormDuplicarCiclo(null);
+      mostrarToast(
+        `Ciclo duplicado con ${res.reunionesGeneradas} reunión${res.reunionesGeneradas === 1 ? '' : 'es'}.`,
+        'exito',
+      );
     },
     onError: (err) => mostrarToast(traducirErrorAmigable(err), 'error'),
   });
@@ -351,6 +481,7 @@ export const ProgramaPage: React.FC = () => {
         horaInicio: f.horaInicio,
         horaFin: f.horaFin,
         titulo: f.titulo,
+        estado: f.estado,
         objetivoReunion: f.objetivoReunion.trim() || null,
         lugar: f.lugar.trim() || null,
         materialesTraerFamilias: f.materialesTraerFamilias.trim() || null,
@@ -377,6 +508,27 @@ export const ProgramaPage: React.FC = () => {
     onError: (err) => mostrarToast(traducirErrorAmigable(err), 'error'),
   });
 
+  const plantillaBaseMut = useMutation({
+    mutationFn: (reunionId: number) => cargarPlantillaBaseReunion(reunionId),
+    onSuccess: (res) => {
+      invalidar();
+      mostrarToast(`Se cargaron ${res.agregadas} actividades base editables.`, 'exito');
+    },
+    onError: (err) => mostrarToast(traducirErrorAmigable(err), 'error'),
+  });
+
+  const copiarBloquesMut = useMutation({
+    mutationFn: ({ destinoId, origenId }: { destinoId: number; origenId: number }) =>
+      copiarBloquesReunion(destinoId, origenId),
+    onSuccess: (res) => {
+      invalidar();
+      setCopiarDestinoId(null);
+      setCopiarOrigenId('');
+      mostrarToast(`Se copiaron ${res.copiadas} actividades.`, 'exito');
+    },
+    onError: (err) => mostrarToast(traducirErrorAmigable(err), 'error'),
+  });
+
   const publicarReunionMut = useMutation({
     mutationFn: (id: number) => publicarReunionEnCalendario(id),
     onSuccess: (res) => {
@@ -396,10 +548,11 @@ export const ProgramaPage: React.FC = () => {
     mutationFn: async (f: FormBloqueState) => {
       const payload: BloqueProgramaPayload = {
         tipo: f.tipo,
+        tipoPersonalizadoId: f.tipoPersonalizadoId ? Number(f.tipoPersonalizadoId) : null,
         titulo: f.titulo,
         descripcion: f.descripcion.trim() || null,
         duracionMinutos: Number(f.duracionMinutos) || 30,
-        responsableId: f.responsableId ? Number(f.responsableId) : null,
+        responsablesIds: f.responsablesIds,
         encargadosTexto: f.encargadosTexto.trim() || null,
         materialesTexto: f.materialesTexto.trim() || null,
         elementoInventarioId: f.elementoInventarioId ? Number(f.elementoInventarioId) : null,
@@ -413,6 +566,16 @@ export const ProgramaPage: React.FC = () => {
       invalidar();
       mostrarToast(formBloque?.id ? 'Actividad actualizada.' : 'Actividad agregada.', 'exito');
       setFormBloque(null);
+      setNuevoTipoInlineAbierto(false);
+    },
+    onError: (err) => mostrarToast(traducirErrorAmigable(err), 'error'),
+  });
+
+  const duplicarBloqueMut = useMutation({
+    mutationFn: (bloqueId: number) => duplicarBloquePrograma(bloqueId),
+    onSuccess: () => {
+      invalidar();
+      mostrarToast('Actividad duplicada.', 'exito');
     },
     onError: (err) => mostrarToast(traducirErrorAmigable(err), 'error'),
   });
@@ -503,6 +666,21 @@ export const ProgramaPage: React.FC = () => {
     });
   };
 
+  const abrirDuplicarCiclo = (c: CicloProgramaDetalle) => {
+    const hoy = hoyArgentinaIso();
+    const fin = new Date(Date.parse(`${hoy}T00:00:00Z`) + 28 * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    setFormDuplicarCiclo({
+      origenId: c.id,
+      titulo: `${c.titulo} (copia)`.slice(0, 160),
+      cicloAnio: String(cicloAnio),
+      fechaInicio: hoy,
+      fechaFin: fin,
+      copiarBloques: true,
+    });
+  };
+
   const abrirNuevaReunion = () => {
     if (!cicloDetalle) return;
     setFormReunion({
@@ -510,6 +688,7 @@ export const ProgramaPage: React.FC = () => {
       horaInicio: '14:30',
       horaFin: '18:00',
       titulo: '',
+      estado: 'PLANIFICADA',
       objetivoReunion: '',
       lugar: '',
       materialesTraerFamilias: '',
@@ -524,6 +703,7 @@ export const ProgramaPage: React.FC = () => {
       horaInicio: r.horaInicio,
       horaFin: r.horaFin,
       titulo: r.titulo,
+      estado: r.estado ?? 'PLANIFICADA',
       objetivoReunion: r.objetivoReunion ?? '',
       lugar: r.lugar ?? '',
       materialesTraerFamilias: r.materialesTraerFamilias ?? '',
@@ -532,13 +712,16 @@ export const ProgramaPage: React.FC = () => {
   };
 
   const abrirNuevoBloque = (reunionId: number) => {
+    setNuevoTipoInlineAbierto(false);
+    setNuevoTipoInlineNombre('');
     setFormBloque({
       planReunionId: reunionId,
       tipo: 'JUEGO',
+      tipoPersonalizadoId: '',
       titulo: '',
       descripcion: '',
       duracionMinutos: '30',
-      responsableId: '',
+      responsablesIds: [],
       encargadosTexto: '',
       materialesTexto: '',
       elementoInventarioId: '',
@@ -548,14 +731,22 @@ export const ProgramaPage: React.FC = () => {
   };
 
   const abrirEditarBloque = (b: BloqueProgramaItem) => {
+    setNuevoTipoInlineAbierto(false);
+    setNuevoTipoInlineNombre('');
+    const ids = b.responsables?.length
+      ? b.responsables.map((r) => r.id)
+      : b.responsableId
+        ? [b.responsableId]
+        : [];
     setFormBloque({
       id: b.id,
       planReunionId: b.planReunionId,
       tipo: b.tipo,
+      tipoPersonalizadoId: b.tipoPersonalizadoId ? String(b.tipoPersonalizadoId) : '',
       titulo: b.titulo,
       descripcion: b.descripcion ?? '',
       duracionMinutos: String(b.duracionMinutos),
-      responsableId: b.responsableId ? String(b.responsableId) : '',
+      responsablesIds: ids,
       encargadosTexto: b.encargadosTexto ?? '',
       materialesTexto: b.materialesTexto ?? '',
       elementoInventarioId: b.elementoInventarioId ? String(b.elementoInventarioId) : '',
@@ -584,7 +775,9 @@ export const ProgramaPage: React.FC = () => {
   };
 
   const abrirAvisarFamilias = (r: PlanReunionItem) => {
-    const partes = [`Hola familias! Recordamos la reunión "${r.titulo}" el ${formatearFecha(r.fecha)} de ${r.horaInicio} a ${r.horaFin} hs.`];
+    const partes = [
+      `Hola familias! Recordamos la reunión "${r.titulo}" el ${formatearFecha(r.fecha)} de ${r.horaInicio} a ${r.horaFin} hs.`,
+    ];
     if (r.lugar) partes.push(`Lugar: ${r.lugar}.`);
     if (r.materialesTraerFamilias) partes.push(`Por favor traer: ${r.materialesTraerFamilias}.`);
     setFormAviso({
@@ -597,6 +790,40 @@ export const ProgramaPage: React.FC = () => {
     });
   };
 
+  const handleCopiarWhatsapp = async (reunion: PlanReunionItem) => {
+    if (!cicloDetalle) return;
+    const texto = generarTextoWhatsappReunion({
+      unidadNombre: cicloDetalle.unidad.nombre,
+      titulo: reunion.titulo,
+      fechaLabel: formatearFecha(reunion.fecha),
+      horaInicio: reunion.horaInicio,
+      horaFin: reunion.horaFin,
+      lugar: reunion.lugar,
+      objetivoReunion: reunion.objetivoReunion,
+      materialesTraerFamilias: reunion.materialesTraerFamilias,
+      bloques: reunion.bloques.map((b) => ({
+        id: b.id,
+        titulo: b.titulo,
+        duracionMinutos: b.duracionMinutos,
+        etiquetaTipo: b.tipoPersonalizado?.nombre ?? TIPO_BLOQUE_LABEL[b.tipo],
+        encargados: [
+          ...b.responsables.map((r) => `${r.nombre} ${r.apellido}`.trim()),
+          ...(b.encargadosTexto ? [b.encargadosTexto] : []),
+        ],
+        materiales: [
+          ...(b.elementoInventario ? [b.elementoInventario.nombre] : []),
+          ...(b.materialesTexto ? [b.materialesTexto] : []),
+        ],
+      })),
+    });
+    try {
+      await navigator.clipboard.writeText(texto);
+      mostrarToast('Cronograma copiado para WhatsApp.', 'exito');
+    } catch {
+      mostrarToast('No pudimos copiar al portapapeles.', 'error');
+    }
+  };
+
   const moverBloque = (reunion: PlanReunionItem, idx: number, dir: -1 | 1) => {
     const destino = idx + dir;
     if (destino < 0 || destino >= reunion.bloques.length) return;
@@ -606,6 +833,46 @@ export const ProgramaPage: React.FC = () => {
     reordenarMut.mutate({ reunionId: reunion.id, ordenIds: copia.map((b) => b.id) });
   };
 
+  const toggleResponsable = (educadorId: number) => {
+    setFormBloque((prev) => {
+      if (!prev) return prev;
+      const existe = prev.responsablesIds.includes(educadorId);
+      return {
+        ...prev,
+        responsablesIds: existe
+          ? prev.responsablesIds.filter((id) => id !== educadorId)
+          : [...prev.responsablesIds, educadorId],
+      };
+    });
+  };
+
+  const expandirTodasReuniones = () => {
+    if (!cicloDetalle) return;
+    const next: Record<number, boolean> = {};
+    for (const r of cicloDetalle.reuniones) next[r.id] = true;
+    setReunionesExpandidas(next);
+  };
+
+  const contraerTodasReuniones = () => setReunionesExpandidas({});
+
+  const reunionesFiltradas = useMemo(() => {
+    const lista = cicloDetalle?.reuniones ?? [];
+    const q = normalizarTextoBusqueda(busquedaActividad);
+    if (!q) return lista;
+    return lista.filter((r) => {
+      if (normalizarTextoBusqueda(`${r.titulo} ${r.objetivoReunion ?? ''} ${r.lugar ?? ''}`).includes(q)) {
+        return true;
+      }
+      return r.bloques.some((b) => {
+        const tipoLbl = b.tipoPersonalizado?.nombre ?? TIPO_BLOQUE_LABEL[b.tipo];
+        const resps = b.responsables.map((u) => `${u.nombre} ${u.apellido}`).join(' ');
+        return normalizarTextoBusqueda(
+          `${b.titulo} ${b.descripcion ?? ''} ${tipoLbl} ${resps} ${b.encargadosTexto ?? ''} ${b.materialesTexto ?? ''}`,
+        ).includes(q);
+      });
+    });
+  }, [cicloDetalle?.reuniones, busquedaActividad]);
+
   const filasExport = useMemo(() => {
     if (!cicloDetalle) return [];
     const out: Record<string, unknown>[] = [];
@@ -614,6 +881,7 @@ export const ProgramaPage: React.FC = () => {
       if (r.bloques.length === 0) {
         out.push({
           fecha: r.fecha,
+          estadoReunion: ESTADO_REUNION_LABEL[r.estado ?? 'PLANIFICADA'],
           reunion: r.titulo,
           horarioBloque: `${r.horaInicio}-${r.horaFin}`,
           tipo: '',
@@ -628,16 +896,17 @@ export const ProgramaPage: React.FC = () => {
         for (const b of r.bloques) {
           const calc = cron.porBloque.get(b.id);
           const enc = [
-            b.responsable ? `${b.responsable.nombre} ${b.responsable.apellido}` : '',
+            ...b.responsables.map((u) => `${u.nombre} ${u.apellido}`.trim()),
             b.encargadosTexto ?? '',
           ]
             .filter(Boolean)
             .join(' · ');
           out.push({
             fecha: r.fecha,
+            estadoReunion: ESTADO_REUNION_LABEL[r.estado ?? 'PLANIFICADA'],
             reunion: r.titulo,
             horarioBloque: calc ? `${calc.horaInicio}-${calc.horaFin}` : '',
-            tipo: TIPO_BLOQUE_LABEL[b.tipo],
+            tipo: b.tipoPersonalizado?.nombre ?? TIPO_BLOQUE_LABEL[b.tipo],
             actividad: b.titulo,
             duracion: b.duracionMinutos,
             encargados: enc,
@@ -680,6 +949,10 @@ export const ProgramaPage: React.FC = () => {
     cicloDetalle?.reuniones.filter((r) => r.actividadCalendarioId != null).length ?? 0;
   const actividadesDelCiclo =
     cicloDetalle?.reuniones.reduce((acc, r) => acc + r.bloques.length, 0) ?? 0;
+  const reunionesConBloquesParaCopiar = (cicloDetalle?.reuniones ?? []).filter(
+    (r) => r.id !== copiarDestinoId && r.bloques.length > 0,
+  );
+  const educadoresSeccion = recursosQ.data?.educadores ?? [];
 
   return (
     <div className="s-anim-view max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5">
@@ -690,7 +963,7 @@ export const ProgramaPage: React.FC = () => {
             Programa de rama
           </h1>
           <p className="text-sm text-ink-muted">
-            Planificación de ciclos, sábados, encargados y materiales integrados con la app.
+            Planificación de ciclos, sábados, tipos de actividad, organizadores y materiales integrados con la app.
           </p>
         </div>
 
@@ -726,7 +999,7 @@ export const ProgramaPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Selector de sección y ciclo */}
+      {/* Selector de sección y gestión de tipos */}
       {unidades.length > 0 && (
         <div className="s-card rounded-2xl p-4 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div className="w-full sm:w-80">
@@ -746,8 +1019,18 @@ export const ProgramaPage: React.FC = () => {
               ))}
             </Select>
           </div>
-          <div className="flex items-center gap-2 pb-1">
+          <div className="flex items-center gap-2 flex-wrap pb-0.5">
             <Badge variant="neutral">Ciclo {cicloAnio}</Badge>
+            {unidadActual?.puedeEditar && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setTiposDrawerAbierto(true)}
+              >
+                <Tag className="w-3.5 h-3.5" />
+                <span>Tipos de actividad ({tiposPersonalizados.length})</span>
+              </Button>
+            )}
             {unidadActual && !unidadActual.puedeEditar && (
               <Badge variant="warning" icon={<Eye className="w-3 h-3" />}>
                 Solo lectura
@@ -812,11 +1095,62 @@ export const ProgramaPage: React.FC = () => {
         />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Columna izquierda: lista de ciclos */}
-          <div className="lg:col-span-4 space-y-2.5">
-            <h2 className="text-xs font-extrabold uppercase tracking-wider text-ink-muted px-1">
-              Ciclos de programa ({ciclos.length})
-            </h2>
+          {/* Columna izquierda: lista de ciclos con búsqueda y filtro */}
+          <div className="lg:col-span-4 space-y-3">
+            <div className="flex items-center justify-between px-1">
+              <h2 className="text-xs font-extrabold uppercase tracking-wider text-ink-muted">
+                Ciclos de programa ({ciclosFiltrados.length})
+              </h2>
+            </div>
+
+            {ciclos.length > 0 && (
+              <div className="space-y-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={busquedaCiclo}
+                    onChange={(e) => setBusquedaCiclo(e.target.value)}
+                    placeholder="Buscar ciclo..."
+                    className="w-full min-h-[38px] pl-9 pr-8 py-1.5 rounded-xl border border-rule bg-surface text-xs text-ink placeholder:text-ink-muted focus:border-brand focus:ring-2 focus:ring-brand/20 outline-none"
+                  />
+                  {busquedaCiclo && (
+                    <button
+                      type="button"
+                      onClick={() => setBusquedaCiclo('')}
+                      aria-label="Limpiar búsqueda de ciclo"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {(
+                    [
+                      { id: 'TODOS', label: 'Todos' },
+                      { id: 'ACTIVO', label: 'Activos' },
+                      { id: 'BORRADOR', label: 'Borrador' },
+                      { id: 'FINALIZADO', label: 'Finalizados' },
+                    ] as const
+                  ).map((op) => (
+                    <button
+                      key={op.id}
+                      type="button"
+                      onClick={() => setFiltroEstadoCiclo(op.id)}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer transition ${
+                        filtroEstadoCiclo === op.id
+                          ? 'bg-brand text-brand-contrast border-brand'
+                          : 'bg-surface text-ink-2 border-rule hover:bg-paper-2'
+                      }`}
+                    >
+                      {op.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {ciclosQ.isLoading ? (
               <Skeleton className="h-40 w-full rounded-2xl" />
             ) : ciclos.length === 0 ? (
@@ -832,58 +1166,65 @@ export const ProgramaPage: React.FC = () => {
                   </Button>
                 )}
               </div>
+            ) : ciclosFiltrados.length === 0 ? (
+              <div className="s-panel rounded-2xl p-4 text-center text-xs text-ink-muted">
+                No hay ciclos que coincidan con el filtro.
+              </div>
             ) : (
-              ciclos.map((c) => {
-                const activo = c.id === cicloSeleccionadoId;
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => {
-                      setCicloSeleccionadoId(c.id);
-                      setReunionesExpandidas({});
-                    }}
-                    className={`s-card s-card-hover w-full text-left rounded-2xl p-4 space-y-2 ${
-                      activo ? 'border-brand ring-1 ring-brand/25 bg-brand-soft/40' : ''
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="font-extrabold text-sm text-ink line-clamp-2 leading-snug">
-                        {c.titulo}
-                      </span>
-                      <Badge size="sm" variant={varianteEstadoCiclo(c.estado)}>
-                        {ESTADO_CICLO_LABEL[c.estado]}
-                      </Badge>
-                    </div>
-                    <p className="text-xs font-medium text-ink-muted">
-                      {formatearFecha(c.fechaInicio)} – {formatearFecha(c.fechaFin)}
-                    </p>
-                    {c.marcoSimbolico && (
-                      <p className="text-xs font-semibold text-brand-ink dark:text-brand flex items-center gap-1 truncate">
-                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                        <span>{c.marcoSimbolico}</span>
-                      </p>
-                    )}
-                    <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                      <span className="px-2 py-0.5 rounded-full bg-paper-2 border border-rule text-[11px] font-bold text-ink-2">
-                        {c.totalReuniones} sáb.
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full bg-paper-2 border border-rule text-[11px] font-bold text-ink-2">
-                        {c.totalBloques} bloques
-                      </span>
-                      {c.publicadasCalendario > 0 && (
-                        <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-200 dark:border-emerald-700 text-[11px] font-bold">
-                          {c.publicadasCalendario} en cal.
+              <div className="space-y-2.5">
+                {ciclosFiltrados.map((c) => {
+                  const activo = c.id === cicloSeleccionadoId;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        setCicloSeleccionadoId(c.id);
+                        setReunionesExpandidas({});
+                        setCicloTab('sabados');
+                      }}
+                      className={`s-card s-card-hover w-full text-left rounded-2xl p-4 space-y-2 ${
+                        activo ? 'border-brand ring-1 ring-brand/25 bg-brand-soft/40' : ''
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-extrabold text-sm text-ink line-clamp-2 leading-snug">
+                          {c.titulo}
                         </span>
+                        <Badge size="sm" variant={varianteEstadoCiclo(c.estado)}>
+                          {ESTADO_CICLO_LABEL[c.estado]}
+                        </Badge>
+                      </div>
+                      <p className="text-xs font-medium text-ink-muted">
+                        {formatearFecha(c.fechaInicio)} – {formatearFecha(c.fechaFin)}
+                      </p>
+                      {c.marcoSimbolico && (
+                        <p className="text-xs font-semibold text-brand-ink dark:text-brand flex items-center gap-1 truncate">
+                          <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                          <span>{c.marcoSimbolico}</span>
+                        </p>
                       )}
-                    </div>
-                  </button>
-                );
-              })
+                      <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                        <span className="px-2 py-0.5 rounded-full bg-paper-2 border border-rule text-[11px] font-bold text-ink-2">
+                          {c.totalReuniones} sáb.
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-paper-2 border border-rule text-[11px] font-bold text-ink-2">
+                          {c.totalBloques} bloques
+                        </span>
+                        {c.publicadasCalendario > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-200 dark:border-emerald-700 text-[11px] font-bold">
+                            {c.publicadasCalendario} en cal.
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             )}
           </div>
 
-          {/* Columna derecha: detalle del ciclo y sábados */}
+          {/* Columna derecha: detalle del ciclo */}
           <div className="lg:col-span-8 space-y-4 min-w-0">
             {detalleQ.isLoading ? (
               <Skeleton className="h-80 w-full rounded-2xl" />
@@ -897,82 +1238,89 @@ export const ProgramaPage: React.FC = () => {
               <>
                 {/* Cabecera del ciclo */}
                 <div className="s-card rounded-2xl p-5 space-y-4">
-                  <div className="flex flex-col gap-3">
-                    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-                      <div className="space-y-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <h2 className="text-lg sm:text-xl font-extrabold text-ink tracking-tight">
-                            {cicloDetalle.titulo}
-                          </h2>
-                          <Badge variant={varianteEstadoCiclo(cicloDetalle.estado)}>
-                            {ESTADO_CICLO_LABEL[cicloDetalle.estado]}
-                          </Badge>
-                        </div>
-                        <p className="text-xs font-medium text-ink-muted">
-                          {formatearFecha(cicloDetalle.fechaInicio)} al{' '}
-                          {formatearFecha(cicloDetalle.fechaFin)} · {cicloDetalle.reuniones.length}{' '}
-                          reunión{cicloDetalle.reuniones.length === 1 ? '' : 'es'}
-                        </p>
+                  <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h2 className="text-lg sm:text-xl font-extrabold text-ink tracking-tight">
+                          {cicloDetalle.titulo}
+                        </h2>
+                        <Badge variant={varianteEstadoCiclo(cicloDetalle.estado)}>
+                          {ESTADO_CICLO_LABEL[cicloDetalle.estado]}
+                        </Badge>
                       </div>
-
-                      {puedeEditar && (
-                        <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-                          <div className="w-36">
-                            <Select
-                              aria-label="Estado del ciclo"
-                              className="min-h-[36px] py-1.5 text-xs font-bold"
-                              value={cicloDetalle.estado}
-                              onChange={(e) =>
-                                cambiarEstadoCicloMut.mutate({
-                                  id: cicloDetalle.id,
-                                  estado: e.target.value as EstadoCicloPrograma,
-                                })
-                              }
-                            >
-                              <option value="BORRADOR">Borrador</option>
-                              <option value="ACTIVO">Activo</option>
-                              <option value="FINALIZADO">Finalizado</option>
-                            </Select>
-                          </div>
-                          <Button
-                            size="sm"
-                            variant="tonal"
-                            onClick={() => publicarCicloMut.mutate(cicloDetalle.id)}
-                            disabled={publicarCicloMut.isPending || cicloDetalle.reuniones.length === 0}
-                          >
-                            <CalendarPlus className="w-3.5 h-3.5" />
-                            <span>Publicar ciclo</span>
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            aria-label="Editar ciclo"
-                            onClick={() => abrirEditarCiclo(cicloDetalle)}
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="danger-ghost"
-                            aria-label="Eliminar ciclo"
-                            onClick={() => {
-                              pedirConfirmacion(
-                                {
-                                  titulo: 'Eliminar ciclo de programa',
-                                  mensaje: `Se eliminará "${cicloDetalle.titulo}" junto con todas sus reuniones y actividades planificadas.`,
-                                  textoConfirmar: 'Eliminar ciclo',
-                                  peligroso: true,
-                                  tipoImpacto: 'danger',
-                                },
-                                () => eliminarCicloMut.mutate(cicloDetalle.id),
-                              );
-                            }}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </Button>
-                        </div>
-                      )}
+                      <p className="text-xs font-medium text-ink-muted">
+                        {formatearFecha(cicloDetalle.fechaInicio)} al{' '}
+                        {formatearFecha(cicloDetalle.fechaFin)} · {cicloDetalle.reuniones.length}{' '}
+                        reunión{cicloDetalle.reuniones.length === 1 ? '' : 'es'}
+                      </p>
                     </div>
+
+                    {puedeEditar && (
+                      <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                        <div className="w-32">
+                          <Select
+                            aria-label="Estado del ciclo"
+                            className="min-h-[36px] py-1.5 text-xs font-bold"
+                            value={cicloDetalle.estado}
+                            onChange={(e) =>
+                              cambiarEstadoCicloMut.mutate({
+                                id: cicloDetalle.id,
+                                estado: e.target.value as EstadoCicloPrograma,
+                              })
+                            }
+                          >
+                            <option value="BORRADOR">Borrador</option>
+                            <option value="ACTIVO">Activo</option>
+                            <option value="FINALIZADO">Finalizado</option>
+                          </Select>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="tonal"
+                          onClick={() => publicarCicloMut.mutate(cicloDetalle.id)}
+                          disabled={publicarCicloMut.isPending || cicloDetalle.reuniones.length === 0}
+                        >
+                          <CalendarPlus className="w-3.5 h-3.5" />
+                          <span>Publicar ciclo</span>
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label="Duplicar ciclo"
+                          title="Duplicar ciclo"
+                          onClick={() => abrirDuplicarCiclo(cicloDetalle)}
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label="Editar ciclo"
+                          onClick={() => abrirEditarCiclo(cicloDetalle)}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger-ghost"
+                          aria-label="Eliminar ciclo"
+                          onClick={() => {
+                            pedirConfirmacion(
+                              {
+                                titulo: 'Eliminar ciclo de programa',
+                                mensaje: `Se eliminará "${cicloDetalle.titulo}" junto con todas sus reuniones y actividades planificadas.`,
+                                textoConfirmar: 'Eliminar ciclo',
+                                peligroso: true,
+                                tipoImpacto: 'danger',
+                              },
+                              () => eliminarCicloMut.mutate(cicloDetalle.id),
+                            );
+                          }}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      </div>
+                    )}
                   </div>
 
                   <div className={`grid grid-cols-1 ${cicloDetalle.marcoSimbolico ? 'md:grid-cols-2' : ''} gap-3`}>
@@ -996,401 +1344,577 @@ export const ProgramaPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Encabezado reuniones */}
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <h3 className="text-sm font-extrabold text-ink">
-                    Planificación por sábado
-                  </h3>
-                  {puedeEditar && (
-                    <Button size="sm" variant="secondary" onClick={abrirNuevaReunion}>
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Agregar fecha</span>
-                    </Button>
-                  )}
-                </div>
+                {/* Pestañas internas del ciclo */}
+                <SegmentedTabs<CicloTab>
+                  variant="underline"
+                  activeId={cicloTab}
+                  onChange={setCicloTab}
+                  ariaLabel="Vistas del ciclo"
+                  items={[
+                    {
+                      id: 'sabados',
+                      label: 'Sábados y cronograma',
+                      icon: <Calendar className="w-4 h-4" />,
+                    },
+                    {
+                      id: 'materiales',
+                      label: 'Materiales e inventario',
+                      icon: <Package className="w-4 h-4" />,
+                    },
+                    {
+                      id: 'encargados',
+                      label: 'Encargados del ciclo',
+                      icon: <Users className="w-4 h-4" />,
+                    },
+                  ]}
+                />
 
-                {/* Lista de reuniones */}
-                {cicloDetalle.reuniones.length === 0 ? (
-                  <EmptyState
-                    icon={<Calendar className="w-7 h-7" />}
-                    title="Sin reuniones todavía"
-                    description="Agregá los sábados o fechas especiales que forman parte de este ciclo."
+                {cicloTab === 'materiales' ? (
+                  <TabMaterialesCiclo
+                    reuniones={cicloDetalle.reuniones}
+                    puedeEditar={puedeEditar}
+                    onMandarInventario={abrirMandarInventario}
                   />
+                ) : cicloTab === 'encargados' ? (
+                  <TabEncargadosCiclo reuniones={cicloDetalle.reuniones} />
                 ) : (
-                  <div className="space-y-3">
-                    {cicloDetalle.reuniones.map((reunion) => {
-                      const expandida = Boolean(reunionesExpandidas[reunion.id]);
-                      const cronograma = calcularCronogramaBloques(
-                        reunion.horaInicio,
-                        reunion.bloques,
-                      );
-                      const duracionVentana = Math.max(
-                        0,
-                        horaAMinutos(reunion.horaFin) - horaAMinutos(reunion.horaInicio),
-                      );
-                      const excedeHorario =
-                        reunion.bloques.length > 0 && cronograma.totalMinutos > duracionVentana;
-
-                      return (
-                        <div
-                          key={reunion.id}
-                          className="s-card rounded-2xl overflow-hidden"
-                        >
-                          {/* Cabecera reunión */}
+                  <div className="space-y-3 s-anim-tab">
+                    {/* Barra herramientas de sábados */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div className="relative flex-1 max-w-sm">
+                        <Search className="w-3.5 h-3.5 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={busquedaActividad}
+                          onChange={(e) => setBusquedaActividad(e.target.value)}
+                          placeholder="Filtrar sábado, actividad o educador..."
+                          className="w-full min-h-[38px] pl-9 pr-8 py-1.5 rounded-xl border border-rule bg-surface text-xs text-ink placeholder:text-ink-muted focus:border-brand focus:ring-2 focus:ring-brand/20 outline-none"
+                        />
+                        {busquedaActividad && (
                           <button
                             type="button"
-                            onClick={() =>
-                              setReunionesExpandidas((p) => ({
-                                ...p,
-                                [reunion.id]: !p[reunion.id],
-                              }))
-                            }
-                            className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left bg-surface hover:bg-paper-2/70 transition-colors cursor-pointer"
+                            onClick={() => setBusquedaActividad('')}
+                            aria-label="Limpiar filtro"
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink cursor-pointer"
                           >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <span className="w-8 h-8 rounded-xl bg-paper-2 border border-rule flex items-center justify-center shrink-0 text-ink-muted">
-                                {expandida ? (
-                                  <ChevronDown className="w-4 h-4" />
-                                ) : (
-                                  <ChevronRight className="w-4 h-4" />
-                                )}
-                              </span>
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="font-extrabold text-sm text-ink">
-                                    {formatearFecha(reunion.fecha)} · {reunion.titulo}
-                                  </span>
-                                  {reunion.actividadCalendarioId && (
-                                    <Badge size="sm" variant="success" icon={<CheckCircle2 className="w-3 h-3" />}>
-                                      En Calendario
-                                    </Badge>
-                                  )}
-                                  {excedeHorario && (
-                                    <Badge size="sm" variant="warning">
-                                      +{cronograma.totalMinutos - duracionVentana} min
-                                    </Badge>
-                                  )}
-                                </div>
-                                <div className="flex items-center gap-3 text-xs font-medium text-ink-muted mt-0.5 flex-wrap">
-                                  <span className="flex items-center gap-1 tabular-nums">
-                                    <Clock className="w-3.5 h-3.5" />
-                                    {reunion.horaInicio}–{reunion.horaFin} hs
-                                  </span>
-                                  {reunion.lugar && (
-                                    <span className="flex items-center gap-1">
-                                      <MapPin className="w-3.5 h-3.5" />
-                                      {reunion.lugar}
-                                    </span>
-                                  )}
-                                  <span>
-                                    {reunion.bloques.length} actividad
-                                    {reunion.bloques.length === 1 ? '' : 'es'}
-                                    {cronograma.totalMinutos > 0
-                                      ? ` (${formatearDuracion(cronograma.totalMinutos)})`
-                                      : ''}
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
+                            <X className="w-3.5 h-3.5" />
                           </button>
+                        )}
+                      </div>
 
-                          {/* Contenido expandido */}
-                          {expandida && (
-                            <div className="border-t border-rule bg-paper-2/50 p-4 space-y-4">
-                              {/* Meta + integraciones */}
-                              <div className="flex flex-col gap-3">
-                                {(reunion.objetivoReunion || reunion.materialesTraerFamilias) && (
-                                  <div className="s-card rounded-xl p-3 space-y-1.5 text-xs text-ink-2">
-                                    {reunion.objetivoReunion && (
-                                      <p>
-                                        <strong className="text-ink">Objetivo:</strong>{' '}
-                                        {reunion.objetivoReunion}
-                                      </p>
-                                    )}
-                                    {reunion.materialesTraerFamilias && (
-                                      <p>
-                                        <strong className="text-ink">Traen los chicos:</strong>{' '}
-                                        {reunion.materialesTraerFamilias}
-                                      </p>
-                                    )}
-                                  </div>
-                                )}
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {cicloDetalle.reuniones.length > 1 && (
+                          <>
+                            <Button size="sm" variant="ghost" onClick={expandirTodasReuniones}>
+                              Expandir
+                            </Button>
+                            <Button size="sm" variant="ghost" onClick={contraerTodasReuniones}>
+                              Contraer
+                            </Button>
+                          </>
+                        )}
+                        {puedeEditar && (
+                          <Button size="sm" variant="secondary" onClick={abrirNuevaReunion}>
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Agregar fecha</span>
+                          </Button>
+                        )}
+                      </div>
+                    </div>
 
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <Link
-                                    to={`/asistencia?unidadId=${cicloDetalle.unidadId}&fecha=${reunion.fecha}`}
-                                    className="s-btn-sec inline-flex items-center justify-center min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-3 py-1.5 rounded-[10px] text-[12.5px] font-semibold gap-1.5 text-ink"
-                                  >
-                                    <ClipboardCheck className="w-3.5 h-3.5 text-brand" />
-                                    <span>Tomar asistencia</span>
-                                  </Link>
-                                  {puedeEditar && (
-                                    <>
-                                      <Button
-                                        size="sm"
-                                        variant="tonal"
-                                        onClick={() => publicarReunionMut.mutate(reunion.id)}
-                                        disabled={publicarReunionMut.isPending}
-                                      >
-                                        <CalendarPlus className="w-3.5 h-3.5" />
-                                        <span>
-                                          {reunion.actividadCalendarioId
-                                            ? 'Actualizar Calendario'
-                                            : 'Publicar en Calendario'}
+                    {reunionesFiltradas.length === 0 ? (
+                      <EmptyState
+                        icon={<Calendar className="w-7 h-7" />}
+                        title={
+                          busquedaActividad
+                            ? 'Sin coincidencias'
+                            : 'Sin reuniones todavía'
+                        }
+                        description={
+                          busquedaActividad
+                            ? 'Probá con otra palabra clave o limpiá el filtro.'
+                            : 'Agregá los sábados o fechas especiales que forman parte de este ciclo.'
+                        }
+                      />
+                    ) : (
+                      <div className="space-y-3">
+                        {reunionesFiltradas.map((reunion) => {
+                          const expandida =
+                            Boolean(reunionesExpandidas[reunion.id]) || Boolean(busquedaActividad);
+                          const cronograma = calcularCronogramaBloques(
+                            reunion.horaInicio,
+                            reunion.bloques,
+                          );
+                          const duracionVentana = Math.max(
+                            0,
+                            horaAMinutos(reunion.horaFin) - horaAMinutos(reunion.horaInicio),
+                          );
+                          const excedeHorario =
+                            reunion.bloques.length > 0 && cronograma.totalMinutos > duracionVentana;
+                          const estadoReunion = reunion.estado ?? 'PLANIFICADA';
+
+                          return (
+                            <div
+                              key={reunion.id}
+                              className="s-card rounded-2xl overflow-hidden"
+                            >
+                              {/* Cabecera reunión */}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setReunionesExpandidas((p) => ({
+                                    ...p,
+                                    [reunion.id]: !p[reunion.id],
+                                  }))
+                                }
+                                className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left bg-surface hover:bg-paper-2/70 transition-colors cursor-pointer"
+                              >
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <span className="w-8 h-8 rounded-xl bg-paper-2 border border-rule flex items-center justify-center shrink-0 text-ink-muted">
+                                    {expandida ? (
+                                      <ChevronDown className="w-4 h-4" />
+                                    ) : (
+                                      <ChevronRight className="w-4 h-4" />
+                                    )}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <span className="font-extrabold text-sm text-ink">
+                                        {formatearFecha(reunion.fecha)} · {reunion.titulo}
+                                      </span>
+                                      <Badge size="sm" variant={varianteEstadoReunion(estadoReunion)}>
+                                        {ESTADO_REUNION_LABEL[estadoReunion]}
+                                      </Badge>
+                                      {reunion.actividadCalendarioId && (
+                                        <Badge
+                                          size="sm"
+                                          variant="success"
+                                          icon={<CheckCircle2 className="w-3 h-3" />}
+                                        >
+                                          En Calendario
+                                        </Badge>
+                                      )}
+                                      {excedeHorario && (
+                                        <Badge size="sm" variant="warning">
+                                          +{cronograma.totalMinutos - duracionVentana} min
+                                        </Badge>
+                                      )}
+                                    </div>
+                                    <div className="flex items-center gap-3 text-xs font-medium text-ink-muted mt-0.5 flex-wrap">
+                                      <span className="flex items-center gap-1 tabular-nums">
+                                        <Clock className="w-3.5 h-3.5" />
+                                        {reunion.horaInicio}–{reunion.horaFin} hs
+                                      </span>
+                                      {reunion.lugar && (
+                                        <span className="flex items-center gap-1">
+                                          <MapPin className="w-3.5 h-3.5" />
+                                          {reunion.lugar}
                                         </span>
-                                      </Button>
-                                      <Button
-                                        size="sm"
-                                        variant="secondary"
-                                        onClick={() => abrirAvisarFamilias(reunion)}
-                                      >
-                                        <Bell className="w-3.5 h-3.5" />
-                                        <span>Avisar a familias</span>
-                                      </Button>
-                                      <div className="flex items-center gap-1 ml-auto">
-                                        <Button
-                                          size="sm"
-                                          variant="ghost"
-                                          aria-label="Editar reunión"
-                                          onClick={() => abrirEditarReunion(reunion)}
-                                        >
-                                          <Pencil className="w-3.5 h-3.5" />
-                                        </Button>
-                                        <Button
-                                          size="sm"
-                                          variant="danger-ghost"
-                                          aria-label="Eliminar reunión"
-                                          onClick={() => {
-                                            pedirConfirmacion(
-                                              {
-                                                titulo: 'Eliminar reunión',
-                                                mensaje: `Se eliminará "${reunion.titulo}" (${formatearFecha(reunion.fecha)}) y sus actividades.`,
-                                                textoConfirmar: 'Eliminar',
-                                                peligroso: true,
-                                                tipoImpacto: 'danger',
-                                              },
-                                              () => eliminarReunionMut.mutate(reunion.id),
-                                            );
-                                          }}
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" />
-                                        </Button>
-                                      </div>
-                                    </>
-                                  )}
+                                      )}
+                                      <span>
+                                        {reunion.bloques.length} actividad
+                                        {reunion.bloques.length === 1 ? '' : 'es'}
+                                        {cronograma.totalMinutos > 0
+                                          ? ` (${formatearDuracion(cronograma.totalMinutos)})`
+                                          : ''}
+                                      </span>
+                                    </div>
+                                  </div>
                                 </div>
-                              </div>
+                              </button>
 
-                              {/* Cronograma de bloques */}
-                              <div className="space-y-2.5">
-                                {reunion.bloques.map((b, idx) => {
-                                  const horario = cronograma.porBloque.get(b.id);
-                                  const alertaStock =
-                                    b.elementoInventario &&
-                                    b.elementoInventario.estado !== 'DISPONIBLE';
-                                  const encargados = [
-                                    b.responsable
-                                      ? `${b.responsable.nombre} ${b.responsable.apellido}`
-                                      : '',
-                                    b.encargadosTexto ?? '',
-                                  ]
-                                    .filter(Boolean)
-                                    .join(' · ');
+                              {/* Contenido expandido */}
+                              {expandida && (
+                                <div className="border-t border-rule bg-paper-2/50 p-4 space-y-4">
+                                  {(reunion.objetivoReunion || reunion.materialesTraerFamilias) && (
+                                    <div className="s-card rounded-xl p-3 space-y-1.5 text-xs text-ink-2">
+                                      {reunion.objetivoReunion && (
+                                        <p>
+                                          <strong className="text-ink">Objetivo:</strong>{' '}
+                                          {reunion.objetivoReunion}
+                                        </p>
+                                      )}
+                                      {reunion.materialesTraerFamilias && (
+                                        <p>
+                                          <strong className="text-ink">Traen los chicos:</strong>{' '}
+                                          {reunion.materialesTraerFamilias}
+                                        </p>
+                                      )}
+                                    </div>
+                                  )}
 
-                                  return (
-                                    <div
-                                      key={b.id}
-                                      className="s-card rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-start gap-3"
+                                  {/* Barra de acciones integradas */}
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <Link
+                                      to={`/asistencia?unidadId=${cicloDetalle.unidadId}&fecha=${reunion.fecha}`}
+                                      className="s-btn-sec inline-flex items-center justify-center min-h-[34px] [@media(pointer:coarse)]:min-h-[44px] px-3 py-1.5 rounded-[10px] text-[12.5px] font-semibold gap-1.5 text-ink"
                                     >
-                                      {/* Horario auto-calculado */}
-                                      <div className="sm:w-28 shrink-0 rounded-xl bg-paper-2 border border-rule px-2.5 py-2 text-center">
-                                        <div className="text-xs font-extrabold text-ink tabular-nums">
-                                          {horario
-                                            ? `${horario.horaInicio}–${horario.horaFin}`
-                                            : ''}
-                                        </div>
-                                        <div className="text-[11px] font-semibold text-ink-muted">
-                                          {b.duracionMinutos} min
-                                        </div>
-                                      </div>
-
-                                      {/* Contenido */}
-                                      <div className="flex-1 min-w-0 space-y-1.5">
-                                        <div className="flex items-center gap-2 flex-wrap">
-                                          <Badge size="sm" variant={varianteTipoBloque(b.tipo)}>
-                                            {TIPO_BLOQUE_LABEL[b.tipo]}
-                                          </Badge>
-                                          <span className="font-bold text-sm text-ink">
-                                            {b.titulo}
+                                      <ClipboardCheck className="w-3.5 h-3.5 text-brand" />
+                                      <span>Tomar asistencia</span>
+                                    </Link>
+                                    <Button
+                                      size="sm"
+                                      variant="secondary"
+                                      onClick={() => void handleCopiarWhatsapp(reunion)}
+                                    >
+                                      <MessageCircle className="w-3.5 h-3.5" />
+                                      <span>WhatsApp</span>
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="secondary"
+                                      onClick={() =>
+                                        imprimirHojaReunion({
+                                          unidadNombre: cicloDetalle.unidad.nombre,
+                                          cicloTitulo: cicloDetalle.titulo,
+                                          reunion,
+                                        })
+                                      }
+                                    >
+                                      <Printer className="w-3.5 h-3.5" />
+                                      <span>Imprimir</span>
+                                    </Button>
+                                    {puedeEditar && (
+                                      <>
+                                        <Button
+                                          size="sm"
+                                          variant="tonal"
+                                          onClick={() => publicarReunionMut.mutate(reunion.id)}
+                                          disabled={publicarReunionMut.isPending}
+                                        >
+                                          <CalendarPlus className="w-3.5 h-3.5" />
+                                          <span>
+                                            {reunion.actividadCalendarioId
+                                              ? 'Actualizar Calendario'
+                                              : 'Publicar en Calendario'}
                                           </span>
-                                        </div>
-                                        {b.descripcion && (
-                                          <p className="text-xs text-ink-2 whitespace-pre-line leading-relaxed">
-                                            {b.descripcion}
-                                          </p>
-                                        )}
-                                        {(encargados || b.materialesTexto) && (
-                                          <div className="flex items-center gap-3 text-xs font-medium text-ink-muted flex-wrap">
-                                            {encargados && (
-                                              <span className="flex items-center gap-1">
-                                                <Users className="w-3.5 h-3.5" />
-                                                {encargados}
-                                              </span>
-                                            )}
-                                            {b.materialesTexto && (
-                                              <span className="flex items-center gap-1">
-                                                <Package className="w-3.5 h-3.5" />
-                                                {b.materialesTexto}
-                                              </span>
-                                            )}
-                                          </div>
-                                        )}
-
-                                        {/* Chips de integración */}
-                                        {(b.elementoInventario || b.recursoBiblioteca || b.hitoProgresion) && (
-                                          <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                                            {b.elementoInventario && (
-                                              <Link
-                                                to="/inventario"
-                                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold transition-colors ${
-                                                  alertaStock
-                                                    ? 's-badge-warn'
-                                                    : 'border border-rule bg-paper-2 text-ink-2 hover:text-ink'
-                                                }`}
-                                              >
-                                                {alertaStock ? (
-                                                  <AlertTriangle className="w-3 h-3" />
-                                                ) : (
-                                                  <Package className="w-3 h-3" />
-                                                )}
-                                                <span>
-                                                  {b.elementoInventario.nombre} (
-                                                  {ESTADO_ELEMENTO_LABEL[b.elementoInventario.estado]})
-                                                </span>
-                                              </Link>
-                                            )}
-                                            {b.recursoBiblioteca && (
-                                              <Link
-                                                to="/biblioteca"
-                                                className="inline-flex items-center gap-1 rounded-full border border-rule bg-paper-2 px-2.5 py-0.5 text-[11px] font-bold text-ink-2 hover:text-brand transition-colors"
-                                              >
-                                                <BookOpen className="w-3 h-3" />
-                                                <span>{b.recursoBiblioteca.titulo}</span>
-                                              </Link>
-                                            )}
-                                            {b.hitoProgresion && (
-                                              <Link
-                                                to="/progresion"
-                                                className="inline-flex items-center gap-1 rounded-full border border-brand/30 bg-brand-soft px-2.5 py-0.5 text-[11px] font-bold text-brand-soft-ink"
-                                              >
-                                                <Award className="w-3 h-3" />
-                                                <span>
-                                                  {b.hitoProgresion.etapa.nombre}:{' '}
-                                                  {b.hitoProgresion.titulo}
-                                                </span>
-                                              </Link>
-                                            )}
-                                          </div>
-                                        )}
-                                      </div>
-
-                                      {/* Acciones bloque */}
-                                      {puedeEditar && (
-                                        <div className="flex items-center gap-0.5 shrink-0">
+                                        </Button>
+                                        <Button
+                                          size="sm"
+                                          variant="secondary"
+                                          onClick={() => abrirAvisarFamilias(reunion)}
+                                        >
+                                          <Bell className="w-3.5 h-3.5" />
+                                          <span>Avisar a familias</span>
+                                        </Button>
+                                        {cicloDetalle.reuniones.some(
+                                          (o) => o.id !== reunion.id && o.bloques.length > 0,
+                                        ) && (
                                           <Button
                                             size="sm"
-                                            variant="ghost"
-                                            aria-label="Mandar a lista de compras o arreglos"
-                                            title="Mandar material a lista de compras/arreglos"
-                                            onClick={() => abrirMandarInventario(b)}
-                                            className="px-2"
+                                            variant="secondary"
+                                            onClick={() => {
+                                              setCopiarDestinoId(reunion.id);
+                                              setCopiarOrigenId('');
+                                            }}
                                           >
-                                            <ShoppingCart className="w-3.5 h-3.5" />
+                                            <Copy className="w-3.5 h-3.5" />
+                                            <span>Copiar de otro sábado</span>
                                           </Button>
+                                        )}
+                                        <div className="flex items-center gap-1 ml-auto">
                                           <Button
                                             size="sm"
                                             variant="ghost"
-                                            aria-label="Subir"
-                                            disabled={idx === 0}
-                                            onClick={() => moverBloque(reunion, idx, -1)}
-                                            className="px-1.5"
-                                          >
-                                            <ArrowUp className="w-3.5 h-3.5" />
-                                          </Button>
-                                          <Button
-                                            size="sm"
-                                            variant="ghost"
-                                            aria-label="Bajar"
-                                            disabled={idx === reunion.bloques.length - 1}
-                                            onClick={() => moverBloque(reunion, idx, 1)}
-                                            className="px-1.5"
-                                          >
-                                            <ArrowDown className="w-3.5 h-3.5" />
-                                          </Button>
-                                          <Button
-                                            size="sm"
-                                            variant="ghost"
-                                            aria-label="Editar actividad"
-                                            onClick={() => abrirEditarBloque(b)}
-                                            className="px-2"
+                                            aria-label="Editar reunión"
+                                            onClick={() => abrirEditarReunion(reunion)}
                                           >
                                             <Pencil className="w-3.5 h-3.5" />
                                           </Button>
                                           <Button
                                             size="sm"
                                             variant="danger-ghost"
-                                            aria-label="Eliminar actividad"
-                                            className="px-2"
+                                            aria-label="Eliminar reunión"
                                             onClick={() => {
                                               pedirConfirmacion(
                                                 {
-                                                  titulo: 'Eliminar actividad',
-                                                  mensaje: `Se quitará "${b.titulo}" de esta reunión.`,
+                                                  titulo: 'Eliminar reunión',
+                                                  mensaje: `Se eliminará "${reunion.titulo}" (${formatearFecha(reunion.fecha)}) y sus actividades.`,
                                                   textoConfirmar: 'Eliminar',
                                                   peligroso: true,
                                                   tipoImpacto: 'danger',
                                                 },
-                                                () => eliminarBloqueMut.mutate(b.id),
+                                                () => eliminarReunionMut.mutate(reunion.id),
                                               );
                                             }}
                                           >
                                             <Trash2 className="w-3.5 h-3.5" />
                                           </Button>
                                         </div>
-                                      )}
+                                      </>
+                                    )}
+                                  </div>
+
+                                  {/* Cronograma de bloques */}
+                                  <div className="space-y-2.5">
+                                    {reunion.bloques.length === 0 && puedeEditar && (
+                                      <div className="s-card rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                        <div>
+                                          <p className="text-sm font-bold text-ink">
+                                            Este sábado todavía no tiene actividades
+                                          </p>
+                                          <p className="text-xs text-ink-muted">
+                                            Empezá desde cero o cargá una estructura base (apertura, juego, central, merienda, taller y cierre).
+                                          </p>
+                                        </div>
+                                        <Button
+                                          size="sm"
+                                          variant="tonal"
+                                          disabled={plantillaBaseMut.isPending}
+                                          onClick={() => plantillaBaseMut.mutate(reunion.id)}
+                                          className="shrink-0"
+                                        >
+                                          <ListChecks className="w-3.5 h-3.5" />
+                                          <span>Cargar estructura base</span>
+                                        </Button>
+                                      </div>
+                                    )}
+
+                                    {reunion.bloques.map((b, idx) => {
+                                      const horario = cronograma.porBloque.get(b.id);
+                                      const alertaStock =
+                                        b.elementoInventario &&
+                                        b.elementoInventario.estado !== 'DISPONIBLE';
+
+                                      return (
+                                        <div
+                                          key={b.id}
+                                          className="s-card rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-start gap-3"
+                                        >
+                                          {/* Horario auto-calculado */}
+                                          <div className="sm:w-28 shrink-0 rounded-xl bg-paper-2 border border-rule px-2.5 py-2 text-center">
+                                            <div className="text-xs font-extrabold text-ink tabular-nums">
+                                              {horario
+                                                ? `${horario.horaInicio}–${horario.horaFin}`
+                                                : ''}
+                                            </div>
+                                            <div className="text-[11px] font-semibold text-ink-muted">
+                                              {b.duracionMinutos} min
+                                            </div>
+                                          </div>
+
+                                          {/* Contenido */}
+                                          <div className="flex-1 min-w-0 space-y-1.5">
+                                            <div className="flex items-center gap-2 flex-wrap">
+                                              {b.tipoPersonalizado ? (
+                                                <span
+                                                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${COLOR_TIPO_BADGE_CLASS[b.tipoPersonalizado.color]}`}
+                                                >
+                                                  <Tag className="w-3 h-3" />
+                                                  <span>{b.tipoPersonalizado.nombre}</span>
+                                                </span>
+                                              ) : (
+                                                <Badge size="sm" variant={varianteTipoBloque(b.tipo)}>
+                                                  {TIPO_BLOQUE_LABEL[b.tipo]}
+                                                </Badge>
+                                              )}
+                                              <span className="font-bold text-sm text-ink">
+                                                {b.titulo}
+                                              </span>
+                                            </div>
+                                            {b.descripcion && (
+                                              <p className="text-xs text-ink-2 whitespace-pre-line leading-relaxed">
+                                                {b.descripcion}
+                                              </p>
+                                            )}
+
+                                            {/* Múltiples educadores organizadores */}
+                                            {(b.responsables.length > 0 || b.encargadosTexto) && (
+                                              <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                                                <Users className="w-3.5 h-3.5 text-ink-muted shrink-0" />
+                                                {b.responsables.map((r) => (
+                                                  <span
+                                                    key={r.id}
+                                                    className="px-2 py-0.5 rounded-full bg-paper-2 border border-rule text-[11px] font-semibold text-ink"
+                                                  >
+                                                    {r.nombre} {r.apellido}
+                                                  </span>
+                                                ))}
+                                                {b.encargadosTexto && (
+                                                  <span className="text-xs font-medium text-ink-muted">
+                                                    {b.encargadosTexto}
+                                                  </span>
+                                                )}
+                                              </div>
+                                            )}
+
+                                            {b.materialesTexto && (
+                                              <p className="flex items-center gap-1 text-xs font-medium text-ink-muted">
+                                                <Package className="w-3.5 h-3.5 shrink-0" />
+                                                <span>{b.materialesTexto}</span>
+                                              </p>
+                                            )}
+
+                                            {/* Chips de integración */}
+                                            {(b.elementoInventario ||
+                                              b.recursoBiblioteca ||
+                                              b.hitoProgresion) && (
+                                              <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                                                {b.elementoInventario && (
+                                                  <Link
+                                                    to="/inventario"
+                                                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold transition-colors ${
+                                                      alertaStock
+                                                        ? 's-badge-warn'
+                                                        : 'border border-rule bg-paper-2 text-ink-2 hover:text-ink'
+                                                    }`}
+                                                  >
+                                                    {alertaStock ? (
+                                                      <AlertTriangle className="w-3 h-3" />
+                                                    ) : (
+                                                      <Package className="w-3 h-3" />
+                                                    )}
+                                                    <span>
+                                                      {b.elementoInventario.nombre} (
+                                                      {ESTADO_ELEMENTO_LABEL[b.elementoInventario.estado]})
+                                                    </span>
+                                                  </Link>
+                                                )}
+                                                {b.recursoBiblioteca &&
+                                                  (b.recursoBiblioteca.urlExterna ? (
+                                                    <a
+                                                      href={b.recursoBiblioteca.urlExterna}
+                                                      target="_blank"
+                                                      rel="noopener noreferrer"
+                                                      className="inline-flex items-center gap-1 rounded-full border border-rule bg-paper-2 px-2.5 py-0.5 text-[11px] font-bold text-ink-2 hover:text-brand transition-colors"
+                                                    >
+                                                      <BookOpen className="w-3 h-3" />
+                                                      <span>{b.recursoBiblioteca.titulo}</span>
+                                                      <ExternalLink className="w-2.5 h-2.5" />
+                                                    </a>
+                                                  ) : (
+                                                    <Link
+                                                      to="/biblioteca"
+                                                      className="inline-flex items-center gap-1 rounded-full border border-rule bg-paper-2 px-2.5 py-0.5 text-[11px] font-bold text-ink-2 hover:text-brand transition-colors"
+                                                    >
+                                                      <BookOpen className="w-3 h-3" />
+                                                      <span>{b.recursoBiblioteca.titulo}</span>
+                                                    </Link>
+                                                  ))}
+                                                {b.hitoProgresion && (
+                                                  <Link
+                                                    to="/progresion"
+                                                    className="inline-flex items-center gap-1 rounded-full border border-brand/30 bg-brand-soft px-2.5 py-0.5 text-[11px] font-bold text-brand-soft-ink"
+                                                  >
+                                                    <Award className="w-3 h-3" />
+                                                    <span>
+                                                      {b.hitoProgresion.etapa.nombre}:{' '}
+                                                      {b.hitoProgresion.titulo}
+                                                    </span>
+                                                  </Link>
+                                                )}
+                                              </div>
+                                            )}
+                                          </div>
+
+                                          {/* Acciones bloque */}
+                                          {puedeEditar && (
+                                            <div className="flex items-center gap-0.5 flex-wrap shrink-0">
+                                              <Button
+                                                size="sm"
+                                                variant="ghost"
+                                                aria-label="Mandar a lista de compras o arreglos"
+                                                title="Mandar material a lista de compras/arreglos"
+                                                onClick={() => abrirMandarInventario(b)}
+                                                className="px-2"
+                                              >
+                                                <ShoppingCart className="w-3.5 h-3.5" />
+                                              </Button>
+                                              <Button
+                                                size="sm"
+                                                variant="ghost"
+                                                aria-label="Duplicar actividad"
+                                                title="Duplicar actividad"
+                                                onClick={() => duplicarBloqueMut.mutate(b.id)}
+                                                className="px-2"
+                                              >
+                                                <Copy className="w-3.5 h-3.5" />
+                                              </Button>
+                                              <Button
+                                                size="sm"
+                                                variant="ghost"
+                                                aria-label="Subir"
+                                                disabled={idx === 0}
+                                                onClick={() => moverBloque(reunion, idx, -1)}
+                                                className="px-1.5"
+                                              >
+                                                <ArrowUp className="w-3.5 h-3.5" />
+                                              </Button>
+                                              <Button
+                                                size="sm"
+                                                variant="ghost"
+                                                aria-label="Bajar"
+                                                disabled={idx === reunion.bloques.length - 1}
+                                                onClick={() => moverBloque(reunion, idx, 1)}
+                                                className="px-1.5"
+                                              >
+                                                <ArrowDown className="w-3.5 h-3.5" />
+                                              </Button>
+                                              <Button
+                                                size="sm"
+                                                variant="ghost"
+                                                aria-label="Editar actividad"
+                                                onClick={() => abrirEditarBloque(b)}
+                                                className="px-2"
+                                              >
+                                                <Pencil className="w-3.5 h-3.5" />
+                                              </Button>
+                                              <Button
+                                                size="sm"
+                                                variant="danger-ghost"
+                                                aria-label="Eliminar actividad"
+                                                className="px-2"
+                                                onClick={() => {
+                                                  pedirConfirmacion(
+                                                    {
+                                                      titulo: 'Eliminar actividad',
+                                                      mensaje: `Se quitará "${b.titulo}" de esta reunión.`,
+                                                      textoConfirmar: 'Eliminar',
+                                                      peligroso: true,
+                                                      tipoImpacto: 'danger',
+                                                    },
+                                                    () => eliminarBloqueMut.mutate(b.id),
+                                                  );
+                                                }}
+                                              >
+                                                <Trash2 className="w-3.5 h-3.5" />
+                                              </Button>
+                                            </div>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+
+                                    {puedeEditar && (
+                                      <Button
+                                        size="sm"
+                                        variant="secondary"
+                                        onClick={() => abrirNuevoBloque(reunion.id)}
+                                        className="w-full border-dashed"
+                                      >
+                                        <Plus className="w-3.5 h-3.5" />
+                                        <span>Agregar actividad al cronograma</span>
+                                      </Button>
+                                    )}
+                                  </div>
+
+                                  {reunion.evaluacion && (
+                                    <div className="s-card rounded-xl p-3.5">
+                                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-ink-muted mb-1">
+                                        Evaluación post-reunión
+                                      </p>
+                                      <p className="text-xs text-ink whitespace-pre-line leading-relaxed">
+                                        {reunion.evaluacion}
+                                      </p>
                                     </div>
-                                  );
-                                })}
-
-                                {puedeEditar && (
-                                  <Button
-                                    size="sm"
-                                    variant="secondary"
-                                    onClick={() => abrirNuevoBloque(reunion.id)}
-                                    className="w-full border-dashed"
-                                  >
-                                    <Plus className="w-3.5 h-3.5" />
-                                    <span>Agregar actividad al cronograma</span>
-                                  </Button>
-                                )}
-                              </div>
-
-                              {/* Evaluación post-reunión */}
-                              {reunion.evaluacion && (
-                                <div className="s-card rounded-xl p-3.5">
-                                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-ink-muted mb-1">
-                                    Evaluación post-reunión
-                                  </p>
-                                  <p className="text-xs text-ink whitespace-pre-line leading-relaxed">
-                                    {reunion.evaluacion}
-                                  </p>
+                                  )}
                                 </div>
                               )}
                             </div>
-                          )}
-                        </div>
-                      );
-                    })}
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 )}
               </>
@@ -1398,6 +1922,16 @@ export const ProgramaPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Drawer: Tipos de actividad personalizados */}
+      <ProgramaTiposDrawer
+        abierto={tiposDrawerAbierto}
+        onCerrar={() => setTiposDrawerAbierto(false)}
+        unidadId={unidadId}
+        unidadNombre={unidadActual?.nombre ?? 'la sección'}
+        tipos={tiposPersonalizados}
+        onActualizado={invalidarRecursos}
+      />
 
       {/* Drawer: Ciclo de programa */}
       <Drawer
@@ -1412,10 +1946,18 @@ export const ProgramaPage: React.FC = () => {
               </Button>
               <Button
                 variant="primary"
-                disabled={guardarCicloMut.isPending || !formCiclo.titulo.trim() || !formCiclo.objetivo.trim()}
+                disabled={
+                  guardarCicloMut.isPending ||
+                  !formCiclo.titulo.trim() ||
+                  !formCiclo.objetivo.trim()
+                }
                 onClick={() => guardarCicloMut.mutate(formCiclo)}
               >
-                {guardarCicloMut.isPending ? 'Guardando...' : formCiclo.id ? 'Guardar' : 'Crear ciclo'}
+                {guardarCicloMut.isPending
+                  ? 'Guardando...'
+                  : formCiclo.id
+                    ? 'Guardar'
+                    : 'Crear ciclo'}
               </Button>
             </div>
           )
@@ -1509,6 +2051,130 @@ export const ProgramaPage: React.FC = () => {
         )}
       </Drawer>
 
+      {/* Drawer: Duplicar ciclo */}
+      <Drawer
+        abierto={Boolean(formDuplicarCiclo)}
+        onCerrar={() => setFormDuplicarCiclo(null)}
+        titulo="Duplicar ciclo de programa"
+        subtitulo="Conserva objetivo, marco simbólico y opcionalmente las actividades de cada sábado"
+        footer={
+          formDuplicarCiclo && (
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setFormDuplicarCiclo(null)}>
+                Cancelar
+              </Button>
+              <Button
+                variant="primary"
+                disabled={duplicarCicloMut.isPending || !formDuplicarCiclo.titulo.trim()}
+                onClick={() => duplicarCicloMut.mutate(formDuplicarCiclo)}
+              >
+                {duplicarCicloMut.isPending ? 'Duplicando...' : 'Duplicar ciclo'}
+              </Button>
+            </div>
+          )
+        }
+      >
+        {formDuplicarCiclo && (
+          <div className="space-y-4">
+            <Input
+              label="Título del nuevo ciclo"
+              required
+              value={formDuplicarCiclo.titulo}
+              onChange={(e) =>
+                setFormDuplicarCiclo({ ...formDuplicarCiclo, titulo: e.target.value })
+              }
+            />
+            <Input
+              label="Año del ciclo"
+              type="number"
+              min={2020}
+              max={2100}
+              value={formDuplicarCiclo.cicloAnio}
+              onChange={(e) =>
+                setFormDuplicarCiclo({ ...formDuplicarCiclo, cicloAnio: e.target.value })
+              }
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <Input
+                label="Desde"
+                required
+                type="date"
+                value={formDuplicarCiclo.fechaInicio}
+                onChange={(e) =>
+                  setFormDuplicarCiclo({ ...formDuplicarCiclo, fechaInicio: e.target.value })
+                }
+              />
+              <Input
+                label="Hasta"
+                required
+                type="date"
+                value={formDuplicarCiclo.fechaFin}
+                onChange={(e) =>
+                  setFormDuplicarCiclo({ ...formDuplicarCiclo, fechaFin: e.target.value })
+                }
+              />
+            </div>
+            <label className="s-panel rounded-xl p-3.5 flex items-center gap-2.5 text-sm font-semibold text-ink cursor-pointer">
+              <input
+                type="checkbox"
+                className="w-4 h-4 rounded border-rule text-brand cursor-pointer"
+                checked={formDuplicarCiclo.copiarBloques}
+                onChange={(e) =>
+                  setFormDuplicarCiclo({ ...formDuplicarCiclo, copiarBloques: e.target.checked })
+                }
+              />
+              <span>Copiar también las actividades y organizadores de cada sábado</span>
+            </label>
+          </div>
+        )}
+      </Drawer>
+
+      {/* Drawer: Copiar bloques desde otra reunión */}
+      <Drawer
+        abierto={copiarDestinoId !== null}
+        onCerrar={() => setCopiarDestinoId(null)}
+        titulo="Copiar actividades de otro sábado"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setCopiarDestinoId(null)}>
+              Cancelar
+            </Button>
+            <Button
+              variant="primary"
+              disabled={!copiarOrigenId || copiarBloquesMut.isPending}
+              onClick={() => {
+                if (copiarDestinoId && copiarOrigenId) {
+                  copiarBloquesMut.mutate({
+                    destinoId: copiarDestinoId,
+                    origenId: Number(copiarOrigenId),
+                  });
+                }
+              }}
+            >
+              {copiarBloquesMut.isPending ? 'Copiando...' : 'Copiar actividades'}
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <Select
+            label="Reunión de origen"
+            value={copiarOrigenId}
+            onChange={(e) => setCopiarOrigenId(e.target.value)}
+          >
+            <option value="">Elegí un sábado con actividades...</option>
+            {reunionesConBloquesParaCopiar.map((r) => (
+              <option key={r.id} value={r.id}>
+                {formatearFecha(r.fecha)} · {r.titulo} ({r.bloques.length} act.)
+              </option>
+            ))}
+          </Select>
+          <p className="text-xs text-ink-muted">
+            Se copiarán todas las actividades, sus tipos, duraciones, organizadores, materiales y vínculos al final de este sábado.
+          </p>
+        </div>
+      </Drawer>
+
       {/* Drawer: Reunión */}
       <Drawer
         abierto={Boolean(formReunion)}
@@ -1522,7 +2188,9 @@ export const ProgramaPage: React.FC = () => {
               </Button>
               <Button
                 variant="primary"
-                disabled={guardarReunionMut.isPending || !formReunion.titulo.trim() || !formReunion.fecha}
+                disabled={
+                  guardarReunionMut.isPending || !formReunion.titulo.trim() || !formReunion.fecha
+                }
                 onClick={() => guardarReunionMut.mutate(formReunion)}
               >
                 {guardarReunionMut.isPending ? 'Guardando...' : 'Guardar'}
@@ -1540,6 +2208,19 @@ export const ProgramaPage: React.FC = () => {
               onChange={(e) => setFormReunion({ ...formReunion, titulo: e.target.value })}
               placeholder="Ej. Reunión de patrullas y fogón"
             />
+            <Select
+              label="Estado de la reunión"
+              value={formReunion.estado}
+              onChange={(e) =>
+                setFormReunion({ ...formReunion, estado: e.target.value as EstadoPlanReunion })
+              }
+            >
+              {(Object.keys(ESTADO_REUNION_LABEL) as EstadoPlanReunion[]).map((est) => (
+                <option key={est} value={est}>
+                  {ESTADO_REUNION_LABEL[est]}
+                </option>
+              ))}
+            </Select>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <Input
                 label="Fecha"
@@ -1596,7 +2277,7 @@ export const ProgramaPage: React.FC = () => {
         )}
       </Drawer>
 
-      {/* Drawer: Bloque / Actividad */}
+      {/* Drawer: Bloque / Actividad (tipos personalizados + múltiples organizadores + presets) */}
       <Drawer
         abierto={Boolean(formBloque)}
         onCerrar={() => setFormBloque(null)}
@@ -1620,20 +2301,100 @@ export const ProgramaPage: React.FC = () => {
       >
         {formBloque && (
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
+            {/* Tipo base o personalizado + creación inline */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-bold text-ink">Tipo de actividad</span>
+                <button
+                  type="button"
+                  onClick={() => setNuevoTipoInlineAbierto((v) => !v)}
+                  className="text-xs font-bold text-brand hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{nuevoTipoInlineAbierto ? 'Cerrar' : 'Nuevo tipo propio'}</span>
+                </button>
+              </div>
+
               <Select
-                label="Tipo"
-                value={formBloque.tipo}
-                onChange={(e) =>
-                  setFormBloque({ ...formBloque, tipo: e.target.value as TipoBloquePrograma })
+                aria-label="Tipo de actividad"
+                value={
+                  formBloque.tipoPersonalizadoId
+                    ? `CUSTOM:${formBloque.tipoPersonalizadoId}`
+                    : `BASE:${formBloque.tipo}`
                 }
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v.startsWith('CUSTOM:')) {
+                    setFormBloque({
+                      ...formBloque,
+                      tipo: 'OTRO',
+                      tipoPersonalizadoId: v.slice(7),
+                    });
+                  } else {
+                    setFormBloque({
+                      ...formBloque,
+                      tipo: v.slice(5) as TipoBloquePrograma,
+                      tipoPersonalizadoId: '',
+                    });
+                  }
+                }}
               >
-                {TIPO_BLOQUE_OPTIONS.map((t) => (
-                  <option key={t} value={t}>
-                    {TIPO_BLOQUE_LABEL[t]}
-                  </option>
-                ))}
+                <optgroup label="Tipos de la app">
+                  {TIPO_BLOQUE_OPTIONS.map((t) => (
+                    <option key={t} value={`BASE:${t}`}>
+                      {TIPO_BLOQUE_LABEL[t]}
+                    </option>
+                  ))}
+                </optgroup>
+                {tiposPersonalizados.length > 0 && (
+                  <optgroup label={`Personalizados de ${unidadActual?.nombre ?? 'la sección'}`}>
+                    {tiposPersonalizados.map((tp) => (
+                      <option key={tp.id} value={`CUSTOM:${tp.id}`}>
+                        {tp.nombre}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </Select>
+
+              {nuevoTipoInlineAbierto && (
+                <div className="s-panel rounded-xl p-3 space-y-2.5">
+                  <Input
+                    value={nuevoTipoInlineNombre}
+                    onChange={(e) => setNuevoTipoInlineNombre(e.target.value)}
+                    placeholder="Ej: Fogón, Velada, Campismo..."
+                    maxLength={60}
+                    aria-label="Nombre del nuevo tipo"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {COLOR_TIPO_ACTIVIDAD_OPTIONS.map((col) => (
+                      <button
+                        key={col}
+                        type="button"
+                        onClick={() => setNuevoTipoInlineColor(col)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer ${COLOR_TIPO_BADGE_CLASS[col]} ${
+                          nuevoTipoInlineColor === col ? 'ring-2 ring-brand' : 'opacity-70'
+                        }`}
+                      >
+                        {COLOR_TIPO_ACTIVIDAD_LABEL[col]}
+                      </button>
+                    ))}
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="tonal"
+                    disabled={nuevoTipoInlineNombre.trim().length < 2 || crearTipoInlineMut.isPending}
+                    onClick={() => crearTipoInlineMut.mutate()}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{crearTipoInlineMut.isPending ? 'Creando…' : 'Crear y usar'}</span>
+                  </Button>
+                </div>
+              )}
+            </div>
+
+            {/* Duración + presets */}
+            <div className="space-y-2">
               <Input
                 label="Duración (min)"
                 type="number"
@@ -1644,7 +2405,29 @@ export const ProgramaPage: React.FC = () => {
                   setFormBloque({ ...formBloque, duracionMinutos: e.target.value })
                 }
               />
+              <div className="flex flex-wrap gap-1.5">
+                {DURACION_PRESETS.map((m) => {
+                  const activo = Number(formBloque.duracionMinutos) === m;
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() =>
+                        setFormBloque({ ...formBloque, duracionMinutos: String(m) })
+                      }
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
+                        activo
+                          ? 'bg-brand text-brand-contrast border-brand'
+                          : 'bg-paper-2 text-ink-2 border-rule hover:border-brand/40'
+                      }`}
+                    >
+                      {m} min
+                    </button>
+                  );
+                })}
+              </div>
             </div>
+
             <Input
               label="Actividad"
               required
@@ -1658,28 +2441,79 @@ export const ProgramaPage: React.FC = () => {
               value={formBloque.descripcion}
               onChange={(e) => setFormBloque({ ...formBloque, descripcion: e.target.value })}
             />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Select
-                label="Educador responsable"
-                value={formBloque.responsableId}
-                onChange={(e) => setFormBloque({ ...formBloque, responsableId: e.target.value })}
-              >
-                <option value="">Sin asignar</option>
-                {(recursosQ.data?.educadores ?? []).map((ed) => (
-                  <option key={ed.id} value={ed.id}>
-                    {ed.nombre} {ed.apellido}
-                  </option>
-                ))}
-              </Select>
+
+            {/* Múltiples educadores organizadores */}
+            <div className="s-panel rounded-xl p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
+                  <Users className="w-3.5 h-3.5" />
+                  <span>
+                    Educadores organizadores ({formBloque.responsablesIds.length})
+                  </span>
+                </span>
+                {educadoresSeccion.length > 0 && (
+                  <div className="flex items-center gap-2 text-[11px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFormBloque({
+                          ...formBloque,
+                          responsablesIds: educadoresSeccion.map((e) => e.id),
+                        })
+                      }
+                      className="text-brand hover:underline cursor-pointer"
+                    >
+                      Todos
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFormBloque({ ...formBloque, responsablesIds: [] })}
+                      className="text-ink-muted hover:text-ink cursor-pointer"
+                    >
+                      Limpiar
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {educadoresSeccion.length === 0 ? (
+                <p className="text-xs text-ink-muted">No hay educadores activos en esta sección.</p>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {educadoresSeccion.map((ed) => {
+                    const sel = formBloque.responsablesIds.includes(ed.id);
+                    return (
+                      <button
+                        key={ed.id}
+                        type="button"
+                        aria-pressed={sel}
+                        onClick={() => toggleResponsable(ed.id)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border cursor-pointer transition ${
+                          sel
+                            ? 'bg-brand text-brand-contrast border-brand'
+                            : 'bg-surface text-ink-2 border-rule hover:border-brand/40'
+                        }`}
+                      >
+                        {sel && <Check className="w-3 h-3" />}
+                        <span>
+                          {ed.nombre} {ed.apellido}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               <Input
-                label="Otros encargados"
+                label="Otros encargados (opcional)"
                 value={formBloque.encargadosTexto}
                 onChange={(e) =>
                   setFormBloque({ ...formBloque, encargadosTexto: e.target.value })
                 }
-                placeholder="Ej. Patrulla Águila"
+                placeholder="Ej. Patrulla Águila, invitados, padres"
               />
             </div>
+
             <Input
               label="Materiales necesarios (texto libre)"
               value={formBloque.materialesTexto}

@@ -106,6 +106,7 @@ model UnidadOrganizativa {
   encuestas              Encuesta[]
   preinscripciones       Preinscripcion[]
   ciclosPrograma         CicloPrograma[]
+  tiposActividadPrograma TipoActividadPrograma[]
 
   @@map("unidades_organizativas")
 }
@@ -227,6 +228,7 @@ model Usuario {
   preinscripcionesGestionadas        Preinscripcion[]           @relation("PreinscripcionesGestionadas")
   ciclosProgramaCreados              CicloPrograma[]            @relation("CiclosProgramaCreados")
   bloquesProgramaResponsable         ActividadPlanReunion[]     @relation("ProgramaBloqueResponsable")
+  actividadesProgramaResponsable     ActividadPlanResponsable[] @relation("ActividadesProgramaResponsable")
   sesiones                           SesionUsuario[]
 
   @@index([grupoFamiliarId])
@@ -1828,6 +1830,13 @@ enum EstadoCicloPrograma {
   FINALIZADO
 }
 
+enum EstadoPlanReunion {
+  BORRADOR
+  PLANIFICADA
+  REALIZADA
+  SUSPENDIDA
+}
+
 enum TipoBloquePrograma {
   APERTURA
   JUEGO
@@ -1862,20 +1871,37 @@ model CicloPrograma {
   @@map("ciclos_programa")
 }
 
+model TipoActividadPrograma {
+  id        Int      @id @default(autoincrement())
+  unidadId  Int      @map("unidad_id")
+  nombre    String   @db.VarChar(60)
+  color     String   @default("brand") @db.VarChar(20)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  unidad  UnidadOrganizativa     @relation(fields: [unidadId], references: [id], onDelete: Cascade)
+  bloques ActividadPlanReunion[]
+
+  @@unique([unidadId, nombre])
+  @@index([unidadId])
+  @@map("tipos_actividad_programa")
+}
+
 model PlanReunion {
-  id                      Int      @id @default(autoincrement())
-  cicloProgramaId         Int      @map("ciclo_programa_id")
-  fecha                   DateTime @db.Date
-  horaInicio              String   @default("14:30") @map("hora_inicio") @db.VarChar(5)
-  horaFin                 String   @default("18:00") @map("hora_fin") @db.VarChar(5)
-  titulo                  String   @db.VarChar(160)
-  objetivoReunion         String?  @map("objetivo_reunion") @db.VarChar(500)
-  lugar                   String?  @db.VarChar(160)
-  materialesTraerFamilias String?  @map("materiales_traer_familias") @db.VarChar(500)
-  evaluacion              String?  @db.Text
-  actividadCalendarioId   Int?     @unique @map("actividad_calendario_id")
-  createdAt               DateTime @default(now()) @map("created_at")
-  updatedAt               DateTime @updatedAt @map("updated_at")
+  id                      Int               @id @default(autoincrement())
+  cicloProgramaId         Int               @map("ciclo_programa_id")
+  fecha                   DateTime          @db.Date
+  horaInicio              String            @default("14:30") @map("hora_inicio") @db.VarChar(5)
+  horaFin                 String            @default("18:00") @map("hora_fin") @db.VarChar(5)
+  titulo                  String            @db.VarChar(160)
+  estado                  EstadoPlanReunion @default(PLANIFICADA)
+  objetivoReunion         String?           @map("objetivo_reunion") @db.VarChar(500)
+  lugar                   String?           @db.VarChar(160)
+  materialesTraerFamilias String?           @map("materiales_traer_familias") @db.VarChar(500)
+  evaluacion              String?           @db.Text
+  actividadCalendarioId   Int?              @unique @map("actividad_calendario_id")
+  createdAt               DateTime          @default(now()) @map("created_at")
+  updatedAt               DateTime          @updatedAt @map("updated_at")
 
   cicloPrograma       CicloPrograma          @relation(fields: [cicloProgramaId], references: [id], onDelete: Cascade)
   actividadCalendario ActividadCalendario?   @relation(fields: [actividadCalendarioId], references: [id], onDelete: SetNull)
@@ -1891,6 +1917,7 @@ model ActividadPlanReunion {
   planReunionId        Int                @map("plan_reunion_id")
   orden                Int                @default(0)
   tipo                 TipoBloquePrograma @default(JUEGO)
+  tipoPersonalizadoId  Int?               @map("tipo_personalizado_id")
   titulo               String             @db.VarChar(160)
   descripcion          String?            @db.Text
   duracionMinutos      Int                @default(30) @map("duracion_minutos")
@@ -1903,12 +1930,27 @@ model ActividadPlanReunion {
   createdAt            DateTime           @default(now()) @map("created_at")
   updatedAt            DateTime           @updatedAt @map("updated_at")
 
-  planReunion        PlanReunion         @relation(fields: [planReunionId], references: [id], onDelete: Cascade)
-  responsable        Usuario?            @relation("ProgramaBloqueResponsable", fields: [responsableId], references: [id], onDelete: SetNull)
-  elementoInventario ElementoInventario? @relation(fields: [elementoInventarioId], references: [id], onDelete: SetNull)
-  recursoBiblioteca  RecursoBiblioteca?  @relation(fields: [recursoBibliotecaId], references: [id], onDelete: SetNull)
-  hitoProgresion     HitoProgresion?     @relation(fields: [hitoProgresionId], references: [id], onDelete: SetNull)
+  planReunion        PlanReunion                @relation(fields: [planReunionId], references: [id], onDelete: Cascade)
+  tipoPersonalizado  TipoActividadPrograma?     @relation(fields: [tipoPersonalizadoId], references: [id], onDelete: SetNull)
+  responsable        Usuario?                   @relation("ProgramaBloqueResponsable", fields: [responsableId], references: [id], onDelete: SetNull)
+  responsables       ActividadPlanResponsable[]
+  elementoInventario ElementoInventario?        @relation(fields: [elementoInventarioId], references: [id], onDelete: SetNull)
+  recursoBiblioteca  RecursoBiblioteca?         @relation(fields: [recursoBibliotecaId], references: [id], onDelete: SetNull)
+  hitoProgresion     HitoProgresion?            @relation(fields: [hitoProgresionId], references: [id], onDelete: SetNull)
 
   @@index([planReunionId, orden])
+  @@index([tipoPersonalizadoId])
   @@map("actividades_plan_reunion")
+}
+
+model ActividadPlanResponsable {
+  actividadId Int @map("actividad_id")
+  usuarioId   Int @map("usuario_id")
+
+  actividad ActividadPlanReunion @relation(fields: [actividadId], references: [id], onDelete: Cascade)
+  usuario   Usuario              @relation("ActividadesProgramaResponsable", fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@id([actividadId, usuarioId])
+  @@index([usuarioId])
+  @@map("actividades_plan_responsables")
 }
