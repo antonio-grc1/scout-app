@@ -73,7 +73,7 @@ export const BloqueNotasMiembro: React.FC<BloqueNotasMiembroProps> = ({
         </div>
         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-paper-2 border border-rule text-xs font-semibold text-ink-muted">
           <Lock className="w-3 h-3 shrink-0" />
-          <span>Solo visibles con permiso de padrón</span>
+          <span>Solo equipo educativo</span>
         </span>
       </div>
 

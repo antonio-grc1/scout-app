@@ -373,12 +373,11 @@ export const ModalCrearCuentaFinanciera: React.FC<ModalCrearCuentaFinancieraProp
 
           {esGlobalCuentas ? (
             <Select
-              label="Alcance / rama de la cuenta"
+              label="Sección"
               value={unidadId}
               onChange={(e) => setUnidadId(e.target.value)}
               disabled={guardando || eliminando}
               leftIcon={<Building2 className="w-4 h-4" />}
-              helperText="Indicá si pertenece al grupo general o exclusivamente a una rama."
             >
               <option value="">General del grupo (central)</option>
               {unidadesDisponibles.map((u) => (

@@ -232,9 +232,6 @@ export const OrganizacionPage: React.FC = () => {
             <h1 className="text-xl sm:text-2xl font-extrabold text-ink tracking-tight">
               Organización
             </h1>
-            <p className="text-sm text-ink-muted">
-              Administrá ramas, secciones, roles, correo institucional, recordatorios automáticos e historial de cambios.
-            </p>
           </div>
 
           {(tab === 'ramas' || tab === 'roles') && (

@@ -475,9 +475,6 @@ export const CalendarioPage: React.FC = () => {
           <h1 className="text-2xl sm:text-[1.75rem] font-extrabold text-ink tracking-tight">
             Calendario
           </h1>
-          <p className="text-sm text-ink-muted mt-0.5">
-            Actividades, campamentos, eventos, cumpleaños y vencimientos en un solo lugar.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

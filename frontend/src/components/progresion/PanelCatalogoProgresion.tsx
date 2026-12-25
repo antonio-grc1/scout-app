@@ -485,16 +485,6 @@ export const PanelCatalogoProgresion: React.FC = () => {
             );
           })}
         </div>
-
-        {ramaActiva && !puedeEditarRama && (
-          <div className="s-panel rounded-xl px-3.5 py-2.5 text-[13px] text-ink-muted flex items-center gap-2">
-            <Lock className="w-4 h-4 shrink-0" />
-            <span>
-              Vista de solo lectura para <strong>{ramaActiva.nombre}</strong>: solo podés editar el
-              catálogo de tu propia rama.
-            </span>
-          </div>
-        )}
       </section>
 
       {/* Formulario inline de nueva etapa */}

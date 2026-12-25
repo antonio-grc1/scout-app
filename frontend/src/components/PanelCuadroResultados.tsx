@@ -109,7 +109,7 @@ export const PanelCuadroResultados: React.FC<PanelCuadroResultadosProps> = ({ on
 
       if (esOffline) {
         if (!datos) {
-          setError('Estás sin conexión y el cuadro de resultados aún no ha sido sincronizado en este dispositivo.');
+          setError('Sin conexión. Conectate para ver esta información.');
         } else {
           setError(null);
         }

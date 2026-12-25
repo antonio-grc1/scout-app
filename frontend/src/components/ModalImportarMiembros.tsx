@@ -374,7 +374,7 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
         errores.push({
           fila: f,
           mensaje: fueraDeAlcance
-            ? `El DNI ${f.dni} ya está registrado en una sección fuera de tu alcance. Pedile a la jefatura del grupo que lo incorpore.`
+            ? `El DNI ${f.dni} ya está registrado en otra sección. Pedile a la jefatura del grupo que lo incorpore.`
             : traducirErrorAmigable(err, 'No se pudo guardar este registro.'),
         });
       }
@@ -786,14 +786,13 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
                     </div>
                   )}
 
-                  {/* Aviso de permisos de salud */}
+                  {/* Aviso de campos de salud */}
                   {filasConSaludSinPermiso > 0 && (
                     <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/80 rounded-xl flex items-start gap-2.5 text-xs">
                       <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                       <span className="text-amber-900 dark:text-amber-200">
                         <strong>{filasConSaludSinPermiso} fila(s)</strong> incluyen datos de salud
-                        (grupo sanguíneo, dieta, alergias, medicación, enfermedades u observaciones médicas).
-                        Como no tenés permiso para editar legajos en esas secciones, esos campos se omitirán y se importará el resto normalmente.
+                        que se omitirán al importar; el resto de los datos se cargará normalmente.
                       </span>
                     </div>
                   )}
@@ -808,7 +807,7 @@ export const ModalImportarMiembros: React.FC<ModalImportarMiembrosProps> = ({
                             Se encontraron {totalExistentes} personas cuyo DNI ya existe en el grupo.
                           </span>
                           <span className="text-xs text-amber-800/80 dark:text-amber-300/80 block mt-0.5">
-                            Podés actualizar los campos completos de la planilla (contacto, domicilio, familia, escolaridad, cobertura y salud si tenés permiso). Las celdas vacías nunca borran datos existentes.
+                            Podés actualizar los datos desde la planilla. Las celdas vacías no borran información existente.
                           </span>
                         </div>
                       </div>

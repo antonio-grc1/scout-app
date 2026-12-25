@@ -1186,7 +1186,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             <div className="flex items-center gap-2 font-semibold min-w-0">
               <History className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
               <span>
-                Modo histórico: estás consultando el <strong>ciclo {cicloAnio}</strong> en solo lectura.
+                Estás viendo el <strong>ciclo {cicloAnio}</strong>.
               </span>
             </div>
             <button

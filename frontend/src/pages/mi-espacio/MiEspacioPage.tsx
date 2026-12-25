@@ -1372,7 +1372,7 @@ export const MiEspacioPage: React.FC = () => {
                 <div className="s-panel rounded-2xl p-5 space-y-3">
                   <p className="text-sm text-ink-2">
                     {precarga?.ultimaEntrega
-                      ? `Estás consultando tu entrega del ciclo ${cicloActual} en modo solo lectura.`
+                      ? `Estás viendo el ciclo ${cicloActual}.`
                       : `No registraste una entrega de este documento en el ciclo ${cicloActual}.`}
                   </p>
                   {precarga?.ultimaEntrega && (

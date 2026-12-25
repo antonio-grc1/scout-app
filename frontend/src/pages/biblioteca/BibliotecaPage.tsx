@@ -302,9 +302,6 @@ export const BibliotecaPage: React.FC = () => {
           <h1 className="text-2xl sm:text-[1.75rem] font-extrabold text-ink tracking-tight">
             Biblioteca
           </h1>
-          <p className="text-sm text-ink-muted mt-0.5">
-            Documentos, listas de equipo, reglamentos y enlaces útiles del grupo y de tu rama.
-          </p>
         </div>
 
         {caps.canEditBiblioteca && (

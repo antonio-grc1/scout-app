@@ -237,7 +237,6 @@ export const ModalNuevoAviso: React.FC<ModalNuevoAvisoProps> = ({
       onCerrar={onCerrar}
       bloqueado={enviando}
       titulo="Nuevo aviso"
-      subtitulo="Redactá un comunicado para tu sección o todo el grupo"
       mode="sheet"
       maxWidthClass="sm:max-w-xl"
       footer={
@@ -503,7 +502,7 @@ export const ModalNuevoAviso: React.FC<ModalNuevoAvisoProps> = ({
               </span>
               {!pushHabilitado && (
                 <span className="block text-xs text-ink-muted">
-                  Requiere configurar claves VAPID en el servidor.
+                  Notificaciones no disponibles.
                 </span>
               )}
             </span>

@@ -579,11 +579,7 @@ export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = (
                     </div>
                   )}
                 </div>
-              ) : (
-                <div className="s-panel rounded-2xl p-6 text-center text-xs text-ink-muted">
-                  El detalle de gastos requiere permiso de consulta de caja en Tesorería.
-                </div>
-              )}
+              ) : null}
             </div>
           ) : (
             <div className="space-y-4">
@@ -660,7 +656,7 @@ export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = (
                   tituloSeccionPrincipal="Planilla de campamento"
                   onExportarExcel={() => exportarAExcel(construirExportCampamento())}
                   onExportarCSV={() => exportarACSV(construirExportCampamento())}
-                  tituloTooltip="Exportar planilla filtrada (incluye alertas médicas si tenés permiso)"
+                  tituloTooltip="Exportar planilla"
                 />
                 {puedeVerSalud && (
                   <Button
@@ -743,7 +739,7 @@ export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = (
                     />
                     <span>
                       {canalesAviso && !canalesAviso.pushHabilitado
-                        ? 'Push no disponible en el servidor'
+                        ? 'Notificaciones no disponibles'
                         : 'Enviar notificación push'}
                     </span>
                   </label>

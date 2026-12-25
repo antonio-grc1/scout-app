@@ -447,7 +447,7 @@ export const AvisosPage: React.FC = () => {
               <Send className="w-10 h-10 text-ink-muted mx-auto opacity-60" />
               <p className="text-base font-bold text-ink">No hay avisos enviados</p>
               <p className="text-sm text-ink-muted">
-                Todavía no se enviaron comunicados dentro de tu alcance.
+                Todavía no se enviaron comunicados.
               </p>
             </div>
           ) : (

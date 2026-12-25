@@ -139,9 +139,6 @@ export const PasesPage: React.FC = () => {
                 {unidadActivaNombre}
               </span>
             </div>
-            <p className="text-sm text-ink-muted">
-              Cálculo de pases por camada. Ajustá la fecha de corte, revisá destinos individuales o ejecutá pases en lote.
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">

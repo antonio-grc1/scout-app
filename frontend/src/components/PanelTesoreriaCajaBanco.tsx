@@ -325,7 +325,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
         if (debeMostrarErrorOfflineLibro(libroDiarioRef.current, cuentaSeleccionadaId)) {
           libroDiarioRef.current = null;
           setLibroDiario(null);
-          setErrorLibro('Estás sin conexión y esta cuenta aún no ha sido sincronizada en este dispositivo.');
+          setErrorLibro('Sin conexión. Conectate para ver esta información.');
         } else {
           setErrorLibro(null);
         }

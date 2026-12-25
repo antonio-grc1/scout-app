@@ -552,7 +552,7 @@ export const TesoreriaPage: React.FC = () => {
       const detallesSubtitulo = [fam.nombreFamilia].filter(Boolean);
       if (totalActivosFamilia > miembrosActivos.length) {
         detallesSubtitulo.push(
-          `Incluye ${miembrosActivos.length} de ${totalActivosFamilia} integrantes en tu alcance`,
+          `${miembrosActivos.length} de ${totalActivosFamilia} integrantes`,
         );
       }
       if (otrosConSaldo.length > 0) {
@@ -836,9 +836,6 @@ export const TesoreriaPage: React.FC = () => {
                 Tesorería y finanzas
               </h1>
             </div>
-            <p className="hidden sm:block text-sm text-ink-muted">
-              Cobranzas familiares, cobros mensuales, cobros puntuales, libro diario y balance del grupo.
-            </p>
           </div>
 
           <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 shrink-0">
@@ -1497,11 +1494,6 @@ export const TesoreriaPage: React.FC = () => {
       )}
 
       {/* SUB-TAB 3: CAJA, BANCOS Y GASTOS (Solo GLOBAL) */}
-      {activeUnitId !== 'ALL' && (subTab === 'caja-gastos' || subTab === 'balance') && (
-        <p className="text-[13px] text-ink-muted px-0.5" role="note">
-          Esta vista muestra todo tu alcance: no se filtra por la sección elegida arriba.
-        </p>
-      )}
       {subTab === 'caja-gastos' && puedeVerCajaOGastos && (
         <div key="caja-gastos" className="space-y-4 s-anim-tab">
           {caps.canSeeCajaContabilidad && caps.canRegistrarGastos && (

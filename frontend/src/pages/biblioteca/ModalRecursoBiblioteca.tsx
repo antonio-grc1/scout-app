@@ -225,7 +225,6 @@ export const ModalRecursoBiblioteca: React.FC<ModalRecursoBibliotecaProps> = ({
           <span>{esEdicion ? 'Editar recurso' : 'Nuevo recurso'}</span>
         </span>
       }
-      subtitulo={`Subí un PDF/imagen (hasta ${limitePdfMb} MB) o compartí un enlace https:// (Drive, manual oficial, video).`}
       footer={
         <div className="flex items-center justify-end gap-2.5">
           <button
@@ -316,7 +315,7 @@ export const ModalRecursoBiblioteca: React.FC<ModalRecursoBibliotecaProps> = ({
         </div>
 
         <Select
-          label={esGlobal ? 'Sección / Alcance' : 'Sección / Unidad *'}
+          label={esGlobal ? 'Sección' : 'Sección *'}
           value={unidadId}
           onChange={(e) => setUnidadId(e.target.value)}
         >
@@ -372,7 +371,7 @@ export const ModalRecursoBiblioteca: React.FC<ModalRecursoBibliotecaProps> = ({
                         : 'Tocá para elegir PDF o imagen'}
                     </span>
                     <span className="text-xs text-ink-muted">
-                      PDF hasta {limitePdfMb} MB · Fotos optimizadas automáticamente. Para archivos más pesados, usá "Enlace externo".
+                      PDF hasta {limitePdfMb} MB o imagen.
                     </span>
                   </>
                 )}

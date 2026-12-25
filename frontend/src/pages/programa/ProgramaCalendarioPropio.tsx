@@ -246,19 +246,6 @@ export const ProgramaCalendarioPropio: React.FC<ProgramaCalendarioPropioProps> =
 
   return (
     <div className="space-y-4 s-anim-tab">
-      {/* Nota de independencia */}
-      <div className="s-panel rounded-2xl px-4 py-3 text-xs text-ink-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <span>
-          <strong className="text-ink">Calendario exclusivo de Programa:</strong> solo lo ven los
-          educadores de esta sección (y Jefatura en solo lectura). No se mezcla con el Calendario
-          general de la app.
-        </span>
-        <Button size="sm" variant="secondary" onClick={handleDescargarIcs} className="shrink-0">
-          <Download className="w-3.5 h-3.5" />
-          <span>Exportar .ics</span>
-        </Button>
-      </div>
-
       {/* Controles de mes, vista y filtros */}
       <div className="s-card rounded-2xl p-4 space-y-3">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -287,29 +274,35 @@ export const ProgramaCalendarioPropio: React.FC<ProgramaCalendarioPropioProps> =
             </Button>
           </div>
 
-          <div className="inline-flex rounded-xl bg-paper-2 border border-rule p-1 gap-1 self-start md:self-auto">
-            <button
-              type="button"
-              onClick={() => setVista('mes')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition ${
-                vista === 'mes' ? 'bg-surface text-ink shadow-xs' : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              <Calendar className="w-3.5 h-3.5" />
-              <span>Mes</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setVista('agenda')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition ${
-                vista === 'agenda'
-                  ? 'bg-surface text-ink shadow-xs'
-                  : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              <List className="w-3.5 h-3.5" />
-              <span>Agenda</span>
-            </button>
+          <div className="flex items-center gap-2 flex-wrap self-start md:self-auto">
+            <div className="inline-flex rounded-xl bg-paper-2 border border-rule p-1 gap-1">
+              <button
+                type="button"
+                onClick={() => setVista('mes')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                  vista === 'mes' ? 'bg-surface text-ink shadow-xs' : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                <Calendar className="w-3.5 h-3.5" />
+                <span>Mes</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setVista('agenda')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                  vista === 'agenda'
+                    ? 'bg-surface text-ink shadow-xs'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                <List className="w-3.5 h-3.5" />
+                <span>Agenda</span>
+              </button>
+            </div>
+            <Button size="sm" variant="secondary" onClick={handleDescargarIcs} className="shrink-0">
+              <Download className="w-3.5 h-3.5" />
+              <span>Exportar .ics</span>
+            </Button>
           </div>
         </div>
 

@@ -807,7 +807,7 @@ export const CompletarLegajoPage: React.FC = () => {
         <div className="s-card rounded-2xl p-6 space-y-4">
           <p className="text-sm text-ink-2">
             {precarga?.ultimaEntrega
-              ? `Estás consultando el legajo del ciclo ${cicloAnio} en modo solo lectura.`
+              ? `Estás viendo el ciclo ${cicloAnio}.`
               : `No hay una entrega registrada para este documento en el ciclo ${cicloAnio}.`}
           </p>
           <div className="flex flex-wrap items-center gap-2.5">
