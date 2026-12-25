@@ -316,7 +316,7 @@ describe('traducirErrorAmigable no confunde montos con códigos HTTP', () => {
 
     assert.equal(
       traducirErrorAmigable({ response: { status: 403, data: { message: 'Forbidden resource' } } }),
-      'No tenés permisos para realizar esta acción.',
+      'No podés realizar esta acción.',
     );
 
     assert.equal(
@@ -333,7 +333,7 @@ describe('traducirErrorAmigable no confunde montos con códigos HTTP', () => {
       traducirErrorAmigable({
         response: { status: 403, data: { message: 'Solo usuarios con alcance global pueden crear eventos' } },
       }),
-      'No tenés permisos para realizar esta acción.',
+      'No podés realizar esta acción.',
     );
 
     assert.equal(

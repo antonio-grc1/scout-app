@@ -313,9 +313,6 @@ export const CampamentosPage: React.FC = () => {
             <span>Salidas y vida en naturaleza · {cicloAnio}</span>
           </div>
           <h1 className="text-2xl font-extrabold text-ink tracking-tight">Campamentos</h1>
-          <p className="text-sm text-ink-muted">
-            Consultá la información de tus campamentos y confirmá asistencia desde la app.
-          </p>
         </div>
 
         {!esHistorico && (caps.canEditCampamentos || caps.canViewMiembros) && (
@@ -679,7 +676,7 @@ export const CampamentosPage: React.FC = () => {
             </div>
           ) : gestionQuery.isError ? (
             <div className="s-badge-warn rounded-2xl p-4 text-sm font-semibold flex items-center justify-between gap-3">
-              <span>No pudimos cargar los campamentos de tu alcance.</span>
+              <span>No pudimos cargar los campamentos.</span>
               <button
                 type="button"
                 onClick={() => void gestionQuery.refetch()}

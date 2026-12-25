@@ -203,7 +203,6 @@ export const ModalActividadCalendario: React.FC<ModalActividadCalendarioProps> =
           <span>{esEdicion ? 'Editar actividad' : 'Nueva actividad'}</span>
         </span>
       }
-      subtitulo="Aparecerá en el calendario unificado y se podrá agregar a Google o Apple Calendar."
       footer={
         <div className="flex items-center justify-end gap-2.5">
           <button
@@ -261,7 +260,7 @@ export const ModalActividadCalendario: React.FC<ModalActividadCalendarioProps> =
         </div>
 
         <Select
-          label={esGlobal ? 'Sección / Alcance' : 'Sección / Unidad *'}
+          label={esGlobal ? 'Sección' : 'Sección *'}
           value={unidadId}
           onChange={(e) => setUnidadId(e.target.value)}
         >

@@ -344,7 +344,7 @@ export const ModalCrearRubro: React.FC<ModalCrearRubroProps> = ({
             {esGlobalRubros ? (
               <div>
                 <label className="text-xs font-bold text-ink block mb-1">
-                  Alcance / rama
+                  Sección
                 </label>
                 <select
                   value={unidadId}

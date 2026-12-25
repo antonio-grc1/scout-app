@@ -192,7 +192,7 @@ export const PanelAperturaCiclo: React.FC = () => {
   const pasos = useMemo<PasoAperturaDef[]>(() => {
     // 1. Pases
     let estadoPases: EstadoPasoApertura = 'SIN_PERMISO';
-    let detallePases = 'No tenés permisos para consultar pases de rama.';
+    let detallePases = '';
     if (caps.canViewPases) {
       const c = pasesQuery.data?.candidatos ?? 0;
       const s = pasesQuery.data?.solicitudesPendientes ?? 0;
@@ -205,7 +205,7 @@ export const PanelAperturaCiclo: React.FC = () => {
 
     // 2. Documentos del ciclo
     let estadoDocs: EstadoPasoApertura = 'SIN_PERMISO';
-    let detalleDocs = 'Requiere permiso de edición de plantillas.';
+    let detalleDocs = '';
     let restantesDocs = 0;
     if (caps.canManagePlantillas) {
       const items = docsCicloQuery.data?.items ?? [];
@@ -225,7 +225,7 @@ export const PanelAperturaCiclo: React.FC = () => {
 
     // 3. Planes de cuotas mensuales
     let estadoPlanes: EstadoPasoApertura = 'SIN_PERMISO';
-    let detallePlanes = 'Requiere permiso de gestión de planes y conceptos.';
+    let detallePlanes = '';
     let restantesPlanes = 0;
     if (caps.canGestionarPlanes) {
       const items = planesCicloQuery.data?.items ?? [];
@@ -245,7 +245,7 @@ export const PanelAperturaCiclo: React.FC = () => {
 
     // 4. Documentación de educadores
     let estadoDocsEd: EstadoPasoApertura = 'SIN_PERMISO';
-    let detalleDocsEd = 'Requiere permiso de legajos.';
+    let detalleDocsEd = '';
     if (caps.canViewLegajosModule) {
       const docs = docsEducadoresQuery.data ?? [];
       const vencidos = docs.filter((d) => d.estadoCalculado === 'VENCIDO').length;
@@ -264,7 +264,7 @@ export const PanelAperturaCiclo: React.FC = () => {
 
     // 5. Pre-inscripciones
     let estadoPre: EstadoPasoApertura = 'SIN_PERMISO';
-    let detallePre = 'Requiere permiso de padrón.';
+    let detallePre = '';
     if (caps.canViewMiembros && !caps.esPropio) {
       const lista = preinscripcionesQuery.data ?? [];
       const nuevas = lista.filter((p) => p.estado === 'NUEVA').length;
@@ -285,11 +285,9 @@ export const PanelAperturaCiclo: React.FC = () => {
         ? 'LISTO'
         : 'PENDIENTE'
       : 'SIN_PERMISO';
-    const detalleAviso = !caps.canSendAvisos
-      ? 'Requiere permiso para enviar avisos.'
-      : avisoEnviado
-        ? `Aviso de inicio del ciclo ${cicloDestino} enviado en esta sesión.`
-        : `Enviá un comunicado a todo el grupo con la bienvenida y novedades de ${cicloDestino}.`;
+    const detalleAviso = avisoEnviado
+      ? `Aviso de inicio del ciclo ${cicloDestino} enviado en esta sesión.`
+      : `Enviá un comunicado a todo el grupo con la bienvenida y novedades de ${cicloDestino}.`;
 
     return [
       {
@@ -459,14 +457,14 @@ export const PanelAperturaCiclo: React.FC = () => {
       </section>
 
       <div className="space-y-2.5">
-        {pasos.map((paso) => {
+        {pasos
+          .filter((p) => p.estado !== 'SIN_PERMISO')
+          .map((paso) => {
           const badge = BADGE_CONFIG[paso.estado];
           return (
             <article
               key={paso.id}
-              className={`s-card rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                paso.estado === 'SIN_PERMISO' ? 'opacity-60' : ''
-              }`}
+              className="s-card rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
             >
               <div className="min-w-0 space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">

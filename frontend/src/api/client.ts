@@ -102,8 +102,7 @@ api.interceptors.request.use((config) => {
   const esMutacion = method === 'post' || method === 'put' || method === 'patch' || method === 'delete';
   const esLogout = typeof config.url === 'string' && config.url.includes('/auth/logout');
   if (offline && esMutacion && !esLogout) {
-    const msg =
-      'Sin conexión a internet: los cambios en el servidor están bloqueados hasta recuperar señal.';
+    const msg = 'Sin conexión a internet. Conectate para guardar cambios.';
     useToastStore.getState().mostrarToast(msg, 'advertencia', 5000);
     const offlineMutationErr = new Error(msg) as Error & {
       __isOfflineFastFail: boolean;

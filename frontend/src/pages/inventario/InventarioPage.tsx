@@ -475,9 +475,6 @@ export const InventarioPage: React.FC = () => {
           <h1 className="text-xl sm:text-2xl font-black text-ink tracking-tight">
             Inventario e intendencia
           </h1>
-          <p className="text-sm text-ink-muted">
-            Materiales y lista de compras, reposiciones y arreglos separados entre Grupo y tu sección.
-          </p>
         </div>
 
         {caps.canEditInventario && ambitoActivoListo && (

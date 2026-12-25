@@ -437,7 +437,7 @@ export const PanelRecordatorios: React.FC = () => {
             checked={form.comprobantesActivo}
             onChange={(v) => cambiar('comprobantesActivo', v)}
             titulo="Resumen de comprobantes para revisar"
-            descripcion="Una vez por día, a quienes aprueban transferencias: cuántos comprobantes esperan revisión en su alcance. Solo si hay pendientes."
+            descripcion="Una vez por día, a quienes aprueban transferencias: cuántos comprobantes esperan revisión. Solo si hay pendientes."
           />
           <SelectorCanalesRecordatorio
             activo={form.comprobantesActivo}
@@ -531,7 +531,7 @@ export const PanelRecordatorios: React.FC = () => {
                 ? 'El correo institucional no está configurado: los recordatorios con «Correo» saldrán solo por los otros canales activos. '
                 : ''}
               {algunoUsaPushForm && !canalesEstadoQ.data.pushHabilitado
-                ? 'Las notificaciones en el celular no están configuradas en el servidor.'
+                ? 'Las notificaciones en el celular no están disponibles.'
                 : ''}
             </span>
           </div>

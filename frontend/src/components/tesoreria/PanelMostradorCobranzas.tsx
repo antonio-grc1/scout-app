@@ -677,7 +677,7 @@ export const PanelMostradorCobranzas: React.FC<PanelMostradorCobranzasProps> = (
                     <div className="p-2.5 rounded-xl bg-paper-2 border border-rule text-xs text-ink-muted flex items-start gap-2">
                       <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
                       <span>
-                        Hay hermanos en otras secciones: solo podés cobrar a quienes están en tu alcance.
+                        Hay hermanos en otras secciones.
                       </span>
                     </div>
                   )}

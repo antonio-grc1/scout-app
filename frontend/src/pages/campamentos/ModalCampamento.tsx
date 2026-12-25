@@ -404,7 +404,6 @@ export const ModalCampamento: React.FC<ModalCampamentoProps> = ({
       onCerrar={onCerrar}
       bloqueado={guardando}
       titulo={esEdicion ? 'Editar campamento' : 'Nuevo campamento'}
-      subtitulo="Las deudas se generan automáticamente recién cuando cada miembro confirma asistencia"
       mode="sheet"
       maxWidthClass="sm:max-w-2xl"
       footer={
@@ -505,7 +504,6 @@ export const ModalCampamento: React.FC<ModalCampamentoProps> = ({
             step="0.01"
             value={costoBase}
             onChange={(e) => setCostoBase(e.target.value)}
-            helperText="Poné 0 si el campamento es gratuito."
           />
 
           <Select

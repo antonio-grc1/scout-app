@@ -1240,7 +1240,7 @@ export const EventoWorkspacePage: React.FC = () => {
             <div className="@4xl/main:col-span-12 s-badge-info rounded-2xl p-3 sm:p-4 text-[13px] font-semibold flex items-center gap-2">
               <Clock className="w-4 h-4 shrink-0" />
               <span>
-                Estás consultando un ciclo histórico en modo solo lectura. No se pueden registrar ni modificar pedidos.
+                Estás viendo el ciclo {evento.cicloAnio}.
               </span>
             </div>
           ) : evento.estado !== 'PUBLICADO' && (

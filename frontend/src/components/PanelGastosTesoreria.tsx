@@ -115,7 +115,7 @@ export const PanelGastosTesoreria: React.FC<PanelGastosTesoreriaProps> = ({ onTo
       if (esErrorOffline(err, msg)) {
         setGastos((prev) => {
           if (prev.length === 0) {
-            setError('Estás sin conexión y los gastos aún no han sido sincronizados en este dispositivo.');
+            setError('Sin conexión. Conectate para ver esta información.');
           } else {
             setError(null);
           }

@@ -663,7 +663,7 @@ export const CartaExploracionModal: React.FC<CartaExploracionModalProps> = ({
                       ? 'Tocá una acción para marcarla o usá "Validar" para reconocerla.'
                       : puedeEditar
                         ? 'Tocá cada acción cuando la cumplas. Tu educador podrá acompañarla y validarla.'
-                        : 'Vista de solo lectura.'}
+                        : ''}
                   </span>
                 </div>
                 <button

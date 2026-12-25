@@ -852,7 +852,7 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
                           role="alert"
                           className="s-badge-warn rounded-xl px-3.5 py-2.5 text-xs font-semibold"
                         >
-                          Se necesita al menos una cuenta bancaria (tipo Banco) activa en tu alcance para aprobar transferencias.
+                          Agregá una cuenta bancaria activa para aprobar transferencias.
                         </p>
                       )}
 

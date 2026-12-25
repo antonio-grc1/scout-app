@@ -16,7 +16,6 @@ import {
   Clock,
   Compass,
   Copy,
-  Eye,
   ExternalLink,
   ListChecks,
   MapPin,
@@ -934,9 +933,6 @@ export const ProgramaPage: React.FC = () => {
           <h1 className="text-xl sm:text-2xl font-black text-ink tracking-tight">
             Programa de rama
           </h1>
-          <p className="text-sm text-ink-muted">
-            Planificación de ciclos, sábados, tipos de actividad, organizadores y materiales integrados con la app.
-          </p>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
@@ -986,7 +982,7 @@ export const ProgramaPage: React.FC = () => {
             >
               {unidades.map((u) => (
                 <option key={u.id} value={u.id}>
-                  {u.nombre} {u.puedeEditar ? '' : '(Solo lectura)'}
+                  {u.nombre}
                 </option>
               ))}
             </Select>
@@ -1002,11 +998,6 @@ export const ProgramaPage: React.FC = () => {
                 <Tag className="w-3.5 h-3.5" />
                 <span>Tipos de actividad ({tiposPersonalizados.length})</span>
               </Button>
-            )}
-            {unidadActual && !unidadActual.puedeEditar && (
-              <Badge variant="warning" icon={<Eye className="w-3 h-3" />}>
-                Solo lectura
-              </Badge>
             )}
           </div>
         </div>
@@ -1039,23 +1030,6 @@ export const ProgramaPage: React.FC = () => {
             hint="Bloques planificados"
             tone="neutral"
           />
-        </div>
-      )}
-
-      {/* Banner de solo lectura (Jefatura / otra sección) */}
-      {unidadActual && !unidadActual.puedeEditar && (
-        <div className="s-panel rounded-2xl px-4 py-3.5 flex items-start gap-3">
-          <div className="w-8 h-8 rounded-xl bg-brand-soft text-brand-soft-ink flex items-center justify-center shrink-0">
-            <Eye className="w-4 h-4" />
-          </div>
-          <div className="text-sm text-ink-2 leading-snug">
-            <p className="font-bold text-ink">Vista de solo lectura (Jefatura / consulta)</p>
-            <p className="mt-0.5">
-              Solo los educadores asignados a{' '}
-              <strong className="text-ink">{unidadActual.nombre}</strong> pueden planificar o
-              modificar su programa.
-            </p>
-          </div>
         </div>
       )}
 
@@ -1632,14 +1606,9 @@ export const ProgramaPage: React.FC = () => {
                                   <div className="space-y-2.5">
                                     {reunion.bloques.length === 0 && puedeEditar && (
                                       <div className="s-card rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                        <div>
-                                          <p className="text-sm font-bold text-ink">
-                                            Este sábado todavía no tiene actividades
-                                          </p>
-                                          <p className="text-xs text-ink-muted">
-                                            Empezá desde cero o cargá una estructura base (apertura, juego, central, merienda, taller y cierre).
-                                          </p>
-                                        </div>
+                                        <p className="text-sm font-bold text-ink">
+                                          Sin actividades cargadas
+                                        </p>
                                         <Button
                                           size="sm"
                                           variant="tonal"
@@ -2041,7 +2010,6 @@ export const ProgramaPage: React.FC = () => {
         abierto={Boolean(formDuplicarCiclo)}
         onCerrar={() => setFormDuplicarCiclo(null)}
         titulo="Duplicar ciclo de programa"
-        subtitulo="Conserva objetivo, marco simbólico y opcionalmente las actividades de cada sábado"
         footer={
           formDuplicarCiclo && (
             <div className="flex justify-end gap-2">
@@ -2154,9 +2122,6 @@ export const ProgramaPage: React.FC = () => {
               </option>
             ))}
           </Select>
-          <p className="text-xs text-ink-muted">
-            Se copiarán todas las actividades, sus tipos, duraciones, organizadores, materiales y vínculos al final de este sábado.
-          </p>
         </div>
       </Drawer>
 
@@ -2243,7 +2208,6 @@ export const ProgramaPage: React.FC = () => {
             />
             <Textarea
               label="Qué deben traer los chicos / familias"
-              helperText="Se usa automáticamente al enviar avisos a familias y en WhatsApp/impresión."
               rows={2}
               value={formReunion.materialesTraerFamilias}
               onChange={(e) =>

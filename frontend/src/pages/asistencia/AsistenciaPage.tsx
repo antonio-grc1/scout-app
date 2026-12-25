@@ -608,13 +608,6 @@ export const AsistenciaPage: React.FC = () => {
               <ClipboardCheck className="w-6 h-6 text-brand shrink-0" />
               Asistencia
             </h1>
-            <p className="hidden sm:block text-sm text-ink-muted">
-              {editable
-                ? vista === 'lista'
-                  ? 'Marcá presente o ausente por reunión en un toque. Volvé a tocar el botón activo para dejarlo sin marcar.'
-                  : 'Tocá cada casillero para marcar presente, ausente o dejarlo vacío. Los días vacíos no cuentan en el porcentaje.'
-                : 'Asistencia de los sábados y días extra de la sección.'}
-            </p>
           </div>
 
           <SegmentedTabs
@@ -766,14 +759,14 @@ export const AsistenciaPage: React.FC = () => {
                     pedirConfirmacion(
                       {
                         titulo: 'Descartar asistencia sin enviar',
-                        mensaje: `Se borra de este dispositivo lo que marcaste el ${etiquetaLarga(p.fecha)} y queda lo que figure en el servidor.`,
+                        mensaje: `Se borra de este dispositivo lo que marcaste el ${etiquetaLarga(p.fecha)} y queda lo que ya está guardado.`,
                         textoConfirmar: 'Descartar',
                       },
                       () => descartarAsistenciaPendiente(p.clave),
                     )
                   }
                 >
-                  {p.problema?.tipo === 'CONFLICTO' ? 'Quedarme con la del servidor' : 'Descartar'}
+                  {p.problema?.tipo === 'CONFLICTO' ? 'Quedarme con la guardada' : 'Descartar'}
                 </Button>
               );
               return (
@@ -797,14 +790,14 @@ export const AsistenciaPage: React.FC = () => {
                     <ul className="list-disc pl-5">
                       {p.problema.diferencias.map((d, i) => (
                         <li key={i}>
-                          <strong>{d.nombre ?? 'Título'}</strong>: acá {d.local}, en el servidor {d.servidor}.
+                          <strong>{d.nombre ?? 'Título'}</strong>: acá {d.local}, guardada {d.servidor}.
                         </li>
                       ))}
                     </ul>
                   </div>
                 )}
                 {p.problema?.tipo === 'RECHAZADA' && (
-                  <p className="text-[13px] text-ink-2">El servidor no la aceptó: {p.problema.mensaje}</p>
+                  <p className="text-[13px] text-ink-2">No se pudo guardar: {p.problema.mensaje}</p>
                 )}
                 {p.problema && (
                   <div className="flex flex-wrap gap-2">

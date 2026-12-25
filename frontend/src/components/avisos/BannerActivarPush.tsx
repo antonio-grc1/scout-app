@@ -1,6 +1,5 @@
 import React from 'react';
-import { BellOff, BellRing, Info, Loader2, Smartphone } from 'lucide-react';
-import { useCapabilities } from '../../core/capabilities';
+import { BellOff, BellRing, Loader2, Smartphone } from 'lucide-react';
 import { useAlertasPush } from '../../hooks/useAlertasPush';
 import { useConfirmar } from '../../hooks/useConfirmar';
 
@@ -14,7 +13,6 @@ export const BannerActivarPush: React.FC<BannerActivarPushProps> = ({
   variante = 'banner',
   permitirDesactivar = false,
 }) => {
-  const caps = useCapabilities();
   const push = useAlertasPush();
   const { pedir: pedirConfirmacion, dialogo: dialogoConfirmacion } = useConfirmar();
 
@@ -32,22 +30,7 @@ export const BannerActivarPush: React.FC<BannerActivarPushProps> = ({
     );
   };
 
-  if (push.cargando) return null;
-
-  if (!push.pushHabilitado) {
-    if (variante === 'banner' && (caps.canEditOrganizacion || caps.canSendAvisosGlobales)) {
-      return (
-        <div className="s-panel rounded-2xl px-4 py-3 flex items-start gap-2.5 text-xs text-ink-muted">
-          <Info className="w-4 h-4 text-brand shrink-0 mt-0.5" />
-          <span>
-            Las alertas push en celulares están desactivadas porque faltan las claves{' '}
-            <code>VAPID_PUBLIC_KEY</code> y <code>VAPID_PRIVATE_KEY</code> en el servidor.
-          </span>
-        </div>
-      );
-    }
-    return null;
-  }
+  if (push.cargando || !push.pushHabilitado) return null;
 
   if (push.iosSinInstalar) {
     return (

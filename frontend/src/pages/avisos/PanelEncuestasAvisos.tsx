@@ -557,7 +557,6 @@ export const PanelEncuestasAvisos: React.FC<PanelEncuestasAvisosProps> = ({
           if (!crearMutation.isPending) setDrawerAbierto(false);
         }}
         titulo="Nueva encuesta rápida"
-        subtitulo="Consultá horarios, menú o confirmaciones sin mezclar el chat"
         mode="drawer"
         footer={
           <div className="flex items-center justify-end gap-2">
@@ -604,7 +603,7 @@ export const PanelEncuestasAvisos: React.FC<PanelEncuestasAvisosProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Select
-              label="Alcance"
+              label="Sección"
               value={scopeUnidadId}
               onChange={(e) => setScopeUnidadId(e.target.value)}
             >

@@ -17,7 +17,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { api } from '../../api/client';
-import { useActiveUnitStore, useCapabilities } from '../../core/capabilities';
+import { useCapabilities } from '../../core/capabilities';
 import { useQrModalStore } from '../../core/qrModalStore';
 import { useCicloActivo } from '../../store/cicloStore';
 import { useToastStore } from '../../store/toastStore';
@@ -77,7 +77,6 @@ export const EventosCatalogoPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const caps = useCapabilities();
-  const activeUnitId = useActiveUnitStore((s) => s.activeUnitId);
   const { esHistorico } = useCicloActivo();
   const abrirQr = useQrModalStore((s) => s.abrirQr);
   const lastValidationAt = useQrModalStore((s) => s.lastValidationAt);
@@ -219,11 +218,6 @@ export const EventosCatalogoPage: React.FC = () => {
 
   return (
     <div className="space-y-5 s-anim-view">
-      {activeUnitId !== 'ALL' && (
-        <p className="text-[13px] text-ink-muted px-0.5" role="note">
-          Los eventos se muestran para todo tu alcance: no se filtran por la sección elegida arriba.
-        </p>
-      )}
       {/* Cabecera del Módulo */}
       <div className="s-card rounded-2xl p-5 sm:p-6 flex flex-col @3xl/main:flex-row @3xl/main:items-center justify-between gap-4">
         <div className="space-y-1.5 min-w-0 flex-1">
@@ -235,8 +229,8 @@ export const EventosCatalogoPage: React.FC = () => {
           </div>
           <p className="text-sm text-ink-muted leading-relaxed">
             {caps.canSellEventos
-              ? 'Elegí un evento para abrir su mesa operativa: POS de venta rápida, control de pedidos y liquidación de ganancias.'
-              : 'Consultá los eventos publicados del grupo, cargá tus pedidos y descargá tus vales QR para retirar.'}
+              ? 'Elegí un evento para gestionar ventas, pedidos y liquidación.'
+              : 'Consultá los eventos del grupo, cargá pedidos y descargá tus vales QR.'}
           </p>
         </div>
 

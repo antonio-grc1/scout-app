@@ -437,16 +437,19 @@ export function traducirErrorAmigable(err: any, mensajePorDefecto = 'No pudimos 
   if (
     lower.includes('forbidden') ||
     lower.includes('permiso') ||
+    lower.includes('perfil global') ||
+    lower.includes('usuario global') ||
+    lower.includes('rol global') ||
     (status === 403 && !serverRaw) ||
     (!serverRaw && /(?:status(?:\s+code)?|http)\s*403\b/i.test(texto))
   ) {
-    return 'No tenés permisos para realizar esta acción.';
+    return 'No podés realizar esta acción.';
   }
   if (lower.includes('alcance')) {
     if (status === 404 || lower.includes('no encontrado')) {
       return 'No encontramos la información solicitada o no tenés acceso a ella.';
     }
-    return 'No tenés permisos para realizar esta acción.';
+    return 'No podés realizar esta acción.';
   }
   if (
     lower.includes('not found') ||
