@@ -135,7 +135,7 @@ export const EventoWorkspacePage: React.FC = () => {
   );
   const queryClient = useQueryClient();
   const caps = useCapabilities();
-  const { esHistorico } = useCicloActivo();
+  const { cicloAnio, esHistorico } = useCicloActivo();
   const usuarioActual = useAuthStore((s) => s.usuario);
   const abrirQr = useQrModalStore((s) => s.abrirQr);
   const lastValidationAt = useQrModalStore((s) => s.lastValidationAt);
@@ -1240,7 +1240,7 @@ export const EventoWorkspacePage: React.FC = () => {
             <div className="@4xl/main:col-span-12 s-badge-info rounded-2xl p-3 sm:p-4 text-[13px] font-semibold flex items-center gap-2">
               <Clock className="w-4 h-4 shrink-0" />
               <span>
-                Estás viendo el ciclo {evento.cicloAnio}.
+                Estás viendo el ciclo {cicloAnio}.
               </span>
             </div>
           ) : evento.estado !== 'PUBLICADO' && (
@@ -2292,10 +2292,11 @@ export const EventoWorkspacePage: React.FC = () => {
         itemsEvento={itemsCatalogo}
         pedidoAEditar={pedidoModalState.pedido}
         soloCobro={evento.estado === 'FINALIZADO' && Boolean(pedidoModalState.pedido)}
-        bloquearVendedor={!caps.canSellEventos}
-        vendedorFijoId={!caps.canSellEventos ? usuarioActual?.id : undefined}
+        bloquearVendedor={!caps.canSellEventos && !evento.puedeGestionar}
+        puedeGestionarEvento={Boolean(evento.puedeGestionar)}
+        vendedorFijoId={!caps.canSellEventos && !evento.puedeGestionar ? usuarioActual?.id : undefined}
         vendedorFijoNombre={
-          !caps.canSellEventos && usuarioActual
+          !caps.canSellEventos && !evento.puedeGestionar && usuarioActual
             ? `${usuarioActual.nombre} ${usuarioActual.apellido}`
             : undefined
         }

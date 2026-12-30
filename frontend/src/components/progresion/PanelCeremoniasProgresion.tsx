@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { TIPOS_INSIGNIA_CATALOGO } from '../../data/insigniasCatalogo';
 import { normalizarTextoBusqueda, traducirErrorAmigable } from '../../lib/formatters';
+import { hoyArgentinaIso } from '../../lib/cuotas';
 import {
   entregarInsigniasLote,
   invalidarProgresionQueries,
@@ -41,7 +42,7 @@ export const PanelCeremoniasProgresion: React.FC<PanelCeremoniasProgresionProps>
 
   const [busqueda, setBusqueda] = useState('');
   const [seleccionadas, setSeleccionadas] = useState<number[]>([]);
-  const [fechaEntrega, setFechaEntrega] = useState(() => new Date().toISOString().slice(0, 10));
+  const [fechaEntrega, setFechaEntrega] = useState(() => hoyArgentinaIso());
   const [entregando, setEntregando] = useState(false);
 
   const { data, isLoading, isError, error, refetch } = useQuery({
@@ -113,7 +114,7 @@ export const PanelCeremoniasProgresion: React.FC<PanelCeremoniasProgresionProps>
   };
 
   const construirExportResumen = () => ({
-    nombreArchivo: `ceremonia-insignias-${new Date().toISOString().slice(0, 10)}`,
+    nombreArchivo: `ceremonia-insignias-${hoyArgentinaIso()}`,
     nombreHoja: 'Lista de compra',
     columnas: [
       { header: 'Rama', formatear: (r: (typeof resumenCompras)[number]) => r.ramaNombre ?? 'General' },

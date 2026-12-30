@@ -73,6 +73,7 @@ export class RecordatoriosController {
 
   /** "Ejecutar ahora" desde la app. */
   @RequirePermission('organizacion.editar')
+  @Auditar({ entidad: 'Recordatorios', accion: 'EJECUTAR' })
   @Post('configuracion/recordatorios/ejecutar')
   @HttpCode(200)
   ejecutarAhora(@Alcance() a: AlcanceAcceso) {

@@ -487,6 +487,8 @@ export const ConsultaCuadroResultadosQuerySchema = z.object({
     .optional(),
   mes: z
     .preprocess((val) => (val ? Number(val) : undefined), z.number().int().min(1).max(12).optional()),
+  unidadId: z
+    .preprocess((val) => (val ? Number(val) : undefined), z.number().int().positive().optional()),
 });
 export type ConsultaCuadroResultadosQueryDto = z.infer<typeof ConsultaCuadroResultadosQuerySchema>;
 

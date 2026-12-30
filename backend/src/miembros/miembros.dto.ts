@@ -7,11 +7,11 @@ const dni = z
   .overwrite((v) => v.replace(/[.\s-]/g, ''))
   .regex(/^[0-9A-Za-z]{6,20}$/, 'DNI inválido');
 const fecha = z.iso.date('Fecha inválida (AAAA-MM-DD)');
-/** Tope de `datosFijosJson` serializado: la fila del miembro viaja en cada listado del padrón. */
-export const MAX_BYTES_DATOS_FIJOS = 64 * 1024;
+/** Tope de `datosFijosJson` serializado: alineado con el guardado de legajos (256 KB y hasta 250 claves). */
+export const MAX_BYTES_DATOS_FIJOS = 256 * 1024;
 const datosJson = z
   .record(z.string().max(100), z.unknown())
-  .refine((obj) => Object.keys(obj).length <= 100, 'Demasiadas claves en datosFijosJson')
+  .refine((obj) => Object.keys(obj).length <= 250, 'Demasiadas claves en datosFijosJson')
   .refine(
     (obj) => Buffer.byteLength(JSON.stringify(obj), 'utf8') <= MAX_BYTES_DATOS_FIJOS,
     'Los datos del perfil son demasiado extensos',

@@ -152,9 +152,11 @@ export const TesoreriaPage: React.FC = () => {
     (caps.canAjustarCuotas || caps.canGestionarPlanes || caps.hasPermiso('caja.editar'));
   const puedeCobrarEnCiclo = caps.canCobrar && !esHistorico;
   const unidadFiltroComprobantes = activeUnitId !== 'ALL' ? activeUnitId : undefined;
+  const puedeVerComprobantesGestion =
+    puedeVerDatosCobranzas || caps.canSellEventos;
   const comprobantesBadgeQuery = useQuery({
     queryKey: ['comprobantes-gestion', 'PENDIENTE', unidadFiltroComprobantes ?? 'ALL'],
-    enabled: puedeVerDatosCobranzas && !esHistorico,
+    enabled: puedeVerComprobantesGestion && !esHistorico,
     staleTime: 20_000,
     queryFn: () =>
       listarComprobantesGestion({
@@ -173,7 +175,7 @@ export const TesoreriaPage: React.FC = () => {
         icon: <CreditCard className="w-3.5 h-3.5" />,
       });
     }
-    if (puedeVerDatosCobranzas) {
+    if (puedeVerComprobantesGestion) {
       items.push({
         id: 'comprobantes',
         label: 'Comprobantes',
@@ -206,6 +208,7 @@ export const TesoreriaPage: React.FC = () => {
   }, [
     puedeVerCobranzas,
     puedeVerDatosCobranzas,
+    puedeVerComprobantesGestion,
     puedeVerPlanesYConceptos,
     puedeVerCajaOGastos,
     puedeVerBalance,
@@ -437,10 +440,15 @@ export const TesoreriaPage: React.FC = () => {
   const [ejecutandoImpacto, setEjecutandoImpacto] = useState(false);
 
 
-  const unidadesEnAlcance = useMemo(
-    () => filtrarUnidadesPorAlcance(unidades, { esGlobal: caps.esGlobal, asignaciones }),
-    [unidades, caps.esGlobal, asignaciones],
-  );
+  const unidadesEnAlcance = useMemo(() => {
+    const filtradas = filtrarUnidadesPorAlcance(unidades, { esGlobal: caps.esGlobal, asignaciones });
+    if (filtradas.length > 0 || caps.canViewOrganizacion) return filtradas;
+    return caps.unidadesAsignadas.map((u) => ({
+      id: u.id,
+      nombre: u.nombre,
+      tipo: 'SECCION_RAMA' as const,
+    }));
+  }, [unidades, caps.esGlobal, caps.canViewOrganizacion, caps.unidadesAsignadas, asignaciones]);
 
   // Abrir Drawer de Cobro cargando estado de cuenta actualizado
   const abrirCobroMiembro = async (miembro: {
@@ -980,6 +988,7 @@ export const TesoreriaPage: React.FC = () => {
               cicloAnio={cicloAnio}
               unidadIdFiltro={activeUnitId !== 'ALL' ? activeUnitId : undefined}
               puedeCobrar={puedeCobrarEnCiclo}
+              esHistorico={esHistorico}
               puedeCobrarFila={(m) =>
                 tienePermisoSobreMiembro(asignaciones, ['cobranzas.editar', 'caja.editar'], m)
               }
@@ -1539,7 +1548,7 @@ export const TesoreriaPage: React.FC = () => {
       )}
 
       {/* SUB-TAB 5: COMPROBANTES DE TRANSFERENCIA */}
-      {subTab === 'comprobantes' && puedeVerDatosCobranzas && (
+      {subTab === 'comprobantes' && puedeVerComprobantesGestion && (
         <div key="comprobantes" className="s-anim-tab">
           <PanelComprobantesTesoreria
             key={busquedaComprobantesState.nonce > 0 ? `comp-${busquedaComprobantesState.nonce}` : 'comp-default'}

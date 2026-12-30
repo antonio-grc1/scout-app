@@ -5,7 +5,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { assertUnidadEnAlcance } from '../common/scope/alcance.util.js';
+import {
+  assertActorDominaObjetivo,
+  assertUnidadEnAlcance,
+} from '../common/scope/alcance.util.js';
 import { StorageService } from '../common/storage/storage.service.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import { fechaIsoArgentinaHoy, validarFechaCalendarioIso } from '../common/utils/fechas.util.js';
@@ -83,15 +86,53 @@ export class DocumentosEducadorService {
     actor: AuthUser,
     alcance: AlcanceAcceso,
     targetUsuarioId: number,
-    unidadesTarget: readonly number[],
+    asignacionesTarget: ReadonlyArray<{
+      unidadId: number;
+      rol?: {
+        alcancePorDefecto: import('@prisma/client').AlcanceRol;
+        tipoMiembro?: string | null;
+        permisos?: ReadonlyArray<{ alcance?: import('@prisma/client').AlcanceRol | null; permiso?: { clave: string } | null }>;
+      } | null;
+    }>,
+    modo: 'VER' | 'EDITAR' = 'EDITAR',
   ): void {
     if (actor.sub === targetUsuarioId) return;
     if (alcance.tipo === 'GLOBAL') return;
-    if (
-      alcance.tipo === 'UNIDAD' &&
-      unidadesTarget.some((id) => alcance.unidadIds.includes(id))
-    ) {
-      return;
+    if (alcance.tipo === 'UNIDAD') {
+      const unidadesTarget = asignacionesTarget.map((a) => a.unidadId);
+      const comparteUnidad = unidadesTarget.some((id) => alcance.unidadIds.includes(id));
+      if (comparteUnidad) {
+        if (modo === 'EDITAR') {
+          const asigsConRol = asignacionesTarget.filter(
+            (a): a is typeof a & { rol: NonNullable<typeof a.rol> } => Boolean(a.rol),
+          );
+          if (asigsConRol.length > 0) {
+            assertActorDominaObjetivo(
+              actor,
+              asigsConRol,
+              alcance,
+              'No podés modificar ni eliminar documentación de un educador con permisos o alcance iguales o superiores a los tuyos',
+            );
+          } else {
+            throw new ForbiddenException(
+              'Solo un usuario con alcance global puede gestionar documentación de otros educadores',
+            );
+          }
+        } else {
+          // Lectura: un rol UNIDAD no puede ver certificados sensibles de un usuario GLOBAL
+          const tieneGlobal = asignacionesTarget.some(
+            (a) =>
+              a.rol?.alcancePorDefecto === 'GLOBAL' ||
+              a.rol?.permisos?.some((p) => p.alcance === 'GLOBAL'),
+          );
+          if (tieneGlobal) {
+            throw new ForbiddenException(
+              'No podés ver documentación de un usuario con alcance global',
+            );
+          }
+        }
+        return;
+      }
     }
     throw new ForbiddenException('Esta documentación pertenece a un educador fuera de tu unidad');
   }
@@ -158,18 +199,25 @@ export class DocumentosEducadorService {
           where: { id: q.usuarioId },
           select: {
             id: true,
-            asignaciones: { where: { activo: true }, select: { unidadId: true } },
+            asignaciones: {
+              where: { activo: true },
+              select: {
+                unidadId: true,
+                rol: {
+                  select: {
+                    alcancePorDefecto: true,
+                    tipoMiembro: true,
+                    permisos: { select: { alcance: true, permiso: { select: { clave: true } } } },
+                  },
+                },
+              },
+            },
           },
         });
         if (!target) {
           throw new NotFoundException(`Educador #${q.usuarioId} no encontrado`);
         }
-        this.assertAccesoUsuario(
-          actor,
-          alcance,
-          target.id,
-          target.asignaciones.map((a) => a.unidadId),
-        );
+        this.assertAccesoUsuario(actor, alcance, target.id, target.asignaciones, 'VER');
       }
     }
 
@@ -190,7 +238,10 @@ export class DocumentosEducadorService {
         {
           usuario: {
             tipoMiembro: 'EDUCADOR',
-            asignaciones: { some: { activo: true, unidadId: { in: alcance.unidadIds } } },
+            asignaciones: {
+              some: { activo: true, unidadId: { in: alcance.unidadIds } },
+              none: { rol: { alcancePorDefecto: 'GLOBAL' }, activo: true },
+            },
           },
         },
       ];
@@ -213,22 +264,33 @@ export class DocumentosEducadorService {
       where: { id: targetUsuarioId },
       select: {
         id: true,
+        activo: true,
         tipoMiembro: true,
-        asignaciones: { where: { activo: true }, select: { unidadId: true } },
+        asignaciones: {
+          where: { activo: true },
+          select: {
+            unidadId: true,
+            rol: {
+              select: {
+                alcancePorDefecto: true,
+                tipoMiembro: true,
+                permisos: { select: { alcance: true, permiso: { select: { clave: true } } } },
+              },
+            },
+          },
+        },
       },
     });
     if (!target) {
       throw new NotFoundException(`Miembro #${targetUsuarioId} no encontrado`);
     }
+    if (!target.activo) {
+      throw new BadRequestException('No se puede cargar documentación a un usuario dado de baja');
+    }
     if (target.tipoMiembro !== 'EDUCADOR') {
       throw new BadRequestException('Esta documentación aplica únicamente a educadores');
     }
-    this.assertAccesoUsuario(
-      actor,
-      alcance,
-      target.id,
-      target.asignaciones.map((a) => a.unidadId),
-    );
+    this.assertAccesoUsuario(actor, alcance, target.id, target.asignaciones, 'EDITAR');
 
     const fechaEmision = parsearFechaUtcOpcional(dto.fechaEmision) ?? null;
     const fechaVencimiento = parsearFechaUtcOpcional(dto.fechaVencimiento) ?? null;
@@ -279,7 +341,19 @@ export class DocumentosEducadorService {
         usuario: {
           select: {
             id: true,
-            asignaciones: { where: { activo: true }, select: { unidadId: true } },
+            asignaciones: {
+              where: { activo: true },
+              select: {
+                unidadId: true,
+                rol: {
+                  select: {
+                    alcancePorDefecto: true,
+                    tipoMiembro: true,
+                    permisos: { select: { alcance: true, permiso: { select: { clave: true } } } },
+                  },
+                },
+              },
+            },
           },
         },
       },
@@ -287,12 +361,7 @@ export class DocumentosEducadorService {
     if (!actual) {
       throw new NotFoundException(`Documento #${id} no encontrado`);
     }
-    this.assertAccesoUsuario(
-      actor,
-      alcance,
-      actual.usuarioId,
-      actual.usuario.asignaciones.map((a) => a.unidadId),
-    );
+    this.assertAccesoUsuario(actor, alcance, actual.usuarioId, actual.usuario.asignaciones, 'EDITAR');
 
     const nuevaEmision =
       dto.fechaEmision !== undefined ? parsearFechaUtcOpcional(dto.fechaEmision) : actual.fechaEmision;
@@ -357,7 +426,19 @@ export class DocumentosEducadorService {
         usuario: {
           select: {
             id: true,
-            asignaciones: { where: { activo: true }, select: { unidadId: true } },
+            asignaciones: {
+              where: { activo: true },
+              select: {
+                unidadId: true,
+                rol: {
+                  select: {
+                    alcancePorDefecto: true,
+                    tipoMiembro: true,
+                    permisos: { select: { alcance: true, permiso: { select: { clave: true } } } },
+                  },
+                },
+              },
+            },
           },
         },
       },
@@ -365,12 +446,7 @@ export class DocumentosEducadorService {
     if (!actual) {
       throw new NotFoundException(`Documento #${id} no encontrado`);
     }
-    this.assertAccesoUsuario(
-      actor,
-      alcance,
-      actual.usuarioId,
-      actual.usuario.asignaciones.map((a) => a.unidadId),
-    );
+    this.assertAccesoUsuario(actor, alcance, actual.usuarioId, actual.usuario.asignaciones, 'EDITAR');
 
     await this.prisma.documentoEducador.delete({ where: { id } });
     if (actual.archivoId) {
@@ -386,7 +462,19 @@ export class DocumentosEducadorService {
         usuario: {
           select: {
             id: true,
-            asignaciones: { where: { activo: true }, select: { unidadId: true } },
+            asignaciones: {
+              where: { activo: true },
+              select: {
+                unidadId: true,
+                rol: {
+                  select: {
+                    alcancePorDefecto: true,
+                    tipoMiembro: true,
+                    permisos: { select: { alcance: true, permiso: { select: { clave: true } } } },
+                  },
+                },
+              },
+            },
           },
         },
       },
@@ -394,12 +482,7 @@ export class DocumentosEducadorService {
     if (!actual) {
       throw new NotFoundException(`Documento #${id} no encontrado`);
     }
-    this.assertAccesoUsuario(
-      actor,
-      alcance,
-      actual.usuarioId,
-      actual.usuario.asignaciones.map((a) => a.unidadId),
-    );
+    this.assertAccesoUsuario(actor, alcance, actual.usuarioId, actual.usuario.asignaciones, 'VER');
     if (!actual.archivoId) {
       throw new NotFoundException('Este documento no tiene un archivo adjunto');
     }

@@ -210,7 +210,7 @@ export const PreinscripcionPublicaPage: React.FC = () => {
                   label="DNI (opcional)"
                   inputMode="numeric"
                   value={dni}
-                  onChange={(e) => setDni(e.target.value.replace(/\D/g, '').slice(0, 9))}
+                  onChange={(e) => setDni(e.target.value.replace(/\D/g, '').slice(0, 11))}
                   placeholder="Solo números"
                 />
               </div>

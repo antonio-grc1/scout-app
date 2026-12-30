@@ -212,12 +212,28 @@ export class PreinscripcionesService {
     }
     this.assertEnAlcance(alcance, actual.unidadSugeridaId);
 
-    if (actual.estado === EstadoPreinscripcion.CONVERTIDA && dto.estado !== undefined) {
+    if (
+      actual.estado === EstadoPreinscripcion.CONVERTIDA &&
+      (dto.estado !== undefined || dto.dni !== undefined || dto.unidadSugeridaId !== undefined)
+    ) {
       throw new ConflictException('Esta pre-inscripción ya fue dada de alta en el padrón');
     }
 
+    let ramaSugeridaConnect: { connect: { id: number } } | { disconnect: true } | undefined;
     if (dto.unidadSugeridaId !== undefined && dto.unidadSugeridaId !== null) {
       assertUnidadEnAlcance(alcance, dto.unidadSugeridaId);
+      const unidad = await this.prisma.unidadOrganizativa.findUnique({
+        where: { id: dto.unidadSugeridaId },
+        select: { id: true, activa: true, ramaId: true },
+      });
+      if (!unidad || !unidad.activa) {
+        throw new BadRequestException('La sección sugerida no existe o está inactiva');
+      }
+      ramaSugeridaConnect = unidad.ramaId
+        ? { connect: { id: unidad.ramaId } }
+        : { disconnect: true };
+    } else if (dto.unidadSugeridaId === null) {
+      ramaSugeridaConnect = { disconnect: true };
     }
 
     const data: Prisma.PreinscripcionUpdateInput = {
@@ -229,6 +245,7 @@ export class PreinscripcionesService {
         dto.unidadSugeridaId === null
           ? { disconnect: true }
           : { connect: { id: dto.unidadSugeridaId } };
+      if (ramaSugeridaConnect) data.ramaSugerida = ramaSugeridaConnect;
     }
     if (dto.notasInternas !== undefined) {
       data.notasInternas = dto.notasInternas ? dto.notasInternas.trim() || null : null;
@@ -261,26 +278,69 @@ export class PreinscripcionesService {
     this.assertEnAlcance(alcance, actual.unidadSugeridaId);
     assertUnidadEnAlcance(alcance, dto.unidadId);
 
+    // Reserva atómica para evitar dos conversiones concurrentes con distinto DNI
+    const claimed = await this.prisma.preinscripcion.updateMany({
+      where: { id, estado: { not: EstadoPreinscripcion.CONVERTIDA }, usuarioCreadoId: null },
+      data: {
+        estado: EstadoPreinscripcion.CONVERTIDA,
+        gestionadoPorId: actor.sub,
+      },
+    });
+    if (claimed.count === 0) {
+      throw new ConflictException('Esta pre-inscripción ya fue convertida en miembro');
+    }
+
     const datosFijosJson: Record<string, unknown> = {
       nombreResponsable: actual.nombreResponsable,
+      tutor_nombres: actual.nombreResponsable,
     };
     if (actual.observacionesFamilia) {
       datosFijosJson.observacionesPreinscripcion = actual.observacionesFamilia;
     }
 
-    const miembroCreado = await this.miembros.crear(actor, alcance, {
-      dni: dto.dni,
-      nombre: actual.nombre,
-      apellido: actual.apellido,
-      fechaNacimiento: actual.fechaNacimiento.toISOString().slice(0, 10),
-      emailContacto: actual.emailContacto ?? undefined,
-      telefonoContacto: actual.telefonoContacto,
-      unidadId: dto.unidadId,
-      rolId: dto.rolId,
-      datosFijosJson,
-      copiarDatosHermano: true,
-      soloEnviarPorCorreo: dto.soloEnviarPorCorreo ?? false,
-    });
+    let miembroCreado: Awaited<ReturnType<MiembrosService['crear']>>;
+    try {
+      miembroCreado = await this.miembros.crear(actor, alcance, {
+        dni: dto.dni,
+        nombre: actual.nombre,
+        apellido: actual.apellido,
+        fechaNacimiento: actual.fechaNacimiento.toISOString().slice(0, 10),
+        emailContacto: actual.emailContacto ?? undefined,
+        telefonoContacto: actual.telefonoContacto,
+        unidadId: dto.unidadId,
+        rolId: dto.rolId,
+        datosFijosJson,
+        copiarDatosHermano: true,
+        soloEnviarPorCorreo: dto.soloEnviarPorCorreo ?? false,
+      });
+    } catch (err) {
+      await this.prisma.preinscripcion
+        .update({
+          where: { id },
+          data: { estado: actual.estado, gestionadoPorId: actual.gestionadoPorId },
+        })
+        .catch(() => undefined);
+      throw err;
+    }
+
+    const partesNota: string[] = [];
+    if (actual.observacionesFamilia?.trim()) {
+      partesNota.push(`Observaciones de la familia: ${actual.observacionesFamilia.trim()}`);
+    }
+    if (actual.notasInternas?.trim()) {
+      partesNota.push(`Notas internas previas: ${actual.notasInternas.trim()}`);
+    }
+    if (partesNota.length > 0 && this.prisma.notaMiembro?.create) {
+      await this.prisma.notaMiembro
+        .create({
+          data: {
+            usuarioId: miembroCreado.id,
+            autorId: actor.sub,
+            contenido: `[Pre-inscripción #${id}]\n${partesNota.join('\n')}`.slice(0, 2000),
+          },
+        })
+        .catch(() => undefined);
+    }
 
     const actualizada = await this.prisma.preinscripcion.update({
       where: { id },
@@ -305,6 +365,9 @@ export class PreinscripcionesService {
     const actual = await this.prisma.preinscripcion.findUnique({ where: { id } });
     if (!actual) {
       throw new NotFoundException(`Pre-inscripción #${id} no encontrada`);
+    }
+    if (actual.estado === EstadoPreinscripcion.CONVERTIDA) {
+      throw new ConflictException('No se puede eliminar una pre-inscripción que ya fue convertida en miembro');
     }
     this.assertEnAlcance(alcance, actual.unidadSugeridaId);
 

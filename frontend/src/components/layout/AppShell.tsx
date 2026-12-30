@@ -247,7 +247,9 @@ export const AppShell: React.FC<AppShellProps> = ({
     caps.canViewOrganizacion ||
     caps.canViewRoles ||
     caps.canEditCorreo ||
-    caps.canViewAuditoria;
+    caps.canViewAuditoria ||
+    caps.canManagePlantillas ||
+    caps.canGestionarPlanes;
   // Para familias/protagonistas (alcance PROPIO) evitamos la etiqueta técnica "Operación scout"
   // y la duplicación del módulo /eventos (tienen Mis pedidos y vales en Mi espacio y en Inicio).
   const grupoActividades: NavGroup = caps.esPropio ? 'Grupo y actividades' : 'Personal';

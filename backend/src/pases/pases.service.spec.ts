@@ -348,6 +348,7 @@ describe('PasesService - Validaciones de Rama y Rol', () => {
       {
         id: 1,
         activo: true,
+        esPrincipal: true,
         usuarioId: 10,
         unidadId: 1,
         rolId: 1,
@@ -358,6 +359,7 @@ describe('PasesService - Validaciones de Rama y Rol', () => {
       {
         id: 2,
         activo: true,
+        esPrincipal: true,
         usuarioId: 11,
         unidadId: 1,
         rolId: 1,

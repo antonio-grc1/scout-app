@@ -35,7 +35,7 @@ const educadorScout = crearActor(
       rol: 'Educador de Rama',
       tipoMiembro: 'EDUCADOR',
       alcance: AlcanceRol.UNIDAD,
-      permisos: ['programa.ver', 'programa.editar'],
+      permisos: ['programa.ver', 'programa.editar', 'inventario.editar', 'avisos.editar'],
     },
   ],
   2,

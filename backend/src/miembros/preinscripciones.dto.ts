@@ -5,14 +5,14 @@ const dniOpcional = z
   .string()
   .trim()
   .overwrite((v) => v.replace(/[.\s-]/g, ''))
-  .refine((v) => v === '' || /^\d{7,9}$/.test(v), 'El DNI debe tener entre 7 y 9 dígitos')
+  .refine((v) => v === '' || /^\d{6,11}$/.test(v), 'El DNI debe tener entre 6 y 11 dígitos')
   .transform((v) => (v === '' ? null : v));
 
 const dniRequerido = z
   .string()
   .trim()
   .overwrite((v) => v.replace(/[.\s-]/g, ''))
-  .regex(/^\d{7,9}$/, 'El DNI debe tener entre 7 y 9 dígitos');
+  .regex(/^\d{6,11}$/, 'El DNI debe tener entre 6 y 11 dígitos');
 
 const emailOpcional = z
   .string()

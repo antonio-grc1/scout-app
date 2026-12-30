@@ -27,7 +27,20 @@ export class PreinscripcionRateLimitGuard implements CanActivate {
     const ip = String(rawIp ?? 'unknown').trim().slice(0, 64) || 'unknown';
 
     if (this.intentosPorIp.size > MAX_CLAVES) {
-      this.intentosPorIp.clear();
+      for (const [k, ts] of this.intentosPorIp) {
+        const vigentes = ts.filter((t) => ahora - t < VENTANA_MS);
+        if (vigentes.length === 0) this.intentosPorIp.delete(k);
+        else this.intentosPorIp.set(k, vigentes);
+      }
+      if (this.intentosPorIp.size > MAX_CLAVES) {
+        const sobrantes = this.intentosPorIp.size - MAX_CLAVES + 1;
+        let borradas = 0;
+        for (const k of this.intentosPorIp.keys()) {
+          this.intentosPorIp.delete(k);
+          borradas++;
+          if (borradas >= sobrantes) break;
+        }
+      }
     }
 
     const previos = (this.intentosPorIp.get(ip) ?? []).filter((ts) => ahora - ts < VENTANA_MS);

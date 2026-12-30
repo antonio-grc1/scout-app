@@ -13,6 +13,7 @@ import * as crypto from 'crypto';
 import {
   alcanceEfectivo,
   assertActorDominaObjetivo,
+  esAdultoResponsableDeProtagonista,
   esRolEducadorEfectivo,
   filtroAsignacionVigenteEnCiclo,
   filtroPorDuenioSegunAlcance,
@@ -69,6 +70,7 @@ export const SELECT_DETALLE_ENTREGA_QR = {
 } satisfies Prisma.EntregaFormularioSelect;
 
 export const CAMPOS_DATOS_FIJOS_PERMITIDOS = new Set([
+  'domicilio',
   'protagonista_domicilio',
   'protagonista_telefono',
   'obra_social',
@@ -79,6 +81,7 @@ export const CAMPOS_DATOS_FIJOS_PERMITIDOS = new Set([
   'nivel_formacion_scout',
   'posee_licencia_conducir',
   'menor_nacionalidad',
+  'telefono_urgencias',
   'telefono_urgencias_medicas',
   'tel_emergencia_1',
   'tel_emergencia_2',
@@ -359,12 +362,24 @@ export class LegajosService {
    * Obtiene los datos fijos del usuario y la última entrega (si existe) para que
    * el cliente arme el formulario dinámico con los valores prellenados.
    */
-  async obtenerDatosPrecarga(alcance: AlcanceAcceso, usuarioId: number, plantillaId: number, cicloAnio: number) {
+  async obtenerDatosPrecarga(
+    alcance: AlcanceAcceso,
+    usuarioId: number,
+    plantillaId: number,
+    cicloAnio: number,
+    actorId?: number,
+  ) {
     if (!Number.isInteger(cicloAnio) || cicloAnio < 2000 || cicloAnio > 2100) {
       throw new BadRequestException('Ciclo anual inválido');
     }
+    const esAdultoDeHijo =
+      actorId && actorId !== usuarioId
+        ? await esAdultoResponsableDeProtagonista(this.prisma, actorId, usuarioId)
+        : false;
     const usuario = await this.prisma.usuario.findFirst({
-      where: { AND: [{ id: usuarioId }, filtroUsuariosPorAlcance(alcance)] },
+      where: esAdultoDeHijo
+        ? { id: usuarioId, activo: true }
+        : { AND: [{ id: usuarioId }, filtroUsuariosPorAlcance(alcance)] },
       select: {
         id: true,
         dni: true,
@@ -443,8 +458,14 @@ export class LegajosService {
 
   // ---------------- Guardado / Snapshot de Entrega ----------------
   async guardarEntrega(actor: AuthUser, alcance: AlcanceAcceso, dto: GuardarEntregaDto) {
+    const esAdultoDeHijo =
+      actor.sub !== dto.usuarioId
+        ? await esAdultoResponsableDeProtagonista(this.prisma, actor.sub, dto.usuarioId)
+        : false;
     const usuario = await this.prisma.usuario.findFirst({
-      where: { AND: [{ id: dto.usuarioId }, filtroUsuariosPorAlcance(alcance)] },
+      where: esAdultoDeHijo
+        ? { id: dto.usuarioId, activo: true }
+        : { AND: [{ id: dto.usuarioId }, filtroUsuariosPorAlcance(alcance)] },
       include: {
         asignaciones: {
           where: { activo: true },
@@ -457,7 +478,7 @@ export class LegajosService {
       throw new BadRequestException('No se pueden gestionar legajos para un miembro inactivo o dado de baja');
     }
 
-    if (actor.sub !== dto.usuarioId && alcance.tipo !== 'GLOBAL') {
+    if (actor.sub !== dto.usuarioId && !esAdultoDeHijo && alcance.tipo !== 'GLOBAL') {
       const asigsUsuario = usuario.asignaciones ?? [];
       if (asigsUsuario.some((a) => alcanceEfectivo(a) === AlcanceRol.GLOBAL)) {
         throw new ForbiddenException('No puede gestionar legajos de un usuario con alcance global');
@@ -622,6 +643,14 @@ export class LegajosService {
           }
         }
         const nuevosDatos = { ...datosActuales, ...filtrados };
+        const sincronizarAlias = (claveA: string, claveB: string) => {
+          const valA = typeof filtrados[claveA] === 'string' ? filtrados[claveA].trim() : '';
+          const valB = typeof filtrados[claveB] === 'string' ? filtrados[claveB].trim() : '';
+          if (valA && !valB) nuevosDatos[claveB] = valA;
+          else if (valB && !valA) nuevosDatos[claveA] = valB;
+        };
+        sincronizarAlias('protagonista_domicilio', 'domicilio');
+        sincronizarAlias('tel_emergencia_1', 'telefono_urgencias');
         if (Buffer.byteLength(JSON.stringify(nuevosDatos), 'utf8') > 256 * 1024) {
           throw new BadRequestException('Los datos del perfil superan el tamaño máximo permitido');
         }
@@ -647,11 +676,17 @@ export class LegajosService {
   }
 
   // ---------------- Listado de Entregas ----------------
-  async listarEntregas(alcance: AlcanceAcceso, q: ListarEntregasQueryDto) {
+  async listarEntregas(alcance: AlcanceAcceso, q: ListarEntregasQueryDto, actorId?: number) {
     const cicloHistorico = q.cicloAnio !== undefined && q.cicloAnio < anioActual() ? q.cicloAnio : undefined;
+    const esAdultoDeHijo =
+      q.usuarioId && actorId && actorId !== q.usuarioId
+        ? await esAdultoResponsableDeProtagonista(this.prisma, actorId, q.usuarioId)
+        : false;
     const where: Prisma.EntregaFormularioWhereInput = {
       AND: [
-        { usuario: filtroUsuariosPorAlcance(alcance, cicloHistorico) },
+        esAdultoDeHijo
+          ? { usuarioId: q.usuarioId }
+          : { usuario: filtroUsuariosPorAlcance(alcance, cicloHistorico) },
         q.usuarioId ? { usuarioId: q.usuarioId } : {},
         q.plantillaId ? { plantillaId: q.plantillaId } : {},
         q.cicloAnio ? { cicloAnio: q.cicloAnio } : {},
@@ -674,7 +709,7 @@ export class LegajosService {
     return this.prisma.entregaFormulario.findMany({
       where,
       orderBy: [{ cicloAnio: 'desc' }, { id: 'desc' }],
-      take: 500,
+      take: q.cicloAnio !== undefined ? 2500 : 500,
       include: {
         plantilla: { select: { id: true, codigo: true, titulo: true } },
         usuario: { select: { id: true, dni: true, nombre: true, apellido: true } },
@@ -777,6 +812,7 @@ export class LegajosService {
     const entrega = await this.resolverEntregaPorCodigo(hashVerificacion, {
       permitirPrefijo: false,
       permitirDni: false,
+      alcance,
     });
     if (!entrega) throw new NotFoundException('Ficha no encontrada para ese código QR');
 
@@ -786,6 +822,34 @@ export class LegajosService {
       const perteneceAUnidad = unidadesUsuario.some((uId) => alcance.unidadIds.includes(uId));
       if (!perteneceAUnidad) {
         throw new ForbiddenException('La ficha pertenece a un miembro fuera de su unidad');
+      }
+      if (this.prisma.usuario?.findUnique) {
+        const objetivoDom = await this.prisma.usuario.findUnique({
+          where: { id: entrega.usuario.id },
+          select: {
+            asignaciones: {
+              where: { activo: true },
+              select: {
+                unidadId: true,
+                rol: {
+                  select: {
+                    alcancePorDefecto: true,
+                    tipoMiembro: true,
+                    permisos: { select: { alcance: true, permiso: { select: { clave: true } } } },
+                  },
+                },
+              },
+            },
+          },
+        });
+        if (objetivoDom?.asignaciones?.length) {
+          assertActorDominaObjetivo(
+            actor,
+            objetivoDom.asignaciones,
+            alcance,
+            'Solo un usuario con alcance global puede validar físicamente la ficha de un educador o usuario con permisos superiores',
+          );
+        }
       }
     } else if (alcance.tipo === 'PROPIO') {
       throw new ForbiddenException('No tiene permisos para validar físicamente fichas');

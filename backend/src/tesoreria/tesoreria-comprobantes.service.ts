@@ -27,7 +27,7 @@ import {
 } from '../common/scope/alcance.util.js';
 import { StorageService } from '../common/storage/storage.service.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
-import { fechaIsoArgentinaHoy, validarFechaCalendarioIso } from '../common/utils/fechas.util.js';
+import { fechaIsoArgentinaHoy, parsearFechaOperacion, validarFechaCalendarioIso } from '../common/utils/fechas.util.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type {
   AprobarComprobanteDto,
@@ -134,6 +134,9 @@ export class TesoreriaComprobantesService {
       });
       if (!pedido) {
         throw new NotFoundException('El pedido de evento indicado no existe');
+      }
+      if (pedido.evento.estado === EstadoEvento.CANCELADO) {
+        throw new BadRequestException('No se pueden informar transferencias para un evento cancelado');
       }
       if (pedido.estado !== EstadoPedidoEvento.PENDIENTE) {
         throw new BadRequestException('Este pedido de evento ya no se encuentra pendiente de pago');
@@ -703,22 +706,24 @@ export class TesoreriaComprobantesService {
 
     const esPropio = comp.usuarioId === actor.sub || comp.enviadoPorUsuarioId === actor.sub;
     if (!esPropio) {
-      const alcanceLectura =
-        alcance.tipo === 'PROPIO'
-          ? resolverAlcance(actor, ['cobranzas.ver', 'caja.ver', 'eventos.editar'])
-          : alcance;
-      if (!alcanceLectura || alcanceLectura.tipo === 'PROPIO') {
-        throw new ForbiddenException('No tiene permiso para ver este comprobante');
-      }
-      const evUnidadId = comp.pedidoEvento?.evento?.unidadId ?? null;
-      const esGestorEvento =
-        alcanceLectura.tipo === 'GLOBAL' ||
-        (alcanceLectura.tipo === 'UNIDAD' &&
-          evUnidadId !== null &&
-          alcanceLectura.unidadIds.includes(evUnidadId));
-      if (!esGestorEvento) {
+      if (comp.pedidoEvento) {
+        const alcanceEvento = resolverAlcance(actor, ['eventos.editar', 'caja.ver', 'caja.editar']);
+        const evUnidadId = comp.pedidoEvento.evento?.unidadId ?? null;
+        const permitido =
+          alcanceEvento?.tipo === 'GLOBAL' ||
+          (alcanceEvento?.tipo === 'UNIDAD' &&
+            evUnidadId !== null &&
+            alcanceEvento.unidadIds.includes(evUnidadId));
+        if (!permitido) {
+          throw new ForbiddenException('No tiene permiso para ver este comprobante de evento');
+        }
+      } else {
+        const alcanceCuotas = resolverAlcance(actor, ['cobranzas.ver', 'cobranzas.editar', 'caja.ver', 'caja.editar']);
+        if (!alcanceCuotas || alcanceCuotas.tipo === 'PROPIO') {
+          throw new ForbiddenException('No tiene permiso para ver este comprobante');
+        }
         this.assertTitularEnAlcance(
-          alcanceLectura,
+          alcanceCuotas,
           comp.usuario.asignaciones.map((a) => a.unidadId),
         );
       }
@@ -743,7 +748,7 @@ export class TesoreriaComprobantesService {
         pedidoEvento: {
           include: {
             evento: {
-              select: { id: true, titulo: true, unidadId: true, rubroId: true, cuentaId: true },
+              select: { id: true, titulo: true, estado: true, unidadId: true, rubroId: true, cuentaId: true },
             },
           },
         },
@@ -775,9 +780,16 @@ export class TesoreriaComprobantesService {
 
     // Rama A: Comprobante de un pedido de Evento económico
     if (comp.pedidoEventoId && comp.pedidoEvento) {
+      const alcanceEvento = resolverAlcance(actor, ['eventos.editar', 'caja.editar']);
+      if (!alcanceEvento || alcanceEvento.tipo === 'PROPIO') {
+        throw new ForbiddenException('No tiene permisos para aprobar comprobantes de eventos');
+      }
       const ev = comp.pedidoEvento.evento;
-      if (alcance.tipo === 'UNIDAD') {
-        if (ev.unidadId == null || !alcance.unidadIds.includes(ev.unidadId)) {
+      if (ev.estado === EstadoEvento.CANCELADO) {
+        throw new BadRequestException('No se puede aprobar una transferencia de un evento cancelado');
+      }
+      if (alcanceEvento.tipo === 'UNIDAD') {
+        if (ev.unidadId == null || !alcanceEvento.unidadIds.includes(ev.unidadId)) {
           throw new ForbiddenException(
             'Solo podés aprobar transferencias de eventos propios de tu rama',
           );
@@ -791,6 +803,13 @@ export class TesoreriaComprobantesService {
         );
       }
 
+      const fechaAcreditacionIso =
+        dto.fechaPago ??
+        (comp.fechaTransferencia instanceof Date
+          ? comp.fechaTransferencia.toISOString().slice(0, 10)
+          : String(comp.fechaTransferencia).slice(0, 10));
+      const fechaMovimiento = parsearFechaOperacion(fechaAcreditacionIso);
+
       const pedidoActualizado = await this.prisma.$transaction(async (tx) => {
         await lockFilasPorIds(tx, 'pedidos_evento', [comp.pedidoEventoId!]);
         const pedidoTx = await tx.pedidoEvento.findUnique({ where: { id: comp.pedidoEventoId! } });
@@ -803,9 +822,12 @@ export class TesoreriaComprobantesService {
         if (!cuenta || !cuenta.activa) {
           throw new BadRequestException('La cuenta bancaria seleccionada no existe o está inactiva');
         }
+        if (cuenta.tipo !== TipoCuenta.BANCO) {
+          throw new BadRequestException('Las transferencias de eventos deben acreditarse en una cuenta bancaria');
+        }
         if (
-          alcance.tipo === 'UNIDAD' &&
-          (cuenta.unidadId == null || !alcance.unidadIds.includes(cuenta.unidadId))
+          alcanceEvento.tipo === 'UNIDAD' &&
+          (cuenta.unidadId == null || !alcanceEvento.unidadIds.includes(cuenta.unidadId))
         ) {
           throw new ForbiddenException(
             'Solo podés acreditar en cuentas financieras de tu propia rama',
@@ -836,6 +858,7 @@ export class TesoreriaComprobantesService {
         await tx.movimientoFinanciero.create({
           data: {
             cuentaId: cuentaDestinoId,
+            fecha: fechaMovimiento,
             tipo: TipoMovimientoFinanciero.INGRESO_COBRANZA,
             montoIngreso: pedidoTx.total,
             montoEgreso: 0,
@@ -885,8 +908,13 @@ export class TesoreriaComprobantesService {
       };
     }
 
+    const alcanceCobranzas = resolverAlcance(actor, ['cobranzas.editar', 'caja.editar']);
+    if (!alcanceCobranzas || alcanceCobranzas.tipo === 'PROPIO') {
+      throw new ForbiddenException('No tiene permisos para aprobar comprobantes de cuotas');
+    }
+
     this.assertTitularEnAlcance(
-      alcance,
+      alcanceCobranzas,
       comp.usuario.asignaciones.map((a) => a.unidadId),
     );
 
@@ -951,7 +979,7 @@ export class TesoreriaComprobantesService {
     const pagoCreado: { id: number; repetido?: boolean; [key: string]: unknown } =
       await this.cuotas.registrarPago(
         actor,
-        alcance,
+        alcanceCobranzas,
         {
           usuarioId: comp.usuarioId,
           cuentaId: dto.cuentaId,
@@ -1040,14 +1068,22 @@ export class TesoreriaComprobantesService {
       throw new NotFoundException('Comprobante no encontrado');
     }
 
-    const evUnidadId = comp.pedidoEvento?.evento?.unidadId ?? null;
-    const esGestorEvento =
-      comp.pedidoEvento != null &&
-      (alcance.tipo === 'GLOBAL' ||
-        (alcance.tipo === 'UNIDAD' && evUnidadId !== null && alcance.unidadIds.includes(evUnidadId)));
-    if (!esGestorEvento) {
+    if (comp.pedidoEvento) {
+      const alcanceEvento = resolverAlcance(actor, ['eventos.editar', 'caja.editar']);
+      const evUnidadId = comp.pedidoEvento.evento?.unidadId ?? null;
+      const permitido =
+        alcanceEvento?.tipo === 'GLOBAL' ||
+        (alcanceEvento?.tipo === 'UNIDAD' && evUnidadId !== null && alcanceEvento.unidadIds.includes(evUnidadId));
+      if (!permitido) {
+        throw new ForbiddenException('No tiene permisos para rechazar este comprobante de evento');
+      }
+    } else {
+      const alcanceCobranzas = resolverAlcance(actor, ['cobranzas.editar', 'caja.editar']);
+      if (!alcanceCobranzas || alcanceCobranzas.tipo === 'PROPIO') {
+        throw new ForbiddenException('No tiene permisos para rechazar comprobantes de cuotas');
+      }
       this.assertTitularEnAlcance(
-        alcance,
+        alcanceCobranzas,
         comp.usuario.asignaciones.map((a) => a.unidadId),
       );
     }

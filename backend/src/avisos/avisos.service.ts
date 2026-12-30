@@ -452,6 +452,20 @@ export class AvisosService {
           select: { id: true },
         });
         idsDestinatarios = encontrados.map((u) => u.id);
+        // También para GLOBAL: evitar etiquetar con una sección específica a destinatarios de otra rama
+        if (unidadId !== null && idsDestinatarios.length > 0) {
+          const deLaSeccion = await this.prisma.usuario.count({
+            where: {
+              id: { in: idsDestinatarios },
+              asignaciones: { some: { activo: true, unidadId } },
+            },
+          });
+          if (deLaSeccion !== idsDestinatarios.length) {
+            throw new BadRequestException(
+              'Un aviso de una sección solo puede ir a personas de esa sección',
+            );
+          }
+        }
       }
     } else {
       const excepciones = dto.excepcionesIds?.length ? [...new Set(dto.excepcionesIds)] : [];

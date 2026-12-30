@@ -58,6 +58,7 @@ export class TesoreriaComprobantesController {
   @RequirePermission('cobranzas.ver')
   @PermitirAutogestionPropia()
   @Idempotente()
+  @Auditar({ entidad: 'ComprobanteTransferencia', accion: 'CREAR' })
   @Post()
   informar(
     @CurrentUser() u: AuthUser,
@@ -120,6 +121,7 @@ export class TesoreriaComprobantesController {
   /** Cancelar un comprobante propio mientras sigue en revisión. */
   @RequirePermission('cobranzas.ver')
   @PermitirAutogestionPropia()
+  @Auditar({ entidad: 'ComprobanteTransferencia', accion: 'ELIMINAR' })
   @Delete(':id')
   cancelarMio(
     @CurrentUser() u: AuthUser,

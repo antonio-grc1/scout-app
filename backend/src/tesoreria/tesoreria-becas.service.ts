@@ -125,28 +125,46 @@ export class TesoreriaBecasService {
       aplicaACampamentos: boolean;
     } | null,
   ): Promise<{ cargosRecalculados: number; montoLiberadoTotalCts: number }> {
-    const cargos = await tx.cargoMiembro.findMany({
-      where: {
-        usuarioId: usuario.id,
-        estado: { in: [EstadoCargo.PENDIENTE, EstadoCargo.PARCIAL] },
-        montoManual: false,
-        concepto: {
-          cicloAnio,
-          destinatarioTipo: { not: 'INDIVIDUAL' },
-        },
+    const whereCargos: Prisma.CargoMiembroWhereInput = {
+      usuarioId: usuario.id,
+      OR: [
+        { estado: { in: [EstadoCargo.PENDIENTE, EstadoCargo.PARCIAL] } },
+        { estado: EstadoCargo.PAGADO, montoPagado: 0 },
+      ],
+      montoManual: false,
+      concepto: {
+        cicloAnio,
+        destinatarioTipo: { not: 'INDIVIDUAL' },
       },
+    };
+    const cargosPrevios = await tx.cargoMiembro.findMany({
+      where: whereCargos,
       include: { concepto: true },
     });
 
-    if (cargos.length === 0) {
+    if (cargosPrevios.length === 0) {
       return { cargosRecalculados: 0, montoLiberadoTotalCts: 0 };
     }
 
     await lockFilasPorIds(
       tx,
       'cargos_miembro',
-      cargos.map((c) => c.id),
+      cargosPrevios.map((c) => c.id),
     );
+
+    // Releer tras tomar el lock para evitar carreras con cobros concurrentes.
+    const cargosReleidos = await tx.cargoMiembro.findMany({
+      where: {
+        id: { in: cargosPrevios.map((c) => c.id) },
+        OR: [
+          { estado: { in: [EstadoCargo.PENDIENTE, EstadoCargo.PARCIAL] } },
+          { estado: EstadoCargo.PAGADO, montoPagado: 0 },
+        ],
+        montoManual: false,
+      },
+      include: { concepto: true },
+    });
+    const cargos = Array.isArray(cargosReleidos) && cargosReleidos.length > 0 ? cargosReleidos : cargosPrevios;
 
     const { grupoCalculo, aplicaDescuentoAlMiembro } = prepararGrupoFamiliarCalculo(
       usuario,

@@ -273,20 +273,40 @@ export async function generarCarpetaEmergenciaPdfBytes(
   } else {
     for (const e of conAlertas) {
       const itemsDetalle: string[] = [];
+      const vistos = new Set<string>();
+      const agregarDetalle = (txt: string) => {
+        const limpio = txt.trim();
+        if (!limpio) return;
+        const clave = limpio.toLowerCase();
+        if (vistos.has(clave)) return;
+        vistos.add(clave);
+        itemsDetalle.push(limpio);
+      };
       if (e.info.tieneAlergia) {
-        itemsDetalle.push(`Alergia: ${[...e.info.alergiasLabels, e.info.alergiasDetalle].filter(Boolean).join(' - ') || 'Si'}`);
+        agregarDetalle(`Alergia: ${[...e.info.alergiasLabels, e.info.alergiasDetalle].filter(Boolean).join(' - ') || 'Si'}`);
       }
       if (e.info.tomaMedicacion) {
-        itemsDetalle.push(`Medicacion: ${[...e.info.medicacionLabels, e.info.medicacionDetalle].filter(Boolean).join(' - ') || 'Si'}`);
+        agregarDetalle(`Medicacion: ${[...e.info.medicacionLabels, e.info.medicacionDetalle].filter(Boolean).join(' - ') || 'Si'}`);
       }
       if (e.info.tieneCondicionCronica) {
-        itemsDetalle.push(`Condicion: ${[...e.info.condicionesLabels, e.info.condicionesDetalle].filter(Boolean).join(' - ') || 'Si'}`);
+        agregarDetalle(`Condicion: ${[...e.info.condicionesLabels, e.info.condicionesDetalle].filter(Boolean).join(' - ') || 'Si'}`);
       }
       if (e.info.restriccionFisica) {
-        itemsDetalle.push(`Restriccion fisica: ${e.info.restriccionFisica}`);
+        agregarDetalle(`Restriccion fisica: ${e.info.restriccionFisica}`);
       }
-      if (itemsDetalle.length === 0 && e.info.resumenAlertas) {
-        itemsDetalle.push(e.info.resumenAlertas);
+      // Incluir TODAS las alertas restantes (anticoagulado, convulsiones, cirugías, tratamiento, CUD, salud mental, etc.)
+      for (const al of e.info.alertas) {
+        if (
+          (al.id === 'alergia' && e.info.tieneAlergia) ||
+          (al.id === 'medicacion' && e.info.tomaMedicacion) ||
+          (al.id === 'cronica' && e.info.tieneCondicionCronica) ||
+          (al.id === 'restriccion' && e.info.restriccionFisica)
+        ) {
+          continue;
+        }
+        agregarDetalle(
+          `${al.titulo}${al.detalle && al.detalle !== 'Sí' && al.detalle !== 'Si' ? `: ${al.detalle}` : ''}`,
+        );
       }
 
       const cabecera = `${e.nombreCompleto}${e.info.grupoSanguineo ? ` | Grupo: ${e.info.grupoSanguineo}` : ''}${e.telEmergencia ? ` | Tel: ${e.telEmergencia}` : ''}`;
@@ -337,16 +357,27 @@ export async function generarCarpetaEmergenciaPdfBytes(
       .filter(Boolean)
       .join(' | ');
 
+    const fuentesRetiro: Record<string, unknown> = {
+      ...(e.ins.usuario.datosFijosJson ?? {}),
+      ...((e.ins as { snapshotLegajo?: Record<string, unknown> | null }).snapshotLegajo ?? {}),
+    };
+    const aclaracionTenencia =
+      typeof fuentesRetiro.aclaraciones_tenencia_guarda === 'string'
+        ? fuentesRetiro.aclaraciones_tenencia_guarda.trim()
+        : '';
     const autorizadosTxt =
       e.autorizados.length > 0
         ? `Retiro autorizado: ${e.autorizados
             .map((a) => `${a.nombre}${a.dni ? ` (DNI ${a.dni})` : ''} - ${a.vinculo}`)
             .join('; ')}`
         : 'Retiro autorizado: Sin datos en legajo';
+    const lineasTenencia = aclaracionTenencia
+      ? partirLineas(`ATENCION TENENCIA/GUARDA: ${aclaracionTenencia}`, CONTENT_W - 10, fontBold, 8)
+      : [];
 
     const lineasMeta = partirLineas(metaLinea, CONTENT_W - 10, fontRegular, 8);
     const lineasAut = partirLineas(autorizadosTxt, CONTENT_W - 10, fontRegular, 8);
-    const alto = 13 + lineasMeta.length * 10 + lineasAut.length * 10 + 8;
+    const alto = 13 + lineasMeta.length * 10 + lineasAut.length * 10 + lineasTenencia.length * 10 + 8;
     asegurarEspacio(alto);
 
     page.drawText(sanitizarTextoPdf(e.nombreCompleto), {
@@ -363,6 +394,10 @@ export async function generarCarpetaEmergenciaPdfBytes(
     }
     for (const la of lineasAut) {
       page.drawText(la, { x: MARGIN + 4, y, size: 8, font: fontRegular, color: colorOscuro });
+      y -= 10;
+    }
+    for (const lt of lineasTenencia) {
+      page.drawText(lt, { x: MARGIN + 4, y, size: 8, font: fontBold, color: colorAlerta });
       y -= 10;
     }
     page.drawLine({

@@ -295,4 +295,70 @@ describe('TesoreriaBecasService', () => {
       ForbiddenException,
     );
   });
+
+  it('recalcula cargos PAGADO con montoPagado === 0 (100% becados) al bajar una beca', async () => {
+    const prisma = crearPrismaMock();
+    prisma.usuario.findUnique.mockResolvedValue({
+      id: 42,
+      nombre: 'Ana',
+      apellido: 'Pérez',
+      dni: '40111222',
+      tipoMiembro: 'PROTAGONISTA',
+      vinculoFamiliar: null,
+      asignaciones: [{ unidadId: 2 }],
+      grupoFamiliar: null,
+    });
+    prisma.becaMiembro.upsert.mockResolvedValue({
+      id: 5,
+      usuarioId: 42,
+      cicloAnio: 2026,
+      porcentaje: new Prisma.Decimal('0.00'),
+      activa: false,
+      aplicaACuotas: true,
+      aplicaACampamentos: false,
+    });
+    prisma.cargoMiembro.findMany.mockResolvedValue([
+      {
+        id: 202,
+        usuarioId: 42,
+        estado: EstadoCargo.PAGADO,
+        montoManual: false,
+        montoOriginal: new Prisma.Decimal('10000.00'),
+        montoDescuento: new Prisma.Decimal('10000.00'),
+        montoFinal: new Prisma.Decimal('0.00'),
+        montoPagado: new Prisma.Decimal('0.00'),
+        concepto: {
+          id: 1,
+          cicloAnio: 2026,
+          tipo: 'CUOTA_MENSUAL',
+          destinatarioTipo: 'TODOS',
+          montoBase: new Prisma.Decimal('10000.00'),
+          permiteDescuentoHermanos: false,
+          porcentajeDescuentoHermanos: null,
+        },
+      },
+    ]);
+    prisma.cargoMiembro.update.mockResolvedValue({});
+
+    const service = new TesoreriaBecasService(prisma);
+    const res = await service.guardarBeca(ACTOR_GLOBAL, ALCANCE_UNIDAD_2, 42, {
+      cicloAnio: 2026,
+      porcentaje: 0,
+      aplicaACuotas: true,
+      aplicaACampamentos: false,
+      activa: false,
+      recalcularCargosPendientes: true,
+    });
+
+    expect(res.cargosRecalculados).toBe(1);
+    expect(prisma.cargoMiembro.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 202 },
+        data: expect.objectContaining({
+          montoFinal: new Prisma.Decimal('10000.00'),
+          estado: EstadoCargo.PENDIENTE,
+        }),
+      }),
+    );
+  });
 });

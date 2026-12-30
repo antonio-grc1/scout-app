@@ -298,6 +298,7 @@ export class BibliotecaService {
         },
         fotoDeUsuario: { select: { id: true } },
         comprobanteDeGasto: { select: { id: true } },
+        documentoEducador: { select: { id: true } },
       },
     });
     if (!archivo) {
@@ -310,7 +311,8 @@ export class BibliotecaService {
       archivo._count.comprobantes > 0 ||
       archivo._count.recursosBiblioteca > 0 ||
       Boolean(archivo.fotoDeUsuario) ||
-      Boolean(archivo.comprobanteDeGasto);
+      Boolean(archivo.comprobanteDeGasto) ||
+      Boolean(archivo.documentoEducador);
     if (yaUsado) {
       throw new BadRequestException('El archivo seleccionado ya está asociado a otro registro');
     }

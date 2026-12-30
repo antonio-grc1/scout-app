@@ -448,6 +448,7 @@ export class TesoreriaController {
 
   // ---------------- Saldo a Favor ----------------
   @RequireAnyPermission(CUOTAS_COBRAR, TESORERIA_GESTIONAR)
+  @Idempotente()
   @Auditar({ entidad: 'SaldoAFavor', accion: 'APLICAR' })
   @Post('saldo-a-favor/aplicar')
   aplicarSaldoAFavor(
@@ -833,6 +834,7 @@ export class TesoreriaController {
   }
 
   @RequireAnyPermission(EVENTOS_VENDER, EVENTOS_GESTIONAR, TESORERIA_GESTIONAR)
+  @Auditar({ entidad: 'Evento', accion: 'VALIDAR_QR' })
   @Post('eventos/validar-qr')
   validarTicketQr(
     @CurrentUser() u: AuthUser,

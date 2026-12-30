@@ -2,11 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { useOfflineStore } from '../store/offlineStore';
 import { useAuthStore } from '../store/authStore';
 import { useAsistenciaPendienteStore } from '../core/offline/asistenciaPendiente';
-import { useColaOperacionesOfflineStore } from '../core/offline/colaOperacionesOffline';
+import {
+  descartarOperacionOffline,
+  useColaOperacionesOfflineStore,
+} from '../core/offline/colaOperacionesOffline';
 import { listarBorradoresLegajoLocales } from '../core/offline/campamentoSync';
 import { formatearFechaHora } from '../lib/formatters';
 import { obtenerUltimoTimestampCache } from '../lib/offlineCache';
-import { WifiOff, CheckCircle2, RefreshCw } from 'lucide-react';
+import { AlertTriangle, WifiOff, CheckCircle2, RefreshCw, X } from 'lucide-react';
 
 export const BannerOffline: React.FC = () => {
   const {
@@ -25,6 +28,11 @@ export const BannerOffline: React.FC = () => {
     usuarioId === null
       ? 0
       : s.items.filter((p) => p.ownerUserId === usuarioId && !p.errorRechazo).length,
+  );
+  const opsOfflineConError = useColaOperacionesOfflineStore((s) =>
+    usuarioId === null
+      ? []
+      : s.items.filter((p) => p.ownerUserId === usuarioId && Boolean(p.errorRechazo)),
   );
   const [borradoresPendientes, setBorradoresPendientes] = useState(0);
 
@@ -94,6 +102,36 @@ export const BannerOffline: React.FC = () => {
             ? ` · ${opsOfflinePendientes} ${opsOfflinePendientes === 1 ? 'cambio guardado' : 'cambios guardados'} para enviar al volver la señal`
             : ''}.
         </span>
+      </div>
+    );
+  }
+
+  if (opsOfflineConError.length > 0) {
+    const primera = opsOfflineConError[0];
+    return (
+      <div
+        role="alert"
+        className="s-badge-err min-h-[36px] text-[13px] font-medium px-4 py-1.5 flex items-center justify-center gap-2 border-x-0 border-t-0"
+      >
+        <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+        <span className="truncate">
+          {opsOfflineConError.length === 1
+            ? `No se pudo enviar "${primera.etiqueta}": ${primera.errorRechazo}`
+            : `${opsOfflineConError.length} cambios guardados sin señal fueron rechazados: ${primera.errorRechazo}`}
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            for (const op of opsOfflineConError) {
+              void descartarOperacionOffline(op.id);
+            }
+          }}
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-current/30 text-xs font-bold shrink-0 cursor-pointer"
+          aria-label="Descartar cambios rechazados"
+        >
+          <X className="w-3.5 h-3.5" aria-hidden="true" />
+          Descartar
+        </button>
       </div>
     );
   }

@@ -96,7 +96,7 @@ export function useAlertasPush() {
     soportado,
     iosSinInstalar,
     permiso,
-    suscripto: Boolean(suscripcionQuery.data),
+    suscripto: Boolean(suscripcionQuery.data) && (canales?.pushSuscripcionesUsuario ?? 1) > 0,
     procesando,
     activar,
     desactivar,

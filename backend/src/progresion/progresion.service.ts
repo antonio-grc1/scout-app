@@ -18,6 +18,7 @@ import { AvisosService } from '../avisos/avisos.service.js';
 import {
   alcanceSobreMiembros,
   assertUnidadEnAlcance,
+  esAdultoResponsableDeProtagonista,
   filtroUsuariosPorAlcance,
   resolverAlcance,
 } from '../common/scope/alcance.util.js';
@@ -452,7 +453,6 @@ export class ProgresionService {
     const whereUsuarios: Prisma.UsuarioWhereInput = {
       AND: [
         { activo: true, id: { not: actor.sub } },
-        { NOT: [{ tipoMiembro: 'EDUCADOR' }] },
         filtroUsuariosPorAlcance(alcanceMiembros),
         unidadId !== undefined
           ? { asignaciones: { some: { activo: true, unidadId } } }
@@ -466,10 +466,13 @@ export class ProgresionService {
         id: true,
         nombre: true,
         apellido: true,
+        tipoMiembro: true,
         asignaciones: {
           where: { activo: true },
           orderBy: [{ esPrincipal: 'desc' }, { id: 'asc' }],
           select: {
+            unidadId: true,
+            rol: { select: { tipoMiembro: true, alcancePorDefecto: true } },
             unidad: {
               select: {
                 id: true,
@@ -482,10 +485,24 @@ export class ProgresionService {
       },
     });
 
-    if (usuarios.length === 0) return [];
+    const protagonistas = usuarios.filter((u) => {
+      const asigs = Array.isArray(u.asignaciones) ? u.asignaciones : [];
+      if (asigs.length === 0) return u.tipoMiembro !== 'EDUCADOR';
+      const relevantes = unidadId !== undefined ? asigs.filter((a) => a.unidadId === unidadId) : asigs;
+      const base = relevantes.length > 0 ? relevantes : asigs;
+      const esEducadorEnSeccion = base.some(
+        (a) =>
+          a.rol?.tipoMiembro === 'EDUCADOR' ||
+          (!a.rol?.tipoMiembro && a.rol?.alcancePorDefecto && a.rol.alcancePorDefecto !== 'PROPIO') ||
+          (!a.rol && u.tipoMiembro === 'EDUCADOR'),
+      );
+      return !esEducadorEnSeccion;
+    });
 
-    const usuarioPorId = new Map(usuarios.map((u) => [u.id, u]));
-    const usuarioIds = usuarios.map((u) => u.id);
+    if (protagonistas.length === 0) return [];
+
+    const usuarioPorId = new Map(protagonistas.map((u) => [u.id, u]));
+    const usuarioIds = protagonistas.map((u) => u.id);
 
     // Determinar mazos/ramas permitidos según alcance o unidadId para no filtrar ramas pasadas/ajenas.
     let mazosPermitidos: Set<string> | null = null;
@@ -614,31 +631,57 @@ export class ProgresionService {
       };
     };
 
+    const mazoDeUsuario = (uid: number): MazoCartas | null => {
+      const u = usuarioPorId.get(uid);
+      const nom = u?.asignaciones?.[0]?.unidad?.rama?.nombre;
+      return nom ? mazoDeRamaNombre(nom) : null;
+    };
+    const ramaExpDeUsuario = (uid: number): 'CAMINANTES' | 'ROVERS' | null => {
+      const u = usuarioPorId.get(uid);
+      const nom = u?.asignaciones?.[0]?.unidad?.rama?.nombre;
+      return nom ? ramaExperienciaDeNombre(nom) : null;
+    };
+
     const items = [
-      ...(desafios ?? []).map((d) => ({
-        tipo: 'DESAFIO_CARTA' as const,
-        id: d.id,
-        usuarioId: d.usuarioId,
-        ...datosPersona(d.usuarioId),
-        mazo: d.mazo,
-        cartaNumero: d.cartaNumero,
-        desafioCodigo: d.desafioCodigo,
-        titulo: `Desafío ${d.desafioCodigo} · Carta #${d.cartaNumero}`,
-        subtitulo: `Mazo ${d.mazo}`,
-        fecha: d.updatedAt.toISOString(),
-      })),
-      ...(acciones ?? []).map((a) => ({
-        tipo: 'ACCION_PROPIA' as const,
-        id: a.id,
-        usuarioId: a.usuarioId,
-        ...datosPersona(a.usuarioId),
-        mazo: a.mazo,
-        cartaNumero: a.cartaNumero,
-        titulo: a.texto,
-        subtitulo: `Acción propia · ${a.mazo} #${a.cartaNumero}`,
-        fecha: a.updatedAt.toISOString(),
-      })),
-      ...(experiencias ?? []).map((e) => ({
+      ...(desafios ?? [])
+        .filter((d) => {
+          const m = mazoDeUsuario(d.usuarioId);
+          return !m || m === d.mazo;
+        })
+        .map((d) => ({
+          tipo: 'DESAFIO_CARTA' as const,
+          id: d.id,
+          usuarioId: d.usuarioId,
+          ...datosPersona(d.usuarioId),
+          mazo: d.mazo,
+          cartaNumero: d.cartaNumero,
+          desafioCodigo: d.desafioCodigo,
+          titulo: `Desafío ${d.desafioCodigo} · Carta #${d.cartaNumero}`,
+          subtitulo: `Mazo ${d.mazo}`,
+          fecha: d.updatedAt.toISOString(),
+        })),
+      ...(acciones ?? [])
+        .filter((a) => {
+          const m = mazoDeUsuario(a.usuarioId);
+          return !m || m === a.mazo;
+        })
+        .map((a) => ({
+          tipo: 'ACCION_PROPIA' as const,
+          id: a.id,
+          usuarioId: a.usuarioId,
+          ...datosPersona(a.usuarioId),
+          mazo: a.mazo,
+          cartaNumero: a.cartaNumero,
+          titulo: a.texto,
+          subtitulo: `Acción propia · ${a.mazo} #${a.cartaNumero}`,
+          fecha: a.updatedAt.toISOString(),
+        })),
+      ...(experiencias ?? [])
+        .filter((e) => {
+          const re = ramaExpDeUsuario(e.usuarioId);
+          return !re || re === e.ramaCodigo;
+        })
+        .map((e) => ({
         tipo: 'EXPERIENCIA' as const,
         id: e.id,
         usuarioId: e.usuarioId,
@@ -882,8 +925,12 @@ export class ProgresionService {
     if (!miembro) throw new NotFoundException('Miembro no encontrado');
 
     const unidadesMiembro = miembro.asignaciones.map((a) => a.unidadId);
+    let esAdultoDeHijo = false;
     if (usuarioId !== actor.sub) {
-      this.assertMiembroEnAlcance(actor, alcance, unidadesMiembro);
+      esAdultoDeHijo = await esAdultoResponsableDeProtagonista(this.prisma, actor.sub, usuarioId);
+      if (!esAdultoDeHijo) {
+        this.assertMiembroEnAlcance(actor, alcance, unidadesMiembro);
+      }
     }
 
     const asigRama =
@@ -1049,17 +1096,18 @@ export class ProgresionService {
     const alcanceEdicionRaw = resolverAlcance(actor, 'progresion.editar');
     const alcanceEdicion = alcanceEdicionRaw ? alcanceSobreMiembros(actor, alcanceEdicionRaw) : null;
     const puedeEditar =
+      !esAdultoDeHijo &&
       usuarioId !== actor.sub &&
       (alcanceEdicion?.tipo === 'GLOBAL' ||
         (alcanceEdicion?.tipo === 'UNIDAD' &&
           unidadesMiembro.some((id) => alcanceEdicion.unidadIds.includes(id))));
     // Con alcance de unidad solo se registran hitos de las ramas propias (misma regla que al guardar).
     const ramasPropias =
-      puedeEditar && alcanceEdicionRaw?.tipo === 'UNIDAD'
+      puedeEditar && alcanceEdicion?.tipo === 'UNIDAD'
         ? new Set(
             (
               await this.prisma.unidadOrganizativa.findMany({
-                where: { id: { in: alcanceEdicionRaw.unidadIds }, ramaId: { not: null } },
+                where: { id: { in: alcanceEdicion.unidadIds }, ramaId: { not: null } },
                 select: { ramaId: true },
               })
             ).map((u) => u.ramaId),
@@ -1175,13 +1223,14 @@ export class ProgresionService {
     if (!miembro) throw new NotFoundException('Miembro no encontrado');
     if (!hito) throw new NotFoundException('Hito de progresión no encontrado');
 
+    const alcanceEfectivo = alcanceSobreMiembros(actor, alcance);
     this.assertMiembroEnAlcance(
       actor,
-      alcance,
+      alcanceEfectivo,
       miembro.asignaciones.map((a) => a.unidadId),
     );
-    if (alcance.tipo === 'UNIDAD' && hito.etapa?.ramaId != null) {
-      await this.assertPuedeGestionarRama(alcance, hito.etapa.ramaId);
+    if (alcanceEfectivo.tipo === 'UNIDAD' && hito.etapa?.ramaId != null) {
+      await this.assertPuedeGestionarRama(alcanceEfectivo, hito.etapa.ramaId);
     }
     if (dto.estado !== 'PENDIENTE' && (!hito.activo || (hito.etapa && !hito.etapa.activa))) {
       throw new BadRequestException('No se puede registrar avance sobre un hito o etapa inactiva');
@@ -1295,20 +1344,50 @@ export class ProgresionService {
     esPropio: boolean;
     puedeEditar: boolean;
     puedeValidar: boolean;
+    alcance: AlcanceAcceso;
+    ramasActuales: Set<number>;
+    mazosActuales: Set<MazoCartas>;
+    ramasExpActuales: Set<'CAMINANTES' | 'ROVERS'>;
   }> {
     const miembro = await this.prisma.usuario.findUnique({
       where: { id: usuarioId },
       select: {
         id: true,
-        asignaciones: { where: { activo: true }, select: { unidadId: true } },
+        asignaciones: {
+          where: { activo: true },
+          select: {
+            unidadId: true,
+            unidad: { select: { ramaId: true, rama: { select: { id: true, nombre: true } } } },
+          },
+        },
       },
     });
     if (!miembro) throw new NotFoundException('Miembro no encontrado');
 
     const unidadesMiembro = miembro.asignaciones.map((a) => a.unidadId);
     const esPropio = actor.sub === usuarioId;
+    let esAdultoDeHijo = false;
     if (!esPropio) {
-      this.assertMiembroEnAlcance(actor, alcanceVer, unidadesMiembro);
+      esAdultoDeHijo = await esAdultoResponsableDeProtagonista(this.prisma, actor.sub, usuarioId);
+      if (!esAdultoDeHijo) {
+        this.assertMiembroEnAlcance(actor, alcanceVer, unidadesMiembro);
+      }
+    }
+
+    const ramasActuales = new Set<number>();
+    const mazosActuales = new Set<MazoCartas>();
+    const ramasExpActuales = new Set<'CAMINANTES' | 'ROVERS'>();
+    for (const a of miembro.asignaciones) {
+      const rama = a.unidad?.rama;
+      if (rama) {
+        ramasActuales.add(rama.id);
+        const mazo = mazoDeRamaNombre(rama.nombre);
+        if (mazo) mazosActuales.add(mazo);
+        const ramaExp = ramaExperienciaDeNombre(rama.nombre);
+        if (ramaExp) ramasExpActuales.add(ramaExp);
+      } else if (a.unidad?.ramaId != null) {
+        ramasActuales.add(a.unidad.ramaId);
+      }
     }
 
     // Validar exige `progresion.editar` sobre alguien que el actor ve en el padrón, y nunca sobre
@@ -1317,6 +1396,7 @@ export class ProgresionService {
     const alcanceEdicion = permisoEdicion ? alcanceSobreMiembros(actor, permisoEdicion) : null;
     const puedeValidar =
       !esPropio &&
+      !esAdultoDeHijo &&
       (alcanceEdicion?.tipo === 'GLOBAL' ||
         (alcanceEdicion?.tipo === 'UNIDAD' &&
           unidadesMiembro.some((id) => alcanceEdicion.unidadIds.includes(id))));
@@ -1325,7 +1405,24 @@ export class ProgresionService {
       esPropio,
       puedeEditar: esPropio || puedeValidar,
       puedeValidar,
+      alcance: alcanceEdicion ?? alcanceVer,
+      ramasActuales,
+      mazosActuales,
+      ramasExpActuales,
     };
+  }
+
+  private assertPropioEnRamaActual(
+    ctx: { esPropio: boolean; mazosActuales: Set<MazoCartas>; ramasExpActuales: Set<'CAMINANTES' | 'ROVERS'> },
+    target: { mazo?: MazoCartas; ramaCodigo?: 'CAMINANTES' | 'ROVERS' },
+  ): void {
+    if (!ctx.esPropio) return;
+    if (target.mazo && ctx.mazosActuales.size > 0 && !ctx.mazosActuales.has(target.mazo)) {
+      throw new ForbiddenException('Solo podés modificar la progresión de tu rama actual');
+    }
+    if (target.ramaCodigo && ctx.ramasExpActuales.size > 0 && !ctx.ramasExpActuales.has(target.ramaCodigo)) {
+      throw new ForbiddenException('Solo podés modificar la progresión de tu rama actual');
+    }
   }
 
   // ---------------- Mazos interactivos (Lobatos Rastros · Scout Cartas · Caminantes Fichas) ----------------
@@ -1409,6 +1506,8 @@ export class ProgresionService {
     }
     if (!ctx.esPropio) {
       await this.assertPuedeGestionarMazoORamaCodigo(actor, { mazo });
+    } else {
+      this.assertPropioEnRamaActual(ctx, { mazo });
     }
 
     const existente = await this.prisma.cartaExploracionMiembro.findUnique({
@@ -1473,6 +1572,8 @@ export class ProgresionService {
     }
     if (!ctx.esPropio) {
       await this.assertPuedeGestionarMazoORamaCodigo(actor, { mazo });
+    } else {
+      this.assertPropioEnRamaActual(ctx, { mazo });
     }
     if (dto.validado !== undefined && !ctx.puedeValidar) {
       throw new ForbiddenException('Solo los educadores pueden validar desafíos de progresión');
@@ -1582,6 +1683,8 @@ export class ProgresionService {
     }
     if (!ctx.esPropio) {
       await this.assertPuedeGestionarMazoORamaCodigo(actor, { mazo });
+    } else {
+      this.assertPropioEnRamaActual(ctx, { mazo });
     }
 
     const creada = await this.prisma.accionPropiaCarta.create({
@@ -1630,6 +1733,8 @@ export class ProgresionService {
       await this.assertPuedeGestionarMazoORamaCodigo(actor, {
         mazo: existente.mazo as MazoCartas,
       });
+    } else {
+      this.assertPropioEnRamaActual(ctx, { mazo: existente.mazo as MazoCartas });
     }
 
     if (
@@ -1705,6 +1810,8 @@ export class ProgresionService {
       await this.assertPuedeGestionarMazoORamaCodigo(actor, {
         mazo: existente.mazo as MazoCartas,
       });
+    } else {
+      this.assertPropioEnRamaActual(ctx, { mazo: existente.mazo as MazoCartas });
     }
 
     if (!ctx.puedeValidar && existente.validadoPorId !== null) {
@@ -1787,6 +1894,8 @@ export class ProgresionService {
     }
     if (!ctx.esPropio) {
       await this.assertPuedeGestionarMazoORamaCodigo(actor, { ramaCodigo: 'ROVERS' });
+    } else {
+      this.assertPropioEnRamaActual(ctx, { ramaCodigo: 'ROVERS' });
     }
 
     // La etapa y las fechas ceremoniales (compromiso, reflexión, partida) las registra un
@@ -1846,6 +1955,8 @@ export class ProgresionService {
     }
     if (!ctx.esPropio) {
       await this.assertPuedeGestionarMazoORamaCodigo(actor, { ramaCodigo: 'ROVERS' });
+    } else {
+      this.assertPropioEnRamaActual(ctx, { ramaCodigo: 'ROVERS' });
     }
 
     const creada = await this.prisma.metaPlanPersonal.create({
@@ -1894,6 +2005,8 @@ export class ProgresionService {
     }
     if (!ctx.esPropio) {
       await this.assertPuedeGestionarMazoORamaCodigo(actor, { ramaCodigo: 'ROVERS' });
+    } else {
+      this.assertPropioEnRamaActual(ctx, { ramaCodigo: 'ROVERS' });
     }
     if ((dto.devolucionEducador !== undefined || dto.validado !== undefined) && !ctx.puedeValidar) {
       throw new ForbiddenException(
@@ -1989,6 +2102,8 @@ export class ProgresionService {
     }
     if (!ctx.esPropio) {
       await this.assertPuedeGestionarMazoORamaCodigo(actor, { ramaCodigo: 'ROVERS' });
+    } else {
+      this.assertPropioEnRamaActual(ctx, { ramaCodigo: 'ROVERS' });
     }
 
     const existente = await this.prisma.metaPlanPersonal.findUnique({ where: { id: metaId } });
@@ -2059,6 +2174,8 @@ export class ProgresionService {
     }
     if (!ctx.esPropio) {
       await this.assertPuedeGestionarMazoORamaCodigo(actor, { ramaCodigo: dto.ramaCodigo });
+    } else {
+      this.assertPropioEnRamaActual(ctx, { ramaCodigo: dto.ramaCodigo });
     }
 
     const creada = await this.prisma.experienciaRamaMiembro.create({
@@ -2118,6 +2235,10 @@ export class ProgresionService {
     }
     if (!ctx.esPropio) {
       await this.assertPuedeGestionarMazoORamaCodigo(actor, {
+        ramaCodigo: existente.ramaCodigo as 'CAMINANTES' | 'ROVERS',
+      });
+    } else {
+      this.assertPropioEnRamaActual(ctx, {
         ramaCodigo: existente.ramaCodigo as 'CAMINANTES' | 'ROVERS',
       });
     }
@@ -2188,6 +2309,10 @@ export class ProgresionService {
       await this.assertPuedeGestionarMazoORamaCodigo(actor, {
         ramaCodigo: existente.ramaCodigo as 'CAMINANTES' | 'ROVERS',
       });
+    } else {
+      this.assertPropioEnRamaActual(ctx, {
+        ramaCodigo: existente.ramaCodigo as 'CAMINANTES' | 'ROVERS',
+      });
     }
     if (!ctx.puedeValidar && existente.validadoPorId !== null) {
       throw new ForbiddenException(
@@ -2251,6 +2376,9 @@ export class ProgresionService {
         select: { id: true },
       });
       if (!rama) throw new BadRequestException('La rama seleccionada no existe');
+      if (ctx.alcance.tipo === 'UNIDAD') {
+        await this.assertPuedeGestionarRama(ctx.alcance, dto.ramaId);
+      }
     }
 
     const estadoEntrega = dto.estadoEntrega ?? EstadoEntregaInsignia.ENTREGADA;
@@ -2321,12 +2449,19 @@ export class ProgresionService {
       throw new NotFoundException('Insignia no encontrada');
     }
 
+    if (ctx.alcance.tipo === 'UNIDAD' && existente.ramaId != null) {
+      await this.assertPuedeGestionarRama(ctx.alcance, existente.ramaId);
+    }
+
     if (dto.ramaId) {
       const rama = await this.prisma.rama.findUnique({
         where: { id: dto.ramaId },
         select: { id: true },
       });
       if (!rama) throw new BadRequestException('La rama seleccionada no existe');
+      if (ctx.alcance.tipo === 'UNIDAD') {
+        await this.assertPuedeGestionarRama(ctx.alcance, dto.ramaId);
+      }
     }
 
     const pasaAEntregada =
@@ -2427,6 +2562,9 @@ export class ProgresionService {
 
     if (dto.ramaId && !rama) {
       throw new BadRequestException('La rama seleccionada no existe');
+    }
+    if (dto.ramaId && alcance.tipo === 'UNIDAD') {
+      await this.assertPuedeGestionarRama(alcance, dto.ramaId);
     }
     if (miembros.length !== dto.usuariosIds.length) {
       throw new NotFoundException('Alguno de los protagonistas seleccionados no existe o está inactivo');
@@ -2535,10 +2673,24 @@ export class ProgresionService {
         : {}),
     };
 
+    let ramaIdsPermitidas: number[] | null = null;
+    if (alcance.tipo === 'UNIDAD' && typeof this.prisma.unidadOrganizativa?.findMany === 'function') {
+      const unidadesFiltro = unidadId !== undefined ? [unidadId] : alcance.unidadIds;
+      const uRows =
+        (await this.prisma.unidadOrganizativa.findMany({
+          where: { id: { in: unidadesFiltro } },
+          select: { ramaId: true },
+        })) ?? [];
+      ramaIdsPermitidas = [...new Set(uRows.map((u) => u.ramaId).filter((r): r is number => r != null))];
+    }
+
     const pendientes = await this.prisma.insigniaMiembro.findMany({
       where: {
         estadoEntrega: EstadoEntregaInsignia.PENDIENTE_ENTREGA,
         usuario: whereUsuario,
+        ...(ramaIdsPermitidas !== null
+          ? { OR: [{ ramaId: null }, ...(ramaIdsPermitidas.length > 0 ? [{ ramaId: { in: ramaIdsPermitidas } }] : [])] }
+          : {}),
       },
       include: {
         rama: { select: { id: true, nombre: true } },
@@ -2629,6 +2781,7 @@ export class ProgresionService {
       select: {
         id: true,
         usuarioId: true,
+        ramaId: true,
         nombre: true,
         estadoEntrega: true,
         usuario: {
@@ -2652,6 +2805,9 @@ export class ProgresionService {
         alcance,
         ins.usuario.asignaciones.map((a) => a.unidadId),
       );
+      if (alcance.tipo === 'UNIDAD' && ins.ramaId != null) {
+        await this.assertPuedeGestionarRama(alcance, ins.ramaId);
+      }
     }
 
     const pendientes = insignias.filter(
@@ -2831,6 +2987,9 @@ export class ProgresionService {
     const existente = await this.prisma.insigniaMiembro.findUnique({ where: { id: insigniaId } });
     if (!existente || existente.usuarioId !== usuarioId) {
       throw new NotFoundException('Insignia no encontrada');
+    }
+    if (ctx.alcance.tipo === 'UNIDAD' && existente.ramaId != null) {
+      await this.assertPuedeGestionarRama(ctx.alcance, existente.ramaId);
     }
 
     await this.prisma.insigniaMiembro.delete({ where: { id: insigniaId } });

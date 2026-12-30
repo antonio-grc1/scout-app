@@ -609,8 +609,10 @@ export const MiEspacioPage: React.FC = () => {
         padreTelefono: m.datosFijosJson?.padre_telefono || '',
         tutorNombres: m.datosFijosJson?.tutor_nombres || '',
         tutorTelefono: m.datosFijosJson?.tutor_telefono || '',
-        telefonoUrgencias: m.datosFijosJson?.telefono_urgencias || '',
-        domicilio: m.datosFijosJson?.domicilio || '',
+        telefonoUrgencias:
+          m.datosFijosJson?.telefono_urgencias || m.datosFijosJson?.tel_emergencia_1 || '',
+        domicilio:
+          m.datosFijosJson?.domicilio || m.datosFijosJson?.protagonista_domicilio || '',
         obraSocial: m.datosFijosJson?.obra_social || '',
       });
     } catch (err) {
@@ -666,20 +668,20 @@ export const MiEspacioPage: React.FC = () => {
     telefonoContacto: precarga?.usuario?.telefonoContacto,
   });
 
-  const valoresFormularioIniciales = useMemo(
-    () => ({
+  const valoresFormularioIniciales = useMemo(() => {
+    const fijos = (precarga?.usuario?.datosFijosJson || {}) as Record<string, unknown>;
+    const domResuelto = String(fijos.protagonista_domicilio || fijos.domicilio || '').trim();
+    const urgResuelto = String(fijos.tel_emergencia_1 || fijos.telefono_urgencias || '').trim();
+    return {
       protagonista_telefono: precarga?.usuario?.telefonoContacto || '',
-      protagonista_domicilio:
-        (precarga?.usuario?.datosFijosJson as any)?.protagonista_domicilio ||
-        (precarga?.usuario?.datosFijosJson as any)?.domicilio ||
-        '',
       ...(precarga?.datosFamiliaresSugeridos || {}),
-      ...(precarga?.usuario?.datosFijosJson || {}),
+      ...fijos,
+      ...(domResuelto ? { protagonista_domicilio: domResuelto, domicilio: domResuelto } : {}),
+      ...(urgResuelto ? { tel_emergencia_1: urgResuelto, telefono_urgencias: urgResuelto } : {}),
       ...(precarga?.ultimaEntrega?.respuestasSnapshotJson || {}),
       ...(borradorLocal?.respuestas || {}),
-    }),
-    [precarga, borradorLocal],
-  );
+    };
+  }, [precarga, borradorLocal]);
 
   const generarBytesPdfPropio = async (
     respuestasCustom?: Record<string, unknown>,
@@ -982,7 +984,9 @@ export const MiEspacioPage: React.FC = () => {
           tutor_nombres: formContacto.tutorNombres.trim(),
           tutor_telefono: formContacto.tutorTelefono.trim(),
           telefono_urgencias: formContacto.telefonoUrgencias.trim(),
+          tel_emergencia_1: formContacto.telefonoUrgencias.trim(),
           domicilio: formContacto.domicilio.trim(),
+          protagonista_domicilio: formContacto.domicilio.trim(),
           obra_social: formContacto.obraSocial.trim(),
         },
       });
@@ -1096,6 +1100,11 @@ export const MiEspacioPage: React.FC = () => {
     obtenerRolPrincipal(precarga?.usuario)?.unidad?.nombre || asignaciones?.[0]?.unidadNombre || '';
 
   const tieneMiFamilia = Boolean(miFamiliaQuery.data);
+  useEffect(() => {
+    if (!miFamiliaQuery.isLoading && !miFamiliaQuery.isFetching && !tieneMiFamilia && tabActiva === 'familia') {
+      cambiarTab('cuotas');
+    }
+  }, [miFamiliaQuery.isLoading, miFamiliaQuery.isFetching, tieneMiFamilia, tabActiva, cambiarTab]);
   const pendientesFamiliaBadge = miFamiliaQuery.data
     ? (miFamiliaQuery.data.totales.saldoVencido > 0
         ? formatearMoneda(miFamiliaQuery.data.totales.saldoVencido)
@@ -1760,8 +1769,7 @@ export const MiEspacioPage: React.FC = () => {
                                   ? comp.cargosSugeridosIds
                                   : undefined,
                               });
-                              setDatosReenvioComprobante(null);
-                    setModalComprobanteAbierto(true);
+                              setModalComprobanteAbierto(true);
                             }}
                             className="text-xs font-bold text-brand hover:underline cursor-pointer"
                           >

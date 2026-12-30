@@ -51,6 +51,7 @@ import {
 import { useOfflineStore } from '../../store/offlineStore';
 import { useThemeStore } from '../../store/themeStore';
 import { useToastStore } from '../../store/toastStore';
+import { hoyArgentinaIso } from '../../lib/cuotas';
 import { traducirErrorAmigable } from '../../lib/formatters';
 import { Button } from '../ui';
 import { CartaExploracionModal, type ItemMazoProgresion } from './CartaExploracionModal';
@@ -457,7 +458,7 @@ export const VistaCartasExploracion: React.FC<VistaCartasExploracionProps> = ({
 
     const prevData = queryClient.getQueryData<RespuestaCartasMiembro>(queryKey);
     const existente = desafiosMap.get(desafioCodigo);
-    const hoyIso = new Date().toISOString().slice(0, 10);
+    const hoyIso = hoyArgentinaIso();
 
     const optimistaCumplido =
       payload.validado === true

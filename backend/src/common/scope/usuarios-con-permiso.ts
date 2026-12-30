@@ -10,12 +10,29 @@ export async function usuariosConPermiso(
   prisma: PrismaService,
   permisos: string[],
 ): Promise<Array<{ usuarioId: number; alcance: AlcanceAcceso }>> {
+  const expandidos = new Set<string>(permisos);
+  for (const p of permisos) {
+    if (p.endsWith('.ver')) {
+      expandidos.add(`${p.slice(0, -4)}.editar`);
+      if (p === 'cobranzas.ver' || p === 'planes.ver' || p === 'eventos.ver') {
+        expandidos.add('caja.editar');
+      }
+      if (p === 'roles.ver') {
+        expandidos.add('organizacion.ver');
+        expandidos.add('organizacion.editar');
+      }
+      if (p === 'organizacion.ver') {
+        expandidos.add('roles.ver');
+        expandidos.add('roles.editar');
+      }
+    }
+  }
   const asignaciones = await prisma.asignacionMiembro.findMany({
     where: {
       activo: true,
       usuario: { activo: true },
       unidad: { activa: true },
-      rol: { activo: true, permisos: { some: { permiso: { clave: { in: permisos } } } } },
+      rol: { activo: true, permisos: { some: { permiso: { clave: { in: [...expandidos] } } } } },
     },
     select: {
       usuarioId: true,

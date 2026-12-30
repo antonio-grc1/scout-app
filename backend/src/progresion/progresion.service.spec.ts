@@ -1063,7 +1063,7 @@ describe('ProgresionService', () => {
       { id: 1, usuarioId: 50, mazo: 'SCOUT', cartaNumero: 3, desafioCodigo: 'S03-A', updatedAt: fecha1 },
     ]);
     prisma.accionPropiaCarta.findMany.mockResolvedValueOnce([
-      { id: 2, usuarioId: 50, mazo: 'CAMINANTES', cartaNumero: 5, texto: 'Mi acción', updatedAt: fecha2 },
+      { id: 2, usuarioId: 50, mazo: 'SCOUT', cartaNumero: 5, texto: 'Mi acción', updatedAt: fecha2 },
     ]);
     prisma.experienciaRamaMiembro.findMany.mockResolvedValueOnce([]);
 

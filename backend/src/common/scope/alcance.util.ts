@@ -455,3 +455,64 @@ export function assertPuedeOtorgar(
     );
   }
 }
+
+/**
+ * Determina si `actorId` es un adulto responsable activo vinculado en el mismo `GrupoFamiliar`
+ * que el protagonista activo `targetId`.
+ */
+export async function esAdultoResponsableDeProtagonista(
+  prisma: {
+    usuario: {
+      findUnique: (args: {
+        where: { id: number };
+        select: {
+          id: true;
+          activo: true;
+          tipoMiembro: true;
+          vinculoFamiliar: true;
+          grupoFamiliarId: true;
+        };
+      }) => Promise<{
+        id: number;
+        activo: boolean;
+        tipoMiembro: string | null;
+        vinculoFamiliar: string | null;
+        grupoFamiliarId: number | null;
+      } | null>;
+    };
+  },
+  actorId: number,
+  targetId: number,
+): Promise<boolean> {
+  if (!actorId || !targetId || actorId === targetId) return false;
+  if (typeof prisma?.usuario?.findUnique !== 'function') return false;
+  const [actor, target] = await Promise.all([
+    prisma.usuario.findUnique({
+      where: { id: actorId },
+      select: {
+        id: true,
+        activo: true,
+        tipoMiembro: true,
+        vinculoFamiliar: true,
+        grupoFamiliarId: true,
+      },
+    }),
+    prisma.usuario.findUnique({
+      where: { id: targetId },
+      select: {
+        id: true,
+        activo: true,
+        tipoMiembro: true,
+        vinculoFamiliar: true,
+        grupoFamiliarId: true,
+      },
+    }),
+  ]);
+  if (!actor?.activo || !target?.activo) return false;
+  if (!actor.grupoFamiliarId || actor.grupoFamiliarId !== target.grupoFamiliarId) return false;
+  const actorEsAdulto = actor.vinculoFamiliar === 'ADULTO_RESPONSABLE';
+  const targetEsProtagonista =
+    target.vinculoFamiliar === 'PROTAGONISTA' ||
+    (target.vinculoFamiliar == null && target.tipoMiembro !== 'EDUCADOR');
+  return actorEsAdulto && targetEsProtagonista;
+}

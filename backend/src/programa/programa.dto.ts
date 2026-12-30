@@ -59,6 +59,17 @@ export const CrearCicloProgramaSchema = z
     path: ['fechaFin'],
   })
   .refine(
+    (d) =>
+      (Date.parse(`${d.fechaFin}T00:00:00.000Z`) -
+        Date.parse(`${d.fechaInicio}T00:00:00.000Z`)) /
+        86_400_000 <=
+      400,
+    {
+      message: 'El rango del ciclo no puede superar los 400 días',
+      path: ['fechaFin'],
+    },
+  )
+  .refine(
     (d) => !d.horaInicioDefecto || !d.horaFinDefecto || d.horaInicioDefecto < d.horaFinDefecto,
     {
       message: 'La hora de fin debe ser posterior a la hora de inicio',
@@ -82,6 +93,17 @@ export const DuplicarCicloProgramaSchema = z
     message: 'La fecha de inicio debe ser anterior o igual a la fecha de fin',
     path: ['fechaFin'],
   })
+  .refine(
+    (d) =>
+      (Date.parse(`${d.fechaFin}T00:00:00.000Z`) -
+        Date.parse(`${d.fechaInicio}T00:00:00.000Z`)) /
+        86_400_000 <=
+      400,
+    {
+      message: 'El rango del ciclo no puede superar los 400 días',
+      path: ['fechaFin'],
+    },
+  )
   .refine(
     (d) => !d.horaInicioDefecto || !d.horaFinDefecto || d.horaInicioDefecto < d.horaFinDefecto,
     {

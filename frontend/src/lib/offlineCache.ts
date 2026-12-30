@@ -400,8 +400,16 @@ function resolverFallbackInteligente<T>(
       const listaEntregas = buscarListaEnCache<any[]>('/legajos/entregas');
       if (paramUsuarioId) {
         const usuarioId = Number(paramUsuarioId);
+        const paramCiclo = params?.cicloAnio ?? extraerParametroUrl(url, 'cicloAnio');
         if (Array.isArray(listaEntregas?.data)) {
-          const entregasDelUsuario = listaEntregas.data.filter((e: any) => e.usuarioId === usuarioId);
+          const entregasDelUsuario = listaEntregas.data.filter(
+            (e: any) =>
+              e.usuarioId === usuarioId &&
+              (paramCiclo === undefined ||
+                paramCiclo === null ||
+                String(paramCiclo) === '' ||
+                Number(e.cicloAnio) === Number(paramCiclo)),
+          );
           return { data: entregasDelUsuario as T, timestamp: listaEntregas.timestamp };
         }
       } else if (Array.isArray(listaEntregas?.data)) {
@@ -733,8 +741,13 @@ function resolverFallbackInteligente<T>(
       }
     }
 
-    // Fallback: /calendario (con desde / hasta / unidadId)
-    if (url.includes('/calendario')) {
+    // Fallback: /calendario (con desde / hasta / unidadId), excluyendo endpoints de configuración
+    if (
+      url.includes('/calendario') &&
+      !url.includes('/calendario/configuracion') &&
+      !url.includes('/calendario/preferencias-cumpleanos') &&
+      !url.includes('/calendario/suscripcion')
+    ) {
       const cachedCal = buscarListaEnCache<any>('/calendario');
       if (cachedCal?.data) {
         const desde = String(params?.desde ?? extraerParametroUrl(url, 'desde') ?? '');
@@ -749,8 +762,20 @@ function resolverFallbackInteligente<T>(
           let items = rawItems;
           if (desde || hasta) {
             items = items.filter((it: any) => {
-              const ini = typeof it?.fechaInicio === 'string' ? it.fechaInicio.slice(0, 10) : '';
-              const fin = typeof it?.fechaFin === 'string' ? it.fechaFin.slice(0, 10) : ini;
+              const iniRaw =
+                typeof it?.fechaInicioLocal === 'string' && it.fechaInicioLocal
+                  ? it.fechaInicioLocal
+                  : typeof it?.fechaInicio === 'string'
+                    ? it.fechaInicio
+                    : '';
+              const finRaw =
+                typeof it?.fechaFinLocal === 'string' && it.fechaFinLocal
+                  ? it.fechaFinLocal
+                  : typeof it?.fechaFin === 'string'
+                    ? it.fechaFin
+                    : iniRaw;
+              const ini = iniRaw.slice(0, 10);
+              const fin = (finRaw || iniRaw).slice(0, 10);
               if (desde && fin && fin < desde) return false;
               if (hasta && ini && ini > hasta) return false;
               return true;

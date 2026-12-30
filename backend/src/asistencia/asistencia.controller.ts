@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Param, ParseIntPipe, Post, Put, Query } from '@nestjs/common';
+import { Auditar } from '../auditoria/auditoria.interceptor.js';
 import {
   Alcance,
   CurrentUser,
@@ -64,6 +65,7 @@ export class AsistenciaController {
   }
 
   @RequirePermission('asistencia.editar')
+  @Auditar({ entidad: 'ReunionAsistencia', accion: 'GUARDAR' })
   @Put('unidades/:unidadId/grilla')
   guardarGrilla(
     @CurrentUser() u: AuthUser,

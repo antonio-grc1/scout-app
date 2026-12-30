@@ -84,6 +84,7 @@ export class LegajosController {
   }
 
   @RequirePermission(PLANTILLAS_GESTIONAR)
+  @Auditar({ entidad: 'PlantillaFormulario', accion: 'CREAR' })
   @Post('plantillas')
   crearPlantilla(
     @Alcance() a: AlcanceAcceso,
@@ -93,6 +94,7 @@ export class LegajosController {
   }
 
   @RequirePermission(PLANTILLAS_GESTIONAR)
+  @Auditar({ entidad: 'PlantillaFormulario', accion: 'EDITAR' })
   @Patch('plantillas/:id')
   editarPlantilla(
     @Alcance() a: AlcanceAcceso,
@@ -107,16 +109,18 @@ export class LegajosController {
   @PermitirAutogestionPropia()
   @Get('miembro/:usuarioId/plantilla/:plantillaId/precarga')
   obtenerPrecarga(
+    @CurrentUser() u: AuthUser,
     @Alcance() a: AlcanceAcceso,
     @Param('usuarioId', ParseIntPipe) usuarioId: number,
     @Param('plantillaId', ParseIntPipe) plantillaId: number,
     @Query('cicloAnio', ParseIntPipe) cicloAnio: number,
   ) {
-    return this.legajos.obtenerDatosPrecarga(a, usuarioId, plantillaId, cicloAnio);
+    return this.legajos.obtenerDatosPrecarga(a, usuarioId, plantillaId, cicloAnio, u.sub);
   }
 
   @RequirePermission(COMPLETAR)
   @PermitirAutogestionPropia()
+  @Auditar({ entidad: 'EntregaFormulario', accion: 'GUARDAR' })
   @Post('entregas')
   guardarEntrega(
     @CurrentUser() u: AuthUser,
@@ -130,10 +134,11 @@ export class LegajosController {
   @PermitirAutogestionPropia()
   @Get('entregas')
   listarEntregas(
+    @CurrentUser() u: AuthUser,
     @Alcance() a: AlcanceAcceso,
     @Query(new ZodValidationPipe(ListarEntregasQuerySchema)) q: ListarEntregasQueryDto,
   ) {
-    return this.legajos.listarEntregas(a, q);
+    return this.legajos.listarEntregas(a, q, u.sub);
   }
 
   @RequirePermission(VER)
@@ -159,6 +164,7 @@ export class LegajosController {
    * El educador valida físicamente la firma tras escanear el QR
    */
   @RequirePermission(VALIDAR_FISICO)
+  @Auditar({ entidad: 'EntregaFormulario', accion: 'VALIDAR_QR' })
   @Post('qr/validar/:hash')
   @HttpCode(200)
   validarFisico(

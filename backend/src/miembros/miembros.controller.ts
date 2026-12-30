@@ -92,6 +92,7 @@ export class MiembrosController {
   }
 
   /** Actualización de datos de contacto propios del usuario autenticado. */
+  @Auditar({ entidad: 'Miembro', accion: 'EDITAR' })
   @Patch('mi-perfil')
   actualizarMiPerfil(
     @CurrentUser() u: AuthUser,
@@ -138,13 +139,15 @@ export class MiembrosController {
   @PermitirAutogestionPropia()
   @Get(':id/foto')
   async obtenerFoto(
+    @CurrentUser() u: AuthUser,
     @Alcance() a: AlcanceAcceso,
     @Param('id', ParseIntPipe) id: number,
     @Res() res: Response,
     @Query('v') version?: string,
+    @Query('cicloAnio', new ParseIntPipe({ optional: true })) cicloAnio?: number,
     @Headers('if-none-match') ifNoneMatch?: string,
   ) {
-    const archivo = await this.miembros.obtenerFoto(a, id);
+    const archivo = await this.miembros.obtenerFoto(a, id, cicloAnio, u.sub);
     const etag = `"foto-${archivo.id}"`;
     res.setHeader('ETag', etag);
     res.setHeader(
@@ -185,6 +188,7 @@ export class MiembrosController {
   }
 
   @RequirePermission('padron.editar')
+  @Auditar({ entidad: 'Miembro', accion: 'CREAR' })
   @Post()
   crear(
     @CurrentUser() u: AuthUser,
@@ -195,6 +199,7 @@ export class MiembrosController {
   }
 
   @RequirePermission('padron.editar')
+  @Auditar({ entidad: 'Miembro', accion: 'EDITAR' })
   @Patch(':id')
   editar(
     @CurrentUser() u: AuthUser,

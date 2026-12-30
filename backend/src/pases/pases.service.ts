@@ -7,6 +7,7 @@ import {
   assertPuedeOtorgar,
   assertUnidadEnAlcance,
   esRolEducadorEfectivo,
+  resolverAlcance,
   rolTienePermisoConAlcanceGlobal,
   tipoMiembroEfectivo,
 } from '../common/scope/alcance.util.js';
@@ -415,9 +416,10 @@ export class PasesService {
         } else if (unidadDestino.tipo === TipoUnidad.JEFATURA) {
           throw new BadRequestException('Para pases a Jefatura debe especificar explícitamente el rol destino');
         } else if (unidadDestino.tipo === TipoUnidad.SECCION_RAMA && esOrigenProtagonista) {
-          const edad = calcularEdad(origen.usuario.fechaNacimiento, hoy);
-          // Si el protagonista alcanzó o superó la edad máxima de la última rama, pasa a educador
-          if (edad >= edadEgreso && tx.rol.findFirst) {
+          const fechaCorte = fechaCorteCicloEscolar(p.cicloAnio ?? anioActual());
+          const edad = calcularEdad(origen.usuario.fechaNacimiento, fechaCorte);
+          // Si el protagonista superó la edad máxima de la última rama al corte del ciclo, pasa a educador
+          if (edad > edadEgreso && tx.rol.findFirst) {
             if (!rolesFallbackCache.has('EDUCADOR_RAMA')) {
               rolesFallbackCache.set(
                 'EDUCADOR_RAMA',
@@ -442,12 +444,13 @@ export class PasesService {
           rolDestino = origen.rol;
         }
       } else if (esOrigenProtagonista) {
-        const edad = calcularEdad(origen.usuario.fechaNacimiento, hoy);
+        const fechaCorte = fechaCorteCicloEscolar(p.cicloAnio ?? anioActual());
+        const edad = calcularEdad(origen.usuario.fechaNacimiento, fechaCorte);
         const rolDestinoEsEducador =
           esRolEducadorEfectivo(rolDestino) ||
           unidadDestino.tipo === TipoUnidad.SIN_RAMA_APOYO ||
           unidadDestino.tipo === TipoUnidad.JEFATURA;
-        if (rolDestinoEsEducador && (alcance.tipo === 'GLOBAL' || edad >= edadEgreso)) {
+        if (rolDestinoEsEducador && (alcance.tipo === 'GLOBAL' || edad > edadEgreso)) {
           convierteAEducador = true;
         }
       }
@@ -608,7 +611,7 @@ export class PasesService {
         fechaHoy: hoy,
         convertirAEducador: convierteAEducador,
         origenEsPrincipal: Boolean((origen as { esPrincipal?: boolean }).esPrincipal),
-        asegurarPrincipal: false,
+        asegurarPrincipal: true,
       });
 
       resultados.push(paseEjecutado);
@@ -665,11 +668,14 @@ export class PasesService {
       });
     }
 
+    let grupoFamiliarIdAlConvertir: number | null = null;
     if (params.convertirAEducador && tx.usuario?.update) {
-      await tx.usuario.update({
+      const actualizado = await tx.usuario.update({
         where: { id: params.usuarioId },
-        data: { tipoMiembro: 'EDUCADOR' },
+        data: { tipoMiembro: 'EDUCADOR', vinculoFamiliar: 'ADULTO_RESPONSABLE' },
+        select: { grupoFamiliarId: true },
       });
+      grupoFamiliarIdAlConvertir = actualizado?.grupoFamiliarId ?? null;
     }
 
     const nueva = await tx.asignacionMiembro.create({
@@ -684,13 +690,33 @@ export class PasesService {
       include: { unidad: { select: { id: true, nombre: true } }, rol: { select: { id: true, nombre: true } } },
     });
 
-    if (params.asegurarPrincipal !== false) {
+    if (params.asegurarPrincipal !== false && !origenPrincipal) {
       await asegurarAsignacionPrincipalEnTx(tx, params.usuarioId);
     }
 
     if (this.tesoreria) {
       const mesActual = params.fechaHoy.getUTCMonth() + 1;
       await this.tesoreria.sincronizarCuotasMiembroActivoEnTx(tx, params.usuarioId, mesActual, params.cicloAnio);
+      if (
+        grupoFamiliarIdAlConvertir &&
+        tx.usuario?.findMany &&
+        typeof (this.tesoreria as any).recalcularCargosPendientesDeUsuariosEnTx === 'function'
+      ) {
+        const restantes = await tx.usuario.findMany({
+          where: {
+            grupoFamiliarId: grupoFamiliarIdAlConvertir,
+            activo: true,
+            id: { not: params.usuarioId },
+          },
+          select: { id: true },
+        });
+        if (restantes.length > 0) {
+          await (this.tesoreria as any).recalcularCargosPendientesDeUsuariosEnTx(
+            tx,
+            restantes.map((r) => r.id),
+          );
+        }
+      }
     }
 
     return {
@@ -702,9 +728,11 @@ export class PasesService {
   }
 
   /** Lista solicitudes de pase pendientes dentro del alcance del actor (entrantes o salientes). */
-  async listarSolicitudes(alcance: AlcanceAcceso) {
+  async listarSolicitudes(alcance: AlcanceAcceso, actor?: AuthUser) {
     if (alcance.tipo === 'PROPIO') return [];
     if (!this.prisma.solicitudPase?.findMany) return [];
+
+    const alcanceEdicion = actor ? resolverAlcance(actor, 'pases.editar') : alcance;
 
     const where: Prisma.SolicitudPaseWhereInput =
       alcance.tipo === 'UNIDAD'
@@ -737,12 +765,15 @@ export class PasesService {
 
     return solicitudes.map((s) => {
       const esReceptor =
-        alcance.tipo === 'GLOBAL' || (alcance.tipo === 'UNIDAD' && alcance.unidadIds.includes(s.unidadDestinoId));
-      const esEmisor = alcance.tipo === 'UNIDAD' && alcance.unidadIds.includes(s.unidadOrigenId);
+        alcanceEdicion?.tipo === 'GLOBAL' ||
+        (alcanceEdicion?.tipo === 'UNIDAD' && alcanceEdicion.unidadIds.includes(s.unidadDestinoId));
+      const esEmisor =
+        alcanceEdicion?.tipo === 'UNIDAD' && alcanceEdicion.unidadIds.includes(s.unidadOrigenId);
       const seccionesMismaRama = unidadesSeccion.filter(
         (u) =>
           u.ramaId === s.unidadDestino.ramaId &&
-          (alcance.tipo === 'GLOBAL' || (alcance.tipo === 'UNIDAD' && alcance.unidadIds.includes(u.id))),
+          (alcanceEdicion?.tipo === 'GLOBAL' ||
+            (alcanceEdicion?.tipo === 'UNIDAD' && alcanceEdicion.unidadIds.includes(u.id))),
       );
 
       return {

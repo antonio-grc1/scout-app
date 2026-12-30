@@ -24,10 +24,12 @@ async function bootstrap() {
   app.use(...parsersConLimite());
   app.setGlobalPrefix('api');
   app.useGlobalFilters(new PrismaExceptionFilter());
+  const produccion =
+    process.env.NODE_ENV === 'production' || /^https:\/\//i.test(env.APP_URL ?? '');
   const origenPermitido = crearVerificadorOrigen({
     corsOrigin: env.CORS_ORIGIN,
     appUrl: env.APP_URL,
-    produccion: process.env.NODE_ENV === 'production',
+    produccion,
   });
   app.enableCors({
     // Sin CORS_ORIGIN ya no se acepta cualquier origen: solo APP_URL (y en desarrollo, la red local).

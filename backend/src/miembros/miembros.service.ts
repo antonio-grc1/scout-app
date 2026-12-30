@@ -1249,10 +1249,24 @@ export class MiembrosService {
         select: MIEMBRO_SELECT,
       });
 
-      if (dto.activo === false && objetivo.activo && tx.solicitudPase?.updateMany) {
-        await tx.solicitudPase.updateMany({
-          where: { usuarioId: id, estado: 'PENDIENTE' },
-          data: { estado: 'CANCELADA', resueltoPorId: actor.sub, resueltoAt: new Date() },
+      if (dto.activo === false && objetivo.activo) {
+        if (tx.solicitudPase?.updateMany) {
+          await tx.solicitudPase.updateMany({
+            where: { usuarioId: id, estado: 'PENDIENTE' },
+            data: { estado: 'CANCELADA', resueltoPorId: actor.sub, resueltoAt: new Date() },
+          });
+        }
+        if (tx.suscripcionPush?.deleteMany) {
+          await tx.suscripcionPush.deleteMany({ where: { usuarioId: id } });
+        }
+      }
+
+      if (cambioTipoMiembro && actualizado.grupoFamiliarId && tx.usuario?.update) {
+        const nuevoVinculo =
+          dto.tipoMiembro === 'EDUCADOR' ? 'ADULTO_RESPONSABLE' : 'PROTAGONISTA';
+        await tx.usuario.update({
+          where: { id },
+          data: { vinculoFamiliar: nuevoVinculo },
         });
       }
 
@@ -1379,6 +1393,7 @@ export class MiembrosService {
         actividadesCalendario,
         comprobantesEnviados,
         recursosBiblioteca,
+        encuestasCreadas,
       ] = await Promise.all([
         tx.cargoMiembro.count({
           where: {
@@ -1423,6 +1438,9 @@ export class MiembrosService {
         tx.recursoBiblioteca?.count
           ? tx.recursoBiblioteca.count({ where: { creadoPorId: id } })
           : Promise.resolve(0),
+        tx.encuesta?.count
+          ? tx.encuesta.count({ where: { creadoPorId: id } })
+          : Promise.resolve(0),
       ]);
 
       const otrosRegistros =
@@ -1432,7 +1450,8 @@ export class MiembrosService {
         reunionesAsistencia +
         actividadesCalendario +
         comprobantesEnviados +
-        recursosBiblioteca;
+        recursosBiblioteca +
+        encuestasCreadas;
 
       const saldoAFavor = Number(objetivo.saldoAFavor ?? 0);
       const detalles: string[] = [];
@@ -1456,6 +1475,7 @@ export class MiembrosService {
       if (actividadesCalendario > 0) detalles.push(`${actividadesCalendario} actividad(es) de calendario`);
       if (comprobantesEnviados > 0) detalles.push(`${comprobantesEnviados} comprobante(s) enviado(s)`);
       if (recursosBiblioteca > 0) detalles.push(`${recursosBiblioteca} recurso(s) de biblioteca`);
+      if (encuestasCreadas > 0) detalles.push(`${encuestasCreadas} encuesta(s) creada(s)`);
       if (saldoAFavor > 0) detalles.push('saldo a favor pendiente');
 
       if (detalles.length > 0) {
@@ -1501,7 +1521,7 @@ export class MiembrosService {
         const grupoIdAnterior = objetivo.grupoFamiliarId;
         const restantes = await tx.usuario.findMany({
           where: { grupoFamiliarId: grupoIdAnterior },
-          select: { id: true },
+          select: { id: true, activo: true },
         });
         if (restantes.length <= 1) {
           if (restantes.length === 1) {
@@ -1517,6 +1537,12 @@ export class MiembrosService {
             await tx.grupoFamiliar.deleteMany({ where: { id: grupoIdAnterior } });
           } else {
             await tx.grupoFamiliar.delete({ where: { id: grupoIdAnterior } });
+          }
+        } else if (this.tesoreria) {
+          // Recalcular cuotas de todos los integrantes activos restantes (ej. 1 protagonista + 1 adulto responsable).
+          const activosIds = restantes.filter((r) => r.activo !== false).map((r) => r.id);
+          if (activosIds.length > 0) {
+            await this.tesoreria.recalcularCargosPendientesDeUsuariosEnTx(tx, activosIds);
           }
         }
       }
@@ -1665,6 +1691,22 @@ export class MiembrosService {
       const capacidadesCriticasAsig = this.extraerCapacidadesCriticasGlobales([asig]);
       if (capacidadesCriticasAsig.length > 0) {
         await this.asegurarNoDesactivarUltimoAdmin(usuarioId, capacidadesCriticasAsig, asignacionId, tx);
+      }
+
+      if (tx.asignacionMiembro?.count) {
+        const activasDelMiembro = await tx.asignacionMiembro.count({
+          where: { usuarioId, activo: true },
+        });
+        if (activasDelMiembro <= 1) {
+          const usr = tx.usuario?.findUnique
+            ? await tx.usuario.findUnique({ where: { id: usuarioId }, select: { activo: true } })
+            : null;
+          if (!usr || usr.activo !== false) {
+            throw new BadRequestException(
+              'No se puede cerrar la única asignación activa de un miembro. Usá un pase o dalo de baja primero.',
+            );
+          }
+        }
       }
 
       if (tx.asignacionMiembro?.updateMany) {
@@ -2063,12 +2105,31 @@ export class MiembrosService {
     return { id, fotoArchivoId: null };
   }
 
-  /** Bytes de la foto, solo si el miembro está dentro del alcance de quien la pide. */
-  async obtenerFoto(alcance: AlcanceAcceso, id: number) {
-    const miembro = await this.prisma.usuario.findFirst({
-      where: { AND: [{ id }, filtroUsuariosPorAlcance(alcance)] },
+  /** Bytes de la foto, si el miembro está dentro del alcance (o es del mismo grupo familiar) de quien la pide. */
+  async obtenerFoto(alcance: AlcanceAcceso, id: number, cicloAnio?: number, actorId?: number) {
+    let miembro = await this.prisma.usuario.findFirst({
+      where: { AND: [{ id }, filtroUsuariosPorAlcance(alcance, cicloAnio)] },
       select: { fotoArchivoId: true },
     });
+    if (!miembro && actorId && actorId !== id && this.prisma.usuario?.findUnique) {
+      const [actorRow, targetRow] = await Promise.all([
+        this.prisma.usuario.findUnique({
+          where: { id: actorId },
+          select: { grupoFamiliarId: true, activo: true },
+        }),
+        this.prisma.usuario.findUnique({
+          where: { id },
+          select: { grupoFamiliarId: true, fotoArchivoId: true },
+        }),
+      ]);
+      if (
+        actorRow?.activo !== false &&
+        actorRow?.grupoFamiliarId != null &&
+        targetRow?.grupoFamiliarId === actorRow.grupoFamiliarId
+      ) {
+        miembro = { fotoArchivoId: targetRow.fotoArchivoId };
+      }
+    }
     if (!miembro?.fotoArchivoId) throw new NotFoundException('El miembro no tiene foto');
     return this.storageRequerido().obtener(miembro.fotoArchivoId);
   }
@@ -2478,10 +2539,19 @@ export class MiembrosService {
       usuario.datosFijosJson && typeof usuario.datosFijosJson === 'object' && !Array.isArray(usuario.datosFijosJson)
         ? (usuario.datosFijosJson as Record<string, unknown>)
         : {};
-    const grupoSanguineo =
+    const grupoBase =
       typeof datos.grupo_sanguineo === 'string' && datos.grupo_sanguineo.trim()
         ? datos.grupo_sanguineo.trim()
         : null;
+    const factorRh =
+      typeof datos.factor_rh === 'string' && datos.factor_rh.trim()
+        ? datos.factor_rh.trim()
+        : '';
+    const grupoSanguineo = grupoBase
+      ? factorRh && !/[+-]$/.test(grupoBase)
+        ? `${grupoBase}${factorRh}`
+        : grupoBase
+      : null;
     const obraSocial =
       typeof datos.obra_social === 'string' && datos.obra_social.trim()
         ? datos.obra_social.trim()
@@ -2566,6 +2636,17 @@ export class MiembrosService {
       (alcance.tipo === 'UNIDAD' &&
         usuario.asignaciones.some((a) => alcance.unidadIds.includes(a.unidadId)));
 
+    if (!enAlcance && alcance.tipo === 'PROPIO') {
+      throw new ForbiddenException('No tenés permiso para verificar credenciales de otros miembros');
+    }
+
+    const alcancePadron = resolverAlcance(actor, 'padron.ver');
+    const puedeVerDni =
+      usuario.id === actor.sub ||
+      alcancePadron?.tipo === 'GLOBAL' ||
+      (alcancePadron?.tipo === 'UNIDAD' &&
+        usuario.asignaciones.some((a) => alcancePadron.unidadIds.includes(a.unidadId)));
+
     const alcanceLegajos = resolverAlcance(actor, 'legajos.ver');
     const puedeVerSalud =
       usuario.id === actor.sub ||
@@ -2575,7 +2656,7 @@ export class MiembrosService {
 
     let fichaValidada: boolean | null = null;
     let estadoFicha: string | null = null;
-    if (enAlcance) {
+    if (enAlcance && puedeVerSalud) {
       const entregas = await this.prisma.entregaFormulario.findMany({
         where: { usuarioId: usuario.id, cicloAnio: ver.cicloAnio },
         select: { estado: true },
@@ -2590,12 +2671,19 @@ export class MiembrosService {
       usuario.datosFijosJson && typeof usuario.datosFijosJson === 'object' && !Array.isArray(usuario.datosFijosJson)
         ? (usuario.datosFijosJson as Record<string, unknown>)
         : {};
-    const grupoSanguineo =
-      enAlcance &&
-      puedeVerSalud &&
-      typeof datos.grupo_sanguineo === 'string' &&
-      datos.grupo_sanguineo.trim()
+    const grupoBase =
+      typeof datos.grupo_sanguineo === 'string' && datos.grupo_sanguineo.trim()
         ? datos.grupo_sanguineo.trim()
+        : null;
+    const factorRh =
+      typeof datos.factor_rh === 'string' && datos.factor_rh.trim()
+        ? datos.factor_rh.trim()
+        : '';
+    const grupoSanguineo =
+      enAlcance && puedeVerSalud && grupoBase
+        ? factorRh && !/[+-]$/.test(grupoBase)
+          ? `${grupoBase}${factorRh}`
+          : grupoBase
         : null;
 
     const asigPrincipal = usuario.asignaciones[0] ?? null;
@@ -2605,21 +2693,23 @@ export class MiembrosService {
       motivo: usuario.activo ? null : 'Miembro inactivo',
       cicloAnio: ver.cicloAnio,
       fueraDeAlcance: !enAlcance,
-      miembro: {
-        id: usuario.id,
-        nombre: usuario.nombre,
-        apellido: usuario.apellido,
-        activo: usuario.activo,
-        tipoMiembro: usuario.tipoMiembro,
-        fotoArchivoId: usuario.fotoArchivoId,
-        unidadNombre: asigPrincipal?.unidad?.nombre ?? null,
-        ramaNombre: asigPrincipal?.unidad?.rama?.nombre ?? null,
-        rolNombre: asigPrincipal?.rol?.nombre ?? null,
-        dni: enAlcance ? usuario.dni : null,
-        fichaValidada,
-        estadoFicha,
-        grupoSanguineo,
-      },
+      miembro: !enAlcance
+        ? null
+        : {
+            id: usuario.id,
+            nombre: usuario.nombre,
+            apellido: usuario.apellido,
+            activo: usuario.activo,
+            tipoMiembro: usuario.tipoMiembro,
+            fotoArchivoId: usuario.fotoArchivoId,
+            unidadNombre: asigPrincipal?.unidad?.nombre ?? null,
+            ramaNombre: asigPrincipal?.unidad?.rama?.nombre ?? null,
+            rolNombre: asigPrincipal?.rol?.nombre ?? null,
+            dni: puedeVerDni ? usuario.dni : null,
+            fichaValidada,
+            estadoFicha,
+            grupoSanguineo,
+          },
     };
   }
 }

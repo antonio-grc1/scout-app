@@ -144,7 +144,12 @@ export class TesoreriaEventosService {
   private alcanceEscrituraEvento(actor: AuthUser, alcance: AlcanceAcceso, message: string): AlcanceAcceso {
     if (alcance.tipo === 'PROPIO') return alcance;
     const escritura = resolverAlcance(actor, ['eventos.editar', 'caja.editar']);
-    if (!escritura) throw new ForbiddenException(message);
+    if (!escritura) {
+      if (resolverAlcance(actor, 'eventos.ver')) {
+        return { tipo: 'PROPIO', usuarioId: actor.sub };
+      }
+      throw new ForbiddenException(message);
+    }
     if (escritura.tipo === 'PROPIO' || alcance.tipo === 'GLOBAL') return escritura;
     if (escritura.tipo === 'GLOBAL') return alcance;
     const comunes = alcance.unidadIds.filter((id) => escritura.unidadIds.includes(id));
@@ -155,10 +160,15 @@ export class TesoreriaEventosService {
   private esGestorDeEvento(
     alcance: AlcanceAcceso,
     evento: { unidadId?: number | null },
+    actor?: AuthUser,
   ): boolean {
-    if (alcance.tipo === 'GLOBAL') return true;
-    if (alcance.tipo === 'UNIDAD' && evento.unidadId != null) {
-      return alcance.unidadIds.includes(evento.unidadId);
+    const alcanceBase = actor
+      ? resolverAlcance(actor, ['eventos.editar', 'caja.editar'])
+      : alcance;
+    if (!alcanceBase || alcanceBase.tipo === 'PROPIO') return false;
+    if (alcanceBase.tipo === 'GLOBAL') return true;
+    if (alcanceBase.tipo === 'UNIDAD' && evento.unidadId != null) {
+      return alcanceBase.unidadIds.includes(evento.unidadId);
     }
     return false;
   }
@@ -418,7 +428,7 @@ export class TesoreriaEventosService {
     }
 
     return eventos.map((ev: any) => {
-      const puedeGestionar = this.esGestorDeEvento(alcance, ev);
+      const puedeGestionar = this.esGestorDeEvento(alcance, ev, actor);
       let cantidadPedidos = 0;
       let totalVentaCts = 0;
       let totalGananciaCts = 0;
@@ -555,7 +565,7 @@ export class TesoreriaEventosService {
       throw new NotFoundException('Evento no encontrado');
     }
 
-    const puedeGestionar = this.esGestorDeEvento(alcance, ev);
+    const puedeGestionar = this.esGestorDeEvento(alcance, ev, actor);
     const cuentaPago = this.cuentaPagoPublica(ev.cuenta);
 
     if (alcance.tipo === 'PROPIO') {
@@ -615,6 +625,12 @@ export class TesoreriaEventosService {
     if (dto.rubroId) {
       const rubro = await this.prisma.rubroContable.findUnique({ where: { id: dto.rubroId } });
       if (!rubro) throw new NotFoundException('El rubro contable indicado no existe');
+      if ('activo' in rubro && !(rubro as { activo?: boolean }).activo) {
+        throw new BadRequestException('El rubro contable seleccionado está inactivo');
+      }
+      if ('tipo' in rubro && rubro.tipo && rubro.tipo !== 'INGRESO') {
+        throw new BadRequestException('El rubro de un evento económico debe ser de tipo INGRESO');
+      }
       if (rubro.unidadId != null) {
         assertUnidadEnAlcance(alcance, rubro.unidadId);
       }
@@ -679,6 +695,12 @@ export class TesoreriaEventosService {
         }
         assertUnidadEnAlcance(alcance, dto.unidadId);
       }
+      if (dto.unidadId != null && tx.unidadOrganizativa?.findUnique) {
+        const unidadNueva = await tx.unidadOrganizativa.findUnique({ where: { id: dto.unidadId } });
+        if (!unidadNueva || !unidadNueva.activa) {
+          throw new BadRequestException('La rama o sección seleccionada no existe o está inactiva');
+        }
+      }
 
       if (
         evento.estado === EstadoEvento.CANCELADO &&
@@ -691,6 +713,12 @@ export class TesoreriaEventosService {
       if (dto.rubroId) {
         const rubro = await tx.rubroContable.findUnique({ where: { id: dto.rubroId } });
         if (!rubro) throw new NotFoundException('El rubro contable indicado no existe');
+        if ('activo' in rubro && !(rubro as { activo?: boolean }).activo) {
+          throw new BadRequestException('El rubro contable seleccionado está inactivo');
+        }
+        if ('tipo' in rubro && rubro.tipo && rubro.tipo !== 'INGRESO') {
+          throw new BadRequestException('El rubro de un evento económico debe ser de tipo INGRESO');
+        }
         if (rubro.unidadId != null) {
           assertUnidadEnAlcance(alcance, rubro.unidadId);
         }
@@ -750,7 +778,7 @@ export class TesoreriaEventosService {
     });
   }
 
-  async eliminarEvento(alcance: AlcanceAcceso, id: number) {
+  async eliminarEvento(alcance: AlcanceAcceso, id: number, actorId?: number) {
     if (alcance.tipo === 'PROPIO') {
       throw new ForbiddenException('No tienes permisos para eliminar eventos económicos');
     }
@@ -802,6 +830,11 @@ export class TesoreriaEventosService {
           })
         : [];
       if (Array.isArray(movs) && movs.length > 0) {
+        for (const m of movs) {
+          if (m.cuenta) {
+            this.assertCuentaEventoEnAlcance(alcance, m.cuenta);
+          }
+        }
         await lockFilasPorIds(
           tx,
           'cuentas_financieras',
@@ -831,6 +864,21 @@ export class TesoreriaEventosService {
             );
           }
         }
+      }
+
+      if (tx.comprobanteTransferencia?.updateMany) {
+        await tx.comprobanteTransferencia.updateMany({
+          where: {
+            pedidoEvento: { eventoId: id },
+            estado: 'PENDIENTE',
+          },
+          data: {
+            estado: 'RECHAZADO',
+            motivoRechazo: 'El evento fue eliminado',
+            revisadoPorId: actorId ?? null,
+            revisadoAt: new Date(),
+          },
+        });
       }
 
       await tx.movimientoFinanciero.deleteMany({
@@ -1238,6 +1286,9 @@ export class TesoreriaEventosService {
         where: { pedidoEventoId: pedido.id },
         include: { cuenta: true },
       });
+      if (movExistente?.cuenta) {
+        this.assertCuentaEventoEnAlcance(alcance, movExistente.cuenta);
+      }
 
       if (nuevaCuentaId) {
         if (tx.cuentaFinanciera?.findUnique) {
@@ -1319,6 +1370,16 @@ export class TesoreriaEventosService {
         if (tx.movimientoFinanciero.delete) {
           await tx.movimientoFinanciero.delete({
             where: { id: movExistente.id },
+          });
+        }
+        if (tx.comprobanteTransferencia?.updateMany) {
+          await tx.comprobanteTransferencia.updateMany({
+            where: { pedidoEventoId: pedido.id, estado: 'APROBADO' },
+            data: {
+              estado: 'PENDIENTE',
+              revisadoPorId: null,
+              revisadoAt: null,
+            },
           });
         }
       }
@@ -1430,6 +1491,9 @@ export class TesoreriaEventosService {
           movsFinancieros.map((m: any) => m.cuentaId),
         );
         for (const mov of movsFinancieros) {
+          if (mov.cuenta) {
+            this.assertCuentaEventoEnAlcance(alcance, mov.cuenta);
+          }
           if (mov.cuenta && 'activa' in mov.cuenta && !mov.cuenta.activa) {
             throw new BadRequestException(`La cuenta financiera ${mov.cuenta.nombre} se encuentra inactiva.`);
           }
@@ -1442,6 +1506,18 @@ export class TesoreriaEventosService {
               `Saldo insuficiente en ${mov.cuenta?.nombre ?? mov.cuentaId} para revertir el cobro del pedido ($${saldoDisponible} disponibles vs $${impacto} a revertir).`,
           );
         }
+      }
+
+      if (tx.comprobanteTransferencia?.updateMany) {
+        await tx.comprobanteTransferencia.updateMany({
+          where: { pedidoEventoId: pedido.id, estado: 'PENDIENTE' },
+          data: {
+            estado: 'RECHAZADO',
+            motivoRechazo: 'El pedido fue eliminado',
+            revisadoPorId: actor.sub,
+            revisadoAt: new Date(),
+          },
+        });
       }
 
       if (tx.movimientoFinanciero?.deleteMany) {

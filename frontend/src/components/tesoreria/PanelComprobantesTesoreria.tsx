@@ -296,7 +296,7 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
       setSeleccionado(null);
       if (fueEvento) {
         mostrarToast(
-          `Transferencia de evento por ${formatearMoneda(montoAprobadoNum)} aprobada y acreditada.`,
+          `Transferencia de evento por ${formatearMoneda(seleccionado.pedidoEvento?.total ?? montoAprobadoNum)} aprobada y acreditada.`,
         );
       } else {
         avisarCobroConRecibo(
@@ -878,7 +878,13 @@ export const PanelComprobantesTesoreria: React.FC<PanelComprobantesTesoreriaProp
                           type="number"
                           step="0.01"
                           min="0.01"
-                          value={montoAprobado}
+                          value={
+                            seleccionado.pedidoEvento
+                              ? String(seleccionado.pedidoEvento.total)
+                              : montoAprobado
+                          }
+                          readOnly={Boolean(seleccionado.pedidoEvento)}
+                          disabled={Boolean(seleccionado.pedidoEvento)}
                           onChange={(e) => setMontoAprobado(e.target.value)}
                         />
                       </div>

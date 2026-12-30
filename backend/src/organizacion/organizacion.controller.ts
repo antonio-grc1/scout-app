@@ -51,12 +51,14 @@ export class OrganizacionController {
   }
 
   @RequirePermission(GESTIONAR)
+  @Auditar({ entidad: 'Rama', accion: 'CREAR' })
   @Post('ramas')
   crearRama(@Alcance() a: AlcanceAcceso, @Body(new ZodValidationPipe(CrearRamaSchema)) dto: CrearRamaDto) {
     return this.org.crearRama(a, dto);
   }
 
   @RequirePermission(GESTIONAR)
+  @Auditar({ entidad: 'Rama', accion: 'EDITAR' })
   @Patch('ramas/:id')
   editarRama(
     @Alcance() a: AlcanceAcceso,
@@ -67,6 +69,7 @@ export class OrganizacionController {
   }
 
   @RequirePermission(GESTIONAR)
+  @Auditar({ entidad: 'Rama', accion: 'ELIMINAR' })
   @Delete('ramas/:id')
   eliminarRama(
     @Alcance() a: AlcanceAcceso,
@@ -97,12 +100,14 @@ export class OrganizacionController {
   }
 
   @RequirePermission(GESTIONAR)
+  @Auditar({ entidad: 'UnidadOrganizativa', accion: 'CREAR' })
   @Post('unidades')
   crearUnidad(@Alcance() a: AlcanceAcceso, @Body(new ZodValidationPipe(CrearUnidadSchema)) dto: CrearUnidadDto) {
     return this.org.crearUnidad(a, dto);
   }
 
   @RequirePermission(GESTIONAR)
+  @Auditar({ entidad: 'UnidadOrganizativa', accion: 'EDITAR' })
   @Patch('unidades/:id')
   editarUnidad(
     @Alcance() a: AlcanceAcceso,
@@ -113,6 +118,7 @@ export class OrganizacionController {
   }
 
   @RequirePermission(GESTIONAR)
+  @Auditar({ entidad: 'UnidadOrganizativa', accion: 'ELIMINAR' })
   @Delete('unidades/:id')
   eliminarUnidad(
     @Alcance() a: AlcanceAcceso,

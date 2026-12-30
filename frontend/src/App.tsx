@@ -193,7 +193,9 @@ const OrganizacionRuta: React.FC = () => {
     caps.canViewOrganizacion ||
     caps.canViewRoles ||
     caps.canEditCorreo ||
-    caps.canViewAuditoria;
+    caps.canViewAuditoria ||
+    caps.canManagePlantillas ||
+    caps.canGestionarPlanes;
   if (!tieneAccesoOrg) {
     return <Navigate to="/inicio" replace />;
   }
@@ -432,7 +434,7 @@ const RaizApp: React.FC = () => {
           <Route
             path="/legajos/completar"
             element={
-              <RutaProtegida allow={(c) => c.canCompleteLegajos || c.canViewLegajosModule}>
+              <RutaProtegida>
                 <AppShell
                   title="Completar legajo"
                   breadcrumb={{ parentLabel: 'Legajos', parentTo: '/legajos', currentLabel: 'Completar legajo' }}

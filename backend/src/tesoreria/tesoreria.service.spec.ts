@@ -2332,7 +2332,7 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
           vendedorUsuarioId: 2,
           items: [{ itemId: 10, cantidad: 1 }],
         }),
-      ).rejects.toThrow('No tienes permisos para registrar ventas en este alcance');
+      ).rejects.toThrow('Solo puedes cargar pedidos a tu propio nombre');
     });
 
     it('crearPedidoEvento: beneficiario con alcance PROPIO puede cargar sus propias ventas', async () => {

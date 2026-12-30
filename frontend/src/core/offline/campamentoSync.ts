@@ -38,6 +38,7 @@ export interface BorradorLegajoLocal {
   respuestas: Record<string, unknown>;
   actualizadoEn: number;
   estadoSync: 'PENDIENTE_SINCRONIZAR';
+  errorPermanente?: string;
 }
 
 const PREFIJO_SYNC_CAMPAMENTO = 'scout_campamento_sync_';
@@ -319,6 +320,7 @@ export async function sincronizarBorradoresLegajoLocales(
     let fallidos = 0;
 
     for (const b of pendientes) {
+      if (opciones.soloNuevos && b.errorPermanente) continue;
       const usuarioActual = useAuthStore.getState().usuario?.id ?? null;
       if (obtenerGeneracionCache() !== genInicial || usuarioActual !== duenioInicial) {
         break;
@@ -346,7 +348,16 @@ export async function sincronizarBorradoresLegajoLocales(
           });
         }
         sincronizados += 1;
-      } catch {
+      } catch (err: unknown) {
+        const status = (err as { response?: { status?: number } })?.response?.status;
+        if (status === 400 || status === 403 || status === 404) {
+          const marcado: BorradorLegajoLocal = {
+            ...b,
+            errorPermanente: `Rechazado por el servidor (HTTP ${status})`,
+          };
+          borradoresMemoria.set(b.clave, marcado);
+          await putBorradorIDB(marcado);
+        }
         fallidos += 1;
       }
     }

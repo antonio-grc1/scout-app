@@ -4,7 +4,7 @@
  * ya había registrado. La lista tiene que coincidir con los endpoints `@Idempotente()` del backend.
  */
 const RUTAS_OPERACION_UNICA =
-  /^\/tesoreria\/(conceptos|cargos\/individual|planes-mensuales|saldo-a-favor\/ajustar|cuentas|transferencias|gastos|ingresos|comprobantes|eventos|eventos\/pedidos|eventos\/acreditar-ganancias)$/;
+  /^\/tesoreria\/(conceptos|cargos\/individual|planes-mensuales|saldo-a-favor\/(ajustar|aplicar)|cuentas|transferencias|gastos|ingresos|comprobantes|eventos|eventos\/pedidos|eventos\/acreditar-ganancias)$/;
 
 export const CABECERA_IDEMPOTENCIA = 'Idempotency-Key';
 

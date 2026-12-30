@@ -65,6 +65,7 @@ export interface ModalCargarPedidoEventoProps {
   soloCobro?: boolean;
   vendedorFijoNombre?: string;
   vendedorFijoId?: number;
+  puedeGestionarEvento?: boolean;
   onToast?: (texto: string, tipo?: 'exito' | 'error') => void;
 }
 
@@ -80,6 +81,7 @@ export const ModalCargarPedidoEvento: React.FC<ModalCargarPedidoEventoProps> = (
   soloCobro = false,
   vendedorFijoNombre,
   vendedorFijoId,
+  puedeGestionarEvento = false,
   onToast,
 }) => {
   const [compradorNombre, setCompradorNombre] = useState('');
@@ -100,9 +102,9 @@ export const ModalCargarPedidoEvento: React.FC<ModalCargarPedidoEventoProps> = (
   const [modalConfirmarEliminar, setModalConfirmarEliminar] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const esGlobalEventos = useAuthStore((s) =>
-    s.tienePermisoGlobal(['eventos.editar', 'eventos.editar', 'caja.editar']),
+    s.tienePermisoGlobal(['eventos.editar', 'caja.editar']),
   );
-  const puedeImputarCuenta = !bloquearVendedor && esGlobalEventos;
+  const puedeImputarCuenta = !bloquearVendedor && (esGlobalEventos || puedeGestionarEvento);
 
   // Buscador de miembros
   const [busquedaMiembro, setBusquedaMiembro] = useState('');
@@ -219,7 +221,7 @@ export const ModalCargarPedidoEvento: React.FC<ModalCargarPedidoEventoProps> = (
     try {
       const [resMiembros, resCuentas] = await Promise.all([
         api.get('/miembros?porPagina=100').catch(() => ({ data: { items: [] } })),
-        esGlobalEventos
+        esGlobalEventos || puedeGestionarEvento
           ? api.get('/tesoreria/cuentas').catch(() => ({ data: [] }))
           : Promise.resolve({ data: [] }),
       ]);

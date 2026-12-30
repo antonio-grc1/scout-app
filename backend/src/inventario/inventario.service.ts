@@ -167,6 +167,34 @@ export class InventarioService {
     });
   }
 
+  private async validarResponsableEnAlcance(
+    alcance: AlcanceAcceso,
+    responsableId: number | null | undefined,
+    unidadDestinoId: number | null,
+  ): Promise<void> {
+    if (!responsableId) return;
+    const usuario = await this.prisma.usuario.findUnique({
+      where: { id: responsableId },
+      select: {
+        id: true,
+        activo: true,
+        asignaciones: { where: { activo: true }, select: { unidadId: true } },
+      },
+    });
+    if (!usuario || !usuario.activo) {
+      throw new BadRequestException('El responsable seleccionado no existe o está dado de baja');
+    }
+    if (alcance.tipo === 'UNIDAD') {
+      const enUnidad =
+        unidadDestinoId !== null
+          ? usuario.asignaciones.some((a) => a.unidadId === unidadDestinoId)
+          : usuario.asignaciones.some((a) => alcance.unidadIds.includes(a.unidadId));
+      if (!enUnidad) {
+        throw new ForbiddenException('El responsable seleccionado está fuera de tu sección');
+      }
+    }
+  }
+
   async crearElemento(
     actor: AuthUser,
     alcance: AlcanceAcceso,
@@ -174,6 +202,7 @@ export class InventarioService {
   ) {
     this.assertAccesoAmbito(alcance, dto.unidadId);
     await this.verificarUnidadExiste(dto.unidadId);
+    await this.validarResponsableEnAlcance(alcance, dto.responsableId, dto.unidadId);
 
     const fechaDevolucionEstimada = parsearFechaUtc(dto.fechaDevolucionEstimada) ?? null;
 
@@ -210,6 +239,10 @@ export class InventarioService {
       this.assertAccesoAmbito(alcance, dto.unidadId);
       await this.verificarUnidadExiste(dto.unidadId);
     }
+    const unidadFinal = dto.unidadId !== undefined ? dto.unidadId : actual.unidadId;
+    if (dto.responsableId !== undefined) {
+      await this.validarResponsableEnAlcance(alcance, dto.responsableId, unidadFinal);
+    }
 
     const data: Prisma.ElementoInventarioUpdateInput = {};
     if (dto.unidadId !== undefined) {
@@ -232,6 +265,22 @@ export class InventarioService {
     }
     if (dto.observaciones !== undefined) {
       data.observaciones = normalizarTextoOpcional(dto.observaciones);
+    }
+
+    if (dto.unidadId !== undefined && dto.unidadId !== actual.unidadId && this.prisma.$transaction) {
+      return this.prisma.$transaction(async (tx) => {
+        if (tx.necesidadInventario?.updateMany) {
+          await tx.necesidadInventario.updateMany({
+            where: { elementoId: id },
+            data: { unidadId: dto.unidadId },
+          });
+        }
+        return tx.elementoInventario.update({
+          where: { id },
+          data,
+          include: INCLUDE_ELEMENTO,
+        });
+      });
     }
 
     return this.prisma.elementoInventario.update({

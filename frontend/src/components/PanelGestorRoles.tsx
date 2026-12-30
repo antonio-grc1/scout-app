@@ -257,6 +257,17 @@ export const PANELES_SISTEMA: readonly DefinicionPanelRol[] = [
     alcanceMinimoVer: 'UNIDAD',
     alcanceMinimoEditar: 'UNIDAD',
   },
+  {
+    id: 'auditoria',
+    titulo: 'Historial de cambios',
+    pestanas: 'Organización → Historial de cambios',
+    detalle:
+      'Solo lectura global: consulta el registro de auditoría de las operaciones realizadas en el sistema.',
+    permisoVer: 'auditoria.ver',
+    permisoEditar: 'auditoria.ver',
+    alcanceMinimoVer: 'GLOBAL',
+    alcanceMinimoEditar: 'GLOBAL',
+  },
 ];
 
 const ALCANCE_INFO: Record<

@@ -449,8 +449,15 @@ export class TesoreriaCuotasService {
     }
 
     for (const cargo of cargosExistentes) {
-      // Si el cargo estaba ANULADO manualmente o ya estaba PAGADO al 100%, se respeta y no se toca
-      if (cargo.estado === EstadoCargo.ANULADO || cargo.estado === EstadoCargo.PAGADO) {
+      // Si el cargo estaba ANULADO manualmente o ya estaba PAGADO (salvo cubierto 100% por beca: montoPagado === 0), se respeta
+      const pagadoCeroExplicito =
+        cargo.montoPagado !== undefined &&
+        cargo.montoPagado !== null &&
+        Number(cargo.montoPagado) === 0;
+      if (
+        cargo.estado === EstadoCargo.ANULADO ||
+        (cargo.estado === EstadoCargo.PAGADO && !pagadoCeroExplicito)
+      ) {
         candidatosMap.delete(cargo.usuarioId);
         continue;
       }
@@ -609,7 +616,10 @@ export class TesoreriaCuotasService {
         grupoFamiliar: { select: SELECT_GRUPO_FAMILIAR_CALCULO },
         cargos: {
           where: {
-            estado: { in: [EstadoCargo.PENDIENTE, EstadoCargo.PARCIAL] },
+            OR: [
+              { estado: { in: [EstadoCargo.PENDIENTE, EstadoCargo.PARCIAL] } },
+              { estado: EstadoCargo.PAGADO, montoPagado: 0 },
+            ],
           },
           include: { concepto: true },
         },
@@ -1837,6 +1847,11 @@ export class TesoreriaCuotasService {
     if (dto.rubroId !== undefined) {
       data.rubro = dto.rubroId ? { connect: { id: dto.rubroId } } : { disconnect: true };
     }
+    if (dto.planCuotaMensualId !== undefined) {
+      data.planCuotaMensual = dto.planCuotaMensualId
+        ? { connect: { id: dto.planCuotaMensualId } }
+        : { disconnect: true };
+    }
 
     const includeConcepto = {
       unidad: { select: { id: true, nombre: true } },
@@ -2044,7 +2059,20 @@ export class TesoreriaCuotasService {
         vinculoFamiliar: true,
         grupoFamiliarId: true,
         datosFijosJson: true,
-        asignaciones: { where: { activo: true }, select: { unidadId: true } },
+        asignaciones: {
+          where: { activo: true },
+          select: {
+            unidadId: true,
+            unidad: { select: { id: true, tipo: true } },
+            rol: {
+              select: {
+                alcancePorDefecto: true,
+                tipoMiembro: true,
+                permisos: { select: { alcance: true } },
+              },
+            },
+          },
+        },
       },
     });
     if (!usuario) throw new NotFoundException('Miembro no encontrado');
@@ -2055,6 +2083,30 @@ export class TesoreriaCuotasService {
     if (alcance.tipo === 'UNIDAD') {
       const enUnidad = usuario.asignaciones.some((a) => alcance.unidadIds.includes(a.unidadId));
       if (!enUnidad) throw new ForbiddenException('El miembro no pertenece a su unidad');
+      const asigsCheck = usuario.asignaciones as Array<{
+        unidad?: { tipo?: string } | null;
+        rol?: {
+          alcancePorDefecto?: string;
+          tipoMiembro?: string | null;
+          permisos?: Array<{ alcance?: string }>;
+        } | null;
+      }>;
+      if (asigsCheck.length > 0) {
+        const esGlobalU = asigsCheck.some(
+          (a) =>
+            a.rol?.alcancePorDefecto === 'GLOBAL' ||
+            a.rol?.permisos?.some((p) => p.alcance === 'GLOBAL'),
+        );
+        const esEduNoApoyo =
+          (usuario.tipoMiembro === 'EDUCADOR' ||
+            asigsCheck.some((a) => a.rol?.tipoMiembro === 'EDUCADOR')) &&
+          !asigsCheck.every((a) => a.unidad?.tipo === 'SIN_RAMA_APOYO');
+        if (esGlobalU || esEduNoApoyo) {
+          throw new ForbiddenException(
+            'Solo usuarios con alcance global pueden modificar el grupo familiar de un educador o usuario global',
+          );
+        }
+      }
     }
 
     const hermano = await this.prisma.usuario.findUnique({
@@ -2170,6 +2222,25 @@ export class TesoreriaCuotasService {
         grupoHermanoActual &&
         grupoUsuarioActual !== grupoHermanoActual
       ) {
+        if (alcance.tipo === 'UNIDAD' && tx.usuario?.findMany) {
+          const miembrosGrupoHermano = await tx.usuario.findMany({
+            where: { grupoFamiliarId: grupoHermanoActual, activo: true, id: { not: hermano.id } },
+            select: {
+              id: true,
+              asignaciones: { where: { activo: true }, select: { unidadId: true } },
+            },
+          });
+          const hayAjenos =
+            Array.isArray(miembrosGrupoHermano) &&
+            miembrosGrupoHermano.some(
+              (m) => !m.asignaciones.some((a) => alcance.unidadIds.includes(a.unidadId)),
+            );
+          if (hayAjenos) {
+            throw new ForbiddenException(
+              'El otro integrante pertenece a un grupo familiar con miembros de otra sección; requiere alcance global para fusionarlos.',
+            );
+          }
+        }
         if (tx.grupoFamiliar?.findMany && tx.grupoFamiliar?.update) {
           const grupos = await tx.grupoFamiliar.findMany({
             where: { id: { in: [grupoUsuarioActual, grupoHermanoActual] } },
@@ -2218,7 +2289,9 @@ export class TesoreriaCuotasService {
         where: { id: hermano.id },
         data: {
           grupoFamiliarId: grupoId,
-          vinculoFamiliar: vinculoHermanoFinal,
+          ...(hermanoEnAlcanceUnidad || !hermano.vinculoFamiliar
+            ? { vinculoFamiliar: vinculoHermanoFinal }
+            : {}),
           datosFijosJson: mergedHermano as Prisma.InputJsonObject,
         },
       });
@@ -2327,10 +2400,11 @@ export class TesoreriaCuotasService {
       // Recalcular cuotas del miembro desvinculado (ahora sin descuento familiar)
       await this.recalcularCargosPendientesDeUsuariosEnTx(tx, [usuario.id]);
 
-      // Si el grupo familiar quedó con 1 o 0 miembros, limpiar el grupo familiar
+      // Si el grupo familiar quedó con 1 o 0 miembros, limpiar el grupo familiar.
+      // Si quedaron 2 o más miembros activos, igual recalcular sus cargos (ej: 3 -> 2 hermanos).
       const restantes = await tx.usuario.findMany({
         where: { grupoFamiliarId: grupoIdAnterior },
-        select: { id: true },
+        select: { id: true, activo: true },
       });
 
       let grupoEliminado = false;
@@ -2348,6 +2422,13 @@ export class TesoreriaCuotasService {
           await tx.grupoFamiliar.delete({ where: { id: grupoIdAnterior } });
         }
         grupoEliminado = true;
+      } else {
+        const restantesActivosIds = restantes
+          .filter((r) => r.activo !== false)
+          .map((r) => r.id);
+        if (restantesActivosIds.length > 0) {
+          await this.recalcularCargosPendientesDeUsuariosEnTx(tx, restantesActivosIds);
+        }
       }
 
       return {
@@ -2397,7 +2478,7 @@ export class TesoreriaCuotasService {
       await this.bloquearCargosYUsuariosEnTx(tx, miembroIds);
       await tx.usuario.updateMany({
         where: { grupoFamiliarId: id },
-        data: { grupoFamiliarId: null },
+        data: { grupoFamiliarId: null, vinculoFamiliar: null },
       });
       await this.recalcularCargosPendientesDeUsuariosEnTx(tx, miembroIds);
       await tx.grupoFamiliar.delete({ where: { id } });
@@ -2515,12 +2596,13 @@ export class TesoreriaCuotasService {
       }
       const becaPorUsuario = new Map<number, Prisma.Decimal>();
       if (tx.becaMiembro?.findMany) {
+        const esCampamento = concepto.tipo === 'CAMPAMENTO';
         const becas = await tx.becaMiembro.findMany({
           where: {
             usuarioId: { in: candidatos.map((u) => u.id) },
             cicloAnio: concepto.cicloAnio,
             activa: true,
-            aplicaACuotas: true,
+            ...(esCampamento ? { aplicaACampamentos: true } : { aplicaACuotas: true }),
           },
           select: { usuarioId: true, porcentaje: true },
         });
@@ -2623,18 +2705,38 @@ export class TesoreriaCuotasService {
     if (dto.conceptoId) {
       const conceptoExistente = await this.prisma.conceptoCuota.findUnique({
         where: { id: dto.conceptoId },
+        ...((this.prisma as any).conceptoCuotaUnidad
+          ? { include: { unidades: { select: { unidadId: true } } } }
+          : {}),
       });
       if (!conceptoExistente) throw new NotFoundException('Concepto no encontrado');
       this.assertNoEsConceptoDeCampamento(conceptoExistente);
       if (conceptoExistente.destinatarioTipo === 'INDIVIDUAL') {
         throw new BadRequestException('No se puede reutilizar un concepto individual existente');
       }
-      if (conceptoExistente.unidadId) {
+      const unidadesConceptoIds = extraerUnidadesConcepto(conceptoExistente as any).unidadesIds;
+      if (unidadesConceptoIds.length > 0) {
+        this.assertAccesoTotalConcepto(alcance, unidadesConceptoIds);
+      } else if (conceptoExistente.unidadId) {
         assertUnidadEnAlcance(alcance, conceptoExistente.unidadId);
       } else if (alcance.tipo !== 'GLOBAL') {
         throw new ForbiddenException(
           'Solo usuarios con alcance global pueden generar cargos individuales sobre conceptos generales',
         );
+      }
+      let porcentajeBeca: Prisma.Decimal | number | null = null;
+      if (this.prisma.becaMiembro?.findFirst) {
+        const esCampamento = conceptoExistente.tipo === 'CAMPAMENTO';
+        const beca = await this.prisma.becaMiembro.findFirst({
+          where: {
+            usuarioId: usuario.id,
+            cicloAnio: conceptoExistente.cicloAnio,
+            activa: true,
+            ...(esCampamento ? { aplicaACampamentos: true } : { aplicaACuotas: true }),
+          },
+          select: { porcentaje: true },
+        });
+        porcentajeBeca = beca?.porcentaje ?? null;
       }
       const { grupoCalculo, aplicaDescuentoAlMiembro } = prepararGrupoFamiliarCalculo(
         usuario,
@@ -2646,6 +2748,7 @@ export class TesoreriaCuotasService {
         dto.monto,
         dto.montoDescuento ?? 0,
         aplicaDescuentoAlMiembro,
+        porcentajeBeca,
       );
     }
 
@@ -2784,6 +2887,25 @@ export class TesoreriaCuotasService {
         }
       }
 
+      let porcentajeBecaEdit: Prisma.Decimal | number | null = null;
+      if (
+        cargo.concepto != null &&
+        cargo.concepto.destinatarioTipo !== 'INDIVIDUAL' &&
+        tx.becaMiembro?.findFirst
+      ) {
+        const esCampamento = cargo.concepto.tipo === 'CAMPAMENTO';
+        const beca = await tx.becaMiembro.findFirst({
+          where: {
+            usuarioId: cargo.usuarioId,
+            cicloAnio: cargo.concepto.cicloAnio,
+            activa: true,
+            ...(esCampamento ? { aplicaACampamentos: true } : { aplicaACuotas: true }),
+          },
+          select: { porcentaje: true },
+        });
+        porcentajeBecaEdit = beca?.porcentaje ?? null;
+      }
+
       return tx.cargoMiembro.update({
         where: { id },
         data: {
@@ -2805,6 +2927,7 @@ export class TesoreriaCuotasService {
                 dto.montoOriginal,
                 dto.montoDescuento,
                 aplicaDescuentoAlMiembro,
+                porcentajeBecaEdit,
               );
             })(),
           montoPagado: montoPagadoFinal,
@@ -4560,7 +4683,7 @@ export class TesoreriaCuotasService {
       ],
     };
 
-    const [cargosImpagos, comprobantesPend, pagosDia] = await Promise.all([
+    const [cargosImpagos, comprobantesPend, pagosDia, todosPagosDiaResumen] = await Promise.all([
       usuarioIds.length === 0
         ? Promise.resolve([])
         : this.prisma.cargoMiembro.findMany({
@@ -4582,6 +4705,7 @@ export class TesoreriaCuotasService {
             where: {
               usuarioId: { in: usuarioIds },
               estado: EstadoComprobanteTransferencia.PENDIENTE,
+              pedidoEventoId: null,
             },
             select: { usuarioId: true },
           }),
@@ -4602,6 +4726,14 @@ export class TesoreriaCuotasService {
               },
             },
           },
+        },
+      }),
+      this.prisma.pago.findMany({
+        where: wherePagosDia,
+        select: {
+          montoTotal: true,
+          metodoPago: true,
+          esAplicacionSaldoAFavor: true,
         },
       }),
     ]);
@@ -4691,11 +4823,13 @@ export class TesoreriaCuotasService {
     let totalSaldoAFavorAplicadoCts = 0;
     let cantidadPagos = 0;
 
-    const pagos = pagosDia.map((p) => {
+    const fuenteResumenDia =
+      Array.isArray(todosPagosDiaResumen) && todosPagosDiaResumen.length > 0
+        ? todosPagosDiaResumen
+        : pagosDia;
+    for (const p of fuenteResumenDia) {
       const montoCts = aCentavos(p.montoTotal);
-      const esAplicacion = Boolean(p.esAplicacionSaldoAFavor);
-
-      if (esAplicacion) {
+      if (p.esAplicacionSaldoAFavor) {
         totalSaldoAFavorAplicadoCts += montoCts;
       } else {
         cantidadPagos += 1;
@@ -4708,6 +4842,11 @@ export class TesoreriaCuotasService {
           totalOtroCts += montoCts;
         }
       }
+    }
+
+    const pagos = pagosDia.map((p) => {
+      const montoCts = aCentavos(p.montoTotal);
+      const esAplicacion = Boolean(p.esAplicacionSaldoAFavor);
 
       const conceptosRaw = Array.from(
         new Set(

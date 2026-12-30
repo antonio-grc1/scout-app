@@ -154,6 +154,9 @@ export const InventarioPage: React.FC = () => {
   }, [unidades, unidadSeccionId, activeUnitId]);
 
   const targetUnidadId = ambitoTab === 'GRUPO' ? null : unidadSeccionId;
+  useEffect(() => {
+    setFiltroCategoria('ALL');
+  }, [ambitoTab, unidadSeccionId]);
   const ambitoActivoListo = ambitoTab === 'GRUPO' || targetUnidadId !== null;
   const nombreAmbitoActivo = useMemo(() => {
     if (ambitoTab === 'GRUPO') return 'del Grupo';
