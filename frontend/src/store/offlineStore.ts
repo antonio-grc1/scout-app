@@ -14,7 +14,10 @@ interface OfflineState {
 let timeoutRestablecido: ReturnType<typeof setTimeout> | null = null;
 
 export const useOfflineStore = create<OfflineState>((set, get) => {
-  const onlineInicial = typeof navigator !== 'undefined' ? navigator.onLine : true;
+  const onlineInicial =
+    typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean'
+      ? navigator.onLine
+      : true;
 
   // Registrar listeners de red globales una sola vez en el cliente
   if (typeof window !== 'undefined') {
