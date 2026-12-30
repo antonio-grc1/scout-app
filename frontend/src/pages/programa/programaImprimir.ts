@@ -21,6 +21,7 @@ export function imprimirHojaReunion(opts: {
   reunion: PlanReunionItem;
 }): void {
   const { unidadNombre, cicloTitulo, reunion } = opts;
+  const tituloReunion = reunion.titulo?.trim() || 'Reunión';
   const cron = calcularCronogramaBloques(reunion.horaInicio, reunion.bloques);
 
   const filasHtml = reunion.bloques
@@ -52,7 +53,7 @@ export function imprimirHojaReunion(opts: {
 <html lang="es">
 <head>
   <meta charset="utf-8" />
-  <title>${esc(reunion.titulo)} · ${esc(unidadNombre)}</title>
+  <title>${esc(tituloReunion)} · ${esc(unidadNombre)}</title>
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; color: #18181b; margin: 24px; font-size: 12px; }
     h1 { font-size: 20px; margin: 0 0 4px; }
@@ -70,7 +71,7 @@ export function imprimirHojaReunion(opts: {
   </style>
 </head>
 <body>
-  <h1>${esc(reunion.titulo)}</h1>
+  <h1>${esc(tituloReunion)}</h1>
   <p class="sub">${esc(unidadNombre)} · Ciclo: ${esc(cicloTitulo)} · ${esc(ESTADO_REUNION_LABEL[reunion.estado])}</p>
   <div class="meta">
     <div><strong>Fecha:</strong> ${esc(formatearFecha(reunion.fecha))}</div>

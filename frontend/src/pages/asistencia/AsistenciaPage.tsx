@@ -729,7 +729,7 @@ export const AsistenciaPage: React.FC = () => {
           <Input
             label="Título del día (opcional)"
             type="text"
-            maxLength={150}
+            maxLength={160}
             placeholder="Ej. Día de nudos, Salida…"
             value={tituloExtra}
             onChange={(e) => setTituloExtra(e.target.value)}
@@ -986,7 +986,7 @@ export const AsistenciaPage: React.FC = () => {
                         <input
                           id="asistencia-titulo-lista"
                           type="text"
-                          maxLength={150}
+                          maxLength={160}
                           value={tituloActual}
                           onChange={(e) => editarTitulo(fechaListaActiva, e.target.value)}
                           placeholder="Título del día (opcional, ej. Día de nudos)"
@@ -1144,7 +1144,7 @@ export const AsistenciaPage: React.FC = () => {
                       key={fechaEditandoTitulo}
                       autoFocus
                       type="text"
-                      maxLength={150}
+                      maxLength={160}
                       value={tituloDe(fechaEditandoTitulo)}
                       onChange={(e) => editarTitulo(fechaEditandoTitulo, e.target.value)}
                       onKeyDown={(e) => {

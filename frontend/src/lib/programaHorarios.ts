@@ -85,7 +85,7 @@ export function formatearDuracion(minutos: number): string {
 
 export interface ReunionWhatsappInput {
   unidadNombre: string;
-  titulo: string;
+  titulo: string | null;
   fechaLabel: string;
   horaInicio: string;
   horaFin: string;
@@ -103,8 +103,9 @@ export interface ReunionWhatsappInput {
 }
 
 export function generarTextoWhatsappReunion(r: ReunionWhatsappInput): string {
+  const tituloLimpio = r.titulo?.trim();
   const lineas: string[] = [
-    `*${r.unidadNombre} · ${r.titulo}*`,
+    tituloLimpio ? `*${r.unidadNombre} · ${tituloLimpio}*` : `*${r.unidadNombre}*`,
     `Fecha: ${r.fechaLabel} (${r.horaInicio} a ${r.horaFin} hs)`,
   ];
   if (r.lugar?.trim()) lineas.push(`Lugar: ${r.lugar.trim()}`);
@@ -138,7 +139,7 @@ export function generarTextoWhatsappReunion(r: ReunionWhatsappInput): string {
 export interface ReunionResumenInput {
   id: number;
   fecha: string;
-  titulo: string;
+  titulo: string | null;
   materialesTraerFamilias: string | null;
   bloques: Array<{
     id: number;
@@ -214,7 +215,7 @@ export function resumirCargaEducadores(reuniones: readonly ReunionResumenInput[]
 export interface MaterialesReunionResumen {
   reunionId: number;
   fecha: string;
-  titulo: string;
+  titulo: string | null;
   materialesTraerFamilias: string | null;
   items: Array<{
     bloqueId: number;

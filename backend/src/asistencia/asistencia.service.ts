@@ -9,6 +9,13 @@ import {
 } from '../common/scope/alcance.util.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import { anioActual, fechaIsoArgentinaHoy } from '../common/utils/fechas.util.js';
+import {
+  elegirTituloPlanPorFecha,
+  normalizarTituloActividad,
+  obtenerTitulosPlanPorFecha,
+  sincronizarTituloHaciaPrograma,
+  type PlanTituloCandidato,
+} from '../common/utils/titulo-reunion.util.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { esProtagonistaEnFamilia } from '../tesoreria/tesoreria-shared.js';
 import type { AvisarInasistenciaDto, GuardarGrillaDto } from './asistencia.dto.js';
@@ -115,10 +122,11 @@ export class AsistenciaService {
   /** Planilla de un rango: personas de la sección (y quienes figuran en días del rango) y los días con asistencia. */
   async grilla(actor: AuthUser, alcance: AlcanceAcceso, unidadId: number, desde: string, hasta: string) {
     const unidad = await this.unidadVisible(actor, alcance, unidadId);
-    const [actuales, reuniones] = await Promise.all([
+    const rangoFecha = { gte: aFechaDb(desde), lte: aFechaDb(hasta) };
+    const [actuales, reuniones, titulosPlan] = await Promise.all([
       this.personasDeUnidad(unidadId),
       this.prisma.reunionAsistencia.findMany({
-        where: { unidadId, fecha: { gte: aFechaDb(desde), lte: aFechaDb(hasta) } },
+        where: { unidadId, fecha: rangoFecha },
         orderBy: { fecha: 'asc' },
         include: {
           registros: {
@@ -126,6 +134,7 @@ export class AsistenciaService {
           },
         },
       }),
+      obtenerTitulosPlanPorFecha(this.prisma, unidadId, rangoFecha),
     ]);
 
     const personas = new Map(actuales.map((p) => [p.id, p]));
@@ -143,33 +152,51 @@ export class AsistenciaService {
       }
     }
 
+    const fechasExistentes = new Set<string>();
+    const reunionesRespuesta = reuniones.map((r) => {
+      const fechaIso = aIso(r.fecha);
+      fechasExistentes.add(fechaIso);
+      const estados: Record<number, EstadoAsistencia> = {};
+      const registros: Record<number, boolean> = {};
+      const motivos: Record<number, string> = {};
+      for (const reg of r.registros) {
+        const estado = resolverEstadoRegistro(reg);
+        estados[reg.usuarioId] = estado;
+        registros[reg.usuarioId] = estado === EstadoAsistencia.PRESENTE;
+        if (reg.motivoAviso && reg.motivoAviso.trim().length > 0) {
+          motivos[reg.usuarioId] = reg.motivoAviso.trim();
+        }
+      }
+      return {
+        id: r.id,
+        fecha: fechaIso,
+        titulo: normalizarTituloActividad(r.titulo) ?? titulosPlan.get(fechaIso) ?? null,
+        registros,
+        estados,
+        motivos,
+      };
+    });
+
+    for (const [fechaIso, tituloPlan] of titulosPlan.entries()) {
+      if (fechasExistentes.has(fechaIso)) continue;
+      reunionesRespuesta.push({
+        id: 0,
+        fecha: fechaIso,
+        titulo: tituloPlan,
+        registros: {},
+        estados: {},
+        motivos: {},
+      });
+    }
+    reunionesRespuesta.sort((a, b) => a.fecha.localeCompare(b.fecha));
+
     return {
       unidad,
       desde,
       hasta,
       hoy: fechaIsoArgentinaHoy(),
       personas: [...personas.values()].sort(ordenarPorNombre),
-      reuniones: reuniones.map((r) => {
-        const estados: Record<number, EstadoAsistencia> = {};
-        const registros: Record<number, boolean> = {};
-        const motivos: Record<number, string> = {};
-        for (const reg of r.registros) {
-          const estado = resolverEstadoRegistro(reg);
-          estados[reg.usuarioId] = estado;
-          registros[reg.usuarioId] = estado === EstadoAsistencia.PRESENTE;
-          if (reg.motivoAviso && reg.motivoAviso.trim().length > 0) {
-            motivos[reg.usuarioId] = reg.motivoAviso.trim();
-          }
-        }
-        return {
-          id: r.id,
-          fecha: aIso(r.fecha),
-          titulo: r.titulo,
-          registros,
-          estados,
-          motivos,
-        };
-      }),
+      reuniones: reunionesRespuesta,
     };
   }
 
@@ -209,6 +236,7 @@ export class AsistenciaService {
           },
         },
       });
+      const titulosPlan = await obtenerTitulosPlanPorFecha(tx, unidadId, { in: fechas });
       const previaPorFecha = new Map(previas.map((p) => [aIso(p.fecha), p]));
 
       for (const c of dto.cambios) {
@@ -225,22 +253,30 @@ export class AsistenciaService {
       let borrados = 0;
       for (const c of dto.cambios) {
         const fecha = aFechaDb(c.fecha);
-        const titulo = c.titulo === undefined ? undefined : c.titulo?.trim() || null;
+        const titulo = c.titulo === undefined ? undefined : normalizarTituloActividad(c.titulo);
+        const planesActualizados =
+          titulo !== undefined
+            ? await sincronizarTituloHaciaPrograma(tx, unidadId, fecha, titulo)
+            : 0;
         const previaDia = previaPorFecha.get(c.fecha);
         const previoPorUsuario = new Map(
           (previaDia?.registros ?? []).map((r) => [r.usuarioId, r]),
         );
-        // Sin título en el cambio, vale el que ya tenía el día: un día con título no se borra
-        // solo porque se quitaron todas las marcas.
-        const tituloFinal = titulo === undefined ? (previaDia?.titulo ?? null) : titulo;
+        // Sin título en el cambio, vale el que ya tenía el día (o el de Programa): un día con título
+        // no se borra solo porque se quitaron todas las marcas.
+        const tituloFinal =
+          titulo === undefined ? (previaDia?.titulo ?? titulosPlan.get(c.fecha) ?? null) : titulo;
         if (c.registros.length === 0 && !tituloFinal) {
           const { count } = await tx.reunionAsistencia.deleteMany({ where: { unidadId, fecha } });
           borrados += count;
+          if (count === 0 && planesActualizados > 0) {
+            guardados += 1;
+          }
           continue;
         }
         const reunion = await tx.reunionAsistencia.upsert({
           where: { unidadId_fecha: { unidadId, fecha } },
-          create: { unidadId, fecha, titulo: titulo ?? null, creadoPorUsuarioId: actor.sub },
+          create: { unidadId, fecha, titulo: tituloFinal, creadoPorUsuarioId: actor.sub },
           update: titulo !== undefined ? { titulo } : {},
         });
         await tx.asistenciaRegistro.deleteMany({ where: { reunionId: reunion.id } });
@@ -360,9 +396,12 @@ export class AsistenciaService {
           continue;
         }
 
+        const titulosPlan = await obtenerTitulosPlanPorFecha(tx, uid, fecha);
+        const tituloPlan = titulosPlan.get(dto.fecha) ?? null;
+
         const reunion = await tx.reunionAsistencia.upsert({
           where: { unidadId_fecha: { unidadId: uid, fecha } },
-          create: { unidadId: uid, fecha, titulo: null, creadoPorUsuarioId: actor.sub },
+          create: { unidadId: uid, fecha, titulo: tituloPlan, creadoPorUsuarioId: actor.sub },
           update: {},
         });
         const existente = await tx.asistenciaRegistro.findUnique({
@@ -464,9 +503,52 @@ export class AsistenciaService {
           },
         },
       },
-      include: { reunion: { select: { fecha: true, titulo: true, unidad: { select: { nombre: true } } } } },
+      include: {
+        reunion: {
+          select: {
+            unidadId: true,
+            fecha: true,
+            titulo: true,
+            unidad: { select: { nombre: true } },
+          },
+        },
+      },
       orderBy: { reunion: { fecha: 'desc' } },
     });
+
+    const sinTitulo = registros.filter(
+      (r) => !normalizarTituloActividad(r.reunion.titulo) && r.reunion.unidadId != null,
+    );
+    const titulosPlanPorUnidad = new Map<number, Map<string, string>>();
+    if (sinTitulo.length > 0 && typeof this.prisma.planReunion?.findMany === 'function') {
+      const unidadIds = [...new Set(sinTitulo.map((r) => r.reunion.unidadId))];
+      const fechasSinTitulo = [...new Map(sinTitulo.map((r) => [aIso(r.reunion.fecha), r.reunion.fecha])).values()];
+      const planes = await this.prisma.planReunion.findMany({
+        where: {
+          fecha: { in: fechasSinTitulo },
+          titulo: { not: null },
+          cicloPrograma: { unidadId: { in: unidadIds } },
+        },
+        select: {
+          id: true,
+          fecha: true,
+          titulo: true,
+          updatedAt: true,
+          cicloPrograma: { select: { unidadId: true, estado: true } },
+        },
+      });
+      const agrupados = new Map<number, PlanTituloCandidato[]>();
+      for (const p of planes) {
+        const uid = p.cicloPrograma.unidadId;
+        const lista = agrupados.get(uid) ?? [];
+        lista.push(p);
+        agrupados.set(uid, lista);
+      }
+      for (const [uid, lista] of agrupados.entries()) {
+        titulosPlanPorUnidad.set(uid, elegirTituloPlanPorFecha(lista));
+      }
+    }
+
     const hoy = fechaIsoArgentinaHoy();
     const pasados = registros.filter((r) => aIso(r.reunion.fecha) <= hoy);
     const presentes = pasados.filter((r) => resolverEstadoRegistro(r) === EstadoAsistencia.PRESENTE).length;
@@ -484,10 +566,14 @@ export class AsistenciaService {
       registros: registros.map((r) => {
         const fecha = aIso(r.reunion.fecha);
         const estado = resolverEstadoRegistro(r);
+        const tituloFallback =
+          r.reunion.unidadId != null
+            ? (titulosPlanPorUnidad.get(r.reunion.unidadId)?.get(fecha) ?? null)
+            : null;
         return {
           fecha,
           unidad: r.reunion.unidad.nombre,
-          titulo: r.reunion.titulo ?? null,
+          titulo: normalizarTituloActividad(r.reunion.titulo) ?? tituloFallback,
           presente: estado === EstadoAsistencia.PRESENTE,
           estado,
           motivoAviso: r.motivoAviso ?? null,

@@ -220,7 +220,7 @@ export const ProgramaCalendarioPropio: React.FC<ProgramaCalendarioPropioProps> =
         .join('\n');
       return {
         uid: `programa-reunion-${r.id}@scout`,
-        titulo: `${r.titulo} (${unidadNombre})`,
+        titulo: `${r.titulo?.trim() || 'Reunión'} (${unidadNombre})`,
         descripcion: desc,
         lugar: r.lugar,
         fechaInicio: `${r.fecha}T${r.horaInicio}:00-03:00`,
@@ -440,7 +440,7 @@ export const ProgramaCalendarioPropio: React.FC<ProgramaCalendarioPropioProps> =
                         className={`w-full text-left px-1.5 py-1 rounded-lg border text-[11px] font-bold leading-tight cursor-pointer transition ${PILL_ESTADO_CLASS[r.estado]}`}
                       >
                         <span className="tabular-nums opacity-80">{r.horaInicio}</span>{' '}
-                        <span className="line-clamp-2">{r.titulo}</span>
+                        <span className="line-clamp-2">{r.titulo || 'Reunión'}</span>
                         {r.bloquesCount > 0 && (
                           <span className="block text-[10px] font-semibold opacity-75">
                             {r.bloquesCount} act.
@@ -482,7 +482,7 @@ export const ProgramaCalendarioPropio: React.FC<ProgramaCalendarioPropioProps> =
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-extrabold text-sm text-ink">{r.titulo}</span>
+                        <span className="font-extrabold text-sm text-ink">{r.titulo || 'Reunión'}</span>
                         <Badge size="sm" variant={varianteEstadoReunion(r.estado)}>
                           {ESTADO_REUNION_LABEL[r.estado]}
                         </Badge>
@@ -522,7 +522,7 @@ export const ProgramaCalendarioPropio: React.FC<ProgramaCalendarioPropioProps> =
       <Drawer
         abierto={Boolean(reunionDetalle)}
         onCerrar={() => setReunionDetalle(null)}
-        titulo={reunionDetalle?.titulo ?? ''}
+        titulo={reunionDetalle?.titulo || 'Reunión'}
         subtitulo={
           reunionDetalle
             ? `${formatearFecha(reunionDetalle.fecha)} · ${reunionDetalle.cicloTitulo}`

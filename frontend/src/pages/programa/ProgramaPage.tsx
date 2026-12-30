@@ -346,6 +346,9 @@ export const ProgramaPage: React.FC = () => {
     void queryClient.invalidateQueries({ queryKey: ['programa-ciclos'] });
     void queryClient.invalidateQueries({ queryKey: ['programa-ciclo'] });
     void queryClient.invalidateQueries({ queryKey: ['programa-calendario'] });
+    void queryClient.invalidateQueries({ queryKey: ['asistencia-grilla'] });
+    void queryClient.invalidateQueries({ queryKey: ['asistencia-mia'] });
+    void queryClient.invalidateQueries({ queryKey: ['asistencia-miembro'] });
   };
 
   const invalidarRecursos = () => {
@@ -466,7 +469,7 @@ export const ProgramaPage: React.FC = () => {
         fecha: f.fecha,
         horaInicio: f.horaInicio,
         horaFin: f.horaFin,
-        titulo: f.titulo,
+        titulo: f.titulo.trim() || null,
         estado: f.estado,
         objetivoReunion: f.objetivoReunion.trim() || null,
         lugar: f.lugar.trim() || null,
@@ -673,7 +676,7 @@ export const ProgramaPage: React.FC = () => {
       fecha: r.fecha,
       horaInicio: r.horaInicio,
       horaFin: r.horaFin,
-      titulo: r.titulo,
+      titulo: r.titulo ?? '',
       estado: r.estado ?? 'PLANIFICADA',
       objetivoReunion: r.objetivoReunion ?? '',
       lugar: r.lugar ?? '',
@@ -746,15 +749,21 @@ export const ProgramaPage: React.FC = () => {
   };
 
   const abrirAvisarFamilias = (r: PlanReunionItem) => {
+    const tituloLimpio = r.titulo?.trim();
     const partes = [
-      `Hola familias! Recordamos la reunión "${r.titulo}" el ${formatearFecha(r.fecha)} de ${r.horaInicio} a ${r.horaFin} hs.`,
+      tituloLimpio
+        ? `Hola familias! Recordamos la reunión "${tituloLimpio}" el ${formatearFecha(r.fecha)} de ${r.horaInicio} a ${r.horaFin} hs.`
+        : `Hola familias! Recordamos la reunión del ${formatearFecha(r.fecha)} de ${r.horaInicio} a ${r.horaFin} hs.`,
     ];
     if (r.lugar) partes.push(`Lugar: ${r.lugar}.`);
     if (r.materialesTraerFamilias) partes.push(`Por favor traer: ${r.materialesTraerFamilias}.`);
     setFormAviso({
       reunionId: r.id,
       destinatarioTipo: 'TODOS',
-      titulo: `${r.titulo} (${formatearFecha(r.fecha)})`.slice(0, 120),
+      titulo: (tituloLimpio
+        ? `${tituloLimpio} (${formatearFecha(r.fecha)})`
+        : `Reunión (${formatearFecha(r.fecha)})`
+      ).slice(0, 120),
       mensaje: partes.join('\n'),
       enviarPush: true,
       enviarEmail: false,
@@ -831,7 +840,7 @@ export const ProgramaPage: React.FC = () => {
     const q = normalizarTextoBusqueda(busquedaActividad);
     if (!q) return lista;
     return lista.filter((r) => {
-      if (normalizarTextoBusqueda(`${r.titulo} ${r.objetivoReunion ?? ''} ${r.lugar ?? ''}`).includes(q)) {
+      if (normalizarTextoBusqueda(`${r.titulo ?? ''} ${r.objetivoReunion ?? ''} ${r.lugar ?? ''}`).includes(q)) {
         return true;
       }
       return r.bloques.some((b) => {
@@ -853,7 +862,7 @@ export const ProgramaPage: React.FC = () => {
         out.push({
           fecha: r.fecha,
           estadoReunion: ESTADO_REUNION_LABEL[r.estado ?? 'PLANIFICADA'],
-          reunion: r.titulo,
+          reunion: r.titulo ?? '',
           horarioBloque: `${r.horaInicio}-${r.horaFin}`,
           tipo: '',
           actividad: '(Sin actividades cargadas)',
@@ -875,7 +884,7 @@ export const ProgramaPage: React.FC = () => {
           out.push({
             fecha: r.fecha,
             estadoReunion: ESTADO_REUNION_LABEL[r.estado ?? 'PLANIFICADA'],
-            reunion: r.titulo,
+            reunion: r.titulo ?? '',
             horarioBloque: calc ? `${calc.horaInicio}-${calc.horaFin}` : '',
             tipo: b.tipoPersonalizado?.nombre ?? TIPO_BLOQUE_LABEL[b.tipo],
             actividad: b.titulo,
@@ -1459,7 +1468,8 @@ export const ProgramaPage: React.FC = () => {
                                   <div className="min-w-0">
                                     <div className="flex items-center gap-2 flex-wrap">
                                       <span className="font-extrabold text-sm text-ink">
-                                        {formatearFecha(reunion.fecha)} · {reunion.titulo}
+                                        {formatearFecha(reunion.fecha)}
+                                        {reunion.titulo ? ` · ${reunion.titulo}` : ''}
                                       </span>
                                       <Badge size="sm" variant={varianteEstadoReunion(estadoReunion)}>
                                         {ESTADO_REUNION_LABEL[estadoReunion]}
@@ -1586,7 +1596,7 @@ export const ProgramaPage: React.FC = () => {
                                               pedirConfirmacion(
                                                 {
                                                   titulo: 'Eliminar reunión',
-                                                  mensaje: `Se eliminará "${reunion.titulo}" (${formatearFecha(reunion.fecha)}) y sus actividades.`,
+                                                  mensaje: `Se eliminará ${reunion.titulo ? `"${reunion.titulo}" (${formatearFecha(reunion.fecha)})` : formatearFecha(reunion.fecha)} y sus actividades.`,
                                                   textoConfirmar: 'Eliminar',
                                                   peligroso: true,
                                                   tipoImpacto: 'danger',
@@ -2118,7 +2128,8 @@ export const ProgramaPage: React.FC = () => {
             <option value="">Elegí un sábado con actividades...</option>
             {reunionesConBloquesParaCopiar.map((r) => (
               <option key={r.id} value={r.id}>
-                {formatearFecha(r.fecha)} · {r.titulo} ({r.bloques.length} act.)
+                {formatearFecha(r.fecha)}
+                {r.titulo ? ` · ${r.titulo}` : ''} ({r.bloques.length} act.)
               </option>
             ))}
           </Select>
@@ -2138,9 +2149,7 @@ export const ProgramaPage: React.FC = () => {
               </Button>
               <Button
                 variant="primary"
-                disabled={
-                  guardarReunionMut.isPending || !formReunion.titulo.trim() || !formReunion.fecha
-                }
+                disabled={guardarReunionMut.isPending || !formReunion.fecha}
                 onClick={() => guardarReunionMut.mutate(formReunion)}
               >
                 {guardarReunionMut.isPending ? 'Guardando...' : 'Guardar'}
@@ -2152,11 +2161,11 @@ export const ProgramaPage: React.FC = () => {
         {formReunion && (
           <div className="space-y-4">
             <Input
-              label="Título"
-              required
+              label="Título del día (opcional)"
+              maxLength={160}
               value={formReunion.titulo}
               onChange={(e) => setFormReunion({ ...formReunion, titulo: e.target.value })}
-              placeholder="Ej. Reunión de patrullas y fogón"
+              placeholder="Ej. Día de nudos, Reunión de patrullas y fogón"
             />
             <Select
               label="Estado de la reunión"
