@@ -4,20 +4,22 @@ import { GuardarGrillaSchema } from './asistencia.dto.js';
 import { AsistenciaService } from './asistencia.service.js';
 
 describe('GuardarGrillaSchema (título opcional)', () => {
-  it('recorta espacios, normaliza vacío a null y rechaza títulos mayores a 150 caracteres', () => {
+  it('recorta espacios, normaliza vacío a null y rechaza títulos mayores a 160 caracteres', () => {
     const parsed = GuardarGrillaSchema.parse({
       cambios: [
         { fecha: '2026-11-21', titulo: '  Día de nudos  ', registros: [] },
         { fecha: '2026-11-28', titulo: '   ', registros: [] },
         { fecha: '2026-11-14', registros: [] },
+        { fecha: '2026-11-07', titulo: 'a'.repeat(160), registros: [] },
       ],
     });
     expect(parsed.cambios[0].titulo).toBe('Día de nudos');
     expect(parsed.cambios[1].titulo).toBeNull();
     expect(parsed.cambios[2].titulo).toBeUndefined();
+    expect(parsed.cambios[3].titulo).toHaveLength(160);
 
     const invalido = GuardarGrillaSchema.safeParse({
-      cambios: [{ fecha: '2026-11-21', titulo: 'a'.repeat(151), registros: [] }],
+      cambios: [{ fecha: '2026-11-21', titulo: 'a'.repeat(161), registros: [] }],
     });
     expect(invalido.success).toBe(false);
   });
@@ -300,5 +302,205 @@ describe('Bloque 2.1: avisarInasistencia y AUSENTE_CON_AVISO', () => {
     expect(res.total).toBe(2);
     expect(res.porcentaje).toBe(50);
     expect(res.registros.find((r) => r.fecha === fechaFutura)?.esFutura).toBe(true);
+  });
+});
+
+describe('Sincronización de nombre de día entre Asistencia y Programa', () => {
+  const actor: any = {
+    sub: 10,
+    dni: '20111222',
+    asignaciones: [{ unidadId: 3, alcance: 'UNIDAD', permisos: ['padron.ver', 'asistencia.ver', 'asistencia.editar'] }],
+  };
+  const hoyIso = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Argentina/Buenos_Aires',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+  const sumarDias = (dias: number) =>
+    new Date(Date.parse(`${hoyIso}T00:00:00.000Z`) + dias * 86_400_000).toISOString().slice(0, 10);
+
+  it('grilla incluye títulos de Programa sin fila de asistencia y como respaldo respetando prioridad de ciclo', async () => {
+    const fechaSinAsis = '2026-04-11';
+    const fechaConAsisSinTitulo = '2026-04-04';
+    const fechaConAmbos = '2026-04-18';
+    const service = new AsistenciaService({
+      unidadOrganizativa: { findUnique: vi.fn().mockResolvedValue({ id: 3, nombre: 'Tropa' }) },
+      asignacionMiembro: { findMany: vi.fn().mockResolvedValue([]) },
+      reunionAsistencia: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: 1, fecha: new Date(`${fechaConAsisSinTitulo}T00:00:00.000Z`), titulo: null, registros: [] },
+          { id: 2, fecha: new Date(`${fechaConAmbos}T00:00:00.000Z`), titulo: 'Nombre Asistencia', registros: [] },
+        ]),
+      },
+      planReunion: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: 10,
+            fecha: new Date(`${fechaSinAsis}T00:00:00.000Z`),
+            titulo: 'Borrador viejo',
+            updatedAt: new Date('2026-03-10T00:00:00.000Z'),
+            cicloPrograma: { estado: 'BORRADOR' },
+          },
+          {
+            id: 11,
+            fecha: new Date(`${fechaSinAsis}T00:00:00.000Z`),
+            titulo: 'Finalizado medio',
+            updatedAt: new Date('2026-03-05T00:00:00.000Z'),
+            cicloPrograma: { estado: 'FINALIZADO' },
+          },
+          {
+            id: 12,
+            fecha: new Date(`${fechaSinAsis}T00:00:00.000Z`),
+            titulo: 'Activo ganador',
+            updatedAt: new Date('2026-03-01T00:00:00.000Z'),
+            cicloPrograma: { estado: 'ACTIVO' },
+          },
+          {
+            id: 13,
+            fecha: new Date(`${fechaConAsisSinTitulo}T00:00:00.000Z`),
+            titulo: 'Fallback Programa',
+            updatedAt: new Date('2026-03-01T00:00:00.000Z'),
+            cicloPrograma: { estado: 'ACTIVO' },
+          },
+          {
+            id: 14,
+            fecha: new Date(`${fechaConAmbos}T00:00:00.000Z`),
+            titulo: 'Otro Programa',
+            updatedAt: new Date('2026-03-01T00:00:00.000Z'),
+            cicloPrograma: { estado: 'ACTIVO' },
+          },
+        ]),
+      },
+    } as any);
+
+    const res = await service.grilla(actor, { tipo: 'UNIDAD', unidadIds: [3] }, 3, '2026-04-01', '2026-04-30');
+    expect(res.reuniones.map((r) => [r.id, r.fecha, r.titulo])).toEqual([
+      [1, fechaConAsisSinTitulo, 'Fallback Programa'],
+      [0, fechaSinAsis, 'Activo ganador'],
+      [2, fechaConAmbos, 'Nombre Asistencia'],
+    ]);
+  });
+
+  it('guardarGrilla sincroniza título nuevo, borra título en Programa aunque no haya marcas y no toca Programa si titulo es undefined', async () => {
+    const planUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const deleteManyReunion = vi.fn().mockResolvedValue({ count: 0 });
+    const upsertReunion = vi.fn().mockResolvedValue({ id: 55 });
+    const mockPrisma: any = {
+      unidadOrganizativa: { findUnique: vi.fn().mockResolvedValue({ id: 3, nombre: 'Tropa' }) },
+      asignacionMiembro: { findMany: vi.fn().mockResolvedValue([]) },
+      reunionAsistencia: {
+        findMany: vi.fn().mockResolvedValue([]),
+        deleteMany: deleteManyReunion,
+        upsert: upsertReunion,
+      },
+      asistenciaRegistro: {
+        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+        createMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
+      planReunion: {
+        findMany: vi.fn().mockResolvedValue([]),
+        updateMany: planUpdateMany,
+      },
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      $transaction: vi.fn((cb: any) => cb(mockPrisma)),
+    };
+    const service = new AsistenciaService(mockPrisma);
+
+    const fecha = `${hoyIso.slice(0, 4)}-01-10`;
+    // 1. Título nuevo -> actualiza Programa
+    await service.guardarGrilla(actor, { tipo: 'UNIDAD', unidadIds: [3] }, 3, {
+      cambios: [{ fecha, titulo: 'Jornada Scout', registros: [] }],
+    });
+    expect(planUpdateMany).toHaveBeenLastCalledWith({
+      where: { fecha: new Date(`${fecha}T00:00:00.000Z`), cicloPrograma: { unidadId: 3 } },
+      data: { titulo: 'Jornada Scout' },
+    });
+
+    // 2. Título borrado (null) sin marcas y sin fila previa -> limpia Programa y cuenta como guardado
+    const resClear = await service.guardarGrilla(actor, { tipo: 'UNIDAD', unidadIds: [3] }, 3, {
+      cambios: [{ fecha, titulo: null, registros: [] }],
+    });
+    expect(resClear).toEqual({ guardados: 1, borrados: 0 });
+    expect(planUpdateMany).toHaveBeenLastCalledWith({
+      where: { fecha: new Date(`${fecha}T00:00:00.000Z`), cicloPrograma: { unidadId: 3 } },
+      data: { titulo: null },
+    });
+    expect(deleteManyReunion).toHaveBeenCalled();
+
+    // 3. titulo undefined -> no toca Programa
+    planUpdateMany.mockClear();
+    await service.guardarGrilla(actor, { tipo: 'UNIDAD', unidadIds: [3] }, 3, {
+      cambios: [{ fecha, registros: [] }],
+    });
+    expect(planUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it('avisarInasistencia hereda el título de Programa al crear la reunión de asistencia', async () => {
+    const fecha = sumarDias(3);
+    const upsertReunion = vi.fn().mockResolvedValue({ id: 50 });
+    const mockPrisma: any = {
+      asignacionMiembro: { findMany: vi.fn().mockResolvedValue([{ unidadId: 3 }]) },
+      planReunion: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: 9,
+            fecha: new Date(`${fecha}T00:00:00.000Z`),
+            titulo: 'Salida al Parque',
+            updatedAt: new Date(),
+            cicloPrograma: { estado: 'ACTIVO' },
+          },
+        ]),
+      },
+      reunionAsistencia: { upsert: upsertReunion },
+      asistenciaRegistro: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        upsert: vi.fn().mockResolvedValue({}),
+      },
+      $transaction: vi.fn((cb: any) => cb(mockPrisma)),
+    };
+
+    const service = new AsistenciaService(mockPrisma);
+    await service.avisarInasistencia({ sub: 10 } as any, { fecha, motivo: 'Médico' });
+    expect(upsertReunion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ titulo: 'Salida al Parque' }),
+      }),
+    );
+  });
+
+  it('mia usa el título de Programa como respaldo cuando reunionAsistencia.titulo es null', async () => {
+    const fecha = '2026-04-04';
+    const service = new AsistenciaService({
+      asistenciaRegistro: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            presente: true,
+            estado: 'PRESENTE',
+            motivoAviso: null,
+            reunion: {
+              unidadId: 3,
+              fecha: new Date(`${fecha}T00:00:00.000Z`),
+              titulo: null,
+              unidad: { nombre: 'Tropa' },
+            },
+          },
+        ]),
+      },
+      planReunion: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: 22,
+            fecha: new Date(`${fecha}T00:00:00.000Z`),
+            titulo: 'Gran Juego de Otoño',
+            updatedAt: new Date(),
+            cicloPrograma: { unidadId: 3, estado: 'ACTIVO' },
+          },
+        ]),
+      },
+    } as any);
+
+    const res = await service.mia({ sub: 10 } as any, 2026);
+    expect(res.registros[0].titulo).toBe('Gran Juego de Otoño');
   });
 });

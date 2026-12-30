@@ -44,7 +44,7 @@ export const TabMaterialesCiclo: React.FC<{
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div>
               <h4 className="font-extrabold text-sm text-ink">
-                {formatearFecha(mr.fecha)} · {mr.titulo}
+                {formatearFecha(mr.fecha)}{mr.titulo ? ` · ${mr.titulo}` : ''}
               </h4>
               {mr.materialesTraerFamilias && (
                 <p className="text-xs text-ink-2 mt-0.5">

@@ -189,7 +189,7 @@ export interface ReunionCalendarioPropioItem {
   fecha: string;
   horaInicio: string;
   horaFin: string;
-  titulo: string;
+  titulo: string | null;
   estado: EstadoPlanReunion;
   lugar: string | null;
   objetivoReunion: string | null;
@@ -257,7 +257,7 @@ export interface PlanReunionItem {
   fecha: string;
   horaInicio: string;
   horaFin: string;
-  titulo: string;
+  titulo: string | null;
   estado: EstadoPlanReunion;
   objetivoReunion: string | null;
   lugar: string | null;
@@ -334,7 +334,7 @@ export interface PlanReunionPayload {
   fecha: string;
   horaInicio?: string;
   horaFin?: string;
-  titulo: string;
+  titulo?: string | null;
   estado?: EstadoPlanReunion;
   objetivoReunion?: string | null;
   lugar?: string | null;

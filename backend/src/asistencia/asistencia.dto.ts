@@ -7,7 +7,7 @@ const tituloOpcional = z
     z
       .string()
       .trim()
-      .max(150, 'El título no puede superar los 150 caracteres')
+      .max(160, 'El título no puede superar los 160 caracteres')
       .transform((v) => (v.length > 0 ? v : null)),
     z.null(),
   ])

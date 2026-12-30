@@ -79,10 +79,16 @@ function crearMocks() {
     planReunion: {
       findFirst: vi.fn(),
       findUnique: vi.fn(),
-      findMany: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
       create: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
       delete: vi.fn(),
+    },
+    reunionAsistencia: {
+      findMany: vi.fn().mockResolvedValue([]),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     actividadPlanReunion: {
       findFirst: vi.fn(),
@@ -508,5 +514,146 @@ describe('ProgramaService', () => {
 
     const copied = await service.copiarBloquesDesdeReunion(educadorScout, 51, 50);
     expect(copied.copiadas).toBe(1);
+  });
+
+  it('crearCiclo hereda títulos existentes de Asistencia y deja en null los sábados sin nombre', async () => {
+    const { prisma, service } = crearMocks();
+    prisma.unidadOrganizativa.findUnique.mockResolvedValue({ id: 2, activa: true });
+    prisma.reunionAsistencia.findMany.mockResolvedValue([
+      { fecha: new Date('2026-04-04T00:00:00.000Z'), titulo: 'Inicio de año' },
+    ]);
+    prisma.cicloPrograma.create.mockImplementation(async ({ data }: any) => ({
+      ...data,
+      id: 101,
+      _count: { reuniones: data.reuniones.createMany.data.length },
+    }));
+
+    await service.crearCiclo(educadorScout, {
+      unidadId: 2,
+      cicloAnio: 2026,
+      titulo: 'Ciclo Abril',
+      objetivo: 'Comenzar actividades',
+      fechaInicio: '2026-04-01',
+      fechaFin: '2026-04-30',
+      generarSabados: true,
+    });
+
+    const dataArg = prisma.cicloPrograma.create.mock.calls[0][0].data;
+    expect(dataArg.reuniones.createMany.data).toEqual([
+      expect.objectContaining({ fecha: new Date('2026-04-04T00:00:00.000Z'), titulo: 'Inicio de año' }),
+      expect.objectContaining({ fecha: new Date('2026-04-11T00:00:00.000Z'), titulo: null }),
+      expect.objectContaining({ fecha: new Date('2026-04-18T00:00:00.000Z'), titulo: null }),
+      expect.objectContaining({ fecha: new Date('2026-04-25T00:00:00.000Z'), titulo: null }),
+    ]);
+  });
+
+  it('crearReunion sincroniza título hacia Asistencia y hereda de Asistencia si se omite', async () => {
+    const { prisma, service } = crearMocks();
+    prisma.cicloPrograma.findUnique.mockResolvedValue({
+      id: 1,
+      unidadId: 2,
+      cicloAnio: 2026,
+      titulo: 'Ciclo',
+      objetivo: 'Obj',
+      marcoSimbolico: null,
+      fechaInicio: new Date('2026-04-01T00:00:00.000Z'),
+      fechaFin: new Date('2026-04-30T00:00:00.000Z'),
+      estado: EstadoCicloPrograma.ACTIVO,
+    });
+    prisma.planReunion.findFirst.mockResolvedValue(null);
+    prisma.planReunion.findMany.mockResolvedValue([]);
+    prisma.planReunion.updateMany.mockResolvedValue({ count: 0 });
+    prisma.reunionAsistencia.updateMany.mockResolvedValue({ count: 1 });
+    prisma.planReunion.create.mockImplementation(async ({ data }: any) => ({
+      id: 60,
+      ...data,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }));
+
+    // Con título explícito: sincroniza hacia Asistencia y planes hermanos
+    await service.crearReunion(educadorScout, 1, {
+      fecha: '2026-04-04',
+      titulo: 'Día de campismo',
+    });
+    expect(prisma.reunionAsistencia.updateMany).toHaveBeenCalledWith({
+      where: { unidadId: 2, fecha: new Date('2026-04-04T00:00:00.000Z') },
+      data: { titulo: 'Día de campismo' },
+    });
+    expect(prisma.planReunion.updateMany).toHaveBeenCalledWith({
+      where: {
+        fecha: new Date('2026-04-04T00:00:00.000Z'),
+        cicloPrograma: { unidadId: 2 },
+        id: { not: 60 },
+      },
+      data: { titulo: 'Día de campismo' },
+    });
+
+    // Sin título explícito: hereda el de Asistencia sin pisarlo
+    prisma.reunionAsistencia.updateMany.mockClear();
+    prisma.reunionAsistencia.findMany.mockResolvedValue([
+      { fecha: new Date('2026-04-11T00:00:00.000Z'), titulo: 'Ya en Asistencia' },
+    ]);
+    const creadaSinTitulo = await service.crearReunion(educadorScout, 1, {
+      fecha: '2026-04-11',
+      titulo: null,
+    });
+    expect(creadaSinTitulo.titulo).toBe('Ya en Asistencia');
+    expect(prisma.reunionAsistencia.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('actualizarReunion sincroniza renombrado y borrado (null) hacia Asistencia y planes hermanos', async () => {
+    const { prisma, service } = crearMocks();
+    const fecha = new Date('2026-04-04T00:00:00.000Z');
+    prisma.planReunion.findUnique.mockResolvedValue({
+      id: 50,
+      cicloProgramaId: 1,
+      fecha,
+      horaInicio: '14:30',
+      horaFin: '18:00',
+      titulo: 'Nombre viejo',
+      cicloPrograma: { id: 1, unidadId: 2, titulo: 'Ciclo', cicloAnio: 2026 },
+      actividadCalendario: null,
+    });
+    prisma.planReunion.update.mockImplementation(async ({ data }: any) => ({
+      id: 50,
+      cicloProgramaId: 1,
+      fecha,
+      horaInicio: '14:30',
+      horaFin: '18:00',
+      titulo: data.titulo,
+      estado: EstadoPlanReunion.PLANIFICADA,
+      bloques: [],
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }));
+    prisma.planReunion.updateMany.mockResolvedValue({ count: 1 });
+    prisma.reunionAsistencia.updateMany.mockResolvedValue({ count: 1 });
+    prisma.reunionAsistencia.deleteMany.mockResolvedValue({ count: 1 });
+
+    // Renombrar
+    await service.actualizarReunion(educadorScout, 50, { titulo: 'Nombre nuevo' });
+    expect(prisma.reunionAsistencia.updateMany).toHaveBeenCalledWith({
+      where: { unidadId: 2, fecha },
+      data: { titulo: 'Nombre nuevo' },
+    });
+    expect(prisma.planReunion.updateMany).toHaveBeenCalledWith({
+      where: { fecha, cicloPrograma: { unidadId: 2 }, id: { not: 50 } },
+      data: { titulo: 'Nombre nuevo' },
+    });
+
+    // Limpiar título (null)
+    await service.actualizarReunion(educadorScout, 50, { titulo: null });
+    expect(prisma.reunionAsistencia.deleteMany).toHaveBeenCalledWith({
+      where: { unidadId: 2, fecha, registros: { none: {} } },
+    });
+    expect(prisma.reunionAsistencia.updateMany).toHaveBeenLastCalledWith({
+      where: { unidadId: 2, fecha },
+      data: { titulo: null },
+    });
+    expect(prisma.planReunion.updateMany).toHaveBeenLastCalledWith({
+      where: { fecha, cicloPrograma: { unidadId: 2 }, id: { not: 50 } },
+      data: { titulo: null },
+    });
   });
 });

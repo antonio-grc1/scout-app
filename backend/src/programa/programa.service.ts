@@ -18,6 +18,13 @@ import {
 } from '../common/scope/alcance.util.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import { parsearDiaCalendario } from '../common/utils/fechas.util.js';
+import {
+  normalizarTituloActividad,
+  obtenerTitulosAsistenciaPorFecha,
+  obtenerTitulosPlanPorFecha,
+  sincronizarTituloHaciaAsistencia,
+  sincronizarTituloHaciaPrograma,
+} from '../common/utils/titulo-reunion.util.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type {
   ActualizarBloqueProgramaDto,
@@ -827,6 +834,10 @@ export class ProgramaService {
     const horaInicio = dto.horaInicioDefecto ?? '14:30';
     const horaFin = dto.horaFinDefecto ?? '18:00';
     const lugar = dto.lugarDefecto ?? null;
+    const titulosAsistencia =
+      sabados.length > 0
+        ? await obtenerTitulosAsistenciaPorFecha(this.prisma, dto.unidadId, sabados)
+        : new Map<string, string>();
 
     const creado = await this.prisma.cicloPrograma.create({
       data: {
@@ -843,12 +854,12 @@ export class ProgramaService {
           ? {
               reuniones: {
                 createMany: {
-                  data: sabados.map((fecha, idx) => ({
+                  data: sabados.map((fecha) => ({
                     fecha,
                     horaInicio,
                     horaFin,
                     lugar,
-                    titulo: `Reunión #${idx + 1}`,
+                    titulo: titulosAsistencia.get(fechaADateIso(fecha)) ?? null,
                   })),
                 },
               },
@@ -928,23 +939,30 @@ export class ProgramaService {
       });
 
       const copiarBloques = dto.copiarBloques !== false;
+      const titulosAsistencia = await obtenerTitulosAsistenciaPorFecha(db, origen.unidadId, sabados);
       let reunionesCreadas = 0;
 
       for (let i = 0; i < sabados.length; i++) {
         const reunionOrigen = origen.reuniones[i];
+        const tituloOrigen = normalizarTituloActividad(reunionOrigen?.titulo);
+        const titulo = tituloOrigen ?? titulosAsistencia.get(fechaADateIso(sabados[i])) ?? null;
         const creada = await db.planReunion.create({
           data: {
             cicloProgramaId: nuevoCiclo.id,
             fecha: sabados[i],
             horaInicio: reunionOrigen?.horaInicio ?? horaInicio,
             horaFin: reunionOrigen?.horaFin ?? horaFin,
-            titulo: reunionOrigen?.titulo ?? `Reunión #${i + 1}`,
+            titulo,
             estado: EstadoPlanReunion.BORRADOR,
             objetivoReunion: reunionOrigen?.objetivoReunion ?? null,
             lugar: reunionOrigen?.lugar ?? lugar,
             materialesTraerFamilias: reunionOrigen?.materialesTraerFamilias ?? null,
           },
         });
+        if (tituloOrigen !== null) {
+          await sincronizarTituloHaciaAsistencia(db, origen.unidadId, sabados[i], tituloOrigen);
+          await sincronizarTituloHaciaPrograma(db, origen.unidadId, sabados[i], tituloOrigen, creada.id);
+        }
         reunionesCreadas++;
 
         if (copiarBloques && reunionOrigen?.bloques?.length) {
@@ -1064,20 +1082,44 @@ export class ProgramaService {
       throw new BadRequestException('Ya existe una reunión planificada para esa fecha en este ciclo');
     }
 
-    const creada = await this.prisma.planReunion.create({
-      data: {
-        cicloProgramaId: cicloId,
-        fecha,
-        horaInicio: dto.horaInicio ?? '14:30',
-        horaFin: dto.horaFin ?? '18:00',
-        titulo: dto.titulo,
-        estado: dto.estado ?? EstadoPlanReunion.PLANIFICADA,
-        objetivoReunion: dto.objetivoReunion ?? null,
-        lugar: dto.lugar ?? null,
-        materialesTraerFamilias: dto.materialesTraerFamilias ?? null,
-        evaluacion: dto.evaluacion ?? null,
-      },
-    });
+    const tituloDto = normalizarTituloActividad(dto.titulo);
+    const ejecutarCreacion = async (db: typeof this.prisma) => {
+      let tituloFinal = tituloDto;
+      if (tituloFinal === null) {
+        const fechaIso = fechaADateIso(fecha);
+        const [titulosAsistencia, titulosPlan] = await Promise.all([
+          obtenerTitulosAsistenciaPorFecha(db, ciclo.unidadId, [fecha]),
+          obtenerTitulosPlanPorFecha(db, ciclo.unidadId, fecha),
+        ]);
+        tituloFinal = titulosAsistencia.get(fechaIso) ?? titulosPlan.get(fechaIso) ?? null;
+      }
+
+      const creada = await db.planReunion.create({
+        data: {
+          cicloProgramaId: cicloId,
+          fecha,
+          horaInicio: dto.horaInicio ?? '14:30',
+          horaFin: dto.horaFin ?? '18:00',
+          titulo: tituloFinal,
+          estado: dto.estado ?? EstadoPlanReunion.PLANIFICADA,
+          objetivoReunion: dto.objetivoReunion ?? null,
+          lugar: dto.lugar ?? null,
+          materialesTraerFamilias: dto.materialesTraerFamilias ?? null,
+          evaluacion: dto.evaluacion ?? null,
+        },
+      });
+
+      if (tituloDto !== null) {
+        await sincronizarTituloHaciaAsistencia(db, ciclo.unidadId, fecha, tituloDto);
+        await sincronizarTituloHaciaPrograma(db, ciclo.unidadId, fecha, tituloDto, creada.id);
+      }
+
+      return creada;
+    };
+
+    const creada = await (this.prisma.$transaction
+      ? this.prisma.$transaction((tx) => ejecutarCreacion(tx as typeof this.prisma))
+      : ejecutarCreacion(this.prisma));
 
     return this.mapearReunion({ ...creada, bloques: [] });
   }
@@ -1093,9 +1135,11 @@ export class ProgramaService {
     }
 
     let nuevaFecha: Date | undefined;
+    let cambioFecha = false;
     if (dto.fecha !== undefined) {
       nuevaFecha = parsearDiaCalendario(dto.fecha);
       if (fechaADateIso(nuevaFecha) !== fechaADateIso(actual.fecha)) {
+        cambioFecha = true;
         const conflicto = await this.prisma.planReunion.findFirst({
           where: { cicloProgramaId: actual.cicloProgramaId, fecha: nuevaFecha, id: { not: id } },
           select: { id: true },
@@ -1106,22 +1150,72 @@ export class ProgramaService {
       }
     }
 
-    const actualizada = await this.prisma.planReunion.update({
-      where: { id },
-      data: {
-        ...(nuevaFecha !== undefined ? { fecha: nuevaFecha } : {}),
-        ...(dto.horaInicio !== undefined ? { horaInicio: dto.horaInicio } : {}),
-        ...(dto.horaFin !== undefined ? { horaFin: dto.horaFin } : {}),
-        ...(dto.titulo !== undefined ? { titulo: dto.titulo } : {}),
-        ...(dto.estado !== undefined ? { estado: dto.estado } : {}),
-        ...(dto.objetivoReunion !== undefined ? { objetivoReunion: dto.objetivoReunion } : {}),
-        ...(dto.lugar !== undefined ? { lugar: dto.lugar } : {}),
-        ...(dto.materialesTraerFamilias !== undefined
-          ? { materialesTraerFamilias: dto.materialesTraerFamilias }
-          : {}),
-        ...(dto.evaluacion !== undefined ? { evaluacion: dto.evaluacion } : {}),
-      },
-    });
+    const fechaFinal = nuevaFecha ?? actual.fecha;
+    const unidadId = actual.cicloPrograma.unidadId;
+
+    const ejecutarActualizacion = async (db: typeof this.prisma) => {
+      if (dto.titulo !== undefined) {
+        const tituloNuevo = normalizarTituloActividad(dto.titulo);
+        const actualizada = await db.planReunion.update({
+          where: { id },
+          data: {
+            ...(nuevaFecha !== undefined ? { fecha: nuevaFecha } : {}),
+            ...(dto.horaInicio !== undefined ? { horaInicio: dto.horaInicio } : {}),
+            ...(dto.horaFin !== undefined ? { horaFin: dto.horaFin } : {}),
+            titulo: tituloNuevo,
+            ...(dto.estado !== undefined ? { estado: dto.estado } : {}),
+            ...(dto.objetivoReunion !== undefined ? { objetivoReunion: dto.objetivoReunion } : {}),
+            ...(dto.lugar !== undefined ? { lugar: dto.lugar } : {}),
+            ...(dto.materialesTraerFamilias !== undefined
+              ? { materialesTraerFamilias: dto.materialesTraerFamilias }
+              : {}),
+            ...(dto.evaluacion !== undefined ? { evaluacion: dto.evaluacion } : {}),
+          },
+        });
+        await sincronizarTituloHaciaAsistencia(db, unidadId, fechaFinal, tituloNuevo);
+        await sincronizarTituloHaciaPrograma(db, unidadId, fechaFinal, tituloNuevo, id);
+        return actualizada;
+      }
+
+      let tituloAdoptado: string | undefined;
+      const tituloActual = normalizarTituloActividad(actual.titulo);
+      if (cambioFecha && tituloActual === null) {
+        const fechaIso = fechaADateIso(fechaFinal);
+        const [titulosAsistencia, titulosPlan] = await Promise.all([
+          obtenerTitulosAsistenciaPorFecha(db, unidadId, [fechaFinal]),
+          obtenerTitulosPlanPorFecha(db, unidadId, fechaFinal),
+        ]);
+        tituloAdoptado = titulosAsistencia.get(fechaIso) ?? titulosPlan.get(fechaIso) ?? undefined;
+      }
+
+      const actualizada = await db.planReunion.update({
+        where: { id },
+        data: {
+          ...(nuevaFecha !== undefined ? { fecha: nuevaFecha } : {}),
+          ...(dto.horaInicio !== undefined ? { horaInicio: dto.horaInicio } : {}),
+          ...(dto.horaFin !== undefined ? { horaFin: dto.horaFin } : {}),
+          ...(tituloAdoptado !== undefined ? { titulo: tituloAdoptado } : {}),
+          ...(dto.estado !== undefined ? { estado: dto.estado } : {}),
+          ...(dto.objetivoReunion !== undefined ? { objetivoReunion: dto.objetivoReunion } : {}),
+          ...(dto.lugar !== undefined ? { lugar: dto.lugar } : {}),
+          ...(dto.materialesTraerFamilias !== undefined
+            ? { materialesTraerFamilias: dto.materialesTraerFamilias }
+            : {}),
+          ...(dto.evaluacion !== undefined ? { evaluacion: dto.evaluacion } : {}),
+        },
+      });
+
+      if (cambioFecha && tituloActual !== null) {
+        await sincronizarTituloHaciaAsistencia(db, unidadId, fechaFinal, tituloActual);
+        await sincronizarTituloHaciaPrograma(db, unidadId, fechaFinal, tituloActual, id);
+      }
+
+      return actualizada;
+    };
+
+    const actualizada = await (this.prisma.$transaction
+      ? this.prisma.$transaction((tx) => ejecutarActualizacion(tx as typeof this.prisma))
+      : ejecutarActualizacion(this.prisma));
 
     return this.mapearReunion(actualizada);
   }
@@ -1491,7 +1585,8 @@ export class ProgramaService {
         : null;
 
     const fechaIso = fechaADateIso(bloque.planReunion.fecha);
-    const contexto = `Desde Programa: "${bloque.planReunion.cicloPrograma.titulo}" · ${bloque.planReunion.titulo} (${fechaIso})`;
+    const tituloParte = bloque.planReunion.titulo ? ` · ${bloque.planReunion.titulo}` : '';
+    const contexto = `Desde Programa: "${bloque.planReunion.cicloPrograma.titulo}"${tituloParte} (${fechaIso})`;
     const notasFinal = dto.notas?.trim() ? `${dto.notas.trim()}\n${contexto}` : contexto;
 
     return this.prisma.necesidadInventario.create({

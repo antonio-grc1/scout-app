@@ -1023,7 +1023,7 @@ model ReunionAsistencia {
   id                 Int      @id @default(autoincrement())
   unidadId           Int      @map("unidad_id")
   fecha              DateTime @db.Date
-  titulo             String?  @db.VarChar(150)
+  titulo             String?  @db.VarChar(160)
   creadoPorUsuarioId Int      @map("creado_por_usuario_id")
   createdAt          DateTime @default(now()) @map("created_at")
   updatedAt          DateTime @updatedAt @map("updated_at")
@@ -1894,7 +1894,7 @@ model PlanReunion {
   fecha                   DateTime          @db.Date
   horaInicio              String            @default("14:30") @map("hora_inicio") @db.VarChar(5)
   horaFin                 String            @default("18:00") @map("hora_fin") @db.VarChar(5)
-  titulo                  String            @db.VarChar(160)
+  titulo                  String?           @db.VarChar(160)
   estado                  EstadoPlanReunion @default(PLANIFICADA)
   objetivoReunion         String?           @map("objetivo_reunion") @db.VarChar(500)
   lugar                   String?           @db.VarChar(160)

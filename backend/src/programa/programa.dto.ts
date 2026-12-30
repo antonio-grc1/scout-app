@@ -128,12 +128,23 @@ export const ActualizarCicloProgramaSchema = z
   });
 export type ActualizarCicloProgramaDto = z.infer<typeof ActualizarCicloProgramaSchema>;
 
+const tituloReunionOpcional = z
+  .union([
+    z
+      .string()
+      .trim()
+      .max(160, 'El título no puede superar los 160 caracteres')
+      .transform((v) => (v.length > 0 ? v : null)),
+    z.null(),
+  ])
+  .optional();
+
 export const CrearPlanReunionSchema = z
   .object({
     fecha: z.string().regex(FECHA_ISO_REGEX, 'Fecha inválida (YYYY-MM-DD)'),
     horaInicio: z.string().regex(HORA_HHMM_REGEX, 'Hora inválida (HH:mm)').optional(),
     horaFin: z.string().regex(HORA_HHMM_REGEX, 'Hora inválida (HH:mm)').optional(),
-    titulo: z.string().trim().min(2, 'Ingresá un título').max(160),
+    titulo: tituloReunionOpcional,
     estado: z.nativeEnum(EstadoPlanReunion).optional(),
     objetivoReunion: z.string().trim().max(500).nullable().optional(),
     lugar: z.string().trim().max(160).nullable().optional(),
@@ -151,7 +162,7 @@ export const ActualizarPlanReunionSchema = z
     fecha: z.string().regex(FECHA_ISO_REGEX, 'Fecha inválida (YYYY-MM-DD)').optional(),
     horaInicio: z.string().regex(HORA_HHMM_REGEX, 'Hora inválida (HH:mm)').optional(),
     horaFin: z.string().regex(HORA_HHMM_REGEX, 'Hora inválida (HH:mm)').optional(),
-    titulo: z.string().trim().min(2).max(160).optional(),
+    titulo: tituloReunionOpcional,
     estado: z.nativeEnum(EstadoPlanReunion).optional(),
     objetivoReunion: z.string().trim().max(500).nullable().optional(),
     lugar: z.string().trim().max(160).nullable().optional(),

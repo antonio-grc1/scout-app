@@ -10,7 +10,15 @@ const REINTENTO_MS = 60_000;
 
 export const actualizarConsultasAsistencia = (queryClient: QueryClient) =>
   queryClient.invalidateQueries({
-    predicate: (q) => ['asistencia-grilla', 'asistencia-miembro', 'asistencia-mia'].includes(String(q.queryKey[0])),
+    predicate: (q) =>
+      [
+        'asistencia-grilla',
+        'asistencia-miembro',
+        'asistencia-mia',
+        'programa-ciclos',
+        'programa-ciclo',
+        'programa-calendario',
+      ].includes(String(q.queryKey[0])),
   });
 
 /** Envía sola la asistencia tomada sin señal: al recuperarla, al volver a entrar o al abrir la app. */
