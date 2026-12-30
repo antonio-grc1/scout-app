@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useOfflineStore } from '../store/offlineStore';
 import { useAuthStore } from '../store/authStore';
 import { useAsistenciaPendienteStore } from '../core/offline/asistenciaPendiente';
@@ -19,20 +19,28 @@ export const BannerOffline: React.FC = () => {
     conexionRestablecida,
   } = useOfflineStore();
   const usuarioId = useAuthStore((s) => s.usuario?.id ?? null);
-  const asistenciasPendientes = useAsistenciaPendienteStore((s) =>
-    usuarioId === null
-      ? 0
-      : s.items.filter((p) => p.ownerUserId === usuarioId && !p.problema).length,
+  const asistenciasItems = useAsistenciaPendienteStore((s) => s.items);
+  const opsOfflineItems = useColaOperacionesOfflineStore((s) => s.items);
+  const asistenciasPendientes = useMemo(
+    () =>
+      usuarioId === null
+        ? 0
+        : asistenciasItems.filter((p) => p.ownerUserId === usuarioId && !p.problema).length,
+    [asistenciasItems, usuarioId],
   );
-  const opsOfflinePendientes = useColaOperacionesOfflineStore((s) =>
-    usuarioId === null
-      ? 0
-      : s.items.filter((p) => p.ownerUserId === usuarioId && !p.errorRechazo).length,
+  const opsOfflinePendientes = useMemo(
+    () =>
+      usuarioId === null
+        ? 0
+        : opsOfflineItems.filter((p) => p.ownerUserId === usuarioId && !p.errorRechazo).length,
+    [opsOfflineItems, usuarioId],
   );
-  const opsOfflineConError = useColaOperacionesOfflineStore((s) =>
-    usuarioId === null
-      ? []
-      : s.items.filter((p) => p.ownerUserId === usuarioId && Boolean(p.errorRechazo)),
+  const opsOfflineConError = useMemo(
+    () =>
+      usuarioId === null
+        ? []
+        : opsOfflineItems.filter((p) => p.ownerUserId === usuarioId && Boolean(p.errorRechazo)),
+    [opsOfflineItems, usuarioId],
   );
   const [borradoresPendientes, setBorradoresPendientes] = useState(0);
 

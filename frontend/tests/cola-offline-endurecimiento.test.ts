@@ -79,4 +79,22 @@ describe('colaOperacionesOffline — endurecimiento', () => {
     assert.equal(items.length, 1);
     assert.equal(items[0].ownerUserId, 2);
   });
+
+  it('BannerOffline renderiza sin loop de selector (error #185) y usa referencias estables', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const React = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { BannerOffline } = await vite.ssrLoadModule('/src/components/BannerOffline.tsx');
+
+    const fuente = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/BannerOffline.tsx'),
+      'utf8',
+    );
+    assert.match(fuente, /useColaOperacionesOfflineStore\(\(s\) => s\.items\)/);
+    assert.doesNotMatch(fuente, /useColaOperacionesOfflineStore\(\(s\) =>[^;]*\.filter\(/);
+
+    const vacio = renderToStaticMarkup(React.createElement(BannerOffline));
+    assert.equal(vacio, '');
+  });
 });
