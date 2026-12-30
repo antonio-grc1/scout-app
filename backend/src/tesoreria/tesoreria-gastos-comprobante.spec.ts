@@ -83,6 +83,20 @@ describe('Gastos de caja: foto o PDF del comprobante', () => {
     expect(ActualizarGastoSchema.safeParse({ comprobanteArchivo: null }).success).toBe(true);
   });
 
+  it('RegistrarGastoSchema acepta null en campos opcionales al registrar sin comprobante ni campamento', () => {
+    const res = RegistrarGastoSchema.safeParse({
+      monto: 100,
+      descripcion: 'Pintura',
+      rubroId: 3,
+      cuentaId: 1,
+      campamentoId: null,
+      comprobanteNro: null,
+      comprobanteUrl: null,
+      comprobanteArchivo: null,
+    });
+    expect(res.success).toBe(true);
+  });
+
   it('registrarGasto guarda el archivo y lo vincula al gasto', async () => {
     const tx = txRegistrar();
     const storage = crearStorage(77);
