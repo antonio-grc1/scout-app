@@ -38,6 +38,8 @@ const NOMBRE_CAMPO: Record<string, string> = {
   rubroId: 'Rubro (n.º)',
   conceptoId: 'Concepto (n.º)',
   unidadId: 'Unidad (n.º)',
+  cbu: 'CBU / CVU',
+  mostrarEnMisCuotas: 'Mostrar en Mis cuotas',
   activo: 'Activo',
   activa: 'Activa',
   mensaje: 'Resultado',

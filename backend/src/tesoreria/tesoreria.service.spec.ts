@@ -781,6 +781,7 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
       expect(res[0]).toMatchObject({
         id: 1,
         nombre: 'Caja Chica Central',
+        mostrarEnMisCuotas: true,
         saldoActual: 10000,
         totalIngresos: 15000,
         totalEgresos: 5000,
@@ -789,11 +790,74 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
       expect(res[1]).toMatchObject({
         id: 2,
         nombre: 'Banco Principal',
+        mostrarEnMisCuotas: true,
         saldoActual: 70000,
         totalIngresos: 80000,
         totalEgresos: 10000,
         cantidadMovimientos: 6,
       });
+    });
+
+    it('listarCuentasFinancieras: expone mostrarEnMisCuotas en false cuando está oculta', async () => {
+      const mockPrisma = {
+        cuentaFinanciera: {
+          findMany: vi.fn().mockResolvedValue([
+            {
+              id: 2,
+              nombre: 'Banco Eventos',
+              tipo: 'BANCO',
+              activa: true,
+              mostrarEnMisCuotas: false,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+            },
+          ]),
+        },
+        movimientoFinanciero: {
+          groupBy: vi.fn().mockResolvedValue([]),
+        },
+      } as any;
+
+      const service = new TesoreriaService(mockPrisma);
+      const res = await service.listarCuentasFinancieras(alcanceGlobal);
+
+      expect(res[0]).toMatchObject({
+        id: 2,
+        nombre: 'Banco Eventos',
+        mostrarEnMisCuotas: false,
+      });
+    });
+
+    it('crearCuentaFinanciera: gestiona mostrarEnMisCuotas según tipo y valor indicado', async () => {
+      const create = vi.fn().mockImplementation(({ data }) => Promise.resolve({ id: 3, ...data }));
+      const mockPrisma = {
+        cuentaFinanciera: {
+          findFirst: vi.fn().mockResolvedValue(null),
+          create,
+        },
+      } as any;
+
+      const service = new TesoreriaService(mockPrisma);
+
+      const bancoPorDefecto = await service.crearCuentaFinanciera(actor, alcanceGlobal, {
+        nombre: 'Banco Grupo',
+        tipo: 'BANCO',
+      });
+      expect(bancoPorDefecto.mostrarEnMisCuotas).toBe(true);
+
+      const bancoOculto = await service.crearCuentaFinanciera(actor, alcanceGlobal, {
+        nombre: 'Banco Reservado',
+        tipo: 'BANCO',
+        mostrarEnMisCuotas: false,
+      });
+      expect(bancoOculto.mostrarEnMisCuotas).toBe(false);
+
+      const cajaEfectivo = await service.crearCuentaFinanciera(actor, alcanceGlobal, {
+        nombre: 'Caja Chica',
+        tipo: 'CAJA_EFECTIVO',
+        mostrarEnMisCuotas: true,
+      });
+      expect(cajaEfectivo.mostrarEnMisCuotas).toBe(false);
     });
 
     it('crearCuentaFinanciera: crea una nueva cuenta exitosamente', async () => {
@@ -883,6 +947,76 @@ describe('TesoreriaService - Motor Financiero: Cuentas, Libro Diario y Transfere
       });
       expect(res.nombre).toBe('Caja Grande');
       expect(res.tipo).toBe('BANCO');
+    });
+
+    it('actualizarCuentaFinanciera: actualiza mostrarEnMisCuotas, lo preserva si se omite y lo apaga para efectivo', async () => {
+      const update = vi.fn().mockImplementation(({ data }) => Promise.resolve({ id: 1, ...data }));
+      const findUnique = vi.fn();
+      const mockPrisma = {
+        cuentaFinanciera: {
+          findUnique,
+          findFirst: vi.fn().mockResolvedValue(null),
+          update,
+        },
+      } as any;
+
+      const service = new TesoreriaService(mockPrisma);
+
+      findUnique.mockResolvedValueOnce({
+        id: 1,
+        nombre: 'Banco Grupo',
+        tipo: 'BANCO',
+        activa: true,
+        mostrarEnMisCuotas: true,
+      });
+      await service.actualizarCuentaFinanciera(actor, alcanceGlobal, 1, {
+        mostrarEnMisCuotas: false,
+      });
+      expect(update).toHaveBeenLastCalledWith(
+        expect.objectContaining({ data: { mostrarEnMisCuotas: false } }),
+      );
+
+      findUnique.mockResolvedValueOnce({
+        id: 1,
+        nombre: 'Banco Grupo',
+        tipo: 'BANCO',
+        activa: true,
+        mostrarEnMisCuotas: false,
+      });
+      await service.actualizarCuentaFinanciera(actor, alcanceGlobal, 1, {
+        mostrarEnMisCuotas: true,
+      });
+      expect(update).toHaveBeenLastCalledWith(
+        expect.objectContaining({ data: { mostrarEnMisCuotas: true } }),
+      );
+
+      findUnique.mockResolvedValueOnce({
+        id: 1,
+        nombre: 'Banco Grupo',
+        tipo: 'BANCO',
+        activa: true,
+        mostrarEnMisCuotas: false,
+      });
+      await service.actualizarCuentaFinanciera(actor, alcanceGlobal, 1, {
+        nombre: 'Banco Grupo 2',
+      });
+      expect(update.mock.calls.at(-1)?.[0].data).not.toHaveProperty('mostrarEnMisCuotas');
+
+      findUnique.mockResolvedValueOnce({
+        id: 1,
+        nombre: 'Banco Grupo',
+        tipo: 'BANCO',
+        activa: true,
+        mostrarEnMisCuotas: true,
+      });
+      await service.actualizarCuentaFinanciera(actor, alcanceGlobal, 1, {
+        tipo: 'CAJA_EFECTIVO' as any,
+      });
+      expect(update).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: { tipo: 'CAJA_EFECTIVO', mostrarEnMisCuotas: false },
+        }),
+      );
     });
 
     it('eliminarCuentaFinanciera: rechaza si la cuenta tiene saldo no nulo', async () => {

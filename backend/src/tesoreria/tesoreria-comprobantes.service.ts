@@ -267,8 +267,9 @@ export class TesoreriaComprobantesService {
   }
 
   /**
-   * Cuentas con alias o CBU cargado (las del grupo y las de las secciones de la familia) y cuotas
-   * impagas propias y de los hermanos activos, para informar una sola transferencia por todas.
+   * Cuentas bancarias visibles en Mis cuotas (`mostrarEnMisCuotas: true`) con alias o CBU cargado
+   * (las del grupo y las de las secciones de la familia) y cuotas impagas propias y de los hermanos
+   * activos, para informar una sola transferencia por todas.
    */
   async datosParaPagar(actorId: number) {
     const actor = await this.prisma.usuario.findUnique({
@@ -292,6 +293,7 @@ export class TesoreriaComprobantesService {
         where: {
           activa: true,
           tipo: TipoCuenta.BANCO,
+          mostrarEnMisCuotas: true,
           AND: [
             { OR: [{ alias: { not: null } }, { cbu: { not: null } }] },
             { OR: [{ unidadId: null }, { unidadId: { in: unidadIds } }] },

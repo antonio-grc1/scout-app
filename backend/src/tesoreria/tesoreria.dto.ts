@@ -342,6 +342,7 @@ const datosTransferencia = {
     .transform((v) => v || null)
     .nullable()
     .optional(),
+  mostrarEnMisCuotas: z.boolean().optional(),
 };
 
 export const CrearCuentaFinancieraSchema = z.object({
