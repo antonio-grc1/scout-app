@@ -1,0 +1,936 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Placas WhatsApp y Afiche A4 — Grupo Scout Juan XXIII N° 196</title>
+  <style>
+    :root {
+      --brand: #f59e0b;
+      --brand-hover: #d97706;
+      --brand-contrast: #090a0f;
+      --brand-soft: #fef3c7;
+      --brand-soft-border: rgba(217, 119, 6, 0.35);
+      --brand-ink: #92400e;
+      --paper: #f6f6f2;
+      --paper-2: #eeede7;
+      --surface: #ffffff;
+      --ink: #18181b;
+      --ink-2: #3f3f46;
+      --ink-muted: #52525b;
+      --rule: rgba(24, 24, 27, 0.12);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Inter Variable', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      background: #e5e5e0;
+      color: var(--ink);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Toolbar */
+    .toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--rule);
+      padding: 12px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      justify-content: space-between;
+    }
+
+    .toolbar-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .field {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-muted);
+    }
+    .field input[type="text"] {
+      border: 1px solid rgba(24, 24, 27, 0.22);
+      border-radius: 9px;
+      padding: 7px 10px;
+      font-size: 13px;
+      min-width: 220px;
+      color: var(--ink);
+      background: var(--surface);
+      font-family: inherit;
+    }
+    .field input[type="file"] { display: none; }
+
+    .btn {
+      border: 1px solid rgba(24, 24, 27, 0.18);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 12.5px;
+      font-weight: 700;
+      padding: 7px 12px;
+      border-radius: 10px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn:hover { background: var(--paper-2); }
+    .btn.active {
+      background: var(--brand-soft);
+      border-color: var(--brand-soft-border);
+      color: var(--brand-ink);
+    }
+    .btn-primary {
+      background: var(--brand);
+      border-color: rgba(146, 64, 14, 0.25);
+      color: var(--brand-contrast);
+    }
+    .btn-primary:hover { background: var(--brand-hover); }
+
+    .capture-nav {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 12px 16px 0;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    body.capture-mode .capture-nav { display: flex; }
+
+    /* Container */
+    .workspace {
+      padding: 24px 16px 48px;
+      max-width: 1380px;
+      margin: 0 auto;
+    }
+    .section-label {
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--ink-muted);
+      margin: 0 0 14px;
+    }
+    body.capture-mode .section-label { display: none; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+      gap: 24px;
+      align-items: start;
+    }
+    body.capture-mode .grid {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: calc(100vh - 160px);
+    }
+
+    /* Individual 4:5 Plate */
+    .plate {
+      width: 100%;
+      max-width: 440px;
+      aspect-ratio: 4 / 5;
+      background: var(--surface);
+      border-radius: 22px;
+      box-shadow: 0 12px 28px -12px rgba(24,24,27,0.22);
+      border: 1px solid var(--rule);
+      padding: 28px 26px 22px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      overflow: hidden;
+      margin: 0 auto;
+    }
+    .plate::before {
+      content: '';
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 8px;
+      background: linear-gradient(90deg, var(--brand) 0%, #fbbf24 100%);
+    }
+
+    .plate-hero {
+      background:
+        radial-gradient(360px circle at 90% 8%, rgba(245, 158, 11, 0.22), transparent 62%),
+        radial-gradient(280px circle at 5% 95%, rgba(245, 158, 11, 0.12), transparent 60%),
+        var(--paper);
+    }
+
+    .plate-protag {
+      background:
+        radial-gradient(340px circle at 90% 10%, rgba(245, 158, 11, 0.22), transparent 60%),
+        #18181b;
+      color: #f4f4f5;
+      border-color: rgba(255,255,255,0.12);
+    }
+    .plate-protag .plate-sub { color: #d4d4d8; }
+    .plate-protag .plate-foot { border-color: rgba(255,255,255,0.14); color: #a1a1aa; }
+    .plate-protag .mini-card { background: #232329; border-color: rgba(255,255,255,0.12); }
+    .plate-protag .mini-card h4 { color: #fff; }
+    .plate-protag .mini-card p { color: #d4d4d8; }
+    .plate-protag .plate-badge { background: rgba(251,191,36,0.16); color: #fde68a; border-color: rgba(251,191,36,0.4); }
+
+    body.capture-mode .plate,
+    body.capture-mode .poster-wrap {
+      display: none;
+    }
+    body.capture-mode .plate.capture-active,
+    body.capture-mode .poster-wrap.capture-active {
+      display: flex;
+    }
+    body.capture-mode .plate.capture-active {
+      width: 480px;
+      max-width: 92vw;
+    }
+
+    .plate-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .plate-brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.01em;
+    }
+    .logo-chip {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--brand-soft);
+      border: 1px solid var(--brand-soft-border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .logo-chip img { width: 100%; height: 100%; object-fit: contain; }
+
+    .plate-badge {
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--brand-soft);
+      border: 1px solid var(--brand-soft-border);
+      color: var(--brand-ink);
+    }
+
+    .plate-title {
+      margin: 12px 0 6px;
+      font-size: 26px;
+      font-weight: 900;
+      line-height: 1.1;
+      letter-spacing: -0.02em;
+    }
+    .plate-sub {
+      margin: 0;
+      font-size: 13.5px;
+      line-height: 1.42;
+      color: var(--ink-muted);
+    }
+
+    .plate-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 10px;
+      margin: 14px 0;
+    }
+
+    .mini-card {
+      background: var(--paper);
+      border: 1px solid var(--rule);
+      border-radius: 14px;
+      padding: 12px 14px;
+      display: flex;
+      gap: 11px;
+      align-items: flex-start;
+    }
+    .num {
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      background: var(--brand);
+      color: var(--brand-contrast);
+      font-weight: 900;
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .mini-card h4 { margin: 0 0 2px; font-size: 14px; font-weight: 800; }
+    .mini-card p { margin: 0; font-size: 12.5px; line-height: 1.38; color: var(--ink-2); }
+
+    .url-box {
+      background: var(--brand-soft);
+      border: 1px dashed rgba(146, 64, 14, 0.45);
+      border-radius: 12px;
+      padding: 9px 12px;
+      text-align: center;
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--brand-ink);
+      word-break: break-all;
+    }
+
+    .qr-slot {
+      width: 146px;
+      height: 146px;
+      margin: 4px auto;
+      background: var(--surface);
+      border: 2px dashed rgba(24, 24, 27, 0.25);
+      border-radius: 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 10px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ink-muted);
+      overflow: hidden;
+    }
+    .qr-slot img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    .qr-slot.has-qr { border-style: solid; border-color: var(--rule); padding: 6px; }
+
+    .plate-foot {
+      border-top: 1px solid var(--rule);
+      padding-top: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ink-muted);
+    }
+
+    /* A4 Poster */
+    .poster-wrap {
+      margin-top: 38px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .poster-a4 {
+      width: 100%;
+      max-width: 794px;
+      min-height: 1040px;
+      background: var(--surface);
+      border-radius: 18px;
+      border: 1px solid var(--rule);
+      box-shadow: 0 12px 28px -12px rgba(24,24,27,0.22);
+      padding: 46px 50px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      overflow: hidden;
+    }
+    .poster-a4::before {
+      content: '';
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 12px;
+      background: linear-gradient(90deg, var(--brand) 0%, #fbbf24 100%);
+    }
+    .poster-head {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+    .poster-logo {
+      width: 82px;
+      height: 82px;
+      border-radius: 18px;
+      background: var(--brand-soft);
+      border: 1px solid var(--brand-soft-border);
+      padding: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .poster-logo img { width: 100%; height: 100%; object-fit: contain; }
+    .poster-a4 h1 {
+      margin: 4px 0 0;
+      font-size: 38px;
+      font-weight: 900;
+      line-height: 1.06;
+      letter-spacing: -0.02em;
+    }
+    .poster-qr-band {
+      background: var(--paper);
+      border: 1px solid var(--rule);
+      border-radius: 20px;
+      padding: 24px 28px;
+      display: flex;
+      align-items: center;
+      gap: 26px;
+      margin: 22px 0;
+    }
+    .poster-qr-band .qr-slot {
+      width: 190px;
+      height: 190px;
+      margin: 0;
+      flex-shrink: 0;
+    }
+    .poster-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin: 12px 0;
+    }
+
+    @media (max-width: 720px) {
+      .poster-a4 { padding: 28px 22px; min-height: auto; }
+      .poster-qr-band { flex-direction: column; text-align: center; }
+      .poster-grid { grid-template-columns: 1fr; }
+    }
+
+    @media print {
+      @page { size: A4 portrait; margin: 10mm; }
+      body { background: #fff; }
+      .toolbar, .capture-nav, .section-label { display: none !important; }
+      .workspace { padding: 0; max-width: none; }
+      .grid { display: block; }
+      .plate {
+        box-shadow: none;
+        max-width: 130mm;
+        margin: 0 auto 14mm;
+        page-break-after: always;
+        break-after: page;
+      }
+      .poster-wrap { margin-top: 0; display: block !important; }
+      .poster-a4 {
+        box-shadow: none;
+        border: 1px solid #d4d4d8;
+        max-width: none;
+        width: 100%;
+        min-height: 270mm;
+        page-break-before: always;
+        break-before: page;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="toolbar">
+    <div class="toolbar-group">
+      <label class="field" for="appUrlInput">
+        <span>Link de la app:</span>
+        <input type="text" id="appUrlInput" value="https://app.juanxxiii.org.ar" placeholder="https://tu-link-real" />
+      </label>
+      <label class="btn" for="qrFileInput" title="Cargá el PNG o JPG del código QR">
+        Subir imagen de QR
+        <input type="file" id="qrFileInput" accept="image/*" />
+      </label>
+      <button type="button" class="btn" id="btnClearQr" style="display:none;">Quitar QR</button>
+    </div>
+
+    <div class="toolbar-group">
+      <button type="button" class="btn active" id="btnGrid">Vista grilla</button>
+      <button type="button" class="btn" id="btnCapture">Modo captura 1x1</button>
+      <button type="button" class="btn btn-primary" onclick="window.print()">Imprimir / Guardar PDF</button>
+    </div>
+  </header>
+
+  <div class="capture-nav">
+    <button type="button" class="btn" id="btnCapPrev">← Anterior</button>
+    <span id="capCounter">Placa 1 / 7</span>
+    <button type="button" class="btn btn-primary" id="btnCapNext">Siguiente →</button>
+  </div>
+
+  <main class="workspace">
+    <p class="section-label">Placas verticales 4:5 (ideales para WhatsApp e Instagram)</p>
+
+    <div class="grid" id="itemsGrid">
+      <!-- PLACA 1 -->
+      <article class="plate plate-hero capture-item capture-active" data-label="Placa 1 · Bienvenida">
+        <div class="plate-top">
+          <div class="plate-brand">
+            <span class="logo-chip">
+              <img src="../../frontend/public/brand/Logo%20Juancho%20Icono.png" alt="Logo" onerror="this.style.display='none';" />
+            </span>
+            <span>Juan XXIII N° 196</span>
+          </div>
+          <span class="plate-badge">1 / 5</span>
+        </div>
+
+        <div>
+          <h2 class="plate-title">¡Llegó la App del Grupo Scout!</h2>
+          <p class="plate-sub">Todo lo que necesitás en el celular: cuotas, ficha médica, campamentos, avisos y calendario.</p>
+        </div>
+
+        <div class="plate-body">
+          <div class="qr-slot js-qr-slot">
+            <span>Subí tu imagen de QR arriba para mostrarla acá</span>
+          </div>
+          <div class="url-box js-app-url">https://app.juanxxiii.org.ar</div>
+        </div>
+
+        <div class="plate-foot">
+          <span>Escaneá o abrí el link</span>
+          <span>Deslizá para ver cómo entrar →</span>
+        </div>
+      </article>
+
+      <!-- PLACA 2 -->
+      <article class="plate capture-item" data-label="Placa 2 · Primer ingreso y hermanos">
+        <div class="plate-top">
+          <div class="plate-brand">
+            <span class="logo-chip">
+              <img src="../../frontend/public/brand/Logo%20Juancho%20Icono.png" alt="Logo" onerror="this.style.display='none';" />
+            </span>
+            <span>Juan XXIII N° 196</span>
+          </div>
+          <span class="plate-badge">2 / 5</span>
+        </div>
+
+        <div>
+          <h2 class="plate-title">Cómo entrar y sumar hermanos</h2>
+          <p class="plate-sub">Un solo acceso simple y sin cerrar sesión entre hijos.</p>
+        </div>
+
+        <div class="plate-body">
+          <div class="mini-card">
+            <span class="num">1</span>
+            <div>
+              <h4>Usuario: DNI sin puntos</h4>
+              <p>Ingresá el DNI del protagonista (solo números) y la contraseña provisoria que te pasó el grupo.</p>
+            </div>
+          </div>
+          <div class="mini-card">
+            <span class="num">2</span>
+            <div>
+              <h4>Creá tu clave propia</h4>
+              <p>El primer ingreso te pide una nueva contraseña de al menos 8 caracteres, distinta del DNI.</p>
+            </div>
+          </div>
+          <div class="mini-card">
+            <span class="num">3</span>
+            <div>
+              <h4>¿Tenés varios hijos?</h4>
+              <p>Tocá <strong>Más → Cuentas en este navegador → Agregar otra cuenta</strong> (hasta 5). Mirá todo junto en <strong>Mi familia</strong>.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="plate-foot">
+          <span class="js-app-url">https://app.juanxxiii.org.ar</span>
+          <span>Familias</span>
+        </div>
+      </article>
+
+      <!-- PLACA 3 -->
+      <article class="plate capture-item" data-label="Placa 3 · Instalar y avisos">
+        <div class="plate-top">
+          <div class="plate-brand">
+            <span class="logo-chip">
+              <img src="../../frontend/public/brand/Logo%20Juancho%20Icono.png" alt="Logo" onerror="this.style.display='none';" />
+            </span>
+            <span>Juan XXIII N° 196</span>
+          </div>
+          <span class="plate-badge">3 / 5</span>
+        </div>
+
+        <div>
+          <h2 class="plate-title">Instalala en el celu en 30 segundos</h2>
+          <p class="plate-sub">No necesitás Play Store ni App Store: casi no ocupa espacio.</p>
+        </div>
+
+        <div class="plate-body">
+          <div class="mini-card">
+            <span class="num">A</span>
+            <div>
+              <h4>Android (Chrome)</h4>
+              <p>Tocá el botón <strong>Instalar app</strong> en la barra superior (o dentro de <strong>Mi Perfil</strong>) y confirmá <strong>Instalar</strong>.</p>
+            </div>
+          </div>
+          <div class="mini-card">
+            <span class="num">i</span>
+            <div>
+              <h4>iPhone (Safari)</h4>
+              <p>Abrí el link en Safari, tocá <strong>Compartir</strong> (cuadrado con flecha) y elegí <strong>Agregar a inicio</strong>.</p>
+            </div>
+          </div>
+          <div class="mini-card">
+            <span class="num">!</span>
+            <div>
+              <h4>Activá las notificaciones</h4>
+              <p>Abrí la app desde el ícono nuevo y aceptá los avisos para enterarte de campamentos, cambios y comprobantes.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="plate-foot">
+          <span>Funciona como una app real</span>
+          <span>Familias</span>
+        </div>
+      </article>
+
+      <!-- PLACA 4 -->
+      <article class="plate capture-item" data-label="Placa 4 · Cuotas y legajo">
+        <div class="plate-top">
+          <div class="plate-brand">
+            <span class="logo-chip">
+              <img src="../../frontend/public/brand/Logo%20Juancho%20Icono.png" alt="Logo" onerror="this.style.display='none';" />
+            </span>
+            <span>Juan XXIII N° 196</span>
+          </div>
+          <span class="plate-badge">4 / 5</span>
+        </div>
+
+        <div>
+          <h2 class="plate-title">Cuotas, pagos y ficha médica</h2>
+          <p class="plate-sub">Todo ordenado y con comprobante oficial desde Mi espacio.</p>
+        </div>
+
+        <div class="plate-body">
+          <div class="mini-card">
+            <span class="num">1</span>
+            <div>
+              <h4>Mis cuotas → Informar transferencia</h4>
+              <p>Copiá el CBU/alias, pagá desde tu banco y subí la foto o PDF del comprobante. Al aprobarse, descargás tu recibo.</p>
+            </div>
+          </div>
+          <div class="mini-card">
+            <span class="num">2</span>
+            <div>
+              <h4>Mi Legajo (ficha médica anual)</h4>
+              <p>Completá alergias, dietas, medicación y contactos. Si se corta internet, queda guardado como borrador local.</p>
+            </div>
+          </div>
+          <div class="mini-card">
+            <span class="num">3</span>
+            <div>
+              <h4>Imprimí con QR y firmá</h4>
+              <p>Descargá el PDF con código QR, entregalo firmado y los educadores lo validan en un segundo.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="plate-foot">
+          <span>Mi espacio → Mis cuotas / Mi Legajo</span>
+          <span>Familias</span>
+        </div>
+      </article>
+
+      <!-- PLACA 5 -->
+      <article class="plate capture-item" data-label="Placa 5 · Campamentos, eventos y ayuda">
+        <div class="plate-top">
+          <div class="plate-brand">
+            <span class="logo-chip">
+              <img src="../../frontend/public/brand/Logo%20Juancho%20Icono.png" alt="Logo" onerror="this.style.display='none';" />
+            </span>
+            <span>Juan XXIII N° 196</span>
+          </div>
+          <span class="plate-badge">5 / 5</span>
+        </div>
+
+        <div>
+          <h2 class="plate-title">Salidas, vales QR y Ayuda</h2>
+          <p class="plate-sub">Acompañá todo el año scout en unos pocos toques.</p>
+        </div>
+
+        <div class="plate-body">
+          <div class="mini-card">
+            <span class="num">1</span>
+            <div>
+              <h4>Campamentos e inasistencias</h4>
+              <p>Confirmá asistencia a salidas en <strong>Campamentos</strong> y avisá faltas de sábado desde <strong>Mi familia</strong> o <strong>Mi Asistencia</strong>.</p>
+            </div>
+          </div>
+          <div class="mini-card">
+            <span class="num">2</span>
+            <div>
+              <h4>Eventos y Credencial Scout</h4>
+              <p>Mostrá tus vales QR en <strong>Mis Pedidos y Vales</strong> y llevá la Credencial con QR en <strong>Mi Perfil</strong>.</p>
+            </div>
+          </div>
+          <div class="mini-card">
+            <span class="num">?</span>
+            <div>
+              <h4>Centro de ayuda integrado</h4>
+              <p>¿Alguna duda? Tocá <strong>Ayuda</strong> dentro de la app para ver el paso a paso o buscá cualquier tema.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="plate-foot">
+          <span class="js-app-url">https://app.juanxxiii.org.ar</span>
+          <span>¡Siempre Listo!</span>
+        </div>
+      </article>
+
+      <!-- PLACA 6 BONUS PROTAGONISTAS -->
+      <article class="plate plate-protag capture-item" data-label="Placa 6 · Bonus Protagonistas">
+        <div class="plate-top">
+          <div class="plate-brand">
+            <span class="logo-chip">
+              <img src="../../frontend/public/brand/Logo%20Juancho%20Icono.png" alt="Logo" onerror="this.style.display='none';" />
+            </span>
+            <span>Juan XXIII N° 196</span>
+          </div>
+          <span class="plate-badge">Protagonistas</span>
+        </div>
+
+        <div>
+          <h2 class="plate-title">Tu espacio scout en el celu</h2>
+          <p class="plate-sub">Entrá con tu DNI sin puntos, cambiá la clave y tené tu rama siempre a mano.</p>
+        </div>
+
+        <div class="plate-body">
+          <div class="mini-card">
+            <span class="num">1</span>
+            <div>
+              <h4>Mi progresión</h4>
+              <p>Seguí tus etapas, Rastros, Cartas, Fichas, Plan Rover e insignias antes de cada charla.</p>
+            </div>
+          </div>
+          <div class="mini-card">
+            <span class="num">2</span>
+            <div>
+              <h4>Calendario y Campamentos</h4>
+              <p>Conectá fechas a tu Google Calendar y confirmá si asistís a las próximas salidas.</p>
+            </div>
+          </div>
+          <div class="mini-card">
+            <span class="num">3</span>
+            <div>
+              <h4>Biblioteca offline + Credencial QR</h4>
+              <p>Guardá listas de equipo sin señal y llevá tu Credencial Scout en <strong>Mi Perfil</strong>. ¡Con modo oscuro!</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="plate-foot">
+          <span class="js-app-url">https://app.juanxxiii.org.ar</span>
+          <span>Scouts · Caminantes · Rovers</span>
+        </div>
+      </article>
+    </div>
+
+    <!-- AFICHE A4 -->
+    <section class="poster-wrap capture-item" data-label="Afiche A4 · Sede">
+      <p class="section-label" style="width:100%;max-width:794px;">Afiche A4 imprimible para pegar en la sede</p>
+      <div class="poster-a4">
+        <div class="poster-head">
+          <div class="poster-logo">
+            <img src="../../frontend/public/brand/Logo%20Juancho%20Icono.png" alt="Logo Juan XXIII" onerror="this.style.display='none';" />
+          </div>
+          <div>
+            <span class="plate-badge">Grupo Scout Juan XXIII N° 196</span>
+            <h1>¡Usá la App del Grupo!</h1>
+          </div>
+        </div>
+
+        <div class="poster-qr-band">
+          <div class="qr-slot js-qr-slot">
+            <span>Subí tu imagen de QR en la barra superior</span>
+          </div>
+          <div style="flex:1;">
+            <h3 style="margin:0 0 8px;font-size:22px;font-weight:900;">Escaneá el QR o entrá al link</h3>
+            <div class="url-box js-app-url" style="font-size:16px;padding:12px 14px;text-align:left;">https://app.juanxxiii.org.ar</div>
+            <p style="margin:12px 0 0;font-size:14px;line-height:1.5;color:var(--ink-2);">
+              <strong>Usuario:</strong> DNI del protagonista (sin puntos).<br />
+              <strong>Clave inicial:</strong> te la entregan los educadores. En el primer ingreso elegís una propia de al menos 8 caracteres.
+            </p>
+          </div>
+        </div>
+
+        <div class="poster-grid">
+          <div class="mini-card">
+            <span class="num">1</span>
+            <div>
+              <h4>Instalá el ícono en tu celular</h4>
+              <p><strong>Android:</strong> tocá <code>Instalar app</code> en Chrome.<br /><strong>iPhone:</strong> abrí en Safari → <code>Compartir</code> → <code>Agregar a inicio</code>.</p>
+            </div>
+          </div>
+          <div class="mini-card">
+            <span class="num">2</span>
+            <div>
+              <h4>Varios hermanos juntos</h4>
+              <p>Desde <code>Más → Cuentas en este navegador</code> cargás hasta 5 cuentas y revisás todo en <code>Mi familia</code>.</p>
+            </div>
+          </div>
+          <div class="mini-card">
+            <span class="num">3</span>
+            <div>
+              <h4>Cuotas y comprobantes</h4>
+              <p>Consultá vencimientos y CBU en <code>Mis cuotas</code>, tocá <code>Informar transferencia</code> y bajá tu recibo.</p>
+            </div>
+          </div>
+          <div class="mini-card">
+            <span class="num">4</span>
+            <div>
+              <h4>Ficha médica con QR</h4>
+              <p>Completala en <code>Mi Legajo</code>, descargá el PDF con QR y entregalo firmado para validarlo en la sede.</p>
+            </div>
+          </div>
+          <div class="mini-card">
+            <span class="num">5</span>
+            <div>
+              <h4>Campamentos y Avisos</h4>
+              <p>Confirmá salidas, avisá inasistencias de sábado y activá notificaciones push en <code>Mi Perfil</code>.</p>
+            </div>
+          </div>
+          <div class="mini-card">
+            <span class="num">6</span>
+            <div>
+              <h4>Progresión y Calendario</h4>
+              <p>Seguí <code>Mi progresión</code>, bajá archivos offline en <code>Biblioteca</code> y conectá tu Google Calendar.</p>
+            </div>
+          </div>
+        </div>
+
+        <div style="border-top:2px solid var(--brand);padding-top:16px;display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:13.5px;font-weight:700;color:var(--ink-2);">
+          <span>¿Dudas? Entrá a <strong>Ayuda</strong> dentro de la app o consultá a los educadores de tu rama.</span>
+          <span style="color:var(--brand-ink);">¡Siempre Listo!</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const appUrlInput = document.getElementById('appUrlInput');
+      const qrFileInput = document.getElementById('qrFileInput');
+      const btnClearQr = document.getElementById('btnClearQr');
+      const btnGrid = document.getElementById('btnGrid');
+      const btnCapture = document.getElementById('btnCapture');
+      const btnCapPrev = document.getElementById('btnCapPrev');
+      const btnCapNext = document.getElementById('btnCapNext');
+      const capCounter = document.getElementById('capCounter');
+
+      const urlNodes = Array.from(document.querySelectorAll('.js-app-url'));
+      const qrSlots = Array.from(document.querySelectorAll('.js-qr-slot'));
+      const captureItems = Array.from(document.querySelectorAll('.capture-item'));
+
+      let captureMode = false;
+      let captureIndex = 0;
+
+      function updateUrl() {
+        const val = appUrlInput.value.trim() || 'https://app.juanxxiii.org.ar';
+        urlNodes.forEach((n) => {
+          n.textContent = val;
+        });
+      }
+
+      function setQrImage(dataUrl) {
+        qrSlots.forEach((slot) => {
+          if (dataUrl) {
+            slot.classList.add('has-qr');
+            slot.innerHTML = '';
+            const img = document.createElement('img');
+            img.src = dataUrl;
+            img.alt = 'Código QR de acceso a la app';
+            slot.appendChild(img);
+          } else {
+            slot.classList.remove('has-qr');
+            slot.innerHTML = '<span>Subí tu imagen de QR arriba para mostrarla acá</span>';
+          }
+        });
+        btnClearQr.style.display = dataUrl ? 'inline-flex' : 'none';
+      }
+
+      function renderCapture() {
+        captureItems.forEach((el, i) => {
+          el.classList.toggle('capture-active', i === captureIndex);
+        });
+        const label = captureItems[captureIndex]?.dataset.label || '';
+        capCounter.textContent = (captureIndex + 1) + ' / ' + captureItems.length + (label ? ' · ' + label : '');
+        btnCapPrev.disabled = captureIndex <= 0;
+        btnCapNext.disabled = captureIndex >= captureItems.length - 1;
+      }
+
+      function setMode(isCapture) {
+        captureMode = isCapture;
+        document.body.classList.toggle('capture-mode', isCapture);
+        btnGrid.classList.toggle('active', !isCapture);
+        btnCapture.classList.toggle('active', isCapture);
+        if (isCapture) renderCapture();
+      }
+
+      appUrlInput.addEventListener('input', updateUrl);
+
+      qrFileInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === 'string') {
+            setQrImage(reader.result);
+          }
+        };
+        reader.readAsDataURL(file);
+      });
+
+      btnClearQr.addEventListener('click', () => {
+        qrFileInput.value = '';
+        setQrImage('');
+      });
+
+      btnGrid.addEventListener('click', () => setMode(false));
+      btnCapture.addEventListener('click', () => setMode(true));
+      btnCapPrev.addEventListener('click', () => {
+        if (captureIndex > 0) {
+          captureIndex--;
+          renderCapture();
+        }
+      });
+      btnCapNext.addEventListener('click', () => {
+        if (captureIndex < captureItems.length - 1) {
+          captureIndex++;
+          renderCapture();
+        }
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (!captureMode) return;
+        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+        if (e.key === 'ArrowRight') {
+          if (captureIndex < captureItems.length - 1) {
+            captureIndex++;
+            renderCapture();
+          }
+        } else if (e.key === 'ArrowLeft') {
+          if (captureIndex > 0) {
+            captureIndex--;
+            renderCapture();
+          }
+        }
+      });
+
+      updateUrl();
+      renderCapture();
+    })();
+  </script>
+</body>
+</html>

@@ -27,7 +27,7 @@ import { BannerOffline } from './components/BannerOffline';
 import { useEnviarAsistenciaPendiente } from './hooks/useEnviarAsistenciaPendiente';
 import { useEnviarBorradoresLegajo } from './hooks/useEnviarBorradoresLegajo';
 import { useEnviarColaOffline } from './hooks/useEnviarColaOffline';
-import { ErrorBoundary } from './components/ErrorBoundary';
+import { ErrorBoundary, RutaErrorElement } from './components/ErrorBoundary';
 
 const MiEspacioPage = lazy(() =>
   import('./pages/mi-espacio/MiEspacioPage').then((m) => ({ default: m.MiEspacioPage })),
@@ -87,6 +87,9 @@ const PreinscripcionPublicaPage = lazy(() =>
   import('./pages/PreinscripcionPublicaPage').then((m) => ({
     default: m.PreinscripcionPublicaPage,
   })),
+);
+const AyudaPage = lazy(() =>
+  import('./pages/ayuda/AyudaPage').then((m) => ({ default: m.AyudaPage })),
 );
 
 const queryClient = new QueryClient({
@@ -499,6 +502,16 @@ const RaizApp: React.FC = () => {
               </RutaProtegida>
             }
           />
+          <Route
+            path="/ayuda"
+            element={
+              <RutaProtegida>
+                <AppShell title="Ayuda">
+                  <AyudaPage />
+                </AppShell>
+              </RutaProtegida>
+            }
+          />
 
           {/* Redirecciones temporales desde rutas legacy */}
           <Route path="/autogestion" element={<Navigate to="/mi-espacio" replace />} />
@@ -525,7 +538,13 @@ const RaizApp: React.FC = () => {
 };
 
 // Router de datos (necesario para useBlocker). Una sola ruta comodín conserva el <Routes> existente.
-const router = createBrowserRouter([{ path: '*', element: <RaizApp /> }]);
+const router = createBrowserRouter([
+  {
+    path: '*',
+    element: <RaizApp />,
+    errorElement: <RutaErrorElement />,
+  },
+]);
 
 export function App() {
   const { autenticado, refrescarSesionDesdeServidor } = useAuthStore();

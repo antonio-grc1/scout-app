@@ -26,6 +26,7 @@ import {
   Award,
   Package,
   History,
+  HelpCircle,
   RotateCcw,
   PanelLeftClose,
   PanelLeftOpen,
@@ -287,6 +288,14 @@ export const AppShell: React.FC<AppShellProps> = ({
       group: 'Personal',
       show: caps.canViewAvisos,
       badge: avisosNoLeidos > 0 ? avisosNoLeidos : undefined,
+    },
+    {
+      id: 'ayuda',
+      to: '/ayuda',
+      label: 'Ayuda',
+      icon: <HelpCircle className="w-[18px] h-[18px] shrink-0" />,
+      group: 'Personal',
+      show: true,
     },
     {
       id: 'calendario',
@@ -1162,6 +1171,19 @@ export const AppShell: React.FC<AppShellProps> = ({
             </div>
 
             <CampanaAvisos />
+
+            <Link
+              to="/ayuda"
+              title="Centro de ayuda"
+              aria-label="Centro de ayuda"
+              className={`hidden sm:inline-flex min-w-[42px] min-h-[42px] p-2 rounded-xl items-center justify-center transition-colors ${
+                location.pathname === '/ayuda'
+                  ? 's-btn-brand is-active'
+                  : 's-btn-sec'
+              }`}
+            >
+              <HelpCircle className="w-[18px] h-[18px] shrink-0" />
+            </Link>
 
             <ThemeToggle variant="dropdown" labelClassName="hidden @7xl/topbar:inline" />
 
