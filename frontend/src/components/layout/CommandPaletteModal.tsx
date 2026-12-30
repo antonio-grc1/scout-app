@@ -20,6 +20,7 @@ import {
   Calendar,
   ClipboardCheck,
   Compass,
+  HelpCircle,
   History,
   Plus,
   Receipt,
@@ -509,6 +510,17 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         },
       });
     }
+
+    items.push({
+      id: 'ayuda',
+      label: 'Centro de ayuda y guías de uso',
+      hint: 'Paso a paso para familias, protagonistas, educadores y cooperadora',
+      icon: <HelpCircle className="w-4 h-4 text-brand shrink-0" />,
+      onSelect: () => {
+        onCerrar();
+        navigate('/ayuda');
+      },
+    });
 
     items.push({
       id: 'tema',

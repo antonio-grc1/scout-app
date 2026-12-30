@@ -1,0 +1,1161 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Presentación de Lanzamiento — Grupo Scout Juan XXIII N° 196</title>
+  <style>
+    :root {
+      --brand: #f59e0b;
+      --brand-hover: #d97706;
+      --brand-contrast: #090a0f;
+      --brand-soft: #fef3c7;
+      --brand-soft-border: rgba(217, 119, 6, 0.35);
+      --brand-ink: #92400e;
+      --paper: #f6f6f2;
+      --paper-2: #eeede7;
+      --surface: #ffffff;
+      --ink: #18181b;
+      --ink-2: #3f3f46;
+      --ink-muted: #52525b;
+      --rule: rgba(24, 24, 27, 0.12);
+      --ok-bg: #dcfce7;
+      --ok-ink: #14532d;
+      --info-bg: #e0f2fe;
+      --info-ink: #0c4a6e;
+      --warn-bg: #fef3c7;
+      --warn-ink: #78350f;
+      --err-bg: #fee2e2;
+      --err-ink: #7f1d1d;
+      --shadow: 0 12px 32px -12px rgba(24, 24, 27, 0.14), 0 2px 6px rgba(24, 24, 27, 0.05);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: 'Inter Variable', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      height: 100%;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+
+    /* Top Control Bar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--rule);
+      padding: 10px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .brand-mini {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 14px;
+      letter-spacing: -0.01em;
+    }
+
+    .brand-logo-wrap {
+      width: 30px;
+      height: 30px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 8px;
+      background: var(--brand-soft);
+      border: 1px solid var(--brand-soft-border);
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .brand-logo-wrap img { width: 100%; height: 100%; object-fit: contain; }
+
+    .audience-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      background: var(--paper-2);
+      border: 1px solid var(--rule);
+      padding: 3px;
+      border-radius: 12px;
+    }
+
+    .aud-btn {
+      border: none;
+      background: transparent;
+      color: var(--ink-muted);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 6px 11px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .aud-btn:hover { color: var(--ink); }
+    .aud-btn.active {
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: 0 1px 3px rgba(24,24,27,0.1);
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn {
+      border: 1px solid rgba(24, 24, 27, 0.16);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 7px 11px;
+      border-radius: 10px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.15s ease;
+    }
+    .btn:hover { background: var(--paper-2); }
+    .btn.active {
+      background: var(--brand-soft);
+      border-color: var(--brand-soft-border);
+      color: var(--brand-ink);
+    }
+    .btn-primary {
+      background: var(--brand);
+      border-color: rgba(146, 64, 14, 0.25);
+      color: var(--brand-contrast);
+    }
+    .btn-primary:hover { background: var(--brand-hover); }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* Progress Bar */
+    .progress-track {
+      height: 4px;
+      background: var(--paper-2);
+      width: 100%;
+    }
+    .progress-fill {
+      height: 100%;
+      background: var(--brand);
+      width: 0%;
+      transition: width 0.25s ease;
+    }
+
+    /* Stage */
+    .stage {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px 16px 14px;
+      gap: 14px;
+    }
+
+    .slide {
+      display: none;
+      width: 100%;
+      max-width: 1120px;
+      aspect-ratio: 16 / 9;
+      min-height: 520px;
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: 22px;
+      box-shadow: var(--shadow);
+      padding: 40px 48px 34px;
+      position: relative;
+      overflow: hidden;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .slide.active { display: flex; }
+
+    .slide::before {
+      content: '';
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 6px;
+      background: linear-gradient(90deg, var(--brand) 0%, #fbbf24 65%, #fde68a 100%);
+    }
+
+    .slide-cover {
+      background:
+        radial-gradient(620px circle at 92% 10%, rgba(245, 158, 11, 0.16), transparent 62%),
+        radial-gradient(500px circle at 8% 92%, rgba(245, 158, 11, 0.08), transparent 60%),
+        var(--surface);
+      justify-content: center;
+      gap: 24px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--brand-soft);
+      border: 1px solid var(--brand-soft-border);
+      color: var(--brand-ink);
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 5px 12px;
+      border-radius: 999px;
+      width: fit-content;
+    }
+
+    h1.slide-title-lg {
+      margin: 0;
+      font-size: clamp(32px, 4.2vw, 52px);
+      font-weight: 900;
+      line-height: 1.08;
+      letter-spacing: -0.025em;
+      max-width: 18ch;
+    }
+
+    h2.slide-title {
+      margin: 0;
+      font-size: clamp(24px, 3vw, 36px);
+      font-weight: 850;
+      line-height: 1.12;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      margin: 0;
+      font-size: clamp(15px, 1.5vw, 19px);
+      color: var(--ink-muted);
+      line-height: 1.45;
+      max-width: 62ch;
+    }
+
+    .slide-head {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .slide-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 18px;
+      margin: 18px 0 12px;
+    }
+
+    .slide-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-top: 1px solid var(--rule);
+      padding-top: 12px;
+      font-size: 12px;
+      color: var(--ink-muted);
+      font-weight: 600;
+    }
+
+    /* Grids & Cards */
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+
+    .card {
+      background: var(--paper);
+      border: 1px solid var(--rule);
+      border-radius: 16px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .card-white { background: var(--surface); }
+    .card-accent {
+      background: var(--brand-soft);
+      border-color: var(--brand-soft-border);
+    }
+
+    .card h3 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 800;
+      color: var(--ink);
+    }
+    .card p, .card li {
+      margin: 0;
+      font-size: 13.5px;
+      line-height: 1.45;
+      color: var(--ink-2);
+    }
+    .card ul {
+      margin: 4px 0 0;
+      padding-left: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      border: 1px solid var(--rule);
+      background: var(--paper);
+      color: var(--ink-2);
+    }
+    .pill-ok { background: var(--ok-bg); color: var(--ok-ink); border-color: #86efac; }
+    .pill-info { background: var(--info-bg); color: var(--info-ink); border-color: #7dd3fc; }
+    .pill-warn { background: var(--warn-bg); color: var(--warn-ink); border-color: #fcd34d; }
+    .pill-err { background: var(--err-bg); color: var(--err-ink); border-color: #fca5a5; }
+
+    /* Step Flow */
+    .steps-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .step-box {
+      background: var(--paper);
+      border: 1px solid var(--rule);
+      border-radius: 16px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .step-num {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--brand);
+      color: var(--brand-contrast);
+      font-weight: 900;
+      font-size: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .cover-header {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .cover-logo {
+      width: 72px;
+      height: 72px;
+      border-radius: 18px;
+      background: var(--brand-soft);
+      border: 1px solid var(--brand-soft-border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      padding: 6px;
+      flex-shrink: 0;
+    }
+    .cover-logo img { width: 100%; height: 100%; object-fit: contain; }
+
+    .callout {
+      border-left: 4px solid var(--brand);
+      background: var(--brand-soft);
+      border-radius: 0 12px 12px 0;
+      padding: 12px 16px;
+      font-size: 13.5px;
+      color: #78350f;
+      font-weight: 600;
+    }
+
+    kbd {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 6px;
+      border: 1px solid rgba(24, 24, 27, 0.22);
+      background: var(--surface);
+      color: var(--ink);
+    }
+
+    /* Speaker Notes Drawer */
+    .notes-panel {
+      display: none;
+      width: 100%;
+      max-width: 1120px;
+      background: #18181b;
+      color: #f4f4f5;
+      border-radius: 16px;
+      padding: 14px 20px;
+      font-size: 13.5px;
+      line-height: 1.5;
+    }
+    .notes-panel.open { display: block; }
+    .notes-label {
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #fbbf24;
+      margin-bottom: 4px;
+    }
+
+    /* Bottom Navigation */
+    .bottom-nav {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 0 16px 18px;
+      font-size: 13px;
+      color: var(--ink-muted);
+      font-weight: 700;
+    }
+    .counter { min-width: 68px; text-align: center; font-variant-numeric: tabular-nums; color: var(--ink); }
+    .kbd-hint { font-size: 12px; color: var(--ink-muted); margin-left: 12px; }
+
+    /* Responsive */
+    @media (max-width: 820px) {
+      .slide { aspect-ratio: auto; min-height: auto; padding: 26px 22px 22px; }
+      .grid-2, .grid-3, .grid-4, .steps-3 { grid-template-columns: 1fr; }
+      .kbd-hint { display: none; }
+    }
+
+    /* Print Landscape PDF */
+    @media print {
+      @page { size: landscape; margin: 10mm; }
+      body { background: #fff; }
+      .topbar, .progress-track, .notes-panel, .bottom-nav { display: none !important; }
+      .stage { display: block; padding: 0; }
+      .slide {
+        display: flex !important;
+        max-width: none;
+        width: 100%;
+        height: 185mm;
+        aspect-ratio: auto;
+        box-shadow: none;
+        border: 1px solid #d4d4d8;
+        border-radius: 12px;
+        page-break-after: always;
+        break-after: page;
+      }
+      .slide.filtered-out { display: none !important; }
+      .slide:last-of-type { page-break-after: auto; break-after: auto; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-mini">
+      <span class="brand-logo-wrap">
+        <img src="../../frontend/public/brand/Logo%20Juancho%20Icono.png" alt="Logo Juan XXIII" onerror="this.style.display='none';this.nextElementSibling.style.display='block';" />
+        <svg style="display:none;width:20px;height:20px;" viewBox="0 0 24 24" fill="none" stroke="#92400e" stroke-width="2.2"><path d="M12 2l3 7h7l-5.5 4.2L18.5 21 12 16.8 5.5 21l2-7.8L2 9h7z"/></svg>
+      </span>
+      <span>Juan XXIII N° 196 · Lanzamiento</span>
+    </div>
+
+    <div class="audience-group" role="tablist" aria-label="Filtrar por audiencia">
+      <button type="button" class="aud-btn active" data-aud="all">Completa (14)</button>
+      <button type="button" class="aud-btn" data-aud="educadores">Educadores (10)</button>
+      <button type="button" class="aud-btn" data-aud="cooperadora">Cooperadora (8)</button>
+      <button type="button" class="aud-btn" data-aud="familias">Familias 5 min (6)</button>
+    </div>
+
+    <div class="controls">
+      <button type="button" class="btn" id="btnNotes" title="Mostrar/ocultar notas (N)">Notas (N)</button>
+      <button type="button" class="btn" id="btnFull" title="Pantalla completa (F)">Pantalla completa (F)</button>
+      <button type="button" class="btn btn-primary" onclick="window.print()">Imprimir / PDF</button>
+    </div>
+  </header>
+
+  <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+
+  <main class="stage" id="stage">
+    <!-- SLIDE 1: PORTADA -->
+    <section class="slide slide-cover active" data-aud="educadores cooperadora familias" data-note="Dar la bienvenida. Explicar que hoy vamos a ver en pocos minutos cómo funciona la nueva app del grupo y qué resuelve para cada rol. Si están en reunión de padres, usar el filtro 'Familias 5 min' arriba.">
+      <div class="cover-header">
+        <div class="cover-logo">
+          <img src="../../frontend/public/brand/Logo%20Juancho%20Icono.png" alt="Logo Juan XXIII" onerror="this.style.display='none';this.nextElementSibling.style.display='block';" />
+          <svg style="display:none;width:44px;height:44px;" viewBox="0 0 24 24" fill="none" stroke="#92400e" stroke-width="2"><path d="M12 2l3 7h7l-5.5 4.2L18.5 21 12 16.8 5.5 21l2-7.8L2 9h7z"/></svg>
+        </div>
+        <span class="eyebrow">Grupo Scout Juan XXIII N° 196</span>
+      </div>
+      <h1 class="slide-title-lg">Nuestra App de Gestión Scout</h1>
+      <p class="subtitle">Un solo lugar, claro y pensado para el celular, para acompañar a <strong>familias</strong>, <strong>protagonistas</strong>, <strong>educadores</strong> y <strong>cooperadora</strong> todo el año.</p>
+      <div class="pill-row">
+        <span class="pill pill-warn">Web instalable (Android / iPhone)</span>
+        <span class="pill pill-ok">Funciona sin señal en tareas clave</span>
+        <span class="pill pill-info">Ayuda integrada en /ayuda</span>
+      </div>
+      <div class="slide-foot">
+        <span>Presentación de lanzamiento</span>
+        <span>Usá ← y → para navegar · N para notas</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 2: POR QUE -->
+    <section class="slide" data-aud="educadores cooperadora familias" data-note="Enfatizar que la app no viene a sumar burocracia sino a reemplazar planillas duplicadas, comprobantes perdidos en chats y fichas desactualizadas. Todo queda en un solo lugar.">
+      <div class="slide-head">
+        <span class="eyebrow">El porqué</span>
+        <h2 class="slide-title">Menos planillas sueltas, más tiempo scout</h2>
+        <p class="subtitle">Pasamos de información dispersa en chats y papeles a una herramienta común, ordenada y actualizada al instante.</p>
+      </div>
+      <div class="slide-body">
+        <div class="grid-2">
+          <div class="card">
+            <h3>Antes</h3>
+            <ul>
+              <li>Comprobantes de transferencia perdidos en WhatsApp.</li>
+              <li>Fichas médicas repetidas a mano o incompletas al viajar.</li>
+              <li>Asistencia en papel difícil de pasar a planilla.</li>
+              <li>Dudas repetidas sobre fechas, costos y comunicados.</li>
+              <li>Traspaso complejo cuando cambia la comisión.</li>
+            </ul>
+          </div>
+          <div class="card card-accent">
+            <h3>Ahora con la app</h3>
+            <ul>
+              <li>Transferencias informadas y recibos descargables al instante.</li>
+              <li>Legajo digital con PDF y código QR validado en 1 segundo.</li>
+              <li>Pase de lista rápido desde el celular (incluso sin señal).</li>
+              <li>Calendario unificado, avisos con lectura y Biblioteca offline.</li>
+              <li>Caja, eventos e inventario ordenados para cada nuevo ciclo.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="slide-foot">
+        <span>Grupo Scout Juan XXIII N° 196</span>
+        <span>Objetivo: claridad, ahorro de tiempo y cuidado</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 3: 4 PERFILES -->
+    <section class="slide" data-aud="educadores cooperadora familias" data-note="Remarcar que nadie ve menús que no necesita: la app se adapta a los permisos reales de cada cuenta. Eso hace que para familias y protagonistas sea súper simple.">
+      <div class="slide-head">
+        <span class="eyebrow">Un sistema adaptable</span>
+        <h2 class="slide-title">Cada perfil ve exactamente lo que necesita</h2>
+        <p class="subtitle">La pantalla y el menú se ajustan automáticamente a los permisos de cada cuenta.</p>
+      </div>
+      <div class="slide-body">
+        <div class="grid-4">
+          <div class="card">
+            <span class="pill pill-warn" style="width:fit-content;">Celular</span>
+            <h3>Familias</h3>
+            <ul>
+              <li><code>Mi familia</code> (varios hijos)</li>
+              <li><code>Mis cuotas</code> y recibos</li>
+              <li><code>Mi Legajo</code> con QR</li>
+              <li><code>Campamentos</code> y avisos</li>
+              <li>Pedidos y vales QR</li>
+            </ul>
+          </div>
+          <div class="card">
+            <span class="pill pill-info" style="width:fit-content;">Celular</span>
+            <h3>Protagonistas</h3>
+            <ul>
+              <li><code>Mi progresión</code></li>
+              <li><code>Mi asistencia</code></li>
+              <li><code>Calendario</code></li>
+              <li><code>Biblioteca</code> offline</li>
+              <li>Credencial Scout QR</li>
+            </ul>
+          </div>
+          <div class="card">
+            <span class="pill pill-ok" style="width:fit-content;">Sábado y semana</span>
+            <h3>Educadores</h3>
+            <ul>
+              <li><code>Asistencia</code> sin señal</li>
+              <li><code>Programa</code> y <code>Progresión</code></li>
+              <li><code>Miembros</code> y <code>Legajos</code></li>
+              <li><code>Modo Campamento</code></li>
+              <li><code>Avisos</code> y <code>Pases</code> (30/06)</li>
+            </ul>
+          </div>
+          <div class="card">
+            <span class="pill" style="width:fit-content;">Gestión</span>
+            <h3>Cooperadora</h3>
+            <ul>
+              <li><code>Comprobantes</code></li>
+              <li><code>Cobranzas</code> y descuentos</li>
+              <li><code>Planes</code> y <code>Caja / Gastos</code></li>
+              <li><code>Cuadro de Resultados</code></li>
+              <li><code>Eventos</code> POS/QR e <code>Inventario</code></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="slide-foot">
+        <span>Sin sobrecargar la pantalla de nadie</span>
+        <span>Los permisos se administran por alcance (Propio / Unidad / Grupo)</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 4: PRIMER INGRESO -->
+    <section class="slide" data-aud="educadores cooperadora familias" data-note="DEMO EN VIVO RECOMENDADA: mostrar la pantalla de ingreso, recordar que el DNI va sin puntos, y mostrar el botón 'Instalar app'. Para iPhone explicar Safari → Compartir → Agregar a inicio.">
+      <div class="slide-head">
+        <span class="eyebrow">Paso 0 · Para todos</span>
+        <h2 class="slide-title">Primer ingreso e instalación en 60 segundos</h2>
+        <p class="subtitle">No hace falta descargarla desde Play Store ni App Store.</p>
+      </div>
+      <div class="slide-body">
+        <div class="steps-3">
+          <div class="step-box">
+            <div class="step-num">1</div>
+            <h3>Entrá con DNI sin puntos</h3>
+            <p>Tu usuario es el DNI (solo números) y la contraseña provisoria que te entrega el grupo.</p>
+            <p style="font-size:12.5px;color:var(--ink-muted);">¿La olvidaste? Usá <strong>“¿Olvidaste tu contraseña?”</strong>.</p>
+          </div>
+          <div class="step-box">
+            <div class="step-num">2</div>
+            <h3>Creá tu clave propia</h3>
+            <p>En el primer acceso te pide una contraseña nueva de <strong>al menos 8 caracteres</strong>, distinta de tu DNI.</p>
+            <p style="font-size:12.5px;color:var(--ink-muted);">Guardala en un lugar seguro.</p>
+          </div>
+          <div class="step-box">
+            <div class="step-num">3</div>
+            <h3>Instalá el ícono en el celu</h3>
+            <p><strong>Android (Chrome):</strong> tocá <code>Instalar app</code>.<br /><strong>iPhone (Safari):</strong> <code>Compartir</code> → <code>Agregar a inicio</code>.</p>
+            <p style="font-size:12.5px;color:var(--ink-muted);">Activá notificaciones desde <code>Mi Perfil</code>.</p>
+          </div>
+        </div>
+        <div class="callout">Tip para familias: podés guardar hasta <strong>5 cuentas</strong> en el mismo celular (para hermanos) desde <code>Cuentas en este navegador</code> → <code>Agregar otra cuenta</code>.</div>
+      </div>
+      <div class="slide-foot">
+        <span>Acceso rápido y seguro</span>
+        <span>Compatible con Android, iPhone y computadora</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 5: FAMILIAS CUOTAS -->
+    <section class="slide" data-aud="familias" data-note="Recalcar que informar la transferencia por la app reemplaza mandar capturas por WhatsApp, y que cuando Tesorería la aprueba pueden bajar el recibo desde el mismo lugar.">
+      <div class="slide-head">
+        <span class="eyebrow">Familias · Día a día</span>
+        <h2 class="slide-title">Todo junto en Mi familia y Mis cuotas</h2>
+        <p class="subtitle">Consultá hermanos en una sola pantalla e informá pagos en segundos.</p>
+      </div>
+      <div class="slide-body">
+        <div class="grid-2">
+          <div class="card card-white">
+            <span class="pill pill-info" style="width:fit-content;">Mi espacio → Mi familia</span>
+            <h3>Si tenés más de un hijo</h3>
+            <ul>
+              <li>Ves en un solo resumen cuotas vencidas, fichas médicas, asistencia y campamentos de todos los hermanos.</li>
+              <li>Cambiás de cuenta con un toque desde <code>Más → Cuentas en este navegador</code> (hasta 5 cuentas).</li>
+              <li>Podés avisar si un sábado un hijo no puede ir.</li>
+            </ul>
+          </div>
+          <div class="card card-white">
+            <span class="pill pill-ok" style="width:fit-content;">Mi espacio → Mis cuotas</span>
+            <h3>Cuotas y transferencias</h3>
+            <ul>
+              <li>Consultá saldo vencido, próximos vencimientos y CBU/alias.</li>
+              <li>Tocá <strong><code>Informar transferencia</code></strong>, elegí las cuotas y subí la foto o PDF del comprobante.</li>
+              <li>Una vez aprobada por Tesorería, descargás tu <strong>recibo oficial</strong> ahí mismo.</li>
+            </ul>
+          </div>
+        </div>
+        <div class="callout">Si pagás dos hermanos en una misma transferencia, seleccionalos juntos desde <strong>Mi familia</strong>.</div>
+      </div>
+      <div class="slide-foot">
+        <span>Guía completa siempre disponible en Ayuda</span>
+        <span>Familias · 1 / 2</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 6: FAMILIAS LEGAJO CAMPAMENTOS -->
+    <section class="slide" data-aud="familias" data-note="Cerrar la parte de familias mostrando que el Centro de ayuda (/ayuda) siempre está en la app y que pueden conectar el calendario al Google Calendar del celular.">
+      <div class="slide-head">
+        <span class="eyebrow">Familias · Salud y actividades</span>
+        <h2 class="slide-title">Ficha médica con QR, Campamentos y Ayuda</h2>
+        <p class="subtitle">Una vez al año completás el legajo; el resto del año solo confirmás salidas y leés avisos.</p>
+      </div>
+      <div class="slide-body">
+        <div class="grid-3">
+          <div class="card">
+            <h3>1. Mi Legajo</h3>
+            <p>Completás salud, alergias, dietas y contactos. Si se corta internet, queda guardado como borrador local.</p>
+            <p><strong>Al final:</strong> bajás el PDF con QR, lo firmás y lo entregás.</p>
+          </div>
+          <div class="card">
+            <h3>2. Campamentos y Eventos</h3>
+            <p>Confirmás asistencia a salidas en un toque desde <code>Campamentos</code>.</p>
+            <p>En <code>Mis Pedidos y Vales</code> tenés tus vales QR para retirar en eventos.</p>
+          </div>
+          <div class="card">
+            <h3>3. Avisos, Calendario y QR</h3>
+            <p>Conectá el <code>Calendario</code> con Google Calendar (iCal), leé <code>Avisos</code> y llevá la <strong>Credencial Scout QR</strong> en <code>Mi Perfil</code>.</p>
+          </div>
+        </div>
+        <div class="callout">¿Te trabaste con algo? Tocá <strong><code>Ayuda</code></strong> dentro de la app (o el ícono <strong><code>?</code></strong> arriba) para ver el paso a paso.</div>
+      </div>
+      <div class="slide-foot">
+        <span>¡Gracias familias por acompañar!</span>
+        <span>Familias · 2 / 2</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 7: ATAJOS RAPIDOS -->
+    <section class="slide" data-aud="educadores cooperadora" data-note="DEMO EN VIVO: presionar Ctrl+K y buscar un miembro. Mostrar el selector de Unidad activa y cómo se ve el aviso amarillo cuando se cambia a un ciclo histórico.">
+      <div class="slide-head">
+        <span class="eyebrow">Atajos clave · Gestión</span>
+        <h2 class="slide-title">4 controles que te ahorran tiempo todos los días</h2>
+        <p class="subtitle">Están siempre visibles en la barra superior (o inferior en celular).</p>
+      </div>
+      <div class="slide-body">
+        <div class="grid-2">
+          <div class="card">
+            <h3>1. Buscador rápido <kbd>Ctrl</kbd> + <kbd>K</kbd></h3>
+            <p>Escribí nombre, apellido o DNI para saltar directo a la ficha, cuotas o progresión de cualquier miembro, o disparar acciones rápidas.</p>
+          </div>
+          <div class="card">
+            <h3>2. Selector de <code>Unidad activa</code></h3>
+            <p>Si trabajás en varias secciones o tenés alcance global, filtrá todo el panel por una rama puntual o por <code>Todo el grupo</code>.</p>
+          </div>
+          <div class="card">
+            <h3>3. Selector de <code>Ciclo operativo</code></h3>
+            <p>Consultá años anteriores en <strong>modo histórico (solo lectura)</strong>. Un banner amarillo arriba te avisa siempre para no editar por error.</p>
+          </div>
+          <div class="card card-accent">
+            <h3>4. <code>Escáner QR</code> universal</h3>
+            <p>Botón amarillo arriba en compu (o central en el celular): valida legajos físicos firmados y marca retiros de vales de eventos en 1 segundo.</p>
+          </div>
+        </div>
+      </div>
+      <div class="slide-foot">
+        <span>Tip: en compu podés comprimir la barra lateral para agrandar las planillas</span>
+        <span>Transversal · Educadores y Cooperadora</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 8: EDUCADORES SABADO -->
+    <section class="slide" data-aud="educadores" data-note="DEMO EN VIVO: abrir Asistencia en vista móvil, marcar un par de presentes, mostrar 'Agregar día extra' y señalar en Inicio el botón 'Preparar para Campamento' y Alertas médicas.">
+      <div class="slide-head">
+        <span class="eyebrow">Educadores · En el sábado</span>
+        <h2 class="slide-title">Asistencia sin señal y Modo Campamento</h2>
+        <p class="subtitle">Pensado para usarse parado en el patio o en un campo sin datos.</p>
+      </div>
+      <div class="slide-body">
+        <div class="grid-3">
+          <div class="card">
+            <span class="pill pill-ok" style="width:fit-content;">Celular o compu</span>
+            <h3>Asistencia</h3>
+            <ul>
+              <li>En celular abre en <strong>Pase de lista</strong>; en compu en <strong>Planilla</strong>.</li>
+              <li>Un toque alterna sin marcar → presente → ausente.</li>
+              <li>Usá <code>Agregar día extra</code> para salidas fuera del sábado.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <span class="pill pill-err" style="width:fit-content;">Seguridad</span>
+            <h3>Alertas médicas</h3>
+            <ul>
+              <li>Desde <code>Inicio</code> ves dietas, alergias, medicación y restricciones.</li>
+              <li>Teléfonos de emergencia listos para llamar con un toque.</li>
+            </ul>
+          </div>
+          <div class="card card-accent">
+            <span class="pill pill-warn" style="width:fit-content;">Offline-first</span>
+            <h3>Modo Campamento</h3>
+            <ul>
+              <li>Tocá <strong><code>Preparar para Campamento</code></strong> antes de salir.</li>
+              <li>Descarga datos clave para consultarlos sin internet.</li>
+              <li>La asistencia offline se sincroniza sola al volver la señal.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="slide-foot">
+        <span>Si te vas con cambios sin guardar, la app te avisa antes</span>
+        <span>Educadores · Sábado</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 9: EDUCADORES SEMANA -->
+    <section class="slide" data-aud="educadores" data-note="Mostrar Programa (bloques horarios, copiar texto para WhatsApp y mandar materiales a Inventario), Progresión (filtros Sin avance/Pendientes) y Miembros.">
+      <div class="slide-head">
+        <span class="eyebrow">Educadores · En la semana</span>
+        <h2 class="slide-title">Programa, Progresión y Padrón de Miembros</h2>
+        <p class="subtitle">Todo el seguimiento de tu sección conectado entre sí.</p>
+      </div>
+      <div class="slide-body">
+        <div class="grid-3">
+          <div class="card">
+            <h3><code>Programa</code></h3>
+            <ul>
+              <li>Ciclos y reuniones con bloques horarios y presets de duración.</li>
+              <li>Mandá materiales necesarios directo a <strong>Inventario</strong>.</li>
+              <li>Copiá el resumen listo para WhatsApp o imprimí la hoja del sábado.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3><code>Progresión</code></h3>
+            <ul>
+              <li>Filtros <code>Todos</code>, <code>Pendientes</code> y <code>Sin avance</code>.</li>
+              <li>Registro de Rastros, Cartas, Fichas, Plan Rover e insignias.</li>
+              <li>Pestaña <code>Catálogo</code> para ajustar etapas de rama.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3><code>Miembros</code> y Expedientes</h3>
+            <ul>
+              <li>Filtros rápidos: Falta ficha, Con deuda, Pase sugerido, Alerta médica, Bajas.</li>
+              <li>Expediente completo en pestañas (<code>Alt+←</code> / <code>Alt+→</code> en compu).</li>
+              <li>Enlace público <code>/preinscripcion</code> para familias nuevas.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="slide-foot">
+        <span>Menos tiempo organizando papeles, más tiempo planificando actividades</span>
+        <span>Educadores · Semana</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 10: LEGAJOS Y QR -->
+    <section class="slide" data-aud="educadores" data-note="Si tienen un PDF impreso con QR de prueba, este es el mejor momento para hacer una demo de 10 segundos escaneándolo frente al equipo.">
+      <div class="slide-head">
+        <span class="eyebrow">Educadores · Salud y documentación</span>
+        <h2 class="slide-title">Legajos anuales y validación con Escáner QR</h2>
+        <p class="subtitle">De la hoja en papel a “Ficha al día” en un segundo.</p>
+      </div>
+      <div class="slide-body">
+        <div class="steps-3">
+          <div class="step-box">
+            <div class="step-num">1</div>
+            <h3>La familia completa online</h3>
+            <p>Carga datos médicos en <code>Mi Legajo</code>, imprime el PDF oficial con código QR y lo firma.</p>
+          </div>
+          <div class="step-box">
+            <div class="step-num">2</div>
+            <h3>Escaneás el QR en la sede</h3>
+            <p>Tocás <code>Escáner QR</code>, apuntás al código de la hoja y confirmás la recepción física.</p>
+          </div>
+          <div class="step-box">
+            <div class="step-num">3</div>
+            <h3>Estado al día al instante</h3>
+            <p>La ficha pasa a <strong>Ficha al día</strong>. Si la familia edita un dato luego, se marca <code>Reimprimir</code>.</p>
+          </div>
+        </div>
+        <div class="callout">Desde <code>Legajos</code> también filtrás alergias, dietas y medicación, y exportás planillas <code>.xlsx</code> o <code>.csv</code> para llevar a campamentos.</div>
+      </div>
+      <div class="slide-foot">
+        <span>Incluye pestaña de colaboradores adultos y editor visual de plantillas PDF (permiso global)</span>
+        <span>Educadores · Legajos</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 11: AVISOS CALENDARIO BIBLIOTECA PASES -->
+    <section class="slide" data-aud="educadores" data-note="Destacar el control de lecturas de Avisos (se termina la duda de si los padres leyeron el mensaje) y el corte automático de Pases al 30 de junio.">
+      <div class="slide-head">
+        <span class="eyebrow">Educadores · Comunicación y ciclo anual</span>
+        <h2 class="slide-title">Avisos, Calendario, Biblioteca y Pases</h2>
+        <p class="subtitle">Comunicación oficial trazable y cierre de año ordenado.</p>
+      </div>
+      <div class="slide-body">
+        <div class="grid-2">
+          <div class="card">
+            <h3><code>Avisos</code> con control de lectura</h3>
+            <p>Mandá comunicados por sección, grupo o usuarios puntuales (in-app, push o email). En <code>Enviados</code> ves quién lo leyó y quién falta.</p>
+          </div>
+          <div class="card">
+            <h3><code>Calendario</code> + Google Calendar</h3>
+            <p>Vista de mes o agenda que integra reuniones, campamentos, eventos, vencimientos y cumpleaños. Suscripción iCal o exportación <code>.ics</code>.</p>
+          </div>
+          <div class="card">
+            <h3><code>Biblioteca</code> offline</h3>
+            <p>Subí PDFs, imágenes o enlaces seguros (<code>https://</code>) para que cada rama guarde listas de equipo y reglamentos sin señal.</p>
+          </div>
+          <div class="card">
+            <h3><code>Pases</code> (corte 30/06) y <code>Organización</code></h3>
+            <p>Camadas sugeridas al 30 de junio y solicitudes entre ramas. Administración suma Roles, Recordatorios, Historial y Apertura de ciclo.</p>
+          </div>
+        </div>
+      </div>
+      <div class="slide-foot">
+        <span>Todo lo que necesitás en el año, en una sola plataforma</span>
+        <span>Educadores · Ciclo anual</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 12: COOPERADORA TESORERIA Y COMPROBANTES -->
+    <section class="slide" data-aud="cooperadora" data-note="DEMO EN VIVO: abrir Tesorería y mostrar las 5 pestañas. Explicar el flujo semanal recomendado: entrar a Comprobantes, chequear en el banco, aprobar o rechazar con motivo.">
+      <div class="slide-head">
+        <span class="eyebrow">Cooperadora · Tesorería</span>
+        <h2 class="slide-title">Tesorería en 5 pestañas y aprobación de comprobantes</h2>
+        <p class="subtitle">Cada pago queda imputado, documentado y listo para el traspaso de comisión.</p>
+      </div>
+      <div class="slide-body">
+        <div class="pill-row">
+          <span class="pill pill-warn">1. Cobranzas y Familias</span>
+          <span class="pill pill-err">2. Comprobantes</span>
+          <span class="pill pill-info">3. Planes y Conceptos</span>
+          <span class="pill">4. Caja, Bancos y Gastos</span>
+          <span class="pill pill-ok">5. Cuadro de Resultados</span>
+        </div>
+        <div class="steps-3">
+          <div class="step-box">
+            <div class="step-num">1</div>
+            <h3>La familia informa el pago</h3>
+            <p>Desde <code>Mis cuotas</code> elige los cargos, carga fecha/monto y adjunta la foto o PDF del comprobante.</p>
+          </div>
+          <div class="step-box">
+            <div class="step-num">2</div>
+            <h3>Verificás en el banco</h3>
+            <p>Abrís <code>Tesorería → Comprobantes</code> (el número rojo avisa pendientes) y revisás el adjunto real.</p>
+          </div>
+          <div class="step-box">
+            <div class="step-num">3</div>
+            <h3>Aprobás o rechazás</h3>
+            <p>Al aprobar se imputa a las cuotas, suma en la cuenta y libera el recibo. Si falta info, rechazás con motivo.</p>
+          </div>
+        </div>
+        <div class="callout">Consejo: fijar un día fijo por semana (ej. jueves o viernes) para dejar la bandeja en cero antes del sábado.</div>
+      </div>
+      <div class="slide-foot">
+        <span>Adiós a buscar capturas sueltas en chats</span>
+        <span>Cooperadora · 1 / 2</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 13: COOPERADORA COBRANZAS CAJA BALANCE -->
+    <section class="slide" data-aud="cooperadora" data-note="Remarcar el uso correcto de 'Traspaso entre cuentas' (banco <-> caja chica) para que el Cuadro de Resultados no se infle artificialmente.">
+      <div class="slide-head">
+        <span class="eyebrow">Cooperadora · Control financiero</span>
+        <h2 class="slide-title">Cobranzas, Planes, Caja y Cuadro de Resultados</h2>
+        <p class="subtitle">Transparencia total en ingresos, gastos y disponibilidad real.</p>
+      </div>
+      <div class="slide-body">
+        <div class="grid-2">
+          <div class="card">
+            <h3><code>Cobranzas y Familias</code></h3>
+            <ul>
+              <li>Búsqueda rápida o botón <code>Cobrar a…</code> para efectivo y transferencia.</li>
+              <li>Envío y descarga inmediata de recibos oficiales.</li>
+              <li>Descuentos o becas por grupo familiar / hermanos.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3><code>Planes y Conceptos</code></h3>
+            <ul>
+              <li>Cuotas mensuales activables mes a mes (con aviso de impacto).</li>
+              <li>Conceptos puntuales (afiliación, indumentaria, bonos).</li>
+              <li>Herramienta para preparar planes del nuevo ciclo.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3><code>Caja, Bancos y Gastos</code></h3>
+            <ul>
+              <li>Gastos e ingresos directos clasificados por <code>Rubros</code>.</li>
+              <li><strong>Traspaso entre cuentas</strong> al mover plata entre banco y caja chica.</li>
+              <li>Libro diario auditable por cada cuenta.</li>
+            </ul>
+          </div>
+          <div class="card card-accent">
+            <h3><code>Cuadro de Resultados</code></h3>
+            <ul>
+              <li>Resumen claro de ingresos vs. egresos y resultado neto.</li>
+              <li>Disponibilidad total discriminada por cuenta.</li>
+              <li>Consultable por año en modo histórico (solo lectura).</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="slide-foot">
+        <span>Los cargos de campamento por confirmación se editan desde Campamentos</span>
+        <span>Cooperadora · 2 / 2</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 14: EVENTOS INVENTARIO Y CIERRE -->
+    <section class="slide" data-aud="educadores cooperadora" data-note="Cerrar mostrando los próximos pasos: compartir las placas por WhatsApp, grabar los micro-videos cortos y usar el Centro de ayuda (/ayuda) integrado en la app.">
+      <div class="slide-head">
+        <span class="eyebrow">Eventos, intendencia y cierre</span>
+        <h2 class="slide-title">Eventos con QR, Inventario y próximos pasos</h2>
+        <p class="subtitle">Organización completa para campañas de recaudación y arranque de la app.</p>
+      </div>
+      <div class="slide-body">
+        <div class="grid-3">
+          <div class="card">
+            <h3><code>Eventos</code> económicos</h3>
+            <ul>
+              <li><strong>POS</strong> de venta rápida en mostrador.</li>
+              <li><strong>Pedidos y Vales QR</strong> (evita entregas duplicadas).</li>
+              <li><strong>Liquidación</strong> automática de ganancias a familias.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3><code>Inventario</code> e intendencia</h3>
+            <ul>
+              <li>Stock de <code>Grupo</code> o <code>Sección</code> (carpas, ollas, equipo).</li>
+              <li>Lista de <strong>Necesidades</strong> (incluye pedidos desde <code>Programa</code>).</li>
+              <li>Exportación a Excel/CSV para presupuestos.</li>
+            </ul>
+          </div>
+          <div class="card card-accent">
+            <h3>Arrancamos en 2 semanas</h3>
+            <ul>
+              <li><strong>Semana 1:</strong> Educadores y Cooperadora prueban flujos reales.</li>
+              <li><strong>Semana 2:</strong> Placas WhatsApp + Afiche QR + micro-videos a Familias.</li>
+              <li><strong>Siempre:</strong> botón <code>?</code> (<code>/ayuda</code>) dentro de la app.</li>
+            </ul>
+          </div>
+        </div>
+        <div class="callout">¿Preguntas? Probemos juntos el primer ingreso, el <strong>Escáner QR</strong> o el <strong>Centro de ayuda</strong>.</div>
+      </div>
+      <div class="slide-foot">
+        <span>Grupo Scout Juan XXIII N° 196 · ¡Siempre Listo!</span>
+        <span>Material de apoyo en docs/capacitacion/</span>
+      </div>
+    </section>
+  </main>
+
+  <aside class="notes-panel" id="notesPanel" aria-live="polite">
+    <div class="notes-label">Notas del orador</div>
+    <div id="notesText"></div>
+  </aside>
+
+  <footer class="bottom-nav">
+    <button type="button" class="btn" id="btnPrev">← Anterior</button>
+    <span class="counter" id="counter">1 / 14</span>
+    <button type="button" class="btn btn-primary" id="btnNext">Siguiente →</button>
+    <span class="kbd-hint">Atajos: <kbd>←</kbd> <kbd>→</kbd> <kbd>Espacio</kbd> · <kbd>N</kbd> notas · <kbd>F</kbd> pantalla completa</span>
+  </footer>
+
+  <script>
+    (function () {
+      const allSlides = Array.from(document.querySelectorAll('.slide'));
+      const audButtons = Array.from(document.querySelectorAll('.aud-btn'));
+      const btnPrev = document.getElementById('btnPrev');
+      const btnNext = document.getElementById('btnNext');
+      const btnNotes = document.getElementById('btnNotes');
+      const btnFull = document.getElementById('btnFull');
+      const counter = document.getElementById('counter');
+      const progressFill = document.getElementById('progressFill');
+      const notesPanel = document.getElementById('notesPanel');
+      const notesText = document.getElementById('notesText');
+
+      let activeAud = 'all';
+      let visibleSlides = allSlides.slice();
+      let currentIndex = 0;
+
+      function updateVisibleSlides() {
+        visibleSlides = allSlides.filter((s) => {
+          if (activeAud === 'all') {
+            s.classList.remove('filtered-out');
+            return true;
+          }
+          const auds = (s.dataset.aud || '').split(/\s+/);
+          const match = auds.includes(activeAud);
+          s.classList.toggle('filtered-out', !match);
+          return match;
+        });
+        currentIndex = 0;
+        render();
+      }
+
+      function render() {
+        allSlides.forEach((s) => s.classList.remove('active'));
+        const slide = visibleSlides[currentIndex];
+        if (slide) {
+          slide.classList.add('active');
+          notesText.textContent = slide.dataset.note || 'Sin notas para esta diapositiva.';
+        }
+        const total = visibleSlides.length;
+        counter.textContent = total > 0 ? (currentIndex + 1) + ' / ' + total : '0 / 0';
+        const pct = total > 1 ? ((currentIndex + 1) / total) * 100 : 100;
+        progressFill.style.width = pct + '%';
+        btnPrev.disabled = currentIndex <= 0;
+        btnNext.disabled = currentIndex >= total - 1;
+      }
+
+      function go(delta) {
+        const next = currentIndex + delta;
+        if (next < 0 || next >= visibleSlides.length) return;
+        currentIndex = next;
+        render();
+      }
+
+      function toggleNotes() {
+        const open = notesPanel.classList.toggle('open');
+        btnNotes.classList.toggle('active', open);
+      }
+
+      function toggleFullscreen() {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen?.().catch(() => {});
+        } else {
+          document.exitFullscreen?.().catch(() => {});
+        }
+      }
+
+      audButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          audButtons.forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          activeAud = btn.dataset.aud || 'all';
+          updateVisibleSlides();
+        });
+      });
+
+      btnPrev.addEventListener('click', () => go(-1));
+      btnNext.addEventListener('click', () => go(1));
+      btnNotes.addEventListener('click', toggleNotes);
+      btnFull.addEventListener('click', toggleFullscreen);
+
+      document.addEventListener('keydown', (e) => {
+        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+        if (e.key === 'ArrowRight' || e.key === ' ') {
+          e.preventDefault();
+          go(1);
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          go(-1);
+        } else if (e.key === 'Home') {
+          e.preventDefault();
+          currentIndex = 0;
+          render();
+        } else if (e.key === 'End') {
+          e.preventDefault();
+          currentIndex = Math.max(0, visibleSlides.length - 1);
+          render();
+        } else if (e.key.toLowerCase() === 'n') {
+          toggleNotes();
+        } else if (e.key.toLowerCase() === 'f') {
+          toggleFullscreen();
+        }
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>

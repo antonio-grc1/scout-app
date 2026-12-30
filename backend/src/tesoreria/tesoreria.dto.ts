@@ -420,9 +420,9 @@ export const RegistrarGastoSchema = z.object({
   rubroId: z.number().int().positive('Debe seleccionar un rubro de egreso'),
   cuentaId: z.number().int().positive('Debe seleccionar la cuenta de pago (Caja o Banco)'),
   campamentoId: z.number().int().positive().nullable().optional(),
-  comprobanteNro: z.string().trim().max(100).optional(),
-  comprobanteUrl: z.string().trim().max(500).optional(),
-  comprobanteArchivo: ComprobanteArchivoGastoSchema.optional(),
+  comprobanteNro: z.string().trim().max(100).nullable().optional(),
+  comprobanteUrl: z.string().trim().max(500).nullable().optional(),
+  comprobanteArchivo: ComprobanteArchivoGastoSchema.nullable().optional(),
 });
 export type RegistrarGastoDto = z.infer<typeof RegistrarGastoSchema>;
 

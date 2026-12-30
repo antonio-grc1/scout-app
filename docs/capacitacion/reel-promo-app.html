@@ -1,0 +1,1183 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reel Promo — App Grupo Scout Juan XXIII N° 196</title>
+  <style>
+    :root {
+      --brand: #f59e0b;
+      --brand-2: #fbbf24;
+      --brand-ink: #92400e;
+      --paper: #f6f6f2;
+      --paper-2: #eeede7;
+      --ink: #18181b;
+      --ink-muted: #52525b;
+      --dark-bg: #0c0e13;
+      --dark-card: #161922;
+      --dark-ink: #f4f4f5;
+      --dark-muted: #a1a1aa;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #090a0f;
+      color: #f4f4f5;
+      font-family: 'Inter Variable', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+
+    /* Interactive viewer shell (hidden when ?render=1) */
+    body.viewer {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: 14px;
+      background: radial-gradient(circle at 50% 0%, #1c1f2b, #090a0f 70%);
+    }
+
+    body.render-mode {
+      display: block;
+      width: 1080px;
+      height: 1920px;
+      overflow: hidden;
+    }
+
+    .stage-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+    }
+
+    body.render-mode .stage-wrap {
+      width: 1080px;
+      height: 1920px;
+      display: block;
+    }
+
+    .stage-scaler {
+      position: relative;
+      width: 1080px;
+      height: 1920px;
+      transform-origin: center center;
+      border-radius: 28px;
+      overflow: hidden;
+      box-shadow: 0 32px 90px -20px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    }
+
+    body.render-mode .stage-scaler {
+      transform: none !important;
+      border-radius: 0;
+      box-shadow: none;
+    }
+
+    /* Fixed 1080x1920 canvas */
+    #canvas {
+      position: relative;
+      width: 1080px;
+      height: 1920px;
+      overflow: hidden;
+      background: var(--dark-bg);
+    }
+
+    /* Animated top story progress bar */
+    .story-bars {
+      position: absolute;
+      top: 44px;
+      left: 52px;
+      right: 52px;
+      z-index: 40;
+      display: flex;
+      gap: 10px;
+    }
+    .story-bar {
+      flex: 1;
+      height: 7px;
+      border-radius: 999px;
+      background: rgba(128, 128, 128, 0.3);
+      overflow: hidden;
+    }
+    .story-bar-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #f59e0b, #fde047);
+    }
+
+    /* Ambient floating orbs */
+    .orb {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(80px);
+      pointer-events: none;
+      will-change: transform, opacity;
+    }
+
+    /* Scene containers */
+    .scene {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      opacity: 0;
+      pointer-events: none;
+      will-change: opacity, transform;
+    }
+
+    .scene-dark {
+      background: radial-gradient(900px circle at 80% 18%, rgba(245, 158, 11, 0.22), transparent 58%),
+                  radial-gradient(700px circle at 15% 88%, rgba(56, 189, 248, 0.12), transparent 58%),
+                  #0c0e13;
+      color: var(--dark-ink);
+    }
+
+    .scene-light {
+      background: radial-gradient(900px circle at 18% 12%, rgba(245, 158, 11, 0.20), transparent 58%),
+                  radial-gradient(720px circle at 88% 85%, rgba(16, 185, 129, 0.10), transparent 55%),
+                  var(--paper);
+      color: var(--ink);
+    }
+
+    .scene-amber {
+      background: radial-gradient(850px circle at 85% 15%, rgba(251, 191, 36, 0.38), transparent 56%),
+                  radial-gradient(750px circle at 12% 85%, rgba(245, 158, 11, 0.22), transparent 60%),
+                  #141210;
+      color: #fff;
+    }
+
+    /* Subtle dot grid texture */
+    .grid-dots {
+      position: absolute;
+      inset: 0;
+      background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1.5px, transparent 1.5px);
+      background-size: 42px 42px;
+      pointer-events: none;
+      opacity: 0.7;
+    }
+    .scene-light .grid-dots {
+      background-image: radial-gradient(rgba(24, 24, 27, 0.07) 1.5px, transparent 1.5px);
+    }
+
+    /* Copy Header Block */
+    .copy-block {
+      position: absolute;
+      top: 82px;
+      left: 56px;
+      right: 56px;
+      z-index: 15;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 14px;
+      will-change: transform, opacity;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      padding: 11px 24px;
+      border-radius: 999px;
+      font-size: 24px;
+      font-weight: 850;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      background: rgba(245, 158, 11, 0.16);
+      border: 2px solid rgba(251, 191, 36, 0.45);
+      color: #fde68a;
+    }
+    .scene-light .eyebrow {
+      background: #fef3c7;
+      border-color: rgba(217, 119, 6, 0.45);
+      color: #92400e;
+    }
+
+    .eyebrow-dot {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: #fbbf24;
+      box-shadow: 0 0 14px rgba(251, 191, 36, 0.9);
+    }
+    .scene-light .eyebrow-dot { background: #d97706; box-shadow: none; }
+
+    .headline {
+      font-size: 62px;
+      font-weight: 900;
+      line-height: 1.05;
+      letter-spacing: -0.032em;
+      max-width: 18ch;
+    }
+    .headline-lg { font-size: 74px; max-width: 15ch; }
+    .accent {
+      color: #fbbf24;
+    }
+    .scene-light .accent { color: #b45309; }
+
+    .subline {
+      font-size: 29px;
+      font-weight: 600;
+      line-height: 1.3;
+      max-width: 30ch;
+      color: rgba(244, 244, 245, 0.8);
+    }
+    .scene-light .subline { color: var(--ink-muted); }
+
+    /* Realistic Phone Frame */
+    .phone-stage {
+      position: absolute;
+      left: 50%;
+      top: 410px;
+      width: 510px;
+      height: 1090px;
+      transform-origin: center center;
+      perspective: 1800px;
+      z-index: 10;
+      will-change: transform, opacity;
+    }
+
+    .phone-frame {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 68px;
+      padding: 18px;
+      background: linear-gradient(155deg, #2d313d 0%, #111319 42%, #242834 100%);
+      box-shadow:
+        0 45px 100px -18px rgba(0, 0, 0, 0.58),
+        0 0 0 2px rgba(255, 255, 255, 0.16),
+        inset 0 0 0 2px rgba(255, 255, 255, 0.08);
+      transform-style: preserve-3d;
+      will-change: transform;
+    }
+    .scene-light .phone-frame {
+      box-shadow:
+        0 42px 86px -18px rgba(24, 24, 27, 0.34),
+        0 0 0 2px rgba(24, 24, 27, 0.2),
+        inset 0 0 0 2px rgba(255, 255, 255, 0.18);
+    }
+
+    .phone-screen {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 52px;
+      overflow: hidden;
+      background: #f6f6f2;
+    }
+    .phone-screen.dark { background: #0c0e13; }
+
+    .phone-screen img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: top center;
+      will-change: opacity, transform;
+    }
+
+    /* Dynamic island */
+    .phone-notch {
+      position: absolute;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 128px;
+      height: 32px;
+      border-radius: 999px;
+      background: #090a0f;
+      z-index: 25;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    }
+
+    /* Subtle glass glare */
+    .phone-glare {
+      position: absolute;
+      inset: 0;
+      border-radius: 52px;
+      background: linear-gradient(125deg, rgba(255,255,255,0.14) 0%, transparent 32%, transparent 68%, rgba(255,255,255,0.04) 100%);
+      pointer-events: none;
+      z-index: 20;
+    }
+
+    /* Clean Pill Dock BELOW the phone (never obstructs UI) */
+    .pill-dock {
+      position: absolute;
+      left: 52px;
+      right: 52px;
+      top: 1552px;
+      z-index: 25;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 16px;
+    }
+
+    /* Touch tap ripple */
+    .tap-ripple {
+      position: absolute;
+      width: 96px;
+      height: 96px;
+      margin-left: -48px;
+      margin-top: -48px;
+      border-radius: 50%;
+      z-index: 22;
+      pointer-events: none;
+      border: 6px solid #f59e0b;
+      background: rgba(245, 158, 11, 0.25);
+      box-shadow: 0 0 26px rgba(245, 158, 11, 0.65);
+      opacity: 0;
+      will-change: transform, opacity;
+    }
+    .tap-dot {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 24px;
+      height: 24px;
+      margin-left: -12px;
+      margin-top: -12px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.45);
+    }
+
+    /* Feature Pills (inside bottom dock) */
+    .f-pill {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 13px;
+      padding: 18px 28px;
+      border-radius: 24px;
+      font-size: 27px;
+      font-weight: 850;
+      letter-spacing: -0.015em;
+      white-space: nowrap;
+      box-shadow: 0 18px 36px -12px rgba(0, 0, 0, 0.28);
+      will-change: transform, opacity;
+    }
+    .f-pill-dark {
+      background: rgba(22, 25, 34, 0.94);
+      border: 2px solid rgba(251, 191, 36, 0.42);
+      color: #ffffff;
+    }
+    .f-pill-light {
+      background: rgba(255, 255, 255, 0.97);
+      border: 2px solid rgba(24, 24, 27, 0.14);
+      color: #18181b;
+    }
+    .f-pill-amber {
+      background: linear-gradient(135deg, #f59e0b, #fbbf24);
+      border: 2px solid rgba(146, 64, 14, 0.25);
+      color: #090a0f;
+    }
+    .f-pill-ok {
+      background: #dcfce7;
+      border: 2px solid #4ade80;
+      color: #14532d;
+    }
+    .f-ico {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(245, 158, 11, 0.18);
+      color: #f59e0b;
+      flex-shrink: 0;
+    }
+    .f-pill-amber .f-ico { background: rgba(9, 10, 15, 0.14); color: #090a0f; }
+    .f-pill-ok .f-ico { background: rgba(20, 83, 45, 0.14); color: #14532d; }
+
+    /* Scene 1 Hook specifics */
+    .brand-hero {
+      width: 148px;
+      height: 148px;
+      border-radius: 38px;
+      padding: 16px;
+      background: linear-gradient(145deg, rgba(254, 243, 199, 0.98), rgba(253, 230, 138, 0.95));
+      border: 3px solid rgba(245, 158, 11, 0.65);
+      box-shadow: 0 24px 60px -10px rgba(245, 158, 11, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 4px;
+    }
+    .brand-hero img { width: 100%; height: 100%; object-fit: contain; }
+
+    /* Scene 1 pain-point strike badges */
+    .pain-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 14px;
+      margin-top: 8px;
+    }
+    .pain-tag {
+      padding: 12px 24px;
+      border-radius: 999px;
+      font-size: 27px;
+      font-weight: 700;
+      background: rgba(239, 68, 68, 0.16);
+      border: 2px solid rgba(248, 113, 113, 0.45);
+      color: #fecaca;
+      text-decoration: line-through;
+      text-decoration-thickness: 3px;
+    }
+
+    /* Bottom brand watermark */
+    .brand-foot {
+      position: absolute;
+      bottom: 48px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 30;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      opacity: 0.86;
+      white-space: nowrap;
+    }
+    .brand-foot img { width: 34px; height: 34px; object-fit: contain; }
+
+    /* Scene 7 CTA Card */
+    .cta-card {
+      position: absolute;
+      left: 66px;
+      right: 66px;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 25;
+      background: rgba(22, 20, 18, 0.92);
+      border: 2.5px solid rgba(251, 191, 36, 0.45);
+      border-radius: 44px;
+      padding: 66px 56px 58px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 28px;
+      box-shadow: 0 40px 100px rgba(0, 0, 0, 0.65);
+      will-change: transform, opacity;
+    }
+    .cta-btn {
+      margin-top: 8px;
+      background: linear-gradient(135deg, #f59e0b, #fbbf24);
+      color: #090a0f;
+      padding: 28px 50px;
+      border-radius: 999px;
+      font-size: 36px;
+      font-weight: 900;
+      letter-spacing: -0.02em;
+      box-shadow: 0 18px 46px -8px rgba(245, 158, 11, 0.55);
+      will-change: transform;
+    }
+    .cta-chips {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 14px;
+    }
+    .cta-chip {
+      padding: 12px 24px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1.5px solid rgba(255, 255, 255, 0.16);
+      font-size: 25px;
+      font-weight: 700;
+      color: #f4f4f5;
+    }
+
+    /* Viewer controls */
+    .viewer-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      width: 100%;
+      max-width: 960px;
+      background: #141720;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 16px;
+      padding: 10px 14px;
+      z-index: 100;
+    }
+    body.render-mode .viewer-bar { display: none !important; }
+
+    .v-btn {
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: #1f2432;
+      color: #f4f4f5;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 8px 14px;
+      border-radius: 10px;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .v-btn:hover { background: #2a3142; }
+    .v-btn-primary {
+      background: #f59e0b;
+      border-color: #d97706;
+      color: #090a0f;
+    }
+    .v-btn-primary:hover { background: #fbbf24; }
+
+    .v-range {
+      flex: 1;
+      min-width: 160px;
+      accent-color: #f59e0b;
+      cursor: pointer;
+    }
+    .v-time {
+      font-variant-numeric: tabular-nums;
+      font-size: 13px;
+      font-weight: 700;
+      min-width: 78px;
+      text-align: center;
+      color: #d4d4d8;
+    }
+    .v-input {
+      background: #0c0e13;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #f4f4f5;
+      border-radius: 9px;
+      padding: 7px 11px;
+      font-size: 12.5px;
+      min-width: 210px;
+      font-family: inherit;
+    }
+  </style>
+</head>
+<body class="viewer">
+  <div class="stage-wrap" id="stageWrap">
+    <div class="stage-scaler" id="scaler">
+      <div id="canvas">
+        <!-- Story progress bars -->
+        <div class="story-bars" id="storyBars"></div>
+
+        <!-- SCENE 1: HOOK (0.0 – 4.5 s) -->
+        <section class="scene scene-dark" id="s1">
+          <div class="grid-dots"></div>
+          <div class="orb" id="s1Orb" style="width:680px;height:680px;background:rgba(245,158,11,0.32);top:80px;left:200px;"></div>
+
+          <div class="copy-block" id="s1Copy" style="top:116px;">
+            <div class="brand-hero" id="s1Logo">
+              <img src="../../frontend/public/brand/Logo%20Juancho%20Icono.png" alt="Logo Juan XXIII" />
+            </div>
+            <span class="eyebrow"><span class="eyebrow-dot"></span>Nueva App del Grupo</span>
+            <h1 class="headline headline-lg" id="s1Title">Todo el grupo, <span class="accent">en tu celular.</span></h1>
+            <div class="pain-row" id="s1Pains">
+              <span class="pain-tag">Chats perdidos</span>
+              <span class="pain-tag">Planillas sueltas</span>
+              <span class="pain-tag">Papeles duplicados</span>
+            </div>
+          </div>
+
+          <div class="phone-stage" id="s1Phone" style="top:700px;width:540px;height:1140px;">
+            <div class="phone-frame" id="s1Frame">
+              <div class="phone-notch"></div>
+              <div class="phone-screen">
+                <img src="./assets/screens/01-login.png" alt="Pantalla de ingreso" />
+                <div class="phone-glare"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SCENE 2: FAMILIAS (4.5 – 10.5 s) -->
+        <section class="scene scene-light" id="s2">
+          <div class="grid-dots"></div>
+          <div class="orb" style="width:640px;height:640px;background:rgba(245,158,11,0.22);top:520px;left:-140px;"></div>
+
+          <div class="copy-block" id="s2Copy">
+            <span class="eyebrow"><span class="eyebrow-dot"></span>Para Familias</span>
+            <h2 class="headline">Cuotas, pagos y hermanos <span class="accent">en un toque.</span></h2>
+            <p class="subline" id="s2Sub">Copiá el alias, informá tu transferencia y bajá tu recibo.</p>
+          </div>
+
+          <div class="phone-stage" id="s2Phone">
+            <div class="phone-frame" id="s2Frame">
+              <div class="phone-notch"></div>
+              <div class="phone-screen">
+                <img id="s2ImgCuotas" src="./assets/screens/02-cuotas.png" alt="Mis cuotas" />
+                <img id="s2ImgFamilia" src="./assets/screens/03-familia.png" alt="Mi familia" style="opacity:0;" />
+                <div class="tap-ripple" id="s2Tap" style="left:50%;top:49%;"><div class="tap-dot"></div></div>
+                <div class="phone-glare"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="pill-dock">
+            <div class="f-pill f-pill-amber" id="s2Pill1">
+              <span class="f-ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6L9 17l-5-5"/></svg></span>
+              <span>Alias + Recibos oficiales</span>
+            </div>
+            <div class="f-pill f-pill-light" id="s2Pill2">
+              <span class="f-ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+              <span>Hasta 5 cuentas en 1 celu</span>
+            </div>
+          </div>
+
+          <div class="brand-foot" style="color:#18181b;">
+            <img src="../../frontend/public/brand/Logo%20Juancho%20Icono.png" alt="" />
+            <span>Mi espacio · Mis cuotas y Mi familia</span>
+          </div>
+        </section>
+
+        <!-- SCENE 3: SALIDAS Y SALUD (10.5 – 15.5 s) -->
+        <section class="scene scene-amber" id="s3">
+          <div class="grid-dots"></div>
+          <div class="orb" style="width:700px;height:700px;background:rgba(245,158,11,0.28);top:640px;right:-160px;"></div>
+
+          <div class="copy-block" id="s3Copy">
+            <span class="eyebrow"><span class="eyebrow-dot"></span>Salidas y Salud</span>
+            <h2 class="headline"><span class="accent">Campamentos</span> y legajo con QR.</h2>
+            <p class="subline">Ficha médica firmada y salidas en un toque.</p>
+          </div>
+
+          <div class="phone-stage" id="s3Phone">
+            <div class="phone-frame" id="s3Frame">
+              <div class="phone-notch"></div>
+              <div class="phone-screen">
+                <img src="./assets/screens/04-campamentos.png" alt="Campamentos" />
+                <div class="tap-ripple" id="s3Tap" style="left:33%;top:86%;"><div class="tap-dot"></div></div>
+                <div class="phone-glare"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="pill-dock">
+            <div class="f-pill f-pill-dark" id="s3Pill1">
+              <span class="f-ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM18 18h3v3h-3z"/></svg></span>
+              <span>PDF médico con QR</span>
+            </div>
+            <div class="f-pill f-pill-ok" id="s3Pill2">
+              <span class="f-ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.86a10 10 0 0 1 14 0"/><line x1="2" y1="2" x2="22" y2="22"/></svg></span>
+              <span>Borrador sin señal</span>
+            </div>
+          </div>
+
+          <div class="brand-foot" style="color:#f4f4f5;">
+            <img src="../../frontend/public/brand/Logo%20Juancho%20Icono.png" alt="" />
+            <span>Campamentos y Mi Legajo</span>
+          </div>
+        </section>
+
+        <!-- SCENE 4: PROTAGONISTAS (15.5 – 20.5 s) -->
+        <section class="scene scene-dark" id="s4">
+          <div class="grid-dots"></div>
+          <div class="orb" style="width:720px;height:720px;background:rgba(16,185,129,0.22);top:580px;left:180px;"></div>
+
+          <div class="copy-block" id="s4Copy">
+            <span class="eyebrow"><span class="eyebrow-dot"></span>Para Protagonistas</span>
+            <h2 class="headline">Tu <span class="accent">progresión scout</span> en el bolsillo.</h2>
+            <p class="subline">Modo oscuro, etapas, calendario y materiales.</p>
+          </div>
+
+          <div class="phone-stage" id="s4Phone">
+            <div class="phone-frame" id="s4Frame">
+              <div class="phone-notch"></div>
+              <div class="phone-screen dark">
+                <img src="./assets/screens/05-progresion-dark.png" alt="Mi progresión modo oscuro" />
+                <div class="phone-glare"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="pill-dock">
+            <div class="f-pill f-pill-dark" id="s4Pill1">
+              <span class="f-ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89L17 22l-5-3-5 3 1.523-9.11"/></svg></span>
+              <span>Etapas e insignias</span>
+            </div>
+            <div class="f-pill f-pill-dark" id="s4Pill2">
+              <span class="f-ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span>
+              <span>Google Calendar</span>
+            </div>
+            <div class="f-pill f-pill-amber" id="s4Pill3">
+              <span class="f-ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span>
+              <span>Biblioteca offline</span>
+            </div>
+          </div>
+
+          <div class="brand-foot" style="color:#f4f4f5;">
+            <img src="../../frontend/public/brand/Logo%20Juancho%20Icono.png" alt="" />
+            <span>Scouts · Caminantes · Rovers</span>
+          </div>
+        </section>
+
+        <!-- SCENE 5: EDUCADORES (20.5 – 26.0 s) -->
+        <section class="scene scene-light" id="s5">
+          <div class="grid-dots"></div>
+          <div class="orb" style="width:680px;height:680px;background:rgba(245,158,11,0.22);top:460px;right:-120px;"></div>
+
+          <div class="copy-block" id="s5Copy">
+            <span class="eyebrow"><span class="eyebrow-dot"></span>Para Educadores</span>
+            <h2 class="headline">Asistencia en segundos, <span class="accent">sin señal.</span></h2>
+            <p class="subline" id="s5Sub">Pase de lista móvil, alertas médicas y Modo Campamento.</p>
+          </div>
+
+          <div class="phone-stage" id="s5Phone">
+            <div class="phone-frame" id="s5Frame">
+              <div class="phone-notch"></div>
+              <div class="phone-screen">
+                <img id="s5ImgAsist" src="./assets/screens/06-asistencia.png" alt="Asistencia móvil" />
+                <img id="s5ImgInicio" src="./assets/screens/07-inicio-educador.png" alt="Inicio educador" style="opacity:0;" />
+                <div class="tap-ripple" id="s5Tap" style="left:60%;top:64%;"><div class="tap-dot"></div></div>
+                <div class="phone-glare"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="pill-dock">
+            <div class="f-pill f-pill-ok" id="s5Pill1">
+              <span class="f-ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></span>
+              <span>Sincroniza al volver señal</span>
+            </div>
+            <div class="f-pill f-pill-light" id="s5Pill2">
+              <span class="f-ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></span>
+              <span>Modo Campamento</span>
+            </div>
+          </div>
+
+          <div class="brand-foot" style="color:#18181b;">
+            <img src="../../frontend/public/brand/Logo%20Juancho%20Icono.png" alt="" />
+            <span>Asistencia · Programa · Legajos</span>
+          </div>
+        </section>
+
+        <!-- SCENE 6: COOPERADORA (26.0 – 31.0 s) -->
+        <section class="scene scene-dark" id="s6">
+          <div class="grid-dots"></div>
+          <div class="orb" style="width:720px;height:720px;background:rgba(56,189,248,0.20);top:600px;left:-120px;"></div>
+
+          <div class="copy-block" id="s6Copy">
+            <span class="eyebrow"><span class="eyebrow-dot"></span>Cooperadora y Tesorería</span>
+            <h2 class="headline">Cuentas claras, <span class="accent">sin cuadernos.</span></h2>
+            <p class="subline">Aprobá comprobantes, caja y eventos con QR.</p>
+          </div>
+
+          <div class="phone-stage" id="s6Phone">
+            <div class="phone-frame" id="s6Frame">
+              <div class="phone-notch"></div>
+              <div class="phone-screen">
+                <img src="./assets/screens/08-tesoreria.png" alt="Tesorería comprobantes" />
+                <div class="tap-ripple" id="s6Tap" style="left:68%;top:62%;"><div class="tap-dot"></div></div>
+                <div class="phone-glare"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="pill-dock">
+            <div class="f-pill f-pill-amber" id="s6Pill1">
+              <span class="f-ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 7h8M8 11h8M8 15h5"/></svg></span>
+              <span>Comprobantes y Caja</span>
+            </div>
+            <div class="f-pill f-pill-dark" id="s6Pill2">
+              <span class="f-ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3 3v18h18"/><path d="M18 17V9M13 17V5M8 17v-3"/></svg></span>
+              <span>Cuadro de Resultados</span>
+            </div>
+            <div class="f-pill f-pill-dark" id="s6Pill3">
+              <span class="f-ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM18 18h3v3h-3z"/></svg></span>
+              <span>Eventos POS + QR</span>
+            </div>
+          </div>
+
+          <div class="brand-foot" style="color:#f4f4f5;">
+            <img src="../../frontend/public/brand/Logo%20Juancho%20Icono.png" alt="" />
+            <span>Tesorería · Eventos · Inventario</span>
+          </div>
+        </section>
+
+        <!-- SCENE 7: CIERRE / CTA (31.0 – 36.0 s) -->
+        <section class="scene scene-amber" id="s7">
+          <div class="grid-dots"></div>
+          <div class="orb" style="width:900px;height:900px;background:rgba(245,158,11,0.34);top:360px;left:90px;"></div>
+
+          <!-- Background glimpse of Ayuda screen -->
+          <div class="phone-stage" id="s7BgPhone" style="top:360px;opacity:0.25;">
+            <div class="phone-frame">
+              <div class="phone-notch"></div>
+              <div class="phone-screen">
+                <img src="./assets/screens/09-ayuda.png" alt="Centro de ayuda" />
+              </div>
+            </div>
+          </div>
+
+          <div class="cta-card" id="s7Card">
+            <div class="brand-hero" style="width:168px;height:168px;">
+              <img src="../../frontend/public/brand/Logo%20Juancho%20Icono.png" alt="Logo Juan XXIII" />
+            </div>
+            <span class="eyebrow"><span class="eyebrow-dot"></span>Grupo Scout Juan XXIII N° 196</span>
+            <h2 class="headline headline-lg" style="font-size:66px;">Instalala hoy <span class="accent">en tu celular.</span></h2>
+            <p class="subline" style="font-size:31px;">Sin Play Store ni App Store. Entrá con tu DNI y llevá al grupo siempre a mano.</p>
+            <div class="cta-chips">
+              <span class="cta-chip">Android</span>
+              <span class="cta-chip">iPhone</span>
+              <span class="cta-chip">Computadora</span>
+              <span class="cta-chip">Centro de Ayuda integrado</span>
+            </div>
+            <div class="cta-btn" id="ctaText">Pedí el link en tu rama</div>
+            <p style="font-size:28px;font-weight:850;color:#fbbf24;letter-spacing:0.04em;">¡SIEMPRE LISTO!</p>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Viewer Controls (hidden when ?render=1) -->
+  <div class="viewer-bar">
+    <button type="button" class="v-btn v-btn-primary" id="btnPlay">Pausar</button>
+    <button type="button" class="v-btn" id="btnRestart">Reiniciar</button>
+    <input type="range" class="v-range" id="scrubber" min="0" max="36" step="0.05" value="0" aria-label="Línea de tiempo" />
+    <span class="v-time" id="timeLabel">0.0 / 36.0s</span>
+    <button type="button" class="v-btn" data-jump="0">Inicio</button>
+    <button type="button" class="v-btn" data-jump="4.6">Familias</button>
+    <button type="button" class="v-btn" data-jump="10.6">Salidas</button>
+    <button type="button" class="v-btn" data-jump="15.6">Protag.</button>
+    <button type="button" class="v-btn" data-jump="20.6">Educad.</button>
+    <button type="button" class="v-btn" data-jump="26.1">Coop.</button>
+    <button type="button" class="v-btn" data-jump="31.2">CTA</button>
+    <input type="text" class="v-input" id="ctaInput" value="Pedí el link en tu rama" placeholder="Texto del CTA final..." aria-label="Texto del CTA final" />
+  </div>
+
+  <script>
+    (function () {
+      const DURATION = 36.0;
+      const SCENES = [
+        { id: 's1', start: 0.0, end: 4.5 },
+        { id: 's2', start: 4.5, end: 10.5 },
+        { id: 's3', start: 10.5, end: 15.5 },
+        { id: 's4', start: 15.5, end: 20.5 },
+        { id: 's5', start: 20.5, end: 26.0 },
+        { id: 's6', start: 26.0, end: 31.0 },
+        { id: 's7', start: 31.0, end: 36.0 },
+      ];
+
+      const isRender = new URLSearchParams(window.location.search).get('render') === '1';
+      document.body.classList.toggle('render-mode', isRender);
+      document.body.classList.toggle('viewer', !isRender);
+
+      const $ = (id) => document.getElementById(id);
+
+      // Build story progress bars
+      const storyBarsWrap = $('storyBars');
+      const barFills = SCENES.map(() => {
+        const bar = document.createElement('div');
+        bar.className = 'story-bar';
+        const fill = document.createElement('div');
+        fill.className = 'story-bar-fill';
+        bar.appendChild(fill);
+        storyBarsWrap.appendChild(bar);
+        return fill;
+      });
+
+      // Easing helpers
+      const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+      const inv = (t, a, b) => clamp((t - a) / (b - a), 0, 1);
+      const easeOutCubic = (x) => 1 - Math.pow(1 - x, 3);
+      const easeInOutCubic = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+      const easeOutBack = (x) => {
+        const c1 = 1.70158;
+        const c3 = c1 + 1;
+        return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+      };
+
+      function sceneWindow(t, start, end, fadeIn = 0.42, fadeOut = 0.35) {
+        if (t < start - 0.05 || t > end + 0.05) return 0;
+        const a = start === 0 ? 1 : easeOutCubic(inv(t, start, start + fadeIn));
+        const b = end === DURATION ? 1 : 1 - easeInOutCubic(inv(t, end - fadeOut, end));
+        return Math.min(a, b);
+      }
+
+      function animatePill(el, t, inStart, outStart, floatAmp = 6, phase = 0) {
+        const pIn = easeOutBack(inv(t, inStart, inStart + 0.55));
+        const pOut = outStart ? 1 - easeInOutCubic(inv(t, outStart, outStart + 0.35)) : 1;
+        const alpha = clamp(inv(t, inStart, inStart + 0.25)) * pOut;
+        const yFloat = Math.sin(t * 2.2 + phase) * floatAmp;
+        const scale = 0.78 + 0.22 * pIn;
+        const y = (1 - pIn) * 44 + yFloat;
+        el.style.opacity = alpha.toFixed(3);
+        el.style.transform = `translate3d(0, ${y.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
+      }
+
+      function animateTap(el, t, hitTime) {
+        const p = inv(t, hitTime, hitTime + 0.75);
+        if (p <= 0 || p >= 1) {
+          el.style.opacity = '0';
+          return;
+        }
+        const scale = 0.4 + easeOutCubic(p) * 1.15;
+        const alpha = (1 - p) * (p < 0.15 ? p / 0.15 : 1);
+        el.style.opacity = alpha.toFixed(3);
+        el.style.transform = `scale(${scale.toFixed(3)})`;
+      }
+
+      function renderAt(rawT) {
+        const t = clamp(rawT, 0, DURATION);
+
+        // Story bars
+        SCENES.forEach((sc, i) => {
+          const p = inv(t, sc.start, sc.end);
+          barFills[i].style.width = `${(p * 100).toFixed(2)}%`;
+        });
+
+        // Visibility for each scene
+        SCENES.forEach((sc) => {
+          const el = $(sc.id);
+          const op = sceneWindow(t, sc.start, sc.end);
+          el.style.opacity = op.toFixed(3);
+          el.style.display = op > 0.005 ? 'block' : 'none';
+        });
+
+        // SCENE 1: HOOK (0.0 – 4.5)
+        {
+          const local = t;
+          const logoIn = easeOutBack(inv(local, 0.05, 0.7));
+          $('s1Logo').style.transform = `scale(${(0.55 + 0.45 * logoIn).toFixed(3)}) rotate(${((1 - logoIn) * -8).toFixed(1)}deg)`;
+          const copyIn = easeOutCubic(inv(local, 0.15, 0.85));
+          $('s1Copy').style.opacity = copyIn.toFixed(3);
+          $('s1Copy').style.transform = `translate3d(0, ${((1 - copyIn) * 45).toFixed(1)}px, 0)`;
+
+          const painIn = easeOutCubic(inv(local, 0.55, 1.05));
+          $('s1Pains').style.opacity = painIn.toFixed(3);
+          $('s1Pains').style.transform = `translate3d(0, ${((1 - painIn) * 20).toFixed(1)}px, 0)`;
+
+          const phoneIn = easeOutBack(inv(local, 0.4, 1.35));
+          const tiltY = Math.sin(local * 1.1) * 7;
+          const yFloat = Math.sin(local * 1.7) * 10;
+          $('s1Phone').style.opacity = clamp(inv(local, 0.4, 0.75)).toFixed(3);
+          $('s1Phone').style.transform = `translate3d(-50%, ${((1 - phoneIn) * 260 + yFloat).toFixed(1)}px, 0) scale(${(0.88 + 0.12 * phoneIn).toFixed(3)})`;
+          $('s1Frame').style.transform = `rotateY(${tiltY.toFixed(2)}deg) rotateX(4deg)`;
+          $('s1Orb').style.transform = `scale(${(1 + Math.sin(local * 1.5) * 0.08).toFixed(3)})`;
+        }
+
+        // SCENE 2: FAMILIAS (4.5 – 10.5)
+        {
+          const l = t - 4.5;
+          const copyIn = easeOutCubic(inv(l, 0.05, 0.65));
+          $('s2Copy').style.opacity = copyIn.toFixed(3);
+          $('s2Copy').style.transform = `translate3d(0, ${((1 - copyIn) * 38).toFixed(1)}px, 0)`;
+
+          const phoneIn = easeOutCubic(inv(l, 0.1, 0.9));
+          const floatY = Math.sin(l * 1.8) * 9;
+          const tiltY = -7 + l * 2.1;
+          $('s2Phone').style.transform = `translate3d(-50%, ${((1 - phoneIn) * 140 + floatY).toFixed(1)}px, 0) scale(${(0.94 + 0.06 * phoneIn).toFixed(3)})`;
+          $('s2Frame').style.transform = `rotateY(${tiltY.toFixed(2)}deg) rotateX(3deg)`;
+
+          // Swap cuotas -> familia around l=3.1s
+          const swap = easeInOutCubic(inv(l, 2.95, 3.55));
+          $('s2ImgCuotas').style.opacity = (1 - swap).toFixed(3);
+          $('s2ImgCuotas').style.transform = `translate3d(0, ${(-swap * 24).toFixed(1)}px, 0)`;
+          $('s2ImgFamilia').style.opacity = swap.toFixed(3);
+          $('s2ImgFamilia').style.transform = `translate3d(0, ${((1 - swap) * 24).toFixed(1)}px, 0)`;
+
+          $('s2Sub').textContent = swap < 0.5
+            ? 'Copiá el alias, informá tu transferencia y bajá tu recibo.'
+            : 'Varios hermanos en el mismo celular, todo junto.';
+
+          animateTap($('s2Tap'), l, 2.25);
+          animatePill($('s2Pill1'), l, 0.85, 5.5, 6, 0);
+          animatePill($('s2Pill2'), l, 3.15, 5.6, 6, 1.4);
+        }
+
+        // SCENE 3: SALIDAS Y SALUD (10.5 – 15.5)
+        {
+          const l = t - 10.5;
+          const copyIn = easeOutCubic(inv(l, 0.05, 0.65));
+          $('s3Copy').style.opacity = copyIn.toFixed(3);
+          $('s3Copy').style.transform = `translate3d(0, ${((1 - copyIn) * 38).toFixed(1)}px, 0)`;
+
+          const phoneIn = easeOutBack(inv(l, 0.1, 0.85));
+          const tiltY = 8 - l * 2.8;
+          const floatY = Math.sin(l * 1.9 + 0.5) * 9;
+          $('s3Phone').style.transform = `translate3d(-50%, ${((1 - phoneIn) * 140 + floatY).toFixed(1)}px, 0) scale(${(0.92 + 0.08 * phoneIn).toFixed(3)})`;
+          $('s3Frame').style.transform = `rotateY(${tiltY.toFixed(2)}deg) rotateX(3deg)`;
+
+          animateTap($('s3Tap'), l, 2.2);
+          animatePill($('s3Pill1'), l, 0.75, 4.6, 7, 0.4);
+          animatePill($('s3Pill2'), l, 1.35, 4.6, 7, 1.9);
+        }
+
+        // SCENE 4: PROTAGONISTAS (15.5 – 20.5)
+        {
+          const l = t - 15.5;
+          const copyIn = easeOutCubic(inv(l, 0.05, 0.65));
+          $('s4Copy').style.opacity = copyIn.toFixed(3);
+          $('s4Copy').style.transform = `translate3d(0, ${((1 - copyIn) * 38).toFixed(1)}px, 0)`;
+
+          const phoneIn = easeOutCubic(inv(l, 0.1, 0.85));
+          const tiltY = -6 + Math.sin(l * 1.2) * 5;
+          const floatY = Math.sin(l * 1.8) * 10;
+          $('s4Phone').style.transform = `translate3d(-50%, ${((1 - phoneIn) * 150 + floatY).toFixed(1)}px, 0) scale(${(0.94 + 0.06 * phoneIn).toFixed(3)})`;
+          $('s4Frame').style.transform = `rotateY(${tiltY.toFixed(2)}deg) rotateX(4deg)`;
+
+          animatePill($('s4Pill1'), l, 0.65, 4.6, 6, 0.1);
+          animatePill($('s4Pill2'), l, 1.2, 4.6, 6, 1.3);
+          animatePill($('s4Pill3'), l, 1.8, 4.6, 6, 2.5);
+        }
+
+        // SCENE 5: EDUCADORES (20.5 – 26.0)
+        {
+          const l = t - 20.5;
+          const copyIn = easeOutCubic(inv(l, 0.05, 0.65));
+          $('s5Copy').style.opacity = copyIn.toFixed(3);
+          $('s5Copy').style.transform = `translate3d(0, ${((1 - copyIn) * 38).toFixed(1)}px, 0)`;
+
+          const phoneIn = easeOutCubic(inv(l, 0.1, 0.85));
+          const tiltY = 7 - l * 2.1;
+          const floatY = Math.sin(l * 1.7 + 1) * 9;
+          $('s5Phone').style.transform = `translate3d(-50%, ${((1 - phoneIn) * 150 + floatY).toFixed(1)}px, 0) scale(${(0.94 + 0.06 * phoneIn).toFixed(3)})`;
+          $('s5Frame').style.transform = `rotateY(${tiltY.toFixed(2)}deg) rotateX(3deg)`;
+
+          const swap = easeInOutCubic(inv(l, 2.75, 3.35));
+          $('s5ImgAsist').style.opacity = (1 - swap).toFixed(3);
+          $('s5ImgAsist').style.transform = `translate3d(0, ${(-swap * 24).toFixed(1)}px, 0)`;
+          $('s5ImgInicio').style.opacity = swap.toFixed(3);
+          $('s5ImgInicio').style.transform = `translate3d(0, ${((1 - swap) * 24).toFixed(1)}px, 0)`;
+
+          $('s5Sub').textContent = swap < 0.5
+            ? 'Pase de lista que sincroniza al volver internet.'
+            : 'Tablero, alertas médicas y Modo Campamento.';
+
+          animateTap($('s5Tap'), l, 1.65);
+          animatePill($('s5Pill1'), l, 0.7, 5.05, 6, 0.2);
+          animatePill($('s5Pill2'), l, 2.95, 5.1, 6, 1.6);
+        }
+
+        // SCENE 6: COOPERADORA (26.0 – 31.0)
+        {
+          const l = t - 26.0;
+          const copyIn = easeOutCubic(inv(l, 0.05, 0.65));
+          $('s6Copy').style.opacity = copyIn.toFixed(3);
+          $('s6Copy').style.transform = `translate3d(0, ${((1 - copyIn) * 38).toFixed(1)}px, 0)`;
+
+          const phoneIn = easeOutBack(inv(l, 0.1, 0.85));
+          const tiltY = -7 + l * 2.5;
+          const floatY = Math.sin(l * 1.9 + 2) * 9;
+          $('s6Phone').style.transform = `translate3d(-50%, ${((1 - phoneIn) * 140 + floatY).toFixed(1)}px, 0) scale(${(0.92 + 0.08 * phoneIn).toFixed(3)})`;
+          $('s6Frame').style.transform = `rotateY(${tiltY.toFixed(2)}deg) rotateX(3deg)`;
+
+          animateTap($('s6Tap'), l, 1.95);
+          animatePill($('s6Pill1'), l, 0.65, 4.6, 6, 0.3);
+          animatePill($('s6Pill2'), l, 1.2, 4.6, 6, 1.5);
+          animatePill($('s6Pill3'), l, 1.75, 4.6, 6, 2.8);
+        }
+
+        // SCENE 7: CTA (31.0 – 36.0)
+        {
+          const l = t - 31.0;
+          const cardIn = easeOutBack(inv(l, 0.1, 0.85));
+          const bgY = -40 + l * 10;
+          $('s7BgPhone').style.transform = `translate3d(-50%, ${bgY.toFixed(1)}px, 0) scale(1.06)`;
+          $('s7Card').style.opacity = clamp(inv(l, 0.1, 0.5)).toFixed(3);
+          $('s7Card').style.transform = `translate3d(0, calc(-50% + ${((1 - cardIn) * 60).toFixed(1)}px), 0) scale(${(0.86 + 0.14 * cardIn).toFixed(3)})`;
+
+          const pulse = 1 + Math.sin(l * 4.5) * 0.035;
+          $('ctaText').style.transform = `scale(${pulse.toFixed(3)})`;
+        }
+      }
+
+      // Expose deterministic frame seek for headless rendering
+      window.__reelDuration = DURATION;
+      window.__reelSeek = (seconds) => {
+        renderAt(seconds);
+      };
+
+      // Responsive scaling for viewer mode
+      function fitStage() {
+        if (isRender) return;
+        const wrap = $('stageWrap');
+        const availW = wrap.clientWidth - 16;
+        const availH = wrap.clientHeight - 16;
+        const scale = Math.min(availW / 1080, availH / 1920, 0.9);
+        $('scaler').style.transform = `scale(${Math.max(0.15, scale).toFixed(4)})`;
+      }
+
+      if (!isRender) {
+        window.addEventListener('resize', fitStage);
+        fitStage();
+
+        const btnPlay = $('btnPlay');
+        const btnRestart = $('btnRestart');
+        const scrubber = $('scrubber');
+        const timeLabel = $('timeLabel');
+        const ctaInput = $('ctaInput');
+
+        let playing = true;
+        let currentT = 0;
+        let lastTs = null;
+
+        function syncUi() {
+          scrubber.value = currentT.toFixed(2);
+          timeLabel.textContent = `${currentT.toFixed(1)} / ${DURATION.toFixed(1)}s`;
+          btnPlay.textContent = playing ? 'Pausar' : 'Reproducir';
+        }
+
+        function tick(ts) {
+          if (lastTs === null) lastTs = ts;
+          const dt = (ts - lastTs) / 1000;
+          lastTs = ts;
+          if (playing) {
+            currentT += dt;
+            if (currentT >= DURATION) currentT = 0;
+            renderAt(currentT);
+            syncUi();
+          }
+          requestAnimationFrame(tick);
+        }
+
+        btnPlay.addEventListener('click', () => {
+          playing = !playing;
+          syncUi();
+        });
+        btnRestart.addEventListener('click', () => {
+          currentT = 0;
+          playing = true;
+          renderAt(currentT);
+          syncUi();
+        });
+        scrubber.addEventListener('input', () => {
+          currentT = Number(scrubber.value);
+          renderAt(currentT);
+          syncUi();
+        });
+        document.querySelectorAll('[data-jump]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            currentT = Number(btn.dataset.jump || 0);
+            renderAt(currentT);
+            syncUi();
+          });
+        });
+        ctaInput.addEventListener('input', () => {
+          $('ctaText').textContent = ctaInput.value.trim() || 'Pedí el link en tu rama';
+        });
+
+        renderAt(0);
+        syncUi();
+        requestAnimationFrame(tick);
+      } else {
+        renderAt(0);
+      }
+    })();
+  </script>
+</body>
+</html>
