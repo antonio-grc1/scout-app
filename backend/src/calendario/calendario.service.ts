@@ -348,21 +348,35 @@ export class CalendarioService {
       modo: pref.modo,
       unidadIds: pref.modo === ModoCumpleanosUsuario.SECCIONES ? pref.unidadIds : [],
     };
-    if (alcance.tipo !== 'PROPIO') return pedido;
+    if (alcance.tipo === 'GLOBAL') return pedido;
 
-    switch (config.alcanceCumpleanosProtagonistas) {
+    const tope =
+      alcance.tipo === 'UNIDAD'
+        ? config.alcanceCumpleanosEducadores
+        : config.alcanceCumpleanosProtagonistas;
+    const unidadesPermitidas =
+      alcance.tipo === 'UNIDAD'
+        ? new Set(alcance.unidadIds)
+        : new Set(user.asignaciones.map((a) => a.unidadId));
+
+    switch (tope) {
       case AlcanceCumpleanosCalendario.GLOBAL:
         return pedido;
       case AlcanceCumpleanosCalendario.NADIE:
         return { modo: ModoCumpleanosUsuario.NADIE, unidadIds: [] };
       case AlcanceCumpleanosCalendario.PROPIO:
-        return pedido.modo === ModoCumpleanosUsuario.NADIE ? pedido : { modo: ModoCumpleanosUsuario.PROPIO, unidadIds: [] };
+        return pedido.modo === ModoCumpleanosUsuario.NADIE
+          ? pedido
+          : { modo: ModoCumpleanosUsuario.PROPIO, unidadIds: [] };
       case AlcanceCumpleanosCalendario.UNIDAD: {
-        if (pedido.modo === ModoCumpleanosUsuario.GLOBAL) return { modo: ModoCumpleanosUsuario.UNIDAD, unidadIds: [] };
+        if (pedido.modo === ModoCumpleanosUsuario.GLOBAL) {
+          return { modo: ModoCumpleanosUsuario.UNIDAD, unidadIds: [] };
+        }
         if (pedido.modo === ModoCumpleanosUsuario.SECCIONES) {
-          // Solo secciones donde el propio miembro está.
-          const propias = new Set(user.asignaciones.map((a) => a.unidadId));
-          return { modo: pedido.modo, unidadIds: pedido.unidadIds.filter((id) => propias.has(id)) };
+          return {
+            modo: pedido.modo,
+            unidadIds: pedido.unidadIds.filter((id) => unidadesPermitidas.has(id)),
+          };
         }
         return pedido;
       }
@@ -708,14 +722,43 @@ export class CalendarioService {
     });
 
     // 3. Eventos económicos publicados
+    const alcanceEventos = resolverAlcance(user, ['eventos.ver', 'eventos.editar', 'caja.editar']);
+    const filtroEventosUnidad: Prisma.EventoWhereInput =
+      alcanceEventos?.tipo === 'GLOBAL'
+        ? q.unidadId !== undefined
+          ? { OR: [{ unidadId: q.unidadId }, { unidadId: null }] }
+          : {}
+        : alcanceEventos?.tipo === 'UNIDAD'
+          ? q.unidadId !== undefined
+            ? {
+                OR: [
+                  { unidadId: null },
+                  ...(alcanceEventos.unidadIds.includes(q.unidadId) ? [{ unidadId: q.unidadId }] : []),
+                ],
+              }
+            : { OR: [{ unidadId: null }, { unidadId: { in: alcanceEventos.unidadIds } }] }
+          : q.unidadId !== undefined
+            ? {
+                OR: [
+                  { unidadId: null },
+                  ...(unidadesVisibles.includes(q.unidadId) ? [{ unidadId: q.unidadId }] : []),
+                ],
+              }
+            : { OR: [{ unidadId: null }, { unidadId: { in: unidadesVisibles } }] };
+
     const eventosPromise = puedeVerEventos
       ? this.prisma.evento.findMany({
           where: {
             estado: EstadoEvento.PUBLICADO,
             fechaEvento: { lte: finRangoAr },
-            OR: [
-              { fechaFin: { gte: inicioRangoAr } },
-              { fechaFin: null, fechaEvento: { gte: inicioRangoAr } },
+            AND: [
+              filtroEventosUnidad,
+              {
+                OR: [
+                  { fechaFin: { gte: inicioRangoAr } },
+                  { fechaFin: null, fechaEvento: { gte: inicioRangoAr } },
+                ],
+              },
             ],
           },
           select: {
@@ -726,6 +769,8 @@ export class CalendarioService {
             fechaEvento: true,
             fechaFin: true,
             lugarEntrega: true,
+            unidadId: true,
+            unidad: { select: { id: true, nombre: true } },
           },
           orderBy: [{ fechaEvento: 'asc' }, { id: 'asc' }],
         })
@@ -759,23 +804,37 @@ export class CalendarioService {
         })
       : Promise.resolve([]);
 
+    const conceptoGlobalWhere: Prisma.ConceptoCuotaWhereInput = {
+      unidadId: null,
+      unidades: { none: {} },
+      OR: [{ campamento: null }, { campamento: { unidades: { none: {} } } }],
+    };
+    const conceptoEnUnidades = (ids: number[]): Prisma.ConceptoCuotaWhereInput => ({
+      OR: [
+        { unidadId: { in: ids } },
+        { unidades: { some: { unidadId: { in: ids } } } },
+        { campamento: { unidades: { some: { unidadId: { in: ids } } } } },
+      ],
+    });
+
     const conceptosGestionPromise =
       incluirVencimientos &&
       (alcanceTesoreria?.tipo === 'GLOBAL' || alcanceTesoreria?.tipo === 'UNIDAD')
         ? this.prisma.conceptoCuota.findMany({
             where: {
               fechaVencimiento: { gte: desdeUtc, lte: hastaUtc },
+              destinatarioTipo: { not: 'INDIVIDUAL' },
               ...(alcanceTesoreria.tipo === 'GLOBAL'
                 ? q.unidadId !== undefined
-                  ? { OR: [{ unidadId: q.unidadId }, { unidadId: null }] }
+                  ? { OR: [conceptoEnUnidades([q.unidadId]), conceptoGlobalWhere] }
                   : {}
                 : // La unidad pedida ya se validó contra calendario.ver; acá también tiene que estar
                   // en el alcance de tesorería, que puede ser más chico.
                   q.unidadId !== undefined
                   ? alcanceTesoreria.unidadIds.includes(q.unidadId)
-                    ? { unidadId: q.unidadId }
+                    ? { OR: [conceptoEnUnidades([q.unidadId]), conceptoGlobalWhere] }
                     : { id: { in: [] } }
-                  : { OR: [{ unidadId: { in: alcanceTesoreria.unidadIds } }, { unidadId: null }] }),
+                  : { OR: [conceptoEnUnidades(alcanceTesoreria.unidadIds), conceptoGlobalWhere] }),
             },
             select: {
               id: true,
@@ -947,11 +1006,11 @@ export class CalendarioService {
           subtipo: 'LIMITE_CONFIRMACION',
           titulo: `Límite confirmación: ${camp.titulo}`,
           descripcion: `Último plazo para confirmar asistencia al campamento en ${camp.lugar}.`,
-          fechaInicio: camp.fechaLimiteConfirmacion.toISOString(),
+          fechaInicio: `${limiteLocal}T00:00:00.000-03:00`,
           fechaFin: null,
           fechaInicioLocal: limiteLocal,
           fechaFinLocal: limiteLocal,
-          todoElDia: false,
+          todoElDia: true,
           lugar: camp.lugar,
           unidadId: camp.unidadId,
           unidadNombre,
@@ -978,8 +1037,8 @@ export class CalendarioService {
         fechaFinLocal: finLocal,
         todoElDia: false,
         lugar: ev.lugarEntrega,
-        unidadId: null,
-        unidadNombre: null,
+        unidadId: ev.unidadId ?? null,
+        unidadNombre: ev.unidad?.nombre ?? null,
         destinatarioTipo: DestinatarioAvisoTipo.TODOS,
         rutaInterna: `/eventos/${ev.id}`,
         puedeEditar: false,
@@ -1369,13 +1428,31 @@ export class CalendarioService {
     user: AuthUser,
     alcance: AlcanceAcceso,
   ): Promise<PreferenciaCumpleanosUsuarioDto> {
-    const [config, prefRaw, unidadesDisponibles] = await Promise.all([
+    const [config, prefRaw, todasUnidades] = await Promise.all([
       this.obtenerConfiguracionInterna(),
       this.obtenerPreferenciaCumpleanosRaw(user.sub),
       this.listarUnidadesActivasCumpleanos(),
     ]);
     const modoPorDefecto = this.resolverAlcanceCumpleanos(alcance, config);
-    const idsActivos = new Set(unidadesDisponibles.map((u) => u.id));
+
+    let unidadesDisponibles = todasUnidades;
+    if (alcance.tipo !== 'GLOBAL') {
+      const tope =
+        alcance.tipo === 'UNIDAD'
+          ? config.alcanceCumpleanosEducadores
+          : config.alcanceCumpleanosProtagonistas;
+      if (tope === AlcanceCumpleanosCalendario.NADIE || tope === AlcanceCumpleanosCalendario.PROPIO) {
+        unidadesDisponibles = [];
+      } else if (tope === AlcanceCumpleanosCalendario.UNIDAD) {
+        const permitidas =
+          alcance.tipo === 'UNIDAD'
+            ? new Set(alcance.unidadIds)
+            : new Set(user.asignaciones.map((a) => a.unidadId));
+        unidadesDisponibles = todasUnidades.filter((u) => permitidas.has(u.id));
+      }
+    }
+
+    const idsActivos = new Set(todasUnidades.map((u) => u.id));
     const unidadIds = prefRaw.unidadIds.filter((id) => idsActivos.size === 0 || idsActivos.has(id));
     const efectivo = this.resolverPreferenciaCumpleanosEfectiva(
       alcance,

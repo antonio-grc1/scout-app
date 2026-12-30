@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
+import { Auditar } from '../auditoria/auditoria.interceptor.js';
 import { Alcance, CurrentUser, RequirePermission } from '../common/decorators/auth.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
@@ -28,11 +29,12 @@ export class PasesController {
 
   @RequirePermission('pases.ver')
   @Get('solicitudes')
-  listarSolicitudes(@Alcance() a: AlcanceAcceso) {
-    return this.pases.listarSolicitudes(a);
+  listarSolicitudes(@CurrentUser() u: AuthUser, @Alcance() a: AlcanceAcceso) {
+    return this.pases.listarSolicitudes(a, u);
   }
 
   @RequirePermission('pases.editar')
+  @Auditar({ entidad: 'Pase', accion: 'CREAR' })
   @Post()
   ejecutar(
     @CurrentUser() u: AuthUser,
@@ -43,6 +45,7 @@ export class PasesController {
   }
 
   @RequirePermission('pases.editar')
+  @Auditar({ entidad: 'Pase', accion: 'GENERAR_MASIVO' })
   @Post('lote')
   ejecutarLote(
     @CurrentUser() u: AuthUser,
@@ -53,6 +56,7 @@ export class PasesController {
   }
 
   @RequirePermission('pases.editar')
+  @Auditar({ entidad: 'SolicitudPase', accion: 'APROBAR' })
   @Post('solicitudes/:id/aprobar')
   aprobarSolicitud(
     @CurrentUser() u: AuthUser,
@@ -64,6 +68,7 @@ export class PasesController {
   }
 
   @RequirePermission('pases.editar')
+  @Auditar({ entidad: 'SolicitudPase', accion: 'RECHAZAR' })
   @Post('solicitudes/:id/rechazar')
   rechazarSolicitud(
     @CurrentUser() u: AuthUser,

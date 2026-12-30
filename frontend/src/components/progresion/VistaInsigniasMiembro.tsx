@@ -39,6 +39,7 @@ import {
 } from '../../services/progresion.service';
 import { useOfflineStore } from '../../store/offlineStore';
 import { useToastStore } from '../../store/toastStore';
+import { hoyArgentinaIso } from '../../lib/cuotas';
 import { traducirErrorAmigable } from '../../lib/formatters';
 import { Button, Drawer } from '../ui';
 
@@ -165,7 +166,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
     setNombre(item.nombre);
     if (ramaOrigen) setRamaSugerencias(ramaOrigen);
     if (item.tipo === 'ETAPA' || item.tipo === 'PROMESA' || item.tipo === 'MAXIMA') {
-      setFechaEntrega(new Date().toISOString().slice(0, 10));
+      setFechaEntrega(hoyArgentinaIso());
     }
     setMostrandoForm(true);
   };
@@ -219,7 +220,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
     if (!puedeEditar || !isOnline) return;
     setProcesandoId(ins.id);
     try {
-      const hoy = new Date().toISOString().slice(0, 10);
+      const hoy = hoyArgentinaIso();
       const act = await actualizarInsigniaMiembro(usuarioId, ins.id, {
         fase: nuevaFase,
         ...(nuevaFase === 'COMPLETADA' && !ins.fechaEntrega ? { fechaEntrega: hoy } : {}),
@@ -240,7 +241,7 @@ export const VistaInsigniasMiembro: React.FC<VistaInsigniasMiembroProps> = ({
     if (!puedeEditar || !isOnline) return;
     setProcesandoId(ins.id);
     try {
-      const hoy = new Date().toISOString().slice(0, 10);
+      const hoy = hoyArgentinaIso();
       const act = await actualizarInsigniaMiembro(usuarioId, ins.id, {
         estadoEntrega: 'ENTREGADA',
         fechaEntrega: hoy,

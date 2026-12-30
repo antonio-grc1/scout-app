@@ -10,6 +10,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
+import { Auditar } from '../auditoria/auditoria.interceptor.js';
 import {
   Alcance,
   CurrentUser,
@@ -116,6 +117,7 @@ export class AvisosController {
   }
 
   @RequirePermission('avisos.editar')
+  @Auditar({ entidad: 'Aviso', accion: 'CREAR' })
   @Post()
   crear(
     @CurrentUser() u: AuthUser,
@@ -126,6 +128,7 @@ export class AvisosController {
   }
 
   @RequirePermission('avisos.editar')
+  @Auditar({ entidad: 'Aviso', accion: 'ELIMINAR' })
   @Delete(':id')
   eliminar(
     @CurrentUser() u: AuthUser,

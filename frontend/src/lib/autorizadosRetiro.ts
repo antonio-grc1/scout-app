@@ -93,3 +93,32 @@ export function extraerAutorizadosRetiro(
 
   return resultado;
 }
+
+export interface AvisosRetiroLegajo {
+  aclaracionesTenenciaGuarda: string | null;
+  autorizaRetirarseSolo: boolean | null;
+}
+
+/** Extrae restricciones/aclaraciones de tenencia o guarda y autorización para retirarse solo. */
+export function extraerAvisosRetiro(
+  datosFijosJson?: Record<string, unknown> | null,
+  snapshotLegajo?: Record<string, unknown> | null,
+): AvisosRetiroLegajo {
+  const fuentes: Record<string, unknown> = {
+    ...(datosFijosJson ?? {}),
+    ...(snapshotLegajo ?? {}),
+  };
+  const aclaraciones = textoLimpio(fuentes.aclaraciones_tenencia_guarda);
+  const rawSolo = fuentes.ret_autoriza_retirarse_solo;
+  let autorizaSolo: boolean | null = null;
+  if (typeof rawSolo === 'boolean') autorizaSolo = rawSolo;
+  else if (typeof rawSolo === 'string') {
+    const norm = rawSolo.trim().toLowerCase();
+    if (norm === 'si' || norm === 'sí' || norm === 'true') autorizaSolo = true;
+    else if (norm === 'no' || norm === 'false') autorizaSolo = false;
+  }
+  return {
+    aclaracionesTenenciaGuarda: aclaraciones,
+    autorizaRetirarseSolo: autorizaSolo,
+  };
+}

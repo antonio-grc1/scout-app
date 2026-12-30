@@ -144,7 +144,7 @@ export class AuthService {
       },
       include: INCLUDE_ASIGNACIONES,
     });
-    await this.revocarTodasLasSesionesDeUsuario(usuario.id);
+    await this.revocarTodasLasSesionesDeUsuario(usuario.id, { incluirPush: true });
     invalidarCacheUsuarioAuth(usuario.id);
     return this.emitirSesion(actualizado);
   }
@@ -237,7 +237,7 @@ export class AuthService {
       },
     });
     if (count === 0) throw invalido;
-    await this.revocarTodasLasSesionesDeUsuario(usuario.id);
+    await this.revocarTodasLasSesionesDeUsuario(usuario.id, { incluirPush: true });
     invalidarCacheUsuarioAuth(usuario.id);
 
     const actualizado = await this.prisma.usuario.findUniqueOrThrow({
@@ -277,6 +277,9 @@ export class AuthService {
       },
     });
     if (!objetivo) throw new NotFoundException('Usuario no encontrado en su alcance');
+    if (objetivo.activo === false) {
+      throw new BadRequestException('No se puede restablecer la contraseña de un miembro dado de baja');
+    }
 
     if (alcance.tipo !== 'GLOBAL') {
       const esGlobal = objetivo.asignaciones.some(
@@ -353,7 +356,7 @@ export class AuthService {
           ...SIN_ENLACE_RECUPERO,
         },
       });
-      await this.revocarTodasLasSesionesDeUsuario(objetivo.id);
+      await this.revocarTodasLasSesionesDeUsuario(objetivo.id, { incluirPush: true });
       invalidarCacheUsuarioAuth(objetivo.id);
 
       return {
@@ -372,7 +375,7 @@ export class AuthService {
         ...SIN_ENLACE_RECUPERO,
       },
     });
-    await this.revocarTodasLasSesionesDeUsuario(objetivo.id);
+    await this.revocarTodasLasSesionesDeUsuario(objetivo.id, { incluirPush: true });
     invalidarCacheUsuarioAuth(objetivo.id);
 
     const emailEnviado =

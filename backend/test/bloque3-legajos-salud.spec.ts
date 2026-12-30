@@ -168,6 +168,7 @@ describe('BLOQUE 3 - Backend Legajos, Formularios de Salud y Auditoría Médica'
           data: {
             datosFijosJson: {
               protagonista_domicilio: 'Avenida San Martín 456',
+              domicilio: 'Avenida San Martín 456',
               grupo_sanguineo: 'A+',
               alergias: 'Penicilina',
             },

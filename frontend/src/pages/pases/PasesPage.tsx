@@ -16,6 +16,7 @@ import {
   useCapabilities,
   obtenerNombreUnidadActiva,
 } from '../../core/capabilities';
+import { useAuthStore } from '../../store/authStore';
 import { useCicloActivo } from '../../store/cicloStore';
 import { useToastStore } from '../../store/toastStore';
 import {
@@ -72,7 +73,11 @@ export const PasesPage: React.FC = () => {
       if (fechaReferencia && /^\d{4}-\d{2}-\d{2}$/.test(fechaReferencia)) {
         params.fechaReferencia = fechaReferencia;
       }
-      if (activeUnitId !== 'ALL') {
+      const unidadesPases = useAuthStore.getState().obtenerUnidadesConPermiso('pases.ver');
+      if (
+        activeUnitId !== 'ALL' &&
+        (caps.esGlobal || unidadesPases.includes(activeUnitId))
+      ) {
         params.unidadId = activeUnitId;
       }
 

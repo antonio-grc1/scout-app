@@ -305,6 +305,7 @@ export const PanelRecordatorios: React.FC = () => {
     ['actividades', form.actividadesActivo],
     ['cumpleanos', form.cumpleanosActivo],
     ['asistencia', form.asistenciaActivo],
+    ['docsEducadores', form.docsEducadoresActivo],
   ];
   const algunoActivo =
     config.cuotasActivo ||
@@ -314,7 +315,8 @@ export const PanelRecordatorios: React.FC = () => {
     config.comprobantesActivo ||
     config.actividadesActivo ||
     config.cumpleanosActivo ||
-    config.asistenciaActivo;
+    config.asistenciaActivo ||
+    config.docsEducadoresActivo;
   const algunoUsaPushForm = activosForm.some(([k, on]) => on && form.canalesPorTipo[k].enviarPush);
   const algunoUsaEmailForm = activosForm.some(
     ([k, on]) => on && form.canalesPorTipo[k].enviarEmail,

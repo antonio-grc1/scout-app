@@ -922,7 +922,10 @@ export const DrawerDetalleCampamento: React.FC<DrawerDetalleCampamentoProps> = (
                         )}
                       </div>
 
-                      {caps.canEditCampamentos && !esHistorico && (
+                      {caps.canEditCampamentos &&
+                        !esHistorico &&
+                        camp?.estado !== 'CANCELADO' &&
+                        camp?.estado !== 'BORRADOR' && (
                         <div className="flex items-center gap-1.5">
                           {ins.estado !== 'CONFIRMADO' && (
                             <button

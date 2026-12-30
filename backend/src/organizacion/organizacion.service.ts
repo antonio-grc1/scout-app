@@ -40,6 +40,7 @@ import type {
 const CONTEO_DEPENDENCIAS_UNIDAD = {
   asignaciones: true,
   conceptos: true,
+  conceptosUnidades: true,
   planesCuota: true,
   rubros: true,
   cuentasFinancieras: true,
@@ -51,11 +52,19 @@ const CONTEO_DEPENDENCIAS_UNIDAD = {
   reunionesAsistencia: true,
   actividadesCalendario: true,
   recursosBiblioteca: true,
+  elementosInventario: true,
+  necesidadesInventario: true,
+  eventos: true,
+  encuestas: true,
+  preinscripciones: true,
+  ciclosPrograma: true,
+  tiposActividadPrograma: true,
 } as const satisfies Prisma.UnidadOrganizativaCountOutputTypeSelect;
 
 const ETIQUETAS_DEPENDENCIAS: Record<string, string> = {
   asignaciones: 'asignaciones',
   conceptos: 'conceptos',
+  conceptosUnidades: 'conceptos compartidos',
   planesCuota: 'planes',
   rubros: 'rubros',
   cuentasFinancieras: 'cuentas',
@@ -67,6 +76,13 @@ const ETIQUETAS_DEPENDENCIAS: Record<string, string> = {
   reunionesAsistencia: 'días de asistencia',
   actividadesCalendario: 'actividades del calendario',
   recursosBiblioteca: 'recursos de biblioteca',
+  elementosInventario: 'elementos de inventario',
+  necesidadesInventario: 'necesidades de inventario',
+  eventos: 'eventos económicos',
+  encuestas: 'encuestas',
+  preinscripciones: 'pre-inscripciones',
+  ciclosPrograma: 'ciclos de programa',
+  tiposActividadPrograma: 'tipos de actividad de programa',
   etapasProgresion: 'etapas de progresión',
   insigniasMiembro: 'insignias',
 };
@@ -109,7 +125,12 @@ export class OrganizacionService {
       include: {
         unidades: {
           where: puedeVerInactivas ? {} : { activa: true },
-          select: { id: true, nombre: true, activa: true },
+          select: {
+            id: true,
+            nombre: true,
+            activa: true,
+            _count: { select: { asignaciones: { where: { activo: true } } } },
+          },
         },
       },
     });
@@ -125,7 +146,7 @@ export class OrganizacionService {
 
   async editarRama(alcance: AlcanceAcceso, id: number, dto: EditarRamaDto) {
     this.assertGlobal(alcance);
-    return this.runInTx(async (tx) => {
+    const res = await this.runInTx(async (tx) => {
       const actual = await tx.rama.findUnique({ where: { id } });
       if (!actual) throw new NotFoundException('Rama no encontrada');
       const min = dto.edadMinima ?? actual.edadMinima;
@@ -137,10 +158,14 @@ export class OrganizacionService {
           where: { ramaId: id, activa: true },
           select: { id: true },
         });
-        await this.asegurarNoDejarSinUnidadAlUltimoAdmin(
-          unidadesActivas.map((u) => u.id),
-          tx,
-        );
+        const idsUnidades = unidadesActivas.map((u) => u.id);
+        await this.asegurarNoDejarSinUnidadAlUltimoAdmin(idsUnidades, tx);
+        if (idsUnidades.length > 0 && tx.unidadOrganizativa?.updateMany) {
+          await tx.unidadOrganizativa.updateMany({
+            where: { id: { in: idsUnidades } },
+            data: { activa: false },
+          });
+        }
       }
 
       return tx.rama.update({
@@ -149,6 +174,10 @@ export class OrganizacionService {
         include: { unidades: { select: { id: true, nombre: true, activa: true } } },
       });
     });
+    if (dto.activa === false) {
+      invalidarCacheUsuarioAuth();
+    }
+    return res;
   }
 
   async eliminarRama(alcance: AlcanceAcceso, id: number, definitivo: boolean = false) {
@@ -156,7 +185,9 @@ export class OrganizacionService {
     const rama = await this.prisma.rama.findUnique({
       where: { id },
       include: {
-        _count: { select: { etapasProgresion: true, insigniasMiembro: true } },
+        _count: {
+          select: { etapasProgresion: true, insigniasMiembro: true, preinscripciones: true },
+        },
         unidades: { include: { _count: { select: CONTEO_DEPENDENCIAS_UNIDAD } } },
       },
     });
@@ -191,25 +222,20 @@ export class OrganizacionService {
     }
 
     const idsUnidades = rama.unidades.map((u) => u.id);
-    await this.asegurarNoDejarSinUnidadAlUltimoAdmin(
-      idsUnidades,
-      this.prisma as unknown as Prisma.TransactionClient,
-    );
-
-    await this.prisma.$transaction([
-      ...(idsUnidades.length > 0
-        ? [
-            this.prisma.unidadOrganizativa.updateMany({
-              where: { id: { in: idsUnidades } },
-              data: { activa: false },
-            }),
-          ]
-        : []),
-      this.prisma.rama.update({
+    await this.runInTx(async (tx) => {
+      await this.asegurarNoDejarSinUnidadAlUltimoAdmin(idsUnidades, tx);
+      if (idsUnidades.length > 0 && tx.unidadOrganizativa?.updateMany) {
+        await tx.unidadOrganizativa.updateMany({
+          where: { id: { in: idsUnidades } },
+          data: { activa: false },
+        });
+      }
+      await tx.rama.update({
         where: { id },
         data: { activa: false },
-      }),
-    ]);
+      });
+    });
+    invalidarCacheUsuarioAuth();
     invalidarCacheUsuarioAuth();
 
     return {
@@ -810,7 +836,9 @@ export class OrganizacionService {
       const nuevoTipoMiembro =
         (dto.tipoMiembro ??
           (dto.permisosAlcance
-            ? nuevoAlcance === AlcanceRol.PROPIO
+            ? nuevoAlcance === AlcanceRol.PROPIO &&
+              actual.tipoUnidad !== TipoUnidad.JEFATURA &&
+              actual.tipoUnidad !== TipoUnidad.SIN_RAMA_APOYO
               ? 'PROTAGONISTA'
               : 'EDUCADOR'
             : (actual.tipoMiembro ??

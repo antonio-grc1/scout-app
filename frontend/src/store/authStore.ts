@@ -407,6 +407,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
           asignaciones: AsignacionUsuario[];
         };
       }>('/auth/cuentas/quitar', { usuarioId });
+      set({ ultimoLogout: { usuarioId } });
       if (res.data?.sesion?.usuario) {
         get().setSesion({
           usuario: res.data.sesion.usuario,

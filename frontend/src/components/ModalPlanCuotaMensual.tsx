@@ -341,6 +341,7 @@ export const ModalPlanCuotaMensual: React.FC<Props> = ({
                           nombre: r.nombre,
                           tipo: 'INGRESO',
                           permiteDescuentoDefault: r.permiteDescuentoDefault,
+                          unidadId: r.unidadId ?? null,
                         });
                       }
                     }}

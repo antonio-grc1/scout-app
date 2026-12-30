@@ -607,7 +607,7 @@ describe('Datos para transferir y cuotas de la familia', () => {
         update: vi.fn().mockResolvedValueOnce({ id: 77, estado: 'PAGADO', cuentaId: 9 }),
       },
       cuentaFinanciera: {
-        findUnique: vi.fn().mockResolvedValueOnce({ id: 9, activa: true, unidadId: 2 }),
+        findUnique: vi.fn().mockResolvedValueOnce({ id: 9, tipo: 'BANCO', activa: true, unidadId: 2 }),
       },
       comprobanteTransferencia: {
         updateMany: vi.fn().mockResolvedValueOnce({ count: 1 }),
@@ -624,10 +624,11 @@ describe('Datos para transferir y cuotas de la familia', () => {
       pedidoEventoId: 77,
       estado: EstadoComprobanteTransferencia.PENDIENTE,
       montoInformado: 8000,
+      fechaTransferencia: new Date('2026-12-20T00:00:00.000Z'),
       pedidoEvento: {
         id: 77,
         total: 8000,
-        evento: { id: 10, titulo: 'Venta Pizzas', unidadId: 2, rubroId: 3, cuentaId: 9 },
+        evento: { id: 10, titulo: 'Venta Pizzas', estado: 'PUBLICADO', unidadId: 2, rubroId: 3, cuentaId: 9 },
       },
       usuario: { id: 50, nombre: 'Ana', apellido: 'P', grupoFamiliarId: 5, asignaciones: [{ unidadId: 2 }] },
     });
@@ -640,7 +641,21 @@ describe('Datos para transferir y cuotas de la familia', () => {
       pedidoEvento: { id: 77, compradorNombre: 'Juan', total: 8000, estado: 'PAGADO', evento: { id: 10, titulo: 'Venta Pizzas', unidadId: 2 } },
     });
 
-    const eduRama: any = { sub: 99, dni: '20999888', requiereCambioClave: false, asignaciones: [] };
+    const eduRama: any = {
+      sub: 99,
+      dni: '20999888',
+      requiereCambioClave: false,
+      asignaciones: [
+        {
+          unidadId: 2,
+          unidadNombre: 'Scout',
+          rol: 'Educador',
+          tipoMiembro: 'EDUCADOR',
+          alcance: 'UNIDAD',
+          permisos: ['eventos.ver', 'eventos.editar'],
+        },
+      ],
+    };
     const res = await service.aprobar(eduRama, { tipo: 'UNIDAD', unidadIds: [2], usuarioIdPropio: 99 }, 90, {});
     expect(res.pedidoEvento?.estado).toBe('PAGADO');
     expect(txMock.movimientoFinanciero.create).toHaveBeenCalledWith(
@@ -653,5 +668,20 @@ describe('Datos para transferir y cuotas de la familia', () => {
       }),
     );
     expect(cuotas.registrarPago).not.toHaveBeenCalled();
+
+    // Un actor con solo eventos.editar NO puede aprobar comprobantes de cuotas
+    prisma.comprobanteTransferencia.findUnique.mockResolvedValueOnce({
+      id: 91,
+      usuarioId: 50,
+      enviadoPorUsuarioId: 50,
+      pedidoEventoId: null,
+      pedidoEvento: null,
+      estado: EstadoComprobanteTransferencia.PENDIENTE,
+      montoInformado: 5000,
+      usuario: { id: 50, nombre: 'Ana', apellido: 'P', grupoFamiliarId: 5, asignaciones: [{ unidadId: 2 }] },
+    });
+    await expect(
+      service.aprobar(eduRama, { tipo: 'UNIDAD', unidadIds: [2], usuarioIdPropio: 99 }, 91, { cuentaId: 9 }),
+    ).rejects.toThrow(ForbiddenException);
   });
 });

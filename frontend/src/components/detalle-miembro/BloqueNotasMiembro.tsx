@@ -26,6 +26,7 @@ export interface BloqueNotasMiembroProps {
   eliminandoNotaId: number | null;
   onAgregarNota: (contenido: string) => Promise<boolean>;
   onEliminarNota: (notaId: number) => Promise<void>;
+  puedeEliminarNota?: (nota: NotaMiembroItem) => boolean;
 }
 
 /**
@@ -40,6 +41,7 @@ export const BloqueNotasMiembro: React.FC<BloqueNotasMiembroProps> = ({
   eliminandoNotaId,
   onAgregarNota,
   onEliminarNota,
+  puedeEliminarNota,
 }) => {
   const [texto, setTexto] = useState('');
   const { pedir: pedirConfirmacion, dialogo: dialogoConfirmacion } = useConfirmar();
@@ -154,7 +156,7 @@ export const BloqueNotasMiembro: React.FC<BloqueNotasMiembroProps> = ({
                         </>
                       )}
                     </div>
-                    {puedeGestionarNotas && (
+                    {puedeGestionarNotas && (!puedeEliminarNota || puedeEliminarNota(nota)) && (
                       <button
                         type="button"
                         disabled={eliminando}

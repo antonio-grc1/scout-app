@@ -32,6 +32,9 @@ export function useEnviarColaOffline(): void {
           }
           if (tipos.includes('NOTA_MIEMBRO')) {
             void queryClient.invalidateQueries({ queryKey: ['miembros-notas'] });
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('scout:notas-sincronizadas'));
+            }
           }
           if (tipos.includes('GASTO_EFECTIVO')) {
             void queryClient.invalidateQueries({ queryKey: ['tesoreria-gastos'] });

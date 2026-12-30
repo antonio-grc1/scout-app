@@ -375,7 +375,10 @@ export const AsistenciaPage: React.FC = () => {
 
   const marcarTodos = (fecha: string, estado: EstadoAsistencia) =>
     editarColumna(fecha, (col) => {
-      for (const p of personas.filter((x) => x.actual)) col[p.id] = estado;
+      for (const p of personas.filter((x) => x.actual)) {
+        if (estado === 'PRESENTE' && col[p.id] === 'AUSENTE_CON_AVISO') continue;
+        col[p.id] = estado;
+      }
       return col;
     });
 

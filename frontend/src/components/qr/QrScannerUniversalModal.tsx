@@ -446,7 +446,10 @@ export const QrScannerUniversalModal: React.FC = () => {
       }
 
       // Auto-detección cuando tiene ambos permisos
-      const pareceLegajo = /^(\d{6,11}|\d+-\d{1,10})$/.test(raw) || /^[0-9a-f]{64}$/i.test(raw);
+      const pareceLegajo =
+        /^(\d{6,11}|\d+-\d{1,10})$/.test(raw) ||
+        /^verif:\s*[0-9a-f]{6,64}/i.test(raw) ||
+        /^[0-9a-f]{6,64}$/i.test(raw);
       if (pareceLegajo) {
         const ok = await procesarLegajo(raw);
         if (continuo) programarResetScan();
@@ -1257,6 +1260,7 @@ export const QrScannerUniversalModal: React.FC = () => {
 
                 {resultadoLegajo.estado !== 'VALIDADO_FISICAMENTE' &&
                   resultadoLegajo.estado !== 'DESACTUALIZADO_REQUIERE_REIMPRESION' &&
+                  resultadoLegajo.estado !== 'BORRADOR' &&
                   resultadoLegajo.usuario?.id !== usuarioActual?.id && (
                     <Button
                       type="button"

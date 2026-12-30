@@ -315,13 +315,13 @@ export const ModalCrearEventoEconomico: React.FC<ModalCrearEventoEconomicoProps>
 
       const payload = {
         titulo: titulo.trim(),
-        descripcion: descripcion.trim() || undefined,
+        descripcion: esModoEdicion ? descripcion.trim() || null : descripcion.trim() || undefined,
         tipo,
         estado,
         fechaEvento,
-        lugarEntrega: lugarEntrega.trim() || undefined,
-        rubroId: rubroId ? Number(rubroId) : undefined,
-        cuentaId: cuentaId ? Number(cuentaId) : undefined,
+        lugarEntrega: esModoEdicion ? lugarEntrega.trim() || null : lugarEntrega.trim() || undefined,
+        rubroId: esModoEdicion ? (rubroId ? Number(rubroId) : null) : rubroId ? Number(rubroId) : undefined,
+        cuentaId: esModoEdicion ? (cuentaId ? Number(cuentaId) : null) : cuentaId ? Number(cuentaId) : undefined,
         unidadId: unidadId === '' ? null : Number(unidadId),
       };
       const itemsCambiaron = !esModoEdicion || JSON.stringify(items) !== itemsIniciales;
@@ -382,6 +382,7 @@ export const ModalCrearEventoEconomico: React.FC<ModalCrearEventoEconomicoProps>
                 lugarEntrega: eventoAEliminar.lugarEntrega || undefined,
                 rubroId: eventoAEliminar.rubroId ?? eventoAEliminar.rubro?.id ?? undefined,
                 cuentaId: eventoAEliminar.cuentaId ?? eventoAEliminar.cuenta?.id ?? undefined,
+                unidadId: eventoAEliminar.unidadId ?? eventoAEliminar.unidad?.id ?? null,
                 items: (eventoAEliminar.items || []).map((it: any) => ({
                   nombre: it.nombre,
                   descripcion: it.descripcion || undefined,

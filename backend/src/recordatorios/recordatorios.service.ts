@@ -156,6 +156,18 @@ export class RecordatoriosService {
     const resultado: ResultadoRecordatorios = { ejecutadoEn: ahora.toISOString() };
 
     const config = await this.obtenerConfig();
+    // Toma la ejecución solo si no hubo otra en los últimos minutos (también para mantenimiento diario).
+    const { count } = await this.prisma.configuracionRecordatorios.updateMany({
+      where: {
+        id: 1,
+        OR: [{ ultimaEjecucion: null }, { ultimaEjecucion: { lt: new Date(ahora.getTime() - PAUSA_ENTRE_EJECUCIONES_MS) } }],
+      },
+      data: { ultimaEjecucion: ahora },
+    });
+    if (count === 0) {
+      return { ...resultado, omitido: 'Ya se ejecutaron hace menos de 5 minutos.' };
+    }
+
     if (
       !config.cuotasActivo &&
       !config.cuotasVencidasActivo &&
@@ -173,18 +185,6 @@ export class RecordatoriosService {
         ...(mantenimiento ? { mantenimiento } : {}),
         omitido: 'Los recordatorios están desactivados.',
       };
-    }
-
-    // Toma la ejecución solo si no hubo otra en los últimos minutos.
-    const { count } = await this.prisma.configuracionRecordatorios.updateMany({
-      where: {
-        id: 1,
-        OR: [{ ultimaEjecucion: null }, { ultimaEjecucion: { lt: new Date(ahora.getTime() - PAUSA_ENTRE_EJECUCIONES_MS) } }],
-      },
-      data: { ultimaEjecucion: ahora },
-    });
-    if (count === 0) {
-      return { ...resultado, omitido: 'Ya se ejecutaron hace menos de 5 minutos.' };
     }
 
     const canalesPorTipo = config.canalesPorTipo;
@@ -607,9 +607,9 @@ export class RecordatoriosService {
    * revisión dentro de su alcance. Nada si no hay pendientes; como mucho uno por día.
    */
   private async resumirComprobantesPendientes(canales: { enviarPush: boolean; enviarEmail: boolean }) {
-    const revisores = (await usuariosConPermiso(this.prisma, ['cobranzas.editar', 'caja.editar'])).filter(
-      (r) => r.alcance.tipo !== 'PROPIO',
-    );
+    const revisores = (
+      await usuariosConPermiso(this.prisma, ['cobranzas.editar', 'caja.editar', 'eventos.editar'])
+    ).filter((r) => r.alcance.tipo !== 'PROPIO');
     if (revisores.length === 0) return { destinatarios: 0 };
 
     const clave = 'resumen';
@@ -627,12 +627,23 @@ export class RecordatoriosService {
     const porCantidad = new Map<number, number[]>();
     for (const r of revisores) {
       if (recientesSet.has(r.usuarioId)) continue;
+      const whereScope: Prisma.ComprobanteTransferenciaWhereInput =
+        r.alcance.tipo === 'GLOBAL'
+          ? {}
+          : r.alcance.tipo === 'UNIDAD'
+            ? {
+                OR: [
+                  { pedidoEventoId: null, usuario: filtroUsuariosPorAlcance(r.alcance) },
+                  { pedidoEvento: { evento: { unidadId: { in: r.alcance.unidadIds } } } },
+                ],
+              }
+            : { id: -1 };
       const cantidad = await this.prisma.comprobanteTransferencia.count({
         where: {
           estado: EstadoComprobanteTransferencia.PENDIENTE,
-          usuario: filtroUsuariosPorAlcance(r.alcance),
           usuarioId: { not: r.usuarioId },
           enviadoPorUsuarioId: { not: r.usuarioId },
+          ...whereScope,
         },
       });
       if (cantidad === 0) continue;
@@ -792,9 +803,38 @@ export class RecordatoriosService {
       return { cumpleaneros: cumpleaneros.length, educadores: 0 };
     }
 
-    const educadores = (await usuariosConPermiso(this.prisma, ['padron.ver'])).flatMap((r) =>
-      r.alcance.tipo === 'UNIDAD' ? [{ usuarioId: r.usuarioId, unidadIds: r.alcance.unidadIds }] : [],
-    );
+    const educadoresRaw = await usuariosConPermiso(this.prisma, ['padron.ver']);
+    const globalesIds = educadoresRaw
+      .filter((r) => r.alcance.tipo === 'GLOBAL')
+      .map((r) => r.usuarioId);
+    const asigsGlobales =
+      globalesIds.length > 0 && this.prisma.asignacionMiembro?.findMany
+        ? await this.prisma.asignacionMiembro.findMany({
+            where: {
+              usuarioId: { in: globalesIds },
+              activo: true,
+              unidad: { activa: true, tipo: 'SECCION_RAMA' },
+            },
+            select: { usuarioId: true, unidadId: true },
+          })
+        : [];
+    const unidadesPorGlobal = new Map<number, number[]>();
+    for (const a of Array.isArray(asigsGlobales) ? asigsGlobales : []) {
+      unidadesPorGlobal.set(a.usuarioId, [
+        ...(unidadesPorGlobal.get(a.usuarioId) ?? []),
+        a.unidadId,
+      ]);
+    }
+    const educadores = educadoresRaw.flatMap((r) => {
+      if (r.alcance.tipo === 'UNIDAD') {
+        return [{ usuarioId: r.usuarioId, unidadIds: r.alcance.unidadIds }];
+      }
+      if (r.alcance.tipo === 'GLOBAL') {
+        const uIds = [...new Set(unidadesPorGlobal.get(r.usuarioId) ?? [])];
+        if (uIds.length > 0) return [{ usuarioId: r.usuarioId, unidadIds: uIds }];
+      }
+      return [];
+    });
     if (educadores.length === 0) return { cumpleaneros: cumpleaneros.length, educadores: 0 };
 
     const [noQuieren, recientes] = await Promise.all([
@@ -925,9 +965,38 @@ export class RecordatoriosService {
     }
     if (rachas.size === 0) return { miembros: 0, educadores: 0 };
 
-    const educadores = (await usuariosConPermiso(this.prisma, ['asistencia.editar'])).flatMap((r) =>
-      r.alcance.tipo === 'UNIDAD' ? [{ usuarioId: r.usuarioId, unidadIds: r.alcance.unidadIds }] : [],
-    );
+    const educadoresAsistRaw = await usuariosConPermiso(this.prisma, ['asistencia.editar']);
+    const globalesAsistIds = educadoresAsistRaw
+      .filter((r) => r.alcance.tipo === 'GLOBAL')
+      .map((r) => r.usuarioId);
+    const asigsGlobalesAsist =
+      globalesAsistIds.length > 0 && this.prisma.asignacionMiembro?.findMany
+        ? await this.prisma.asignacionMiembro.findMany({
+            where: {
+              usuarioId: { in: globalesAsistIds },
+              activo: true,
+              unidad: { activa: true, tipo: 'SECCION_RAMA' },
+            },
+            select: { usuarioId: true, unidadId: true },
+          })
+        : [];
+    const unidadesPorGlobalAsist = new Map<number, number[]>();
+    for (const a of Array.isArray(asigsGlobalesAsist) ? asigsGlobalesAsist : []) {
+      unidadesPorGlobalAsist.set(a.usuarioId, [
+        ...(unidadesPorGlobalAsist.get(a.usuarioId) ?? []),
+        a.unidadId,
+      ]);
+    }
+    const educadores = educadoresAsistRaw.flatMap((r) => {
+      if (r.alcance.tipo === 'UNIDAD') {
+        return [{ usuarioId: r.usuarioId, unidadIds: r.alcance.unidadIds }];
+      }
+      if (r.alcance.tipo === 'GLOBAL') {
+        const uIds = [...new Set(unidadesPorGlobalAsist.get(r.usuarioId) ?? [])];
+        if (uIds.length > 0) return [{ usuarioId: r.usuarioId, unidadIds: uIds }];
+      }
+      return [];
+    });
     if (educadores.length === 0) return { miembros: 0, educadores: 0 };
     const yaAvisados = await this.prisma.recordatorioEnviado.findMany({
       where: {
@@ -1086,10 +1155,12 @@ export class RecordatoriosService {
     const items = docs.map((d) => {
       const iso = d.fechaVencimiento!.toISOString().slice(0, 10);
       const dias = Math.round((Date.parse(`${iso}T00:00:00.000Z`) - hoyMs) / DIA_MS);
+      const vencido = dias <= 0;
       const estadoTxt = dias < 0 ? `venció el ${fechaCorta(d.fechaVencimiento!)}` : dias === 0 ? 'vence hoy' : `vence el ${fechaCorta(d.fechaVencimiento!)}`;
       return {
         doc: d,
-        clave: `doc:${d.id}:${iso}`,
+        vencido,
+        clave: `${vencido ? 'doc-venc' : 'doc-prox'}:${d.id}:${iso}`,
         estadoTxt,
       };
     });
@@ -1128,8 +1199,12 @@ export class RecordatoriosService {
         () =>
           this.avisos.crearDelSistema({
             titulo: (lista.length === 1
-              ? `Documentación por vencer: ${lista[0].doc.titulo}`
-              : `Tenés ${lista.length} documentos vencidos o por vencer`
+              ? lista[0].vencido
+                ? `Documentación vencida: ${lista[0].doc.titulo}`
+                : `Documentación por vencer: ${lista[0].doc.titulo}`
+              : lista.some((i) => i.vencido)
+                ? `Tenés ${lista.length} documentos vencidos o por vencer`
+                : `Tenés ${lista.length} documentos por vencer`
             ).slice(0, 150),
             mensaje: [
               ...lista.map((i) => `• ${i.doc.titulo}: ${i.estadoTxt}`),

@@ -116,7 +116,23 @@ const ORIGEN_EDICION: Record<string, { modelo: string; param: string }> = {
   PlanReunion: { modelo: 'planReunion', param: 'id' },
   ActividadPlanReunion: { modelo: 'actividadPlanReunion', param: 'id' },
   TipoActividadPrograma: { modelo: 'tipoActividadPrograma', param: 'id' },
+  AsignacionRol: { modelo: 'asignacionMiembro', param: 'id' },
+  NotaMiembro: { modelo: 'notaMiembro', param: 'id' },
+  Rama: { modelo: 'rama', param: 'id' },
+  UnidadOrganizativa: { modelo: 'unidadOrganizativa', param: 'id' },
+  Campamento: { modelo: 'campamento', param: 'id' },
+  PlantillaFormulario: { modelo: 'plantillaFormulario', param: 'id' },
 };
+
+const CLAVES_IGNORADAS_ANTES = new Set([
+  'id',
+  'passwordHash',
+  'tokenVersion',
+  'createdAt',
+  'updatedAt',
+  'recuperoTokenHash',
+  'calendarioFeedToken',
+]);
 
 /** De lo que tenía el registro, solo los campos que se mandaron a cambiar. */
 export function valoresAnteriores(
@@ -126,7 +142,9 @@ export function valoresAnteriores(
   if (!registro || !datos || typeof datos !== 'object' || Array.isArray(datos)) return null;
   const out: Record<string, unknown> = {};
   for (const k of Object.keys(datos)) {
-    if (k in registro && !CLAVES_OCULTAS.test(k)) out[k] = resumirParaAuditoria(registro[k], 1);
+    if (k in registro && !CLAVES_OCULTAS.test(k) && !CLAVES_IGNORADAS_ANTES.has(k)) {
+      out[k] = resumirParaAuditoria(registro[k], 1);
+    }
   }
   return Object.keys(out).length > 0 ? out : null;
 }

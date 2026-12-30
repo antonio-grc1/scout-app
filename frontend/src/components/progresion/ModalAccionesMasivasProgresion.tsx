@@ -11,6 +11,7 @@ import {
   type InsigniaCatalogoItem,
 } from '../../data/insigniasCatalogo';
 import { normalizarTextoBusqueda, traducirErrorAmigable } from '../../lib/formatters';
+import { hoyArgentinaIso } from '../../lib/cuotas';
 import {
   actualizarHitoLote,
   crearInsigniasLote,
@@ -71,7 +72,7 @@ export const ModalAccionesMasivasProgresion: React.FC<ModalAccionesMasivasProgre
   const [fase, setFase] = useState('EXPLORACION');
   const [personaExperta, setPersonaExperta] = useState('');
   const [estadoEntrega, setEstadoEntrega] = useState<EstadoEntregaInsignia>('PENDIENTE_ENTREGA');
-  const [fechaEntrega, setFechaEntrega] = useState(() => new Date().toISOString().slice(0, 10));
+  const [fechaEntrega, setFechaEntrega] = useState(() => hoyArgentinaIso());
   const [observaciones, setObservaciones] = useState('');
 
   // Campos modo hito
@@ -79,7 +80,7 @@ export const ModalAccionesMasivasProgresion: React.FC<ModalAccionesMasivasProgre
   const [etapaIdSeleccionada, setEtapaIdSeleccionada] = useState<number | null>(null);
   const [hitoIdSeleccionado, setHitoIdSeleccionado] = useState<number | null>(null);
   const [estadoHito, setEstadoHito] = useState<EstadoHitoProgreso>('LOGRADO');
-  const [fechaLogro, setFechaLogro] = useState(() => new Date().toISOString().slice(0, 10));
+  const [fechaLogro, setFechaLogro] = useState(() => hoyArgentinaIso());
 
   const { data: catalogoRamas = [], isLoading: cargandoCatalogo } = useQuery({
     queryKey: ['progresion-catalogo', 'masivo'],
@@ -103,8 +104,8 @@ export const ModalAccionesMasivasProgresion: React.FC<ModalAccionesMasivasProgre
     setNombre('');
     setTipo('ETAPA');
     setEstadoEntrega('PENDIENTE_ENTREGA');
-    setFechaEntrega(new Date().toISOString().slice(0, 10));
-    setFechaLogro(new Date().toISOString().slice(0, 10));
+    setFechaEntrega(hoyArgentinaIso());
+    setFechaLogro(hoyArgentinaIso());
     setEstadoHito('LOGRADO');
     setEtapaIdSeleccionada(null);
     setHitoIdSeleccionado(null);

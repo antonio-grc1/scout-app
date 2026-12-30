@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { api } from '../../api/client';
+import { CABECERA_IDEMPOTENCIA, generarClaveOperacion } from '../../api/operacionUnica';
 import { esErrorOffline, traducirErrorAmigable } from '../../lib/formatters';
 import { DURACION_SIN_CONEXION_MS } from '../../lib/offlineCache';
 import {
@@ -17,6 +18,7 @@ export type OperacionOfflineTipo =
 export interface OperacionOfflineItem {
   id: string;
   claveUnica?: string;
+  claveIdempotencia?: string;
   ownerUserId: number;
   tipo: OperacionOfflineTipo;
   etiqueta: string;
@@ -118,6 +120,7 @@ export async function encolarOperacionOffline(input: {
   const item: OperacionOfflineItem = {
     id: generarId(),
     ...(input.claveUnica ? { claveUnica: input.claveUnica } : {}),
+    ...(input.tipo === 'GASTO_EFECTIVO' ? { claveIdempotencia: generarClaveOperacion() } : {}),
     ownerUserId,
     tipo: input.tipo,
     etiqueta: input.etiqueta,
@@ -144,6 +147,18 @@ export async function descartarOperacionOffline(id: string): Promise<void> {
     items: items.filter((x) => x.id !== id),
   }));
   await enIDB('readwrite', (s) => s.delete(id));
+}
+
+export async function purgarOperacionesOfflineDeUsuario(usuarioId: number): Promise<void> {
+  const delUsuario = useColaOperacionesOfflineStore
+    .getState()
+    .items.filter((x) => x.ownerUserId === usuarioId);
+  useColaOperacionesOfflineStore.setState(({ items }) => ({
+    items: items.filter((x) => x.ownerUserId !== usuarioId),
+  }));
+  for (const x of delUsuario) {
+    await enIDB('readwrite', (s) => s.delete(x.id));
+  }
 }
 
 async function ejecutarPorDefecto(item: OperacionOfflineItem): Promise<void> {
@@ -174,7 +189,13 @@ async function ejecutarPorDefecto(item: OperacionOfflineItem): Promise<void> {
       return;
     }
     case 'GASTO_EFECTIVO': {
-      await api.post('/tesoreria/gastos', p);
+      await api.post(
+        '/tesoreria/gastos',
+        p,
+        item.claveIdempotencia
+          ? { headers: { [CABECERA_IDEMPOTENCIA]: item.claveIdempotencia } }
+          : undefined,
+      );
       return;
     }
   }
@@ -208,6 +229,9 @@ export async function sincronizarColaOperacionesOffline(opciones?: {
 
   try {
     for (const item of cola) {
+      if (opciones?.ownerUserId === undefined && sesionActual() !== ownerUserId) {
+        break;
+      }
       try {
         await ejecutor(item);
         await descartarOperacionOffline(item.id);
@@ -215,7 +239,13 @@ export async function sincronizarColaOperacionesOffline(opciones?: {
         tiposEnviados.add(item.tipo);
       } catch (err: unknown) {
         const status = (err as { response?: { status?: number } })?.response?.status;
-        if (esErrorOffline(err) || (typeof status === 'number' && status >= 500)) {
+        if (
+          esErrorOffline(err) ||
+          status === 401 ||
+          status === 408 ||
+          status === 429 ||
+          (typeof status === 'number' && status >= 500)
+        ) {
           pendientes += 1;
           continue;
         }
@@ -242,3 +272,9 @@ export async function sincronizarColaOperacionesOffline(opciones?: {
 export function limpiarColaOfflineParaTests(): void {
   useColaOperacionesOfflineStore.setState({ items: [] });
 }
+
+useAuthStore.subscribe((state, previo) => {
+  if (state.ultimoLogout && state.ultimoLogout !== previo.ultimoLogout) {
+    void purgarOperacionesOfflineDeUsuario(state.ultimoLogout.usuarioId);
+  }
+});

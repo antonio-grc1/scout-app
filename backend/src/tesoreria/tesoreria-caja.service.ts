@@ -423,6 +423,7 @@ export class TesoreriaCajaService {
             descripcion: true,
             anulado: true,
             comprobanteNro: true,
+            campamentoId: true,
             comprobanteArchivo: { select: SELECT_META_ARCHIVO },
           },
         },
@@ -500,6 +501,8 @@ export class TesoreriaCajaService {
         pagoId: m.pagoId,
         gastoId: m.gastoId,
         gasto: m.gasto ?? null,
+        rubroId: m.rubroId ?? null,
+        rubro: m.rubro ?? null,
         creadoPorUsuarioId: m.creadoPorUsuarioId,
         creadoPor: m.creadoPor,
         saldoAcumulado,
@@ -1665,8 +1668,16 @@ export class TesoreriaCajaService {
       }
     };
 
-    const esUnidad = alcance.tipo === 'UNIDAD';
-    const unidadIdsFiltro = esUnidad ? alcance.unidadIds : [];
+    if (query.unidadId !== undefined) {
+      assertUnidadEnAlcance(alcance, query.unidadId);
+    }
+    const esUnidad = alcance.tipo === 'UNIDAD' || query.unidadId !== undefined;
+    const unidadIdsFiltro =
+      query.unidadId !== undefined
+        ? [query.unidadId]
+        : alcance.tipo === 'UNIDAD'
+          ? alcance.unidadIds
+          : [];
     const filtroCuentaUnidadPrisma = esUnidad
       ? { cuenta: { unidadId: { in: unidadIdsFiltro } } }
       : {};

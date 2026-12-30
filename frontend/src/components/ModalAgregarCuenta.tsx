@@ -51,7 +51,7 @@ export const ModalAgregarCuenta: React.FC<ModalAgregarCuentaProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const dniLimpio = dni.trim();
+    const dniLimpio = dni.replace(/[.\s-]/g, '').trim();
     if (!dniLimpio || !password) {
       setError('Completá tu DNI y contraseña.');
       return;

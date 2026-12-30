@@ -79,6 +79,7 @@ describe('DocumentosEducadorService', () => {
     const { prisma, storage } = crearMocks();
     prisma.usuario.findUnique.mockResolvedValue({
       id: 12,
+      activo: true,
       tipoMiembro: 'EDUCADOR',
       asignaciones: [{ unidadId: 2 }],
     });
@@ -109,6 +110,7 @@ describe('DocumentosEducadorService', () => {
     const { prisma, storage } = crearMocks();
     prisma.usuario.findUnique.mockResolvedValueOnce({
       id: 50,
+      activo: true,
       tipoMiembro: 'PROTAGONISTA',
       asignaciones: [{ unidadId: 2 }],
     });
@@ -125,6 +127,7 @@ describe('DocumentosEducadorService', () => {
 
     prisma.usuario.findUnique.mockResolvedValueOnce({
       id: 99,
+      activo: true,
       tipoMiembro: 'EDUCADOR',
       asignaciones: [{ unidadId: 5 }],
     });
@@ -137,5 +140,87 @@ describe('DocumentosEducadorService', () => {
         enTramite: false,
       }),
     ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('impide a UNIDAD gestionar documentación de un usuario GLOBAL o un par y rechaza usuarios dados de baja', async () => {
+    const { prisma, storage } = crearMocks();
+    const actorUnidad: AuthUser = {
+      sub: 12,
+      dni: '30111222',
+      requiereCambioClave: false,
+      asignaciones: [
+        {
+          unidadId: 2,
+          unidadNombre: 'Scout',
+          rol: 'Educador',
+          tipoMiembro: 'EDUCADOR',
+          alcance: 'UNIDAD',
+          permisos: ['legajos.ver', 'legajos.editar'],
+        },
+      ],
+    };
+    const service = new DocumentosEducadorService(prisma, storage);
+
+    // Usuario inactivo
+    prisma.usuario.findUnique.mockResolvedValueOnce({
+      id: 30,
+      activo: false,
+      tipoMiembro: 'EDUCADOR',
+      asignaciones: [{ unidadId: 2, rol: { alcancePorDefecto: 'UNIDAD', tipoMiembro: 'EDUCADOR', permisos: [] } }],
+    });
+    await expect(
+      service.crear(actorUnidad, ALCANCE_UNIDAD_2, {
+        usuarioId: 30,
+        tipo: TipoDocumentoEducador.APTO_FISICO,
+        titulo: 'Apto',
+        enTramite: false,
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    // Jefe global en misma unidad
+    prisma.documentoEducador.findUnique.mockResolvedValueOnce({
+      id: 5,
+      usuarioId: 1,
+      archivoId: 9,
+      usuario: {
+        id: 1,
+        asignaciones: [
+          {
+            unidadId: 2,
+            rol: {
+              alcancePorDefecto: 'GLOBAL',
+              tipoMiembro: 'EDUCADOR',
+              permisos: [{ alcance: 'GLOBAL', permiso: { clave: 'legajos.editar' } }],
+            },
+          },
+        ],
+      },
+    });
+    await expect(service.obtenerArchivo(actorUnidad, ALCANCE_UNIDAD_2, 5)).rejects.toThrow(
+      ForbiddenException,
+    );
+
+    // Par con permiso superior (p. ej. roles.editar)
+    prisma.documentoEducador.findUnique.mockResolvedValueOnce({
+      id: 6,
+      usuarioId: 15,
+      archivoId: 10,
+      usuario: {
+        id: 15,
+        asignaciones: [
+          {
+            unidadId: 2,
+            rol: {
+              alcancePorDefecto: 'UNIDAD',
+              tipoMiembro: 'EDUCADOR',
+              permisos: [{ alcance: 'UNIDAD', permiso: { clave: 'padron.editar' } }],
+            },
+          },
+        ],
+      },
+    });
+    await expect(service.eliminar(actorUnidad, ALCANCE_UNIDAD_2, 6)).rejects.toThrow(
+      ForbiddenException,
+    );
   });
 });

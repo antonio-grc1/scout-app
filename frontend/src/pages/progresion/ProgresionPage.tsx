@@ -163,7 +163,9 @@ export const ProgresionPage: React.FC = () => {
         ? 'pendientes'
         : tabParam === 'ceremonias' && puedeVerPendientes
           ? 'ceremonias'
-          : 'seguimiento';
+          : !caps.canViewProgresionUnidad && puedeEditarCatalogo
+            ? 'catalogo'
+            : 'seguimiento';
 
   const resumen = useMemo(() => {
     const total = miembros.length;

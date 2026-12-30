@@ -226,9 +226,13 @@ export const InicioPage: React.FC = () => {
   }>({ abierto: false, datos: null });
   const [modalAvisarFaltaInicio, setModalAvisarFaltaInicio] = useState(false);
 
+  const puedeVerLegajosGestion = useAuthStore((s) =>
+    s.tienePermisoUnidadOGlobal(['legajos.ver', 'legajos.editar']),
+  );
+
   const entregasQuery = useQuery({
     queryKey: ['legajos-entregas', usuarioId, ciclo],
-    enabled: gestionHabilitada && caps.canViewLegajosModule,
+    enabled: gestionHabilitada && puedeVerLegajosGestion,
     ...opcionesInicio,
     queryFn: async () => listaDe(await api.get(`/legajos/entregas?cicloAnio=${ciclo}`)),
   });
@@ -245,11 +249,15 @@ export const InicioPage: React.FC = () => {
     queryFn: async () => listaDe(await api.get('/pases/solicitudes')),
   });
   const balanceQuery = useQuery({
-    queryKey: ['tesoreria-cuadro-resultados', usuarioId, ciclo],
+    queryKey: ['tesoreria-cuadro-resultados', usuarioId, ciclo, activeUnitId],
     enabled: gestionHabilitada && caps.canSeeBalance,
     ...opcionesInicio,
-    queryFn: async () =>
-      ((await api.get(`/tesoreria/cuadro-resultados?anio=${ciclo}`)).data ?? null) as ResumenBalance | null,
+    queryFn: async () => {
+      const qs = new URLSearchParams({ anio: String(ciclo) });
+      if (activeUnitId !== 'ALL') qs.set('unidadId', String(activeUnitId));
+      return ((await api.get(`/tesoreria/cuadro-resultados?${qs.toString()}`)).data ??
+        null) as ResumenBalance | null;
+    },
   });
   // Misma clave que el selector de unidad del AppShell: comparten la caché.
   const unidadesQuery = useQuery({
@@ -321,7 +329,7 @@ export const InicioPage: React.FC = () => {
 
   const docsEducadoresInicioQuery = useQuery({
     queryKey: ['inicio-docs-educadores', usuarioId],
-    enabled: Boolean(usuarioId) && caps.canViewLegajosModule && isOnline && !esHistorico,
+    enabled: Boolean(usuarioId) && puedeVerLegajosGestion && isOnline && !esHistorico,
     staleTime: 60_000,
     retry: false,
     queryFn: () => listarDocumentosEducador(),
@@ -1695,7 +1703,7 @@ export const InicioPage: React.FC = () => {
               </Link>
             )}
 
-            {caps.canViewMiembros && caps.canViewLegajosModule && (
+            {caps.canViewMiembros && puedeVerLegajosGestion && (
               <Link
                 to="/miembros?filtro=FALTA_FICHA"
                 className="s-card s-card-hover rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-2.5 min-w-0"

@@ -252,4 +252,37 @@ describe('EncuestasService', () => {
     expect(res.misOpcionesIds).toEqual([11]);
     expect(res.totalVotantes).toBe(1);
   });
+
+  it('permite votar a un ADULTO_RESPONSABLE en encuestas PROTAGONISTAS de la unidad de su hijo', async () => {
+    const prisma = crearPrismaMock();
+    prisma.usuario.findUnique.mockResolvedValue({
+      tipoMiembro: 'EDUCADOR',
+      vinculoFamiliar: 'ADULTO_RESPONSABLE',
+      grupoFamiliarId: 50,
+      asignaciones: [],
+    });
+    prisma.usuario.findMany = vi.fn().mockResolvedValue([
+      { asignaciones: [{ unidadId: 2 }] },
+    ]);
+    prisma.encuesta.findUnique.mockResolvedValue({
+      id: 9,
+      titulo: 'Salida de Rama',
+      descripcion: null,
+      unidadId: 2,
+      destinatarioTipo: DestinatarioAvisoTipo.PROTAGONISTAS,
+      permiteMultiples: false,
+      anonima: false,
+      estado: EstadoEncuesta.ABIERTA,
+      fechaCierre: null,
+      creadoPorId: 12,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      opciones: [{ id: 10, texto: 'Sí', orden: 0 }],
+      votos: [{ opcionId: 10, usuarioId: 30 }],
+    });
+
+    const service = new EncuestasService(prisma);
+    const res = await service.votar(ACTOR_PROTAGONISTA, 9, { opcionesIds: [10] });
+    expect(res.misOpcionesIds).toEqual([10]);
+  });
 });

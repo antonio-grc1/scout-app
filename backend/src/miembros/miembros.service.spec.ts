@@ -2361,9 +2361,7 @@ describe('MiembrosService - rol principal', () => {
       );
       expect(fuera.valida).toBe(true);
       expect(fuera.fueraDeAlcance).toBe(true);
-      expect(fuera.miembro?.dni).toBeNull();
-      expect(fuera.miembro?.grupoSanguineo).toBeNull();
-      expect(fuera.miembro?.fichaValidada).toBeNull();
+      expect(fuera.miembro).toBeNull();
 
       const actorMismaUnidad: any = {
         ...actorOtraUnidad,

@@ -44,7 +44,12 @@ import {
 import { useQrModalStore } from '../../core/qrModalStore';
 import { useAuthStore } from '../../store/authStore';
 import { obtenerCicloAPreparar, useCicloActivo } from '../../store/cicloStore';
-import { tienePermisoConAlcance, tienePermisoSobreMiembro } from '../../lib/permisos';
+import {
+  miembroEsEducador,
+  miembroTieneAlcanceGlobal,
+  tienePermisoConAlcance,
+  tienePermisoSobreMiembro,
+} from '../../lib/permisos';
 import { useConfirmar } from '../../hooks/useConfirmar';
 import { useToastStore } from '../../store/toastStore';
 import {
@@ -191,10 +196,13 @@ export const LegajosPage: React.FC = () => {
   const usuarioActual = useAuthStore((s) => s.usuario);
   const asignacionesActor = useAuthStore((s) => s.asignaciones);
   const tienePermisoGlobal = useAuthStore((s) => s.tienePermisoGlobal);
+  const esGlobalLegajos = tienePermisoGlobal(['legajos.editar']);
+  const esGlobalPlantillas = tienePermisoGlobal(['plantillas.ver', 'plantillas.editar']);
   // Completar/editar/validar el legajo de otro miembro exige legajos.editar sobre SU unidad.
   const puedeEditarLegajoDe = (miembro: any) =>
-    tienePermisoSobreMiembro(asignacionesActor, 'legajos.editar', miembro);
-  const esGlobalPlantillas = tienePermisoGlobal(['plantillas.ver', 'plantillas.editar']);
+    tienePermisoSobreMiembro(asignacionesActor, 'legajos.editar', miembro) &&
+    (esGlobalLegajos ||
+      (!miembroTieneAlcanceGlobal(miembro) && !miembroEsEducador(miembro)));
   const activeUnitId = useActiveUnitStore((s) => s.activeUnitId);
   const abrirQr = useQrModalStore((s) => s.abrirQr);
   const lastValidationAt = useQrModalStore((s) => s.lastValidationAt);
@@ -202,7 +210,7 @@ export const LegajosPage: React.FC = () => {
   const { pedir: pedirConfirmacion, dialogo: dialogoConfirmacion } = useConfirmar();
 
   const puedeVerPlantillasTab =
-    esGlobalPlantillas && caps.hasAnyPermiso('plantillas.ver', 'plantillas.editar');
+    tienePermisoConAlcance(asignacionesActor, ['plantillas.ver', 'plantillas.editar'], 'UNIDAD');
   // Cumplimiento, Salud y Colaboradores muestran fichas y datos médicos: exigen legajos.ver/editar.
   // Diseñar plantillas (plantillas.*) no habilita ver esos datos.
   const puedeVerDatosLegajos = tienePermisoConAlcance(
@@ -2274,7 +2282,10 @@ export const LegajosPage: React.FC = () => {
           })
         }
         onGuardado={async () => {
-          await Promise.all([cargarPlantillasAdmin(), cargarCumplimiento()]);
+          await Promise.all([
+            cargarPlantillasAdmin(),
+            ...(puedeVerDatosLegajos ? [cargarCumplimiento()] : []),
+          ]);
           // El Expediente cachea las plantillas (legajos-plantillas-*): que tome la versión nueva.
           void queryClient.invalidateQueries({
             predicate: (query) => String(query.queryKey[0]).startsWith('legajos-plantillas'),

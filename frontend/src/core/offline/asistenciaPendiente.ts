@@ -149,13 +149,34 @@ const cargaInicial: Promise<void> = (async () => {
   if (!resultado?.length) return;
   const propio = useAuthStore.getState().usuario?.id ?? null;
   const limite = Date.now() - DURACION_SIN_CONEXION_MS;
-  const vencidos = resultado.filter((p) => p.ownerUserId !== propio && p.actualizadoEn < limite);
+  const vencidos =
+    propio === null
+      ? []
+      : resultado.filter((p) => p.ownerUserId !== propio && p.actualizadoEn < limite);
   const enMemoria = new Set(useAsistenciaPendienteStore.getState().items.map((p) => p.clave));
   useAsistenciaPendienteStore.setState(({ items }) => ({
     items: [...items, ...resultado.filter((p) => !vencidos.includes(p) && !enMemoria.has(p.clave))],
   }));
   for (const p of vencidos) await enIDB('readwrite', (s) => s.delete(p.clave));
 })();
+
+export async function purgarAsistenciaPendienteDeUsuario(usuarioId: number): Promise<void> {
+  const delUsuario = useAsistenciaPendienteStore
+    .getState()
+    .items.filter((p) => p.ownerUserId === usuarioId);
+  useAsistenciaPendienteStore.setState(({ items }) => ({
+    items: items.filter((p) => p.ownerUserId !== usuarioId),
+  }));
+  for (const p of delUsuario) {
+    await enIDB('readwrite', (s) => s.delete(p.clave));
+  }
+}
+
+useAuthStore.subscribe((state, previo) => {
+  if (state.ultimoLogout && state.ultimoLogout !== previo.ultimoLogout) {
+    void purgarAsistenciaPendienteDeUsuario(state.ultimoLogout.usuarioId);
+  }
+});
 
 const sesionActual = () => useAuthStore.getState().usuario?.id ?? null;
 

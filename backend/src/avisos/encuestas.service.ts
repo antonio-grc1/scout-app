@@ -29,6 +29,7 @@ import type {
 interface UsuarioElegibilidad {
   tipoMiembro: string;
   unidadesIds: number[];
+  unidadesHijosProtagonistasIds: number[];
 }
 
 @Injectable()
@@ -45,6 +46,8 @@ export class EncuestasService {
       where: { id: usuarioId },
       select: {
         tipoMiembro: true,
+        vinculoFamiliar: true,
+        grupoFamiliarId: true,
         asignaciones: {
           where: { activo: true },
           select: { unidadId: true },
@@ -54,9 +57,40 @@ export class EncuestasService {
     if (!usuario) {
       throw new NotFoundException('Usuario no encontrado');
     }
+
+    let unidadesHijosProtagonistasIds: number[] = [];
+    if (
+      usuario.vinculoFamiliar === 'ADULTO_RESPONSABLE' &&
+      usuario.grupoFamiliarId != null &&
+      typeof this.prisma.usuario.findMany === 'function'
+    ) {
+      const hijos = await this.prisma.usuario.findMany({
+        where: {
+          grupoFamiliarId: usuario.grupoFamiliarId,
+          activo: true,
+          id: { not: usuarioId },
+          OR: [{ tipoMiembro: 'PROTAGONISTA' }, { vinculoFamiliar: 'PROTAGONISTA' }],
+        },
+        select: {
+          asignaciones: {
+            where: { activo: true },
+            select: { unidadId: true },
+          },
+        },
+      });
+      unidadesHijosProtagonistasIds = [
+        ...new Set(
+          (Array.isArray(hijos) ? hijos : []).flatMap((h) =>
+            (h.asignaciones ?? []).map((a) => a.unidadId),
+          ),
+        ),
+      ];
+    }
+
     return {
       tipoMiembro: usuario.tipoMiembro,
-      unidadesIds: usuario.asignaciones.map((a) => a.unidadId),
+      unidadesIds: (usuario.asignaciones ?? []).map((a) => a.unidadId),
+      unidadesHijosProtagonistasIds,
     };
   }
 
@@ -64,15 +98,34 @@ export class EncuestasService {
     encuesta: { unidadId: number | null; destinatarioTipo: DestinatarioAvisoTipo },
     usuario: UsuarioElegibilidad,
   ): boolean {
-    if (encuesta.unidadId !== null && !usuario.unidadesIds.includes(encuesta.unidadId)) {
-      return false;
-    }
-    if (encuesta.destinatarioTipo === DestinatarioAvisoTipo.TODOS) return true;
+    const unidadesRelevantesProtagonista =
+      usuario.unidadesHijosProtagonistasIds.length > 0
+        ? [...new Set([...usuario.unidadesIds, ...usuario.unidadesHijosProtagonistasIds])]
+        : usuario.unidadesIds;
+
     if (encuesta.destinatarioTipo === DestinatarioAvisoTipo.EDUCADORES) {
+      if (encuesta.unidadId !== null && !usuario.unidadesIds.includes(encuesta.unidadId)) {
+        return false;
+      }
       return usuario.tipoMiembro === 'EDUCADOR';
     }
     if (encuesta.destinatarioTipo === DestinatarioAvisoTipo.PROTAGONISTAS) {
-      return usuario.tipoMiembro !== 'EDUCADOR';
+      if (usuario.tipoMiembro !== 'EDUCADOR') {
+        return encuesta.unidadId === null || usuario.unidadesIds.includes(encuesta.unidadId);
+      }
+      if (usuario.unidadesHijosProtagonistasIds.length > 0) {
+        return (
+          encuesta.unidadId === null ||
+          usuario.unidadesHijosProtagonistasIds.includes(encuesta.unidadId)
+        );
+      }
+      return false;
+    }
+    if (encuesta.destinatarioTipo === DestinatarioAvisoTipo.TODOS) {
+      return (
+        encuesta.unidadId === null ||
+        unidadesRelevantesProtagonista.includes(encuesta.unidadId)
+      );
     }
     return false;
   }
@@ -191,10 +244,34 @@ export class EncuestasService {
   async listar(actor: AuthUser, q: ListarEncuestasQueryDto) {
     const ahora = new Date();
     const alcanceEdit = resolverAlcance(actor, 'avisos.editar');
+    const alcanceVer = resolverAlcance(actor, 'avisos.ver');
     const usuario = await this.obtenerPerfilUsuario(actor.sub);
 
+    const unidadesVisibles = new Set<number>([
+      ...usuario.unidadesIds,
+      ...usuario.unidadesHijosProtagonistasIds,
+      ...(alcanceEdit?.tipo === 'UNIDAD' ? alcanceEdit.unidadIds : []),
+      ...(alcanceVer?.tipo === 'UNIDAD' ? alcanceVer.unidadIds : []),
+    ]);
+    const esGlobalVerOEdit =
+      alcanceEdit?.tipo === 'GLOBAL' || alcanceVer?.tipo === 'GLOBAL';
+
+    const where: Record<string, unknown> = {
+      ...(q.unidadId !== undefined ? { unidadId: q.unidadId } : {}),
+      ...(!esGlobalVerOEdit
+        ? {
+            OR: [
+              { unidadId: null },
+              ...(unidadesVisibles.size > 0
+                ? [{ unidadId: { in: [...unidadesVisibles] } }]
+                : []),
+            ],
+          }
+        : {}),
+    };
+
     const encuestas = await this.prisma.encuesta.findMany({
-      where: q.unidadId !== undefined ? { unidadId: q.unidadId } : {},
+      where,
       include: {
         unidad: { select: { id: true, nombre: true } },
         creadoPor: { select: { id: true, nombre: true, apellido: true } },
@@ -211,8 +288,11 @@ export class EncuestasService {
     const resultado = [];
     for (const e of encuestas) {
       const puedeGestionar = this.puedeGestionarEncuesta(alcanceEdit, e.unidadId);
+      const puedeVerPorAlcance =
+        alcanceVer?.tipo === 'GLOBAL' ||
+        (alcanceVer?.tipo === 'UNIDAD' && e.unidadId !== null && alcanceVer.unidadIds.includes(e.unidadId));
       const esElegible = this.esElegibleParaVotar(e, usuario);
-      if (!esElegible && !puedeGestionar) continue;
+      if (!esElegible && !puedeGestionar && !puedeVerPorAlcance) continue;
 
       const cerrada = this.estaCerradaEfectiva(e, ahora);
       if (q.estado === 'ABIERTA' && cerrada) continue;
@@ -237,10 +317,10 @@ export class EncuestasService {
       assertUnidadEnAlcance(alcance, dto.unidadId);
       const unidad = await this.prisma.unidadOrganizativa.findUnique({
         where: { id: dto.unidadId },
-        select: { id: true },
+        select: { id: true, activa: true },
       });
-      if (!unidad) {
-        throw new NotFoundException(`La sección #${dto.unidadId} no existe`);
+      if (!unidad || !unidad.activa) {
+        throw new NotFoundException(`La sección #${dto.unidadId} no existe o está inactiva`);
       }
     }
 
@@ -390,9 +470,18 @@ export class EncuestasService {
       throw new ForbiddenException('No tenés permisos para modificar esta encuesta');
     }
 
+    const ahora = new Date();
+    const limpiarFechaCierre =
+      dto.estado === EstadoEncuesta.ABIERTA &&
+      actual.fechaCierre !== null &&
+      actual.fechaCierre <= ahora;
+
     const actualizada = await this.prisma.encuesta.update({
       where: { id },
-      data: { estado: dto.estado },
+      data: {
+        estado: dto.estado,
+        ...(limpiarFechaCierre ? { fechaCierre: null } : {}),
+      },
       include: {
         unidad: { select: { id: true, nombre: true } },
         creadoPor: { select: { id: true, nombre: true, apellido: true } },

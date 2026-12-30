@@ -16,7 +16,6 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { api } from '../../api/client';
-import { useCapabilities } from '../../core/capabilities';
 import {
   eliminarBorradorLegajoLocal,
   guardarBorradorLegajoLocal,
@@ -67,7 +66,6 @@ const ESTADO_BADGE: Record<string, { label: string; cls: string }> = {
 export const CompletarLegajoPage: React.FC = () => {
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const caps = useCapabilities();
   const usuarioSesion = useAuthStore((s) => s.usuario);
   const asignacionesSesion = useAuthStore((s) => s.asignaciones);
   const isOnline = useOfflineStore((s) => s.isOnline);
@@ -78,17 +76,12 @@ export const CompletarLegajoPage: React.FC = () => {
   const paramPlantillaId = searchParams.get('plantillaId');
   const targetUserId = useMemo(() => {
     const parsed = paramUsuarioId ? Number(paramUsuarioId) : NaN;
-    if (
-      Number.isFinite(parsed) &&
-      parsed > 0 &&
-      // Completar el legajo de otro miembro exige legajos.editar con alcance UNIDAD o superior
-      // (canValidateQr); solo ver el módulo no alcanza. El backend valida además la unidad.
-      (caps.canValidateQr || parsed === usuarioSesion?.id)
-    ) {
+    if (Number.isFinite(parsed) && parsed > 0) {
+      // El backend valida si el actor tiene legajos.editar sobre la unidad o es adulto responsable del hijo.
       return parsed;
     }
     return usuarioSesion?.id ?? 0;
-  }, [paramUsuarioId, caps.canValidateQr, usuarioSesion?.id]);
+  }, [paramUsuarioId, usuarioSesion?.id]);
 
   const esOtroMiembro = Boolean(usuarioSesion?.id && targetUserId !== usuarioSesion.id);
   const { cicloAnio, cicloActual, esHistorico, resetCicloAnio } = useCicloActivo();
@@ -210,7 +203,17 @@ export const CompletarLegajoPage: React.FC = () => {
           `/legajos/miembro/${targetUserId}/plantilla/${plantilla.id}/precarga?cicloAnio=${ciclo}`,
         );
         datosPrecarga = resPrecarga.data;
-      } catch {
+      } catch (err) {
+        const status = (err as { response?: { status?: number } })?.response?.status;
+        if (status === 403 || status === 404 || (typeof status === 'number' && status >= 500)) {
+          setErrorCarga(
+            traducirErrorAmigable(err, 'No se pudieron cargar los datos del legajo para completar.'),
+          );
+          setPlantillaSeleccionada(null);
+          setPrecarga(null);
+          setCargando(false);
+          return;
+        }
         datosPrecarga = {
           usuario: perfilMiembro,
           plantilla,
@@ -304,14 +307,15 @@ export const CompletarLegajoPage: React.FC = () => {
   const tieneSugeridosHermano = Object.keys(sugeridosHermano).length > 0;
 
   const valoresFormularioIniciales = useMemo(() => {
+    const fijos = (precarga?.usuario?.datosFijosJson || {}) as Record<string, unknown>;
+    const domResuelto = String(fijos.protagonista_domicilio || fijos.domicilio || '').trim();
+    const urgResuelto = String(fijos.tel_emergencia_1 || fijos.telefono_urgencias || '').trim();
     const base: Record<string, unknown> = {
       protagonista_telefono: precarga?.usuario?.telefonoContacto || '',
-      protagonista_domicilio:
-        (precarga?.usuario?.datosFijosJson as any)?.protagonista_domicilio ||
-        (precarga?.usuario?.datosFijosJson as any)?.domicilio ||
-        '',
       ...sugeridosHermano,
-      ...(precarga?.usuario?.datosFijosJson || {}),
+      ...fijos,
+      ...(domResuelto ? { protagonista_domicilio: domResuelto, domicilio: domResuelto } : {}),
+      ...(urgResuelto ? { tel_emergencia_1: urgResuelto, telefono_urgencias: urgResuelto } : {}),
       ...(precarga?.ultimaEntrega?.respuestasSnapshotJson || {}),
       ...(borradorLocal?.respuestas || {}),
     };

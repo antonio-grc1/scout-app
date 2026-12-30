@@ -62,10 +62,11 @@ export class ProgramaController {
   @RequirePermission('programa.ver')
   @Get('unidades/:unidadId/recursos-integracion')
   obtenerRecursosIntegracion(
+    @CurrentUser() u: AuthUser,
     @Alcance() a: AlcanceAcceso,
     @Param('unidadId', ParseIntPipe) unidadId: number,
   ) {
-    return this.programa.obtenerRecursosIntegracion(a, unidadId);
+    return this.programa.obtenerRecursosIntegracion(a, unidadId, u);
   }
 
   @RequirePermission('programa.ver')
@@ -200,6 +201,7 @@ export class ProgramaController {
   }
 
   @RequirePermission('programa.editar')
+  @Auditar({ entidad: 'Aviso', accion: 'CREAR' })
   @Post('reuniones/:id/avisar-familias')
   avisarFamiliasReunion(
     @CurrentUser() u: AuthUser,
@@ -210,12 +212,14 @@ export class ProgramaController {
   }
 
   @RequirePermission('programa.editar')
+  @Auditar({ entidad: 'ActividadPlanReunion', accion: 'CREAR' })
   @Post('reuniones/:id/cargar-plantilla-base')
   cargarPlantillaBaseReunion(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) {
     return this.programa.cargarPlantillaBaseReunion(u, id);
   }
 
   @RequirePermission('programa.editar')
+  @Auditar({ entidad: 'ActividadPlanReunion', accion: 'CREAR' })
   @Post('reuniones/:id/copiar-bloques')
   copiarBloquesDesdeReunion(
     @CurrentUser() u: AuthUser,
@@ -237,6 +241,7 @@ export class ProgramaController {
   }
 
   @RequirePermission('programa.editar')
+  @Auditar({ entidad: 'ActividadPlanReunion', accion: 'EDITAR' })
   @Post('reuniones/:reunionId/bloques/reordenar')
   reordenarBloques(
     @CurrentUser() u: AuthUser,
@@ -272,6 +277,7 @@ export class ProgramaController {
   }
 
   @RequirePermission('programa.editar')
+  @Auditar({ entidad: 'NecesidadInventario', accion: 'CREAR' })
   @Post('bloques/:id/mandar-a-inventario')
   mandarBloqueAInventario(
     @CurrentUser() u: AuthUser,

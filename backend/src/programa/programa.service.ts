@@ -12,7 +12,10 @@ import {
   type Prisma,
 } from '@prisma/client';
 import { AvisosService } from '../avisos/avisos.service.js';
-import { asignacionOtorgaPermiso } from '../common/scope/alcance.util.js';
+import {
+  asignacionOtorgaPermiso,
+  resolverAlcance,
+} from '../common/scope/alcance.util.js';
 import type { AlcanceAcceso, AuthUser } from '../common/types/auth.types.js';
 import { parsearDiaCalendario } from '../common/utils/fechas.util.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -221,12 +224,16 @@ export class ProgramaService {
           id: { in: lista },
           activo: true,
           asignaciones: { some: { activo: true, unidadId } },
+          OR: [
+            { tipoMiembro: 'EDUCADOR' },
+            { asignaciones: { some: { activo: true, unidadId, rol: { tipoMiembro: 'EDUCADOR' } } } },
+          ],
         },
         select: { id: true },
       });
       if (encontrados.length !== lista.length) {
         throw new BadRequestException(
-          'Uno o más organizadores seleccionados no están activos en esta sección',
+          'Uno o más organizadores seleccionados no son educadores activos en esta sección',
         );
       }
     }
@@ -432,7 +439,11 @@ export class ProgramaService {
     }));
   }
 
-  async obtenerRecursosIntegracion(alcance: AlcanceAcceso, unidadId: number) {
+  async obtenerRecursosIntegracion(
+    alcance: AlcanceAcceso,
+    unidadId: number,
+    actor?: AuthUser,
+  ) {
     this.assertPuedeVerUnidad(alcance, unidadId);
     const unidad = await this.prisma.unidadOrganizativa.findUnique({
       where: { id: unidadId },
@@ -442,43 +453,65 @@ export class ProgramaService {
       throw new NotFoundException('Sección no encontrada');
     }
 
+    const puedeEnUnidad = (permisos: string[]) => {
+      if (!actor) return true;
+      const alc = resolverAlcance(actor, permisos);
+      return (
+        alc?.tipo === 'GLOBAL' ||
+        (alc?.tipo === 'UNIDAD' && alc.unidadIds.includes(unidadId))
+      );
+    };
+    const verEducadores = puedeEnUnidad(['padron.ver', 'padron.editar']);
+    const verInventario = puedeEnUnidad(['inventario.ver', 'inventario.editar']);
+    const verBiblioteca = !actor || resolverAlcance(actor, ['biblioteca.ver', 'biblioteca.editar']) !== null;
+    const verProgresion = puedeEnUnidad(['progresion.ver', 'progresion.editar']);
+
     const [educadores, elementosInventario, recursosBiblioteca, hitosProgresion, tiposActividad] =
       await Promise.all([
-        this.prisma.usuario.findMany({
-          where: {
-            activo: true,
-            tipoMiembro: 'EDUCADOR',
-            asignaciones: { some: { activo: true, unidadId } },
-          },
-          select: { id: true, nombre: true, apellido: true },
-          orderBy: [{ apellido: 'asc' }, { nombre: 'asc' }],
-        }),
-        this.prisma.elementoInventario.findMany({
-          where: { OR: [{ unidadId: null }, { unidadId }] },
-          select: {
-            id: true,
-            unidadId: true,
-            nombre: true,
-            categoria: true,
-            cantidad: true,
-            estado: true,
-          },
-          orderBy: [{ unidadId: 'asc' }, { nombre: 'asc' }],
-        }),
-        this.prisma.recursoBiblioteca.findMany({
-          where: { activo: true, OR: [{ unidadId: null }, { unidadId }] },
-          select: {
-            id: true,
-            titulo: true,
-            categoria: true,
-            tipo: true,
-            urlExterna: true,
-            archivoId: true,
-            unidadId: true,
-          },
-          orderBy: [{ titulo: 'asc' }],
-        }),
-        unidad.ramaId
+        verEducadores
+          ? this.prisma.usuario.findMany({
+              where: {
+                activo: true,
+                asignaciones: { some: { activo: true, unidadId } },
+                OR: [
+                  { tipoMiembro: 'EDUCADOR' },
+                  { asignaciones: { some: { activo: true, unidadId, rol: { tipoMiembro: 'EDUCADOR' } } } },
+                ],
+              },
+              select: { id: true, nombre: true, apellido: true },
+              orderBy: [{ apellido: 'asc' }, { nombre: 'asc' }],
+            })
+          : Promise.resolve([]),
+        verInventario
+          ? this.prisma.elementoInventario.findMany({
+              where: { OR: [{ unidadId: null }, { unidadId }] },
+              select: {
+                id: true,
+                unidadId: true,
+                nombre: true,
+                categoria: true,
+                cantidad: true,
+                estado: true,
+              },
+              orderBy: [{ unidadId: 'asc' }, { nombre: 'asc' }],
+            })
+          : Promise.resolve([]),
+        verBiblioteca
+          ? this.prisma.recursoBiblioteca.findMany({
+              where: { activo: true, OR: [{ unidadId: null }, { unidadId }] },
+              select: {
+                id: true,
+                titulo: true,
+                categoria: true,
+                tipo: true,
+                urlExterna: true,
+                archivoId: true,
+                unidadId: true,
+              },
+              orderBy: [{ titulo: 'asc' }],
+            })
+          : Promise.resolve([]),
+        verProgresion && unidad.ramaId
           ? this.prisma.hitoProgresion.findMany({
               where: { activo: true, etapa: { ramaId: unidad.ramaId, activa: true } },
               select: {
@@ -774,10 +807,13 @@ export class ProgramaService {
 
     const unidad = await this.prisma.unidadOrganizativa.findUnique({
       where: { id: dto.unidadId },
-      select: { id: true, activa: true },
+      select: { id: true, activa: true, tipo: true },
     });
     if (!unidad || !unidad.activa) {
       throw new NotFoundException('La sección seleccionada no existe o está inactiva');
+    }
+    if (unidad.tipo === TipoUnidad.JEFATURA) {
+      throw new BadRequestException('No se pueden crear ciclos de programa para Jefatura');
     }
 
     const fechaInicio = parsearDiaCalendario(dto.fechaInicio);
@@ -845,7 +881,16 @@ export class ProgramaService {
           include: {
             bloques: {
               orderBy: [{ orden: 'asc' }, { id: 'asc' }],
-              include: { responsables: { select: { usuarioId: true } } },
+              include: {
+                responsables: {
+                  select: { usuarioId: true, usuario: { select: { activo: true } } },
+                },
+                elementoInventario: { select: { id: true, activo: true } },
+                recursoBiblioteca: { select: { id: true, activo: true } },
+                hitoProgresion: {
+                  select: { id: true, activo: true, etapa: { select: { activa: true } } },
+                },
+              },
             },
           },
         },
@@ -867,83 +912,99 @@ export class ProgramaService {
     const horaFin = dto.horaFinDefecto ?? origen.reuniones[0]?.horaFin ?? '18:00';
     const lugar = dto.lugarDefecto ?? origen.reuniones[0]?.lugar ?? null;
 
-    const nuevoCiclo = await this.prisma.cicloPrograma.create({
-      data: {
-        unidadId: origen.unidadId,
-        cicloAnio: dto.cicloAnio,
-        titulo: dto.titulo,
-        objetivo: origen.objetivo,
-        marcoSimbolico: origen.marcoSimbolico,
-        fechaInicio,
-        fechaFin,
-        estado: EstadoCicloPrograma.BORRADOR,
-        creadoPorId: actor.sub,
-      },
-    });
-
-    const copiarBloques = dto.copiarBloques !== false;
-    let reunionesCreadas = 0;
-
-    for (let i = 0; i < sabados.length; i++) {
-      const reunionOrigen = origen.reuniones[i];
-      const creada = await this.prisma.planReunion.create({
+    const ejecutarCopiaCiclo = async (db: typeof this.prisma) => {
+      const nuevoCiclo = await db.cicloPrograma.create({
         data: {
-          cicloProgramaId: nuevoCiclo.id,
-          fecha: sabados[i],
-          horaInicio: reunionOrigen?.horaInicio ?? horaInicio,
-          horaFin: reunionOrigen?.horaFin ?? horaFin,
-          titulo: reunionOrigen?.titulo ?? `Reunión #${i + 1}`,
-          estado: EstadoPlanReunion.BORRADOR,
-          objetivoReunion: reunionOrigen?.objetivoReunion ?? null,
-          lugar: reunionOrigen?.lugar ?? lugar,
-          materialesTraerFamilias: reunionOrigen?.materialesTraerFamilias ?? null,
+          unidadId: origen.unidadId,
+          cicloAnio: dto.cicloAnio,
+          titulo: dto.titulo,
+          objetivo: origen.objetivo,
+          marcoSimbolico: origen.marcoSimbolico,
+          fechaInicio,
+          fechaFin,
+          estado: EstadoCicloPrograma.BORRADOR,
+          creadoPorId: actor.sub,
         },
       });
-      reunionesCreadas++;
 
-      if (copiarBloques && reunionOrigen?.bloques?.length) {
-        for (let j = 0; j < reunionOrigen.bloques.length; j++) {
-          const b = reunionOrigen.bloques[j];
-          const respIds = b.responsables.length
-            ? b.responsables.map((r) => r.usuarioId)
-            : b.responsableId
-              ? [b.responsableId]
-              : [];
-          await this.prisma.actividadPlanReunion.create({
-            data: {
-              planReunionId: creada.id,
-              orden: j,
-              tipo: b.tipo,
-              tipoPersonalizadoId: b.tipoPersonalizadoId,
-              titulo: b.titulo,
-              descripcion: b.descripcion,
-              duracionMinutos: b.duracionMinutos,
-              responsableId: respIds[0] ?? null,
-              encargadosTexto: b.encargadosTexto,
-              materialesTexto: b.materialesTexto,
-              elementoInventarioId: b.elementoInventarioId,
-              recursoBibliotecaId: b.recursoBibliotecaId,
-              hitoProgresionId: b.hitoProgresionId,
-              ...(respIds.length > 0
-                ? {
-                    responsables: {
-                      createMany: {
-                        data: respIds.map((usuarioId) => ({ usuarioId })),
-                        skipDuplicates: true,
+      const copiarBloques = dto.copiarBloques !== false;
+      let reunionesCreadas = 0;
+
+      for (let i = 0; i < sabados.length; i++) {
+        const reunionOrigen = origen.reuniones[i];
+        const creada = await db.planReunion.create({
+          data: {
+            cicloProgramaId: nuevoCiclo.id,
+            fecha: sabados[i],
+            horaInicio: reunionOrigen?.horaInicio ?? horaInicio,
+            horaFin: reunionOrigen?.horaFin ?? horaFin,
+            titulo: reunionOrigen?.titulo ?? `Reunión #${i + 1}`,
+            estado: EstadoPlanReunion.BORRADOR,
+            objetivoReunion: reunionOrigen?.objetivoReunion ?? null,
+            lugar: reunionOrigen?.lugar ?? lugar,
+            materialesTraerFamilias: reunionOrigen?.materialesTraerFamilias ?? null,
+          },
+        });
+        reunionesCreadas++;
+
+        if (copiarBloques && reunionOrigen?.bloques?.length) {
+          for (let j = 0; j < reunionOrigen.bloques.length; j++) {
+            const b = reunionOrigen.bloques[j];
+            const respIds = b.responsables.length
+              ? b.responsables
+                  .filter((r) => !r.usuario || r.usuario.activo !== false)
+                  .map((r) => r.usuarioId)
+              : b.responsableId
+                ? [b.responsableId]
+                : [];
+            const elementoInventarioId =
+              b.elementoInventario?.activo === false ? null : b.elementoInventarioId;
+            const recursoBibliotecaId =
+              b.recursoBiblioteca?.activo === false ? null : b.recursoBibliotecaId;
+            const hitoProgresionId =
+              b.hitoProgresion?.activo === false || b.hitoProgresion?.etapa?.activa === false
+                ? null
+                : b.hitoProgresionId;
+            await db.actividadPlanReunion.create({
+              data: {
+                planReunionId: creada.id,
+                orden: j,
+                tipo: b.tipo,
+                tipoPersonalizadoId: b.tipoPersonalizadoId,
+                titulo: b.titulo,
+                descripcion: b.descripcion,
+                duracionMinutos: b.duracionMinutos,
+                responsableId: respIds[0] ?? null,
+                encargadosTexto: b.encargadosTexto,
+                materialesTexto: b.materialesTexto,
+                elementoInventarioId,
+                recursoBibliotecaId,
+                hitoProgresionId,
+                ...(respIds.length > 0
+                  ? {
+                      responsables: {
+                        createMany: {
+                          data: respIds.map((usuarioId) => ({ usuarioId })),
+                          skipDuplicates: true,
+                        },
                       },
-                    },
-                  }
-                : {}),
-            },
-          });
+                    }
+                  : {}),
+              },
+            });
+          }
         }
       }
-    }
 
-    return {
-      id: nuevoCiclo.id,
-      reunionesGeneradas: reunionesCreadas,
+      return {
+        id: nuevoCiclo.id,
+        reunionesGeneradas: reunionesCreadas,
+      };
     };
+
+    return this.prisma.$transaction
+      ? this.prisma.$transaction((tx) => ejecutarCopiaCiclo(tx as typeof this.prisma))
+      : ejecutarCopiaCiclo(this.prisma);
   }
 
   async actualizarCiclo(actor: AuthUser, id: number, dto: ActualizarCicloProgramaDto) {
@@ -1113,7 +1174,16 @@ export class ProgramaService {
           cicloPrograma: { select: { id: true, unidadId: true } },
           bloques: {
             orderBy: [{ orden: 'asc' }, { id: 'asc' }],
-            include: { responsables: { select: { usuarioId: true } } },
+            include: {
+              responsables: {
+                select: { usuarioId: true, usuario: { select: { activo: true } } },
+              },
+              elementoInventario: { select: { id: true, activo: true } },
+              recursoBiblioteca: { select: { id: true, activo: true } },
+              hitoProgresion: {
+                select: { id: true, activo: true, etapa: { select: { activa: true } } },
+              },
+            },
           },
         },
       }),
@@ -1131,50 +1201,66 @@ export class ProgramaService {
       throw new BadRequestException('La reunión elegida no tiene actividades para copiar');
     }
 
-    const ultimo = await this.prisma.actividadPlanReunion.findFirst({
-      where: { planReunionId: reunionDestinoId },
-      orderBy: { orden: 'desc' },
-      select: { orden: true },
-    });
-    const baseOrden = (ultimo?.orden ?? -1) + 1;
-
-    for (let i = 0; i < origen.bloques.length; i++) {
-      const b = origen.bloques[i];
-      const respIds = b.responsables.length
-        ? b.responsables.map((r) => r.usuarioId)
-        : b.responsableId
-          ? [b.responsableId]
-          : [];
-      await this.prisma.actividadPlanReunion.create({
-        data: {
-          planReunionId: reunionDestinoId,
-          orden: baseOrden + i,
-          tipo: b.tipo,
-          tipoPersonalizadoId: b.tipoPersonalizadoId,
-          titulo: b.titulo,
-          descripcion: b.descripcion,
-          duracionMinutos: b.duracionMinutos,
-          responsableId: respIds[0] ?? null,
-          encargadosTexto: b.encargadosTexto,
-          materialesTexto: b.materialesTexto,
-          elementoInventarioId: b.elementoInventarioId,
-          recursoBibliotecaId: b.recursoBibliotecaId,
-          hitoProgresionId: b.hitoProgresionId,
-          ...(respIds.length > 0
-            ? {
-                responsables: {
-                  createMany: {
-                    data: respIds.map((usuarioId) => ({ usuarioId })),
-                    skipDuplicates: true,
-                  },
-                },
-              }
-            : {}),
-        },
+    const ejecutarCopiaBloques = async (db: typeof this.prisma) => {
+      const ultimo = await db.actividadPlanReunion.findFirst({
+        where: { planReunionId: reunionDestinoId },
+        orderBy: { orden: 'desc' },
+        select: { orden: true },
       });
-    }
+      const baseOrden = (ultimo?.orden ?? -1) + 1;
 
-    return { ok: true, copiadas: origen.bloques.length };
+      for (let i = 0; i < origen.bloques.length; i++) {
+        const b = origen.bloques[i];
+        const respIds = b.responsables.length
+          ? b.responsables
+              .filter((r) => !r.usuario || r.usuario.activo !== false)
+              .map((r) => r.usuarioId)
+          : b.responsableId
+            ? [b.responsableId]
+            : [];
+        const elementoInventarioId =
+          b.elementoInventario?.activo === false ? null : b.elementoInventarioId;
+        const recursoBibliotecaId =
+          b.recursoBiblioteca?.activo === false ? null : b.recursoBibliotecaId;
+        const hitoProgresionId =
+          b.hitoProgresion?.activo === false || b.hitoProgresion?.etapa?.activa === false
+            ? null
+            : b.hitoProgresionId;
+        await db.actividadPlanReunion.create({
+          data: {
+            planReunionId: reunionDestinoId,
+            orden: baseOrden + i,
+            tipo: b.tipo,
+            tipoPersonalizadoId: b.tipoPersonalizadoId,
+            titulo: b.titulo,
+            descripcion: b.descripcion,
+            duracionMinutos: b.duracionMinutos,
+            responsableId: respIds[0] ?? null,
+            encargadosTexto: b.encargadosTexto,
+            materialesTexto: b.materialesTexto,
+            elementoInventarioId,
+            recursoBibliotecaId,
+            hitoProgresionId,
+            ...(respIds.length > 0
+              ? {
+                  responsables: {
+                    createMany: {
+                      data: respIds.map((usuarioId) => ({ usuarioId })),
+                      skipDuplicates: true,
+                    },
+                  },
+                }
+              : {}),
+          },
+        });
+      }
+
+      return { ok: true, copiadas: origen.bloques.length };
+    };
+
+    return this.prisma.$transaction
+      ? this.prisma.$transaction((tx) => ejecutarCopiaBloques(tx as typeof this.prisma))
+      : ejecutarCopiaBloques(this.prisma);
   }
 
   // -------------------------------------------------------------
@@ -1389,6 +1475,15 @@ export class ProgramaService {
     const unidadSeccionId = bloque.planReunion.cicloPrograma.unidadId;
     this.assertPuedeEditarUnidad(actor, unidadSeccionId);
 
+    const alcanceInventario = resolverAlcance(actor, 'inventario.editar');
+    if (
+      !alcanceInventario ||
+      alcanceInventario.tipo === 'PROPIO' ||
+      (alcanceInventario.tipo === 'UNIDAD' && !alcanceInventario.unidadIds.includes(unidadSeccionId))
+    ) {
+      throw new ForbiddenException('No tenés permiso para crear necesidades en inventario');
+    }
+
     const unidadDestinoId = dto.ambito === 'GRUPO' ? null : unidadSeccionId;
     const elementoId =
       bloque.elementoInventario && bloque.elementoInventario.unidadId === unidadDestinoId
@@ -1422,8 +1517,17 @@ export class ProgramaService {
     const unidadId = reunion.cicloPrograma.unidadId;
     this.assertPuedeEditarUnidad(actor, unidadId);
 
+    const alcanceAvisos = resolverAlcance(actor, 'avisos.editar');
+    if (
+      !alcanceAvisos ||
+      alcanceAvisos.tipo === 'PROPIO' ||
+      (alcanceAvisos.tipo === 'UNIDAD' && !alcanceAvisos.unidadIds.includes(unidadId))
+    ) {
+      throw new ForbiddenException('No tenés permiso para enviar avisos a las familias de esta sección');
+    }
+
     return this.avisos.crear(
-      { tipo: 'UNIDAD', unidadIds: [unidadId], usuarioIdPropio: actor.sub },
+      alcanceAvisos,
       actor,
       {
         titulo: dto.titulo,

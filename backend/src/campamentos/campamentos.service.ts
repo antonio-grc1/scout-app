@@ -190,10 +190,11 @@ export class CampamentosService {
         ]),
       ];
       if (ids.length === 0) {
-        if (
-          camp.creadoPorUsuarioId === actorId &&
-          camp.destinatarioTipo === DestinatarioAvisoTipo.USUARIOS
-        ) {
+        if (camp.destinatarioTipo !== DestinatarioAvisoTipo.USUARIOS) {
+          // Campamento de todo el grupo: cada unidad ve y gestiona solo a sus propios miembros.
+          return 'PARCIAL';
+        }
+        if (camp.creadoPorUsuarioId === actorId) {
           return 'TOTAL';
         }
       } else {
@@ -812,10 +813,25 @@ export class CampamentosService {
           ? filtroPorUnidades([query.unidadId])
           : {}
         : query.unidadId !== undefined
-          ? filtroPorUnidades([query.unidadId])
+          ? {
+              OR: [
+                filtroPorUnidades([query.unidadId]),
+                {
+                  unidadId: null,
+                  unidades: { none: {} },
+                  destinatarioTipo: { not: DestinatarioAvisoTipo.USUARIOS },
+                },
+              ],
+            }
           : {
               OR: [
                 filtroPorUnidades((alcance as Extract<AlcanceAcceso, { tipo: 'UNIDAD' }>).unidadIds),
+                // Campamento de todo el grupo: acceso parcial para ver/gestionar sus propios miembros.
+                {
+                  unidadId: null,
+                  unidades: { none: {} },
+                  destinatarioTipo: { not: DestinatarioAvisoTipo.USUARIOS },
+                },
                 // Por invitación y sin unidades: solo lo gestiona quien lo creó.
                 {
                   creadoPorUsuarioId: actorId,
@@ -1047,13 +1063,35 @@ export class CampamentosService {
           (ent.plantilla.esquemaCamposJson as Record<string, unknown>).esPrincipal === true;
         const puntaje =
           (esPrincipal ? 10 : 0) + (ent.estado === 'VALIDADO_FISICAMENTE' ? 5 : 1);
+        const snap = ent.respuestasSnapshotJson as Record<string, unknown>;
+        const previoSnap = snapshotSaludPorUsuario.get(ent.usuarioId);
         const previo = prioridadPorUsuario.get(ent.usuarioId) ?? -1;
-        if (puntaje >= previo) {
+        const esVacio = (v: unknown) =>
+          v === undefined ||
+          v === null ||
+          (typeof v === 'string' && v.trim() === '') ||
+          (Array.isArray(v) && v.length === 0);
+
+        if (!previoSnap) {
           prioridadPorUsuario.set(ent.usuarioId, puntaje);
-          snapshotSaludPorUsuario.set(
-            ent.usuarioId,
-            ent.respuestasSnapshotJson as Record<string, unknown>,
-          );
+          snapshotSaludPorUsuario.set(ent.usuarioId, { ...snap });
+        } else if (puntaje >= previo) {
+          const merged: Record<string, unknown> = { ...previoSnap };
+          for (const [k, v] of Object.entries(snap)) {
+            if (!esVacio(v) || !(k in merged)) {
+              merged[k] = v;
+            }
+          }
+          prioridadPorUsuario.set(ent.usuarioId, puntaje);
+          snapshotSaludPorUsuario.set(ent.usuarioId, merged);
+        } else {
+          const merged: Record<string, unknown> = { ...previoSnap };
+          for (const [k, v] of Object.entries(snap)) {
+            if (esVacio(merged[k]) && !esVacio(v)) {
+              merged[k] = v;
+            }
+          }
+          snapshotSaludPorUsuario.set(ent.usuarioId, merged);
         }
       }
     }
@@ -1084,6 +1122,7 @@ export class CampamentosService {
         (alcancePadron?.tipo === 'UNIDAD' &&
           ins.usuario.asignaciones.some((a) => alcancePadron.unidadIds.includes(a.unidad.id)));
       const puedeVerSalud =
+        ins.usuarioId === actorId ||
         alcanceLegajos?.tipo === 'GLOBAL' ||
         (alcanceLegajos?.tipo === 'UNIDAD' &&
           ins.usuario.asignaciones.some((a) => alcanceLegajos.unidadIds.includes(a.unidad.id)));
@@ -1259,6 +1298,16 @@ export class CampamentosService {
             destinatarioTipo: 'POR_CONFIRMACION',
             unidadId: unidadPrincipalId,
             rubroId: dto.rubroId ?? null,
+            ...(unidadesIds.length > 1
+              ? {
+                  unidades: {
+                    createMany: {
+                      data: unidadesIds.map((unidadId) => ({ unidadId })),
+                      skipDuplicates: true,
+                    },
+                  },
+                }
+              : {}),
           },
           select: { id: true },
         });
@@ -1454,7 +1503,7 @@ export class CampamentosService {
     }
     const nuevoTitulo = dto.titulo ?? actual.titulo;
 
-    const actualizado = await this.runInTx(async (tx) => {
+    const resultadoTx = await this.runInTx(async (tx) => {
       await this.bloquearCampamentoEnTx(tx, campamentoId);
       // Lo leído antes de la transacción puede estar viejo: inscripciones y cargos se releen acá.
       const releidas = tx.campamentoInscripcion?.findMany
@@ -1494,6 +1543,18 @@ export class CampamentosService {
             rubroId: nuevoRubroId,
           },
         });
+        if (cambiaDestinatarios && tx.conceptoCuotaUnidad?.deleteMany) {
+          await tx.conceptoCuotaUnidad.deleteMany({ where: { conceptoId: conceptoCuotaId } });
+          if (nuevasUnidadesIds.length > 1 && tx.conceptoCuotaUnidad.createMany) {
+            await tx.conceptoCuotaUnidad.createMany({
+              data: nuevasUnidadesIds.map((unidadId) => ({
+                conceptoId: conceptoCuotaId!,
+                unidadId,
+              })),
+              skipDuplicates: true,
+            });
+          }
+        }
       } else if (nuevoCostoBase > 0) {
         const concepto = await tx.conceptoCuota.create({
           data: {
@@ -1508,6 +1569,16 @@ export class CampamentosService {
             destinatarioTipo: 'POR_CONFIRMACION',
             unidadId: nuevaUnidadPrincipalId,
             rubroId: nuevoRubroId,
+            ...(nuevasUnidadesIds.length > 1
+              ? {
+                  unidades: {
+                    createMany: {
+                      data: nuevasUnidadesIds.map((unidadId) => ({ unidadId })),
+                      skipDuplicates: true,
+                    },
+                  },
+                }
+              : {}),
           },
           select: { id: true },
         });
@@ -1629,9 +1700,6 @@ export class CampamentosService {
         }
         for (const cargo of cargosActivos) {
           const pagadoCts = aCentavos(cargo.montoPagado ?? 0);
-          // Quien ya pagó todo no paga la diferencia. PAGADO sin pagos es un cargo de $0
-          // (campamento gratis o 100% de descuento) y sí se recalcula.
-          if (cargo.estado === EstadoCargo.PAGADO && pagadoCts > 0) continue;
           // Una beca puesta a mano se mantiene, salvo que el campamento pase a ser gratis.
           if (cargo.montoManual && nuevoCostoBase > 0) continue;
           const { grupoCalculo, aplicaDescuentoAlMiembro } = prepararGrupoFamiliarCalculo(
@@ -1647,6 +1715,9 @@ export class CampamentosService {
             becaCampPorUsuario.get(cargo.usuarioId),
           );
           const finalCts = aCentavos(montoFinal);
+          // Quien ya pagó todo no paga un aumento. Si el costo BAJÓ (finalCts < pagadoCts),
+          // se ajusta y se acredita la diferencia a Saldo a favor.
+          if (cargo.estado === EstadoCargo.PAGADO && pagadoCts > 0 && finalCts >= pagadoCts) continue;
           let nuevoPagadoCts = pagadoCts;
           if (pagadoCts > finalCts) {
             await liberarMontoPagadoDeCargoEnTx(
@@ -1747,7 +1818,7 @@ export class CampamentosService {
         }
       }
 
-      return tx.campamento.update({
+      const actualizadoTx = await tx.campamento.update({
         where: { id: campamentoId },
         data: {
           titulo: dto.titulo,
@@ -1769,7 +1840,9 @@ export class CampamentosService {
           conceptoCuotaId,
         },
       });
+      return { actualizado: actualizadoTx, inscripcionesTx: inscripciones };
     });
+    const { actualizado, inscripcionesTx } = resultadoTx;
 
     if (
       actual.estado === 'BORRADOR' &&
@@ -1788,7 +1861,7 @@ export class CampamentosService {
     // cuándo o dónde es. Solo a los que no dijeron "No asisto".
     if (this.avisos && (actual.estado === 'PUBLICADO' || actual.estado === 'CERRADO')) {
       const vigentes = new Set(nuevosInvitadosIds);
-      const afectados = actual.inscripciones
+      const afectados = inscripcionesTx
         .filter((i) => vigentes.has(i.usuarioId) && (i.estado === 'PENDIENTE' || i.estado === 'CONFIRMADO'))
         .map((i) => i.usuarioId);
       const cuando = `${this.formatearFechaCorta(actualizado.fechaInicio)} al ${this.formatearFechaCorta(actualizado.fechaFin)}`;
@@ -1965,6 +2038,18 @@ export class CampamentosService {
       );
     }
 
+    const tieneGastosActivos =
+      this.prisma.gasto?.count
+        ? (await this.prisma.gasto.count({
+            where: { campamentoId, anulado: false },
+          })) > 0
+        : false;
+    if (tieneGastosActivos) {
+      throw new ConflictException(
+        'No se puede eliminar un campamento que tiene gastos de caja asociados. Anulá los gastos primero o cambiá el estado a CANCELADO.',
+      );
+    }
+
     await this.runInTx(async (tx) => {
       await this.bloquearCampamentoEnTx(tx, campamentoId);
       // Se vuelve a revisar con los cargos bloqueados: un cobro pudo entrar después del chequeo de arriba.
@@ -2018,6 +2103,7 @@ export class CampamentosService {
       where: { id: campamentoId },
       select: {
         id: true,
+        estado: true,
         unidadId: true,
         creadoPorUsuarioId: true,
         destinatarioTipo: true,
@@ -2026,6 +2112,11 @@ export class CampamentosService {
     });
     if (!camp) throw new NotFoundException('Campamento no encontrado');
     this.accesoCampamento(alcance, actor.sub, camp);
+    if (camp.estado === EstadoCampamento.CANCELADO || camp.estado === EstadoCampamento.BORRADOR) {
+      throw new BadRequestException(
+        'No se puede registrar check-in en un campamento en borrador o cancelado',
+      );
+    }
 
     const inscripcion = await this.prisma.campamentoInscripcion.findFirst({
       where: {
@@ -2070,6 +2161,7 @@ export class CampamentosService {
       where: { id: campamentoId },
       select: {
         id: true,
+        estado: true,
         unidadId: true,
         creadoPorUsuarioId: true,
         destinatarioTipo: true,
@@ -2078,6 +2170,11 @@ export class CampamentosService {
     });
     if (!camp) throw new NotFoundException('Campamento no encontrado');
     this.accesoCampamento(alcance, actor.sub, camp);
+    if (camp.estado === EstadoCampamento.CANCELADO || camp.estado === EstadoCampamento.BORRADOR) {
+      throw new BadRequestException(
+        'No se puede registrar retiros en un campamento en borrador o cancelado',
+      );
+    }
 
     const inscripcion = await this.prisma.campamentoInscripcion.findFirst({
       where: {

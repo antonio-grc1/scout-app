@@ -58,6 +58,7 @@ export class CampamentosController {
   }
 
   @RequirePermission('campamentos.editar')
+  @Auditar({ entidad: 'Campamento', accion: 'CREAR' })
   @Post()
   crear(
     @CurrentUser() u: AuthUser,
@@ -89,6 +90,7 @@ export class CampamentosController {
   }
 
   @RequirePermission('campamentos.editar')
+  @Auditar({ entidad: 'Campamento', accion: 'EDITAR' })
   @Patch(':id')
   editar(
     @CurrentUser() u: AuthUser,
@@ -100,6 +102,7 @@ export class CampamentosController {
   }
 
   @RequirePermission('campamentos.editar')
+  @Auditar({ entidad: 'CampamentoInscripcion', accion: 'EDITAR' })
   @Patch(':id/inscripciones/:usuarioId')
   gestionarInscripcion(
     @CurrentUser() u: AuthUser,
@@ -138,6 +141,7 @@ export class CampamentosController {
   }
 
   @RequirePermission('campamentos.editar')
+  @Auditar({ entidad: 'Campamento', accion: 'ELIMINAR' })
   @Delete(':id')
   eliminar(
     @CurrentUser() u: AuthUser,

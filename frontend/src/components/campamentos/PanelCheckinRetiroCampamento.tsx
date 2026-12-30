@@ -18,7 +18,10 @@ import {
 } from '../../core/offline/colaOperacionesOffline';
 import { invalidarCampamentosQueries } from '../../hooks/useCampamentos';
 import { useHtml5QrScanner } from '../../hooks/useHtml5QrScanner';
-import { extraerAutorizadosRetiro } from '../../lib/autorizadosRetiro';
+import {
+  extraerAutorizadosRetiro,
+  extraerAvisosRetiro,
+} from '../../lib/autorizadosRetiro';
 import {
   esErrorOffline,
   formatearFechaHora,
@@ -366,6 +369,10 @@ export const PanelCheckinRetiroCampamento: React.FC<PanelCheckinRetiroCampamento
               ins.usuario.datosFijosJson,
               ins.usuario.snapshotLegajo,
             );
+            const avisosRetiro = extraerAvisosRetiro(
+              ins.usuario.datosFijosJson,
+              ins.usuario.snapshotLegajo,
+            );
             const retiroAbierto = retiroAbiertoId === ins.usuarioId;
 
             return (
@@ -401,7 +408,27 @@ export const PanelCheckinRetiroCampamento: React.FC<PanelCheckinRetiroCampamento
                       </span>
                     )}
 
-                    {ins.retiroAt && (
+                    {avisosRetiro.aclaracionesTenenciaGuarda && (
+                  <div className="rounded-xl px-3 py-2 text-xs font-bold bg-rose-500/10 border border-rose-500/35 text-rose-800 dark:text-rose-200 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                    <div>
+                      <span className="block uppercase tracking-wide text-[10.5px]">
+                        Aclaración de tenencia / guarda
+                      </span>
+                      <span className="font-semibold">{avisosRetiro.aclaracionesTenenciaGuarda}</span>
+                    </div>
+                  </div>
+                )}
+
+                {avisosRetiro.autorizaRetirarseSolo !== null && (
+                  <div className="text-xs font-semibold text-ink-2 px-0.5">
+                    {avisosRetiro.autorizaRetirarseSolo
+                      ? 'Autorizado/a en legajo a retirarse solo/a.'
+                      : 'NO autorizado/a en legajo a retirarse solo/a.'}
+                  </div>
+                )}
+
+                {ins.retiroAt && (
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-xs font-bold inline-flex items-center gap-1 ${
                           ins.retiroVerificadoAutorizado ? 's-badge-info' : 's-badge-warn'
@@ -417,6 +444,26 @@ export const PanelCheckinRetiroCampamento: React.FC<PanelCheckinRetiroCampamento
                     )}
                   </div>
                 </div>
+
+                {avisosRetiro.aclaracionesTenenciaGuarda && (
+                  <div className="rounded-xl px-3 py-2 text-xs font-bold bg-rose-500/10 border border-rose-500/35 text-rose-800 dark:text-rose-200 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                    <div>
+                      <span className="block uppercase tracking-wide text-[10.5px]">
+                        Aclaración de tenencia / guarda
+                      </span>
+                      <span className="font-semibold">{avisosRetiro.aclaracionesTenenciaGuarda}</span>
+                    </div>
+                  </div>
+                )}
+
+                {avisosRetiro.autorizaRetirarseSolo !== null && (
+                  <div className="text-xs font-semibold text-ink-2 px-0.5">
+                    {avisosRetiro.autorizaRetirarseSolo
+                      ? 'Autorizado/a en legajo a retirarse solo/a.'
+                      : 'NO autorizado/a en legajo a retirarse solo/a.'}
+                  </div>
+                )}
 
                 {ins.retiroAt && (
                   <div className="text-xs bg-paper-2 rounded-xl px-3 py-2 border border-rule text-ink-2">
@@ -441,7 +488,6 @@ export const PanelCheckinRetiroCampamento: React.FC<PanelCheckinRetiroCampamento
                         variant="secondary"
                         size="sm"
                         loading={ocupado}
-                        disabled={!isOnline}
                         onClick={() => void handleToggleCheckin(ins, true)}
                       >
                         <LogIn className="w-4 h-4 text-emerald-600" />
@@ -452,7 +498,7 @@ export const PanelCheckinRetiroCampamento: React.FC<PanelCheckinRetiroCampamento
                         type="button"
                         variant="ghost"
                         size="sm"
-                        disabled={ocupado || !isOnline}
+                        disabled={ocupado}
                         onClick={() => void handleToggleCheckin(ins, false)}
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
@@ -465,7 +511,7 @@ export const PanelCheckinRetiroCampamento: React.FC<PanelCheckinRetiroCampamento
                         type="button"
                         variant={retiroAbierto ? 'primary' : 'secondary'}
                         size="sm"
-                        disabled={ocupado || !isOnline}
+                        disabled={ocupado}
                         onClick={() => {
                           setRetiroAbiertoId(retiroAbierto ? null : ins.usuarioId);
                           setManualNombre('');
@@ -481,7 +527,7 @@ export const PanelCheckinRetiroCampamento: React.FC<PanelCheckinRetiroCampamento
                         type="button"
                         variant="ghost"
                         size="sm"
-                        disabled={ocupado || !isOnline}
+                        disabled={ocupado}
                         onClick={() => void handleRegistrarRetiro(ins, { retirado: false })}
                       >
                         <RotateCcw className="w-3.5 h-3.5" />

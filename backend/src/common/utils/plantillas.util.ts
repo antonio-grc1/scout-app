@@ -94,8 +94,14 @@ export function validarDestinatarioPlantilla(
   if (destinatario === 'MAYORES' && ctx.edad < 18) {
     return 'La plantilla para Mayores / Rovers es exclusivamente para miembros mayores de edad.';
   }
+  if (destinatario === 'MAYORES' && ctx.esEducador && !esquema?.tipoMiembro) {
+    return 'La plantilla para Mayores / Rovers es exclusivamente para protagonistas.';
+  }
   if (destinatario === 'EDUCADORES' && ctx.edad < 18) {
     return 'La plantilla de Educadores es para dirigentes y educadores adultos.';
+  }
+  if (destinatario === 'EDUCADORES' && !ctx.esEducador && !esquema?.tipoMiembro) {
+    return 'La plantilla de Educadores es exclusiva para educadores o dirigentes.';
   }
 
   if (esquema?.tipoMiembro === 'EDUCADOR' && !ctx.esEducador) {

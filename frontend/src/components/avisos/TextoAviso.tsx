@@ -12,6 +12,7 @@ const SECCIONES: Array<{ patron: RegExp; ruta: string }> = [
   { patron: /Mi espacio\s*[>→]\s*Mi progresión/, ruta: '/mi-espacio?tab=progresion' },
   { patron: /Mi espacio\s*[>→]\s*Mi asistencia/, ruta: '/mi-espacio?tab=asistencia' },
   { patron: /Tesorería\s*[>→]\s*Comprobantes/, ruta: '/tesoreria?sub=comprobantes' },
+  { patron: /Avisos\s*[>→]\s*Encuestas/, ruta: '/avisos?tab=encuestas' },
   { patron: /Organización\s*[>→]\s*Recordatorios/, ruta: '/organizacion?tab=recordatorios' },
   { patron: /Organización\s*[>→]\s*Correo institucional/, ruta: '/organizacion?tab=correo' },
   { patron: /(?<=sección )Campamentos\b/, ruta: '/campamentos' },

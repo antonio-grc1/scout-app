@@ -94,7 +94,17 @@ function esIpPrivadaOInterna(ip: string): boolean {
   const limpio = ip.trim().toLowerCase().replace(/^\[|\]$/g, '');
   if (!net.isIP(limpio)) return false;
   if (limpio.startsWith('::ffff:')) {
-    return esIpPrivadaOInterna(limpio.slice(7));
+    const resto = limpio.slice(7);
+    if (net.isIPv4(resto)) return esIpPrivadaOInterna(resto);
+    // Formato hexadecimal ::ffff:XXXX:XXXX (ej. ::ffff:7f00:1 o ::ffff:a9fe:a9fe)
+    const m = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(resto);
+    if (m) {
+      const hi = parseInt(m[1], 16);
+      const lo = parseInt(m[2], 16);
+      const ipv4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+      return esIpPrivadaOInterna(ipv4);
+    }
+    return true;
   }
   if (net.isIPv4(limpio)) {
     const [a, b] = limpio.split('.').map(Number);
@@ -111,7 +121,7 @@ function esIpPrivadaOInterna(ip: string): boolean {
   return (
     limpio === '::' ||
     limpio === '::1' ||
-    limpio.startsWith('fe80:') ||
+    /^fe[89ab][0-9a-f]:/.test(limpio) ||
     limpio.startsWith('fc') ||
     limpio.startsWith('fd')
   );

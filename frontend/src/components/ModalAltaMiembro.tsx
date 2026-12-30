@@ -530,11 +530,15 @@ export const ModalAltaMiembro: React.FC<Props> = ({
                     titulo: 'Protagonista / beneficiario',
                     desc: 'Utiliza ficha y cobros de beneficiario.',
                   },
-                  {
-                    id: 'EDUCADOR' as const,
-                    titulo: 'Educador / adulto',
-                    desc: 'Adulto, dirigente o colaborador con ficha y cuotas de educador.',
-                  },
+                  ...(esGlobal
+                    ? [
+                        {
+                          id: 'EDUCADOR' as const,
+                          titulo: 'Educador / adulto',
+                          desc: 'Adulto, dirigente o colaborador con ficha y cuotas de educador.',
+                        },
+                      ]
+                    : []),
                 ] as const
               ).map((cat) => {
                 const activo = tipoMiembro === cat.id;

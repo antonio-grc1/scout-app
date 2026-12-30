@@ -1,5 +1,6 @@
 import { useQuery, type QueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../store/authStore';
+import { useCicloStore } from '../store/cicloStore';
 import { obtenerMisCampamentos } from '../services/campamentos.service';
 
 export function useMisCampamentos() {
@@ -18,12 +19,14 @@ export function useMisCampamentos() {
 
 export function useCampamentosPendientesCount(): number {
   const { data } = useMisCampamentos();
+  const cicloAnio = useCicloStore((s) => s.cicloAnio);
   if (!data) return 0;
   return data.filter(
     (c) =>
       c.estadoInscripcion === 'PENDIENTE' &&
       c.campamento.estado === 'PUBLICADO' &&
-      !c.limiteVencido,
+      !c.limiteVencido &&
+      (c.campamento.cicloAnio === undefined || c.campamento.cicloAnio === cicloAnio),
   ).length;
 }
 

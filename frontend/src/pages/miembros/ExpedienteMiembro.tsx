@@ -91,6 +91,7 @@ import {
   crearUrlPdfBlob,
   descargarPdfBlob,
   generarFichaPdf,
+  PREFIJO_HASH_BORRADOR,
   type MapeoPdf,
 } from '../../services/pdfGenerator';
 import type { NotaMiembroItem } from '../../types/miembro';
@@ -382,11 +383,14 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
   const puedeEditarIdentidad =
     canEdit('miembro', 'identidad') &&
     (!targetEsGlobal || esGlobalPadron) &&
-    !bloqueadoPorSerEducadorPadron;
+    !bloqueadoPorSerEducadorPadron &&
+    (!esMismoUsuario || esGlobalPadron) &&
+    !esHistorico;
   const puedeEditarContacto =
     canEdit('miembro', 'contacto') &&
     (!targetEsGlobal || esGlobalPadron) &&
-    !bloqueadoPorSerEducadorPadron;
+    !bloqueadoPorSerEducadorPadron &&
+    !esHistorico;
   // Alergias y dieta (datos de salud): además de editar contacto, exigen legajos.editar
   // sobre el miembro, salvo en el propio perfil. El backend aplica la misma regla.
   const puedeEditarSalud =
@@ -396,11 +400,13 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
     (!targetEsGlobal || tieneBajaGlobal) &&
     !bloqueadoPorSerEducadorPadron &&
     !esMismoUsuario;
-  const puedeVerNotas = canView('miembro');
+  const puedeVerNotas =
+    canView('miembro') && (!esMismoUsuario || esGlobalPadron);
   const puedeGestionarNotas =
     canEdit('miembro', 'contacto') &&
     (!targetEsGlobal || esGlobalPadron) &&
     !bloqueadoPorSerEducadorPadron &&
+    !esMismoUsuario &&
     !esHistorico;
   const puedeEditarMiembro = puedeEditarIdentidad || puedeEditarContacto || puedeDarBaja;
   // Foto de perfil: el backend pide padron.editar sobre el miembro (o que sea el propio).
@@ -717,9 +723,10 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
           padreTelefono: m.datosFijosJson?.padre_telefono || '',
           tutorNombres: m.datosFijosJson?.tutor_nombres || '',
           tutorTelefono: m.datosFijosJson?.tutor_telefono || '',
-          domicilio: m.datosFijosJson?.domicilio || '',
+          domicilio: m.datosFijosJson?.domicilio || m.datosFijosJson?.protagonista_domicilio || '',
           obraSocial: m.datosFijosJson?.obra_social || '',
-          telefonoUrgencias: m.datosFijosJson?.telefono_urgencias || '',
+          telefonoUrgencias:
+            m.datosFijosJson?.telefono_urgencias || m.datosFijosJson?.tel_emergencia_1 || '',
           alergias: m.datosFijosJson?.sufre_alergia_detalle || m.datosFijosJson?.alergias || '',
           alergiasTipos: Array.isArray(m.datosFijosJson?.alergias_tipos)
             ? m.datosFijosJson.alergias_tipos
@@ -944,8 +951,10 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
           tutor_nombres: formData.tutorNombres.trim(),
           tutor_telefono: formData.tutorTelefono.trim(),
           domicilio: formData.domicilio.trim(),
+          protagonista_domicilio: formData.domicilio.trim(),
           obra_social: formData.obraSocial.trim(),
           telefono_urgencias: formData.telefonoUrgencias.trim(),
+          tel_emergencia_1: formData.telefonoUrgencias.trim(),
           alergias: formData.alergias.trim(),
           sufre_alergia_detalle: formData.alergias.trim(),
           alergias_tipos: formData.alergiasTipos,
@@ -1662,10 +1671,18 @@ export const ExpedienteMiembro: React.FC<ExpedienteMiembroProps> = ({
         ...(miembro.datosFijosJson || {}),
       };
 
+    const esBorradorODesactualizado =
+      !ent ||
+      ent.estado === 'BORRADOR' ||
+      ent.estado === 'DESACTUALIZADO_REQUIERE_REIMPRESION' ||
+      Boolean(respuestasCustom);
+    const hashPdf = esBorradorODesactualizado
+      ? PREFIJO_HASH_BORRADOR
+      : ent?.hashVerificacion || PREFIJO_HASH_BORRADOR;
     return await generarFichaPdf(
-      mapeo,
+      { ...mapeo, anioImpreso: ent?.cicloAnio ?? plantilla?.cicloAnio ?? cicloAnio },
       respuestasBase,
-      ent?.hashVerificacion || `FICHA-${miembro.dni}-${cicloAnio}`,
+      hashPdf,
       {
         nombre: miembro.nombre,
         apellido: miembro.apellido,

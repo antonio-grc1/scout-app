@@ -16,6 +16,7 @@ const RUTAS_CON_ARCHIVOS: readonly RegExp[] = [
   /^\/api\/biblioteca(\/\d+)?\/?$/,
   /^\/api\/tesoreria\/pagos\/\d+\/recibo\/enviar-correo\/?$/,
   /^\/api\/legajos\/plantillas(\/\d+)?\/?$/,
+  /^\/api\/legajos\/educadores-docs(\/\d+)?\/?$/,
 ];
 
 export function esRutaConArchivos(path: string): boolean {

@@ -5,6 +5,7 @@ import type { AuthUser } from '../types/auth.types.js';
 import {
   assertActorCubrePermisosConAlcance,
   assertActorDominaAsignacion,
+  esAdultoResponsableDeProtagonista,
   resolverAlcance,
 } from './alcance.util.js';
 
@@ -131,5 +132,42 @@ describe('assertActorCubrePermisosConAlcance', () => {
         'programa.editar': AlcanceRol.UNIDAD,
       }),
     ).toThrow(ForbiddenException);
+  });
+});
+
+describe('esAdultoResponsableDeProtagonista', () => {
+  const crearPrismaMock = (actor: any, target: any) => ({
+    usuario: {
+      findUnique: async ({ where }: { where: { id: number } }) =>
+        where.id === 1 ? actor : where.id === 2 ? target : null,
+    },
+  });
+
+  it('permite adulto responsable activo del mismo grupo sobre protagonista activo', async () => {
+    const prisma = crearPrismaMock(
+      { id: 1, activo: true, tipoMiembro: 'EDUCADOR', vinculoFamiliar: 'ADULTO_RESPONSABLE', grupoFamiliarId: 9 },
+      { id: 2, activo: true, tipoMiembro: 'PROTAGONISTA', vinculoFamiliar: 'PROTAGONISTA', grupoFamiliarId: 9 },
+    );
+    await expect(esAdultoResponsableDeProtagonista(prisma, 1, 2)).resolves.toBe(true);
+  });
+
+  it('rechaza si es de otro grupo, inactivo, o no es adulto responsable sobre protagonista', async () => {
+    const otroGrupo = crearPrismaMock(
+      { id: 1, activo: true, tipoMiembro: 'EDUCADOR', vinculoFamiliar: 'ADULTO_RESPONSABLE', grupoFamiliarId: 9 },
+      { id: 2, activo: true, tipoMiembro: 'PROTAGONISTA', vinculoFamiliar: 'PROTAGONISTA', grupoFamiliarId: 10 },
+    );
+    await expect(esAdultoResponsableDeProtagonista(otroGrupo, 1, 2)).resolves.toBe(false);
+
+    const inactivo = crearPrismaMock(
+      { id: 1, activo: true, tipoMiembro: 'EDUCADOR', vinculoFamiliar: 'ADULTO_RESPONSABLE', grupoFamiliarId: 9 },
+      { id: 2, activo: false, tipoMiembro: 'PROTAGONISTA', vinculoFamiliar: 'PROTAGONISTA', grupoFamiliarId: 9 },
+    );
+    await expect(esAdultoResponsableDeProtagonista(inactivo, 1, 2)).resolves.toBe(false);
+
+    const entreProtagonistas = crearPrismaMock(
+      { id: 1, activo: true, tipoMiembro: 'PROTAGONISTA', vinculoFamiliar: 'PROTAGONISTA', grupoFamiliarId: 9 },
+      { id: 2, activo: true, tipoMiembro: 'PROTAGONISTA', vinculoFamiliar: 'PROTAGONISTA', grupoFamiliarId: 9 },
+    );
+    await expect(esAdultoResponsableDeProtagonista(entreProtagonistas, 1, 2)).resolves.toBe(false);
   });
 });

@@ -94,6 +94,7 @@ interface PanelMorosidadTesoreriaProps {
   cicloAnio: number;
   unidadIdFiltro?: number;
   puedeCobrar: boolean;
+  esHistorico?: boolean;
   puedeCobrarFila?: (miembro: {
     id: number;
     asignaciones?: Array<{ unidad?: { id: number; nombre: string } | null }>;
@@ -125,6 +126,7 @@ export const PanelMorosidadTesoreria: React.FC<PanelMorosidadTesoreriaProps> = (
   cicloAnio,
   unidadIdFiltro,
   puedeCobrar,
+  esHistorico = false,
   puedeCobrarFila,
   onCobrarMiembro,
 }) => {
@@ -227,6 +229,10 @@ export const PanelMorosidadTesoreria: React.FC<PanelMorosidadTesoreriaProps> = (
     void queryClient.invalidateQueries({ queryKey: ['tesoreria-morosidad'] });
     void queryClient.invalidateQueries({ queryKey: ['tesoreria-mostrador'] });
     void queryClient.invalidateQueries({ queryKey: ['tesoreria-cargos'] });
+    void queryClient.invalidateQueries({ queryKey: ['tesoreria-planes'] });
+    void queryClient.invalidateQueries({ queryKey: ['tesoreria-conceptos'] });
+    void queryClient.invalidateQueries({ queryKey: ['tesoreria-detalle-cobro'] });
+    void queryClient.invalidateQueries({ queryKey: ['comprobantes-gestion'] });
   };
 
   const seguimientoMutation = useMutation({
@@ -526,6 +532,7 @@ export const PanelMorosidadTesoreria: React.FC<PanelMorosidadTesoreriaProps> = (
   };
 
   const puedeEditarFila = (usuarioId: number, asignaciones?: Array<{ unidad?: { id: number; nombre: string } | null }>) =>
+    !esHistorico &&
     caps.canAjustarCuotas &&
     (!puedeCobrarFila || puedeCobrarFila({ id: usuarioId, asignaciones }));
 

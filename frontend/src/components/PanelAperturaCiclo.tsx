@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import { useCapabilities } from '../core/capabilities';
+import { useAuthStore } from '../store/authStore';
 import {
   calcularProgresoApertura,
   obtenerCicloObjetivoApertura,
@@ -111,10 +112,16 @@ export const PanelAperturaCiclo: React.FC = () => {
     enabled: caps.canManagePlantillas,
     staleTime: 30_000,
     queryFn: async () => {
-      const { data } = await api.get<{
-        items: Array<{ yaPreparada: boolean }>;
-      }>(`/legajos/plantillas/preparacion?cicloAnio=${cicloDestino}`);
-      return data;
+      const [{ data }, resDestino] = await Promise.all([
+        api.get<{ items: Array<{ yaPreparada: boolean }> }>(
+          `/legajos/plantillas/preparacion?cicloAnio=${cicloDestino}`,
+        ),
+        api.get<Array<{ activa?: boolean }>>(`/legajos/plantillas?cicloAnio=${cicloDestino}`).catch(() => ({ data: [] })),
+      ]);
+      const activasEnDestino = Array.isArray(resDestino.data)
+        ? resDestino.data.filter((p) => p?.activa !== false).length
+        : 0;
+      return { ...data, activasEnDestino };
     },
   });
 
@@ -131,10 +138,14 @@ export const PanelAperturaCiclo: React.FC = () => {
     },
   });
 
+  const puedeVerLegajosGestion = useAuthStore((s) =>
+    s.tienePermisoUnidadOGlobal(['legajos.ver', 'legajos.editar']),
+  );
+
   // 4. Documentación de educadores
   const docsEducadoresQuery = useQuery({
     queryKey: ['apertura-docs-educadores'],
-    enabled: caps.canViewLegajosModule,
+    enabled: puedeVerLegajosGestion,
     staleTime: 30_000,
     queryFn: () => listarDocumentosEducador(),
   });
@@ -175,7 +186,7 @@ export const PanelAperturaCiclo: React.FC = () => {
     if (caps.canViewPases) void pasesQuery.refetch();
     if (caps.canManagePlantillas) void docsCicloQuery.refetch();
     if (caps.canGestionarPlanes) void planesCicloQuery.refetch();
-    if (caps.canViewLegajosModule) void docsEducadoresQuery.refetch();
+    if (puedeVerLegajosGestion) void docsEducadoresQuery.refetch();
     if (caps.canViewMiembros && !caps.esPropio) void preinscripcionesQuery.refetch();
   };
 
@@ -212,8 +223,14 @@ export const PanelAperturaCiclo: React.FC = () => {
       const preparadas = items.filter((i) => i.yaPreparada).length;
       restantesDocs = items.length - preparadas;
       if (items.length === 0) {
-        estadoDocs = 'PENDIENTE';
-        detalleDocs = `No se encontraron plantillas activas en ${cicloDestino - 1} para copiar.`;
+        const activasEnDestino = docsCicloQuery.data?.activasEnDestino ?? 0;
+        if (activasEnDestino > 0) {
+          estadoDocs = 'LISTO';
+          detalleDocs = `Ya hay ${activasEnDestino} ${activasEnDestino === 1 ? 'plantilla activa' : 'plantillas activas'} en ${cicloDestino}.`;
+        } else {
+          estadoDocs = 'PENDIENTE';
+          detalleDocs = `No se encontraron plantillas activas en ${cicloDestino - 1} para copiar.`;
+        }
       } else if (restantesDocs === 0) {
         estadoDocs = 'LISTO';
         detalleDocs = `Las ${items.length} plantillas de ${cicloDestino - 1} ya están copiadas para ${cicloDestino}.`;
@@ -246,7 +263,7 @@ export const PanelAperturaCiclo: React.FC = () => {
     // 4. Documentación de educadores
     let estadoDocsEd: EstadoPasoApertura = 'SIN_PERMISO';
     let detalleDocsEd = '';
-    if (caps.canViewLegajosModule) {
+    if (puedeVerLegajosGestion) {
       const docs = docsEducadoresQuery.data ?? [];
       const vencidos = docs.filter((d) => d.estadoCalculado === 'VENCIDO').length;
       const porVencer = docs.filter((d) => d.estadoCalculado === 'POR_VENCER').length;
@@ -280,7 +297,7 @@ export const PanelAperturaCiclo: React.FC = () => {
 
     // 6. Comunicado institucional
     const avisoEnviado = avisoEnviadoCiclos.includes(cicloDestino);
-    const estadoAviso: EstadoPasoApertura = caps.canSendAvisos
+    const estadoAviso: EstadoPasoApertura = caps.canSendAvisosGlobales
       ? avisoEnviado
         ? 'LISTO'
         : 'PENDIENTE'

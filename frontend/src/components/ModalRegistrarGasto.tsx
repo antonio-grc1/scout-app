@@ -274,7 +274,7 @@ export const ModalRegistrarGasto: React.FC<ModalRegistrarGastoProps> = ({
         rubroId: Number(rubroId),
         cuentaId: Number(cuentaId),
         campamentoId: campamentoId === '' ? null : Number(campamentoId),
-        comprobanteNro: comprobanteNro.trim() || undefined,
+        comprobanteNro: comprobanteNro.trim() || null,
         ...(archivoNuevo
           ? {
               comprobanteArchivo: {

@@ -188,15 +188,29 @@ describe('OrganizacionService - eliminarRama', () => {
     expect(prisma.rama.findUnique).toHaveBeenCalledWith({
       where: { id: 999 },
       include: {
-        _count: { select: { etapasProgresion: true, insigniasMiembro: true } },
+        _count: {
+          select: expect.objectContaining({
+            etapasProgresion: true,
+            insigniasMiembro: true,
+            preinscripciones: true,
+          }),
+        },
         unidades: {
           include: {
             _count: {
               select: expect.objectContaining({
                 asignaciones: true,
                 conceptos: true,
+                conceptosUnidades: true,
                 planesCuota: true,
                 avisos: true,
+                encuestas: true,
+                eventos: true,
+                elementosInventario: true,
+                necesidadesInventario: true,
+                ciclosPrograma: true,
+                tiposActividadPrograma: true,
+                preinscripciones: true,
                 recursosBiblioteca: true,
                 reunionesAsistencia: true,
               }),

@@ -313,14 +313,23 @@ export const ModalInformarTransferencia: React.FC<ModalInformarTransferenciaProp
         )}
 
         {pedidoEventoId && (
-          <div className="s-panel rounded-2xl p-3.5 text-sm border-brand/30 bg-brand/5 space-y-1">
-            <div className="text-xs font-extrabold uppercase tracking-wider text-brand">
-              Pago de pedido de evento
+          <div className="s-panel rounded-2xl p-3.5 text-sm border-brand/30 bg-brand/5 flex items-center justify-between gap-2">
+            <div className="space-y-1 min-w-0">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-brand">
+                Pago de pedido de evento
+              </div>
+              <div className="font-bold text-ink truncate">
+                {pedidoEventoActivo?.eventoTitulo ?? datosIniciales?.pedidoEventoTitulo ?? `Pedido #${pedidoEventoId}`}
+                {pedidoEventoActivo?.compradorNombre ? ` · ${pedidoEventoActivo.compradorNombre}` : ''}
+              </div>
             </div>
-            <div className="font-bold text-ink">
-              {pedidoEventoActivo?.eventoTitulo ?? datosIniciales?.pedidoEventoTitulo ?? `Pedido #${pedidoEventoId}`}
-              {pedidoEventoActivo?.compradorNombre ? ` · ${pedidoEventoActivo.compradorNombre}` : ''}
-            </div>
+            <button
+              type="button"
+              onClick={() => setPedidoEventoId(null)}
+              className="text-xs font-bold text-brand hover:underline shrink-0 cursor-pointer"
+            >
+              Cambiar a cuotas
+            </button>
           </div>
         )}
 
@@ -508,7 +517,7 @@ export const ModalInformarTransferencia: React.FC<ModalInformarTransferenciaProp
             label="Fecha de transferencia"
             type="date"
             value={fechaTransferencia}
-            max={obtenerHoyLocalISO()}
+            max={hoyArgentinaIso()}
             onChange={(e) => setFechaTransferencia(e.target.value)}
             required
           />

@@ -28,6 +28,7 @@ import {
 } from '../../services/encuestas.service';
 import { useAuthStore } from '../../store/authStore';
 import { useToastStore } from '../../store/toastStore';
+import { invalidarAvisosQueries } from '../../hooks/useAvisos';
 import {
   exportarACSV,
   exportarAExcel,
@@ -81,14 +82,15 @@ export const PanelEncuestasAvisos: React.FC<PanelEncuestasAvisosProps> = ({
   const [opciones, setOpciones] = useState<string[]>(['', '']);
 
   const unidadesParaCrear = useMemo(() => {
+    const unidadesPermisoAvisos = useAuthStore.getState().obtenerUnidadesConPermiso('avisos.editar');
     if (caps.canSendAvisosGlobales) {
       return unidadesActivas.length > 0 ? unidadesActivas : caps.unidadesAsignadas;
     }
     if (unidadesActivas.length > 0) {
-      return unidadesActivas.filter((u) => caps.unidadesAsignadasIds.includes(u.id));
+      return unidadesActivas.filter((u) => unidadesPermisoAvisos.includes(u.id));
     }
-    return caps.unidadesAsignadas;
-  }, [caps.canSendAvisosGlobales, caps.unidadesAsignadas, caps.unidadesAsignadasIds, unidadesActivas]);
+    return caps.unidadesAsignadas.filter((u) => unidadesPermisoAvisos.includes(u.id));
+  }, [caps.canSendAvisosGlobales, caps.unidadesAsignadas, unidadesActivas]);
 
   const encuestasQuery = useQuery({
     queryKey: ['avisos-encuestas', usuarioId, filtroEstado, unidadIdFiltro ?? 'ALL'],
@@ -103,8 +105,7 @@ export const PanelEncuestasAvisos: React.FC<PanelEncuestasAvisosProps> = ({
 
   const invalidar = () => {
     void queryClient.invalidateQueries({ queryKey: ['avisos-encuestas'] });
-    void queryClient.invalidateQueries({ queryKey: ['avisos-bandeja'] });
-    void queryClient.invalidateQueries({ queryKey: ['avisos-no-leidos-count'] });
+    void invalidarAvisosQueries(queryClient);
   };
 
   const crearMutation = useMutation({
@@ -497,11 +498,11 @@ export const PanelEncuestasAvisos: React.FC<PanelEncuestasAvisosProps> = ({
                         onClick={() =>
                           estadoMutation.mutate({
                             id: e.id,
-                            estado: e.estado === 'ABIERTA' ? 'CERRADA' : 'ABIERTA',
+                            estado: e.estaCerrada ? 'ABIERTA' : 'CERRADA',
                           })
                         }
                       >
-                        {e.estado === 'ABIERTA' ? (
+                        {!e.estaCerrada ? (
                           <>
                             <Lock className="w-3.5 h-3.5" />
                             <span>Cerrar</span>

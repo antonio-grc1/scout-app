@@ -3,6 +3,7 @@ import { EstadoAsistencia, TipoUnidad } from '@prisma/client';
 import {
   alcanceSobreMiembros,
   assertUnidadEnAlcance,
+  esAdultoResponsableDeProtagonista,
   filtroUsuariosPorAlcance,
   tipoMiembroEfectivo,
 } from '../common/scope/alcance.util.js';
@@ -180,8 +181,12 @@ export class AsistenciaService {
   async guardarGrilla(actor: AuthUser, alcance: AlcanceAcceso, unidadId: number, dto: GuardarGrillaDto) {
     await this.unidadVisible(actor, alcance, unidadId);
     const hoy = fechaIsoArgentinaHoy();
+    const anioHoy = anioActual();
     if (dto.cambios.some((c) => c.fecha > hoy)) {
       throw new BadRequestException('No se puede tomar asistencia de una fecha futura');
+    }
+    if (dto.cambios.some((c) => Number(c.fecha.slice(0, 4)) < anioHoy)) {
+      throw new BadRequestException('No se puede modificar la asistencia de un ciclo histórico');
     }
 
     const fechas = dto.cambios.map((c) => aFechaDb(c.fecha));
@@ -412,27 +417,35 @@ export class AsistenciaService {
     }
 
     if (usuarioId !== actor.sub) {
-      if (alcance.tipo === 'PROPIO') {
-        throw new ForbiddenException('No tiene permisos para ver la asistencia de este miembro');
-      }
-      const cicloHistorico = anio < anioActual() ? anio : undefined;
-      const visible = await this.prisma.usuario.findFirst({
-        where: {
-          AND: [{ id: usuarioId }, filtroUsuariosPorAlcance(alcance, cicloHistorico)],
-        },
-        select: { id: true },
-      });
-      if (!visible) {
-        const existe = await this.prisma.usuario.findUnique({
-          where: { id: usuarioId },
+      const esAdultoDeHijo = await esAdultoResponsableDeProtagonista(
+        this.prisma,
+        actor.sub,
+        usuarioId,
+      );
+      if (!esAdultoDeHijo) {
+        if (alcance.tipo === 'PROPIO') {
+          throw new ForbiddenException('No tiene permisos para ver la asistencia de este miembro');
+        }
+        const cicloHistorico = anio < anioActual() ? anio : undefined;
+        const visible = await this.prisma.usuario.findFirst({
+          where: {
+            AND: [{ id: usuarioId }, filtroUsuariosPorAlcance(alcance, cicloHistorico)],
+          },
           select: { id: true },
         });
-        if (!existe) throw new NotFoundException('Miembro no encontrado');
-        throw new ForbiddenException('Este miembro está fuera de su alcance');
+        if (!visible) {
+          const existe = await this.prisma.usuario.findUnique({
+            where: { id: usuarioId },
+            select: { id: true },
+          });
+          if (!existe) throw new NotFoundException('Miembro no encontrado');
+          throw new ForbiddenException('Este miembro está fuera de su alcance');
+        }
       }
+      return this.consultarPorUsuario(usuarioId, anio, esAdultoDeHijo ? undefined : alcance);
     }
 
-    return this.consultarPorUsuario(usuarioId, anio, usuarioId !== actor.sub ? alcance : undefined);
+    return this.consultarPorUsuario(usuarioId, anio, undefined);
   }
 
   private async consultarPorUsuario(usuarioId: number, anioParam?: number, alcance?: AlcanceAcceso) {
@@ -478,7 +491,7 @@ export class AsistenciaService {
           presente: estado === EstadoAsistencia.PRESENTE,
           estado,
           motivoAviso: r.motivoAviso ?? null,
-          esFutura: fecha > hoy,
+          esFutura: fecha >= hoy,
         };
       }),
     };
