@@ -149,6 +149,7 @@ export class TesoreriaCajaService {
         alias: c.alias ?? null,
         cbu: c.cbu ?? null,
         titular: c.titular ?? null,
+        mostrarEnMisCuotas: c.mostrarEnMisCuotas ?? true,
         saldoActual: puedeVerSaldos ? saldoActual : null,
         saldoActualConsolidado: puedeVerSaldos ? saldoActual : null,
         totalIngresos: puedeVerSaldos ? totalIngresos : null,
@@ -206,6 +207,7 @@ export class TesoreriaCajaService {
         alias: dto.alias ?? null,
         cbu: dto.cbu ?? null,
         titular: dto.titular ?? null,
+        mostrarEnMisCuotas: dto.tipo === TipoCuenta.BANCO ? (dto.mostrarEnMisCuotas ?? true) : false,
       },
       include: {
         unidad: { select: { id: true, nombre: true } },
@@ -272,6 +274,7 @@ export class TesoreriaCajaService {
         }
       }
 
+      const tipoFinal = dto.tipo ?? cuenta.tipo;
       return tx.cuentaFinanciera.update({
         where: { id },
         data: {
@@ -282,6 +285,11 @@ export class TesoreriaCajaService {
           ...(dto.alias !== undefined ? { alias: dto.alias } : {}),
           ...(dto.cbu !== undefined ? { cbu: dto.cbu } : {}),
           ...(dto.titular !== undefined ? { titular: dto.titular } : {}),
+          ...(tipoFinal === TipoCuenta.CAJA_EFECTIVO
+            ? { mostrarEnMisCuotas: false }
+            : dto.mostrarEnMisCuotas !== undefined
+              ? { mostrarEnMisCuotas: dto.mostrarEnMisCuotas }
+              : {}),
         },
         include: {
           unidad: { select: { id: true, nombre: true } },

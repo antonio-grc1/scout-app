@@ -374,13 +374,22 @@ describe('Datos para transferir y cuotas de la familia', () => {
       alias: ' scouts.juan ',
       cbu: '28505909 4009-0418135201',
       titular: '',
+      mostrarEnMisCuotas: false,
     });
-    expect(ok).toMatchObject({ alias: 'scouts.juan', cbu: '2850590940090418135201', titular: null });
+    expect(ok).toMatchObject({
+      alias: 'scouts.juan',
+      cbu: '2850590940090418135201',
+      titular: null,
+      mostrarEnMisCuotas: false,
+    });
     expect(CrearCuentaFinancieraSchema.parse({ ...base, alias: '', cbu: '' })).toMatchObject({ alias: null, cbu: null });
     expect(CrearCuentaFinancieraSchema.safeParse({ ...base, alias: 'corto' }).success).toBe(false);
     expect(CrearCuentaFinancieraSchema.safeParse({ ...base, cbu: '123' }).success).toBe(false);
     // Sin mandar los campos, la edición no los toca.
     expect(ActualizarCuentaFinancieraSchema.parse({ nombre: 'Otro' })).toEqual({ nombre: 'Otro' });
+    expect(ActualizarCuentaFinancieraSchema.parse({ mostrarEnMisCuotas: false })).toEqual({
+      mostrarEnMisCuotas: false,
+    });
   });
 
   const armar = (grupoFamiliarId: number | null) => {
@@ -433,7 +442,11 @@ describe('Datos para transferir y cuotas de la familia', () => {
       [101, false, 1000, false, true],
     ]);
     expect(prisma.usuario.findMany.mock.calls[0][0].where).toEqual({ activo: true, grupoFamiliarId: 7 });
-    expect(prisma.cuentaFinanciera.findMany.mock.calls[0][0].where).toMatchObject({ activa: true, tipo: 'BANCO' });
+    expect(prisma.cuentaFinanciera.findMany.mock.calls[0][0].where).toMatchObject({
+      activa: true,
+      tipo: 'BANCO',
+      mostrarEnMisCuotas: true,
+    });
   });
 
   it('sin grupo familiar consulta solo a la propia persona', async () => {

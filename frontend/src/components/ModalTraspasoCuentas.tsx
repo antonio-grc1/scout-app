@@ -15,6 +15,7 @@ export interface CuentaFinancieraItem {
   alias?: string | null;
   cbu?: string | null;
   titular?: string | null;
+  mostrarEnMisCuotas?: boolean;
 }
 
 export interface ModalTraspasoCuentasProps {

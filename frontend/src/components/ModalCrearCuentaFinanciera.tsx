@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import { traducirErrorAmigable, formatearMoneda } from '../lib/formatters';
@@ -19,6 +20,7 @@ export interface CuentaFinancieraItem {
   alias?: string | null;
   cbu?: string | null;
   titular?: string | null;
+  mostrarEnMisCuotas?: boolean;
 }
 
 export interface ModalCrearCuentaFinancieraProps {
@@ -40,6 +42,7 @@ export const ModalCrearCuentaFinanciera: React.FC<ModalCrearCuentaFinancieraProp
   onCuentaEliminada,
   onToast,
 }) => {
+  const queryClient = useQueryClient();
   const esModoEdicion = Boolean(cuentaAEditar);
   // El backend rechaza eliminar/archivar una cuenta con saldo distinto de $0.
   const tieneSaldo =
@@ -63,6 +66,7 @@ export const ModalCrearCuentaFinanciera: React.FC<ModalCrearCuentaFinancieraProp
   const [alias, setAlias] = useState('');
   const [cbu, setCbu] = useState('');
   const [titular, setTitular] = useState('');
+  const [mostrarEnMisCuotas, setMostrarEnMisCuotas] = useState<boolean>(true);
   const [guardando, setGuardando] = useState(false);
   const [eliminando, setEliminando] = useState(false);
   const [modalConfirmarEliminar, setModalConfirmarEliminar] = useState(false);
@@ -115,6 +119,9 @@ export const ModalCrearCuentaFinanciera: React.FC<ModalCrearCuentaFinancieraProp
         setAlias(cuentaAEditar.alias ?? '');
         setCbu(cuentaAEditar.cbu ?? '');
         setTitular(cuentaAEditar.titular ?? '');
+        setMostrarEnMisCuotas(
+          cuentaAEditar.tipo === 'BANCO' ? (cuentaAEditar.mostrarEnMisCuotas ?? true) : true,
+        );
       } else {
         setNombre('');
         setTipo('BANCO');
@@ -123,6 +130,7 @@ export const ModalCrearCuentaFinanciera: React.FC<ModalCrearCuentaFinancieraProp
         setAlias('');
         setCbu('');
         setTitular('');
+        setMostrarEnMisCuotas(true);
       }
       setError(null);
     }
@@ -159,8 +167,13 @@ export const ModalCrearCuentaFinanciera: React.FC<ModalCrearCuentaFinancieraProp
     // Una caja de efectivo no recibe transferencias: si cambia de tipo, los datos se borran.
     const datosTransferencia =
       tipo === 'BANCO'
-        ? { alias: alias.trim(), cbu: cbu.trim(), titular: titular.trim() }
-        : { alias: null, cbu: null, titular: null };
+        ? {
+            alias: alias.trim(),
+            cbu: cbu.trim(),
+            titular: titular.trim(),
+            mostrarEnMisCuotas,
+          }
+        : { alias: null, cbu: null, titular: null, mostrarEnMisCuotas: false };
 
     setGuardando(true);
     setError(null);
@@ -174,6 +187,7 @@ export const ModalCrearCuentaFinanciera: React.FC<ModalCrearCuentaFinancieraProp
           activa,
           ...datosTransferencia,
         });
+        void queryClient.invalidateQueries({ queryKey: ['datos-para-pagar'] });
 
         if (onToast) {
           onToast(`Cuenta "${nombreLimpio}" actualizada con éxito.`);
@@ -186,6 +200,7 @@ export const ModalCrearCuentaFinanciera: React.FC<ModalCrearCuentaFinancieraProp
           unidadId: unidadIdPayload,
           ...datosTransferencia,
         });
+        void queryClient.invalidateQueries({ queryKey: ['datos-para-pagar'] });
 
         if (onToast) {
           onToast(`Cuenta "${nombreLimpio}" creada con éxito.`);
@@ -213,6 +228,7 @@ export const ModalCrearCuentaFinanciera: React.FC<ModalCrearCuentaFinancieraProp
     try {
       const res = await api.delete(`/tesoreria/cuentas/${cuentaAEditar.id}`);
       const eliminadoPermanente = Boolean(res.data?.eliminadoPermanente);
+      void queryClient.invalidateQueries({ queryKey: ['datos-para-pagar'] });
 
       setModalConfirmarEliminar(false);
       onCerrar();
@@ -336,8 +352,8 @@ export const ModalCrearCuentaFinanciera: React.FC<ModalCrearCuentaFinancieraProp
                 Para recibir transferencias (opcional)
               </legend>
               <p className="text-[13px] text-ink-muted">
-                Las familias ven estos datos en Mis cuotas, con un botón para copiarlos. Si los
-                dejás vacíos, la cuenta no se muestra.
+                Datos bancarios de la cuenta. Podés elegir si se muestran a las familias en Mis
+                cuotas con botón para copiarlos.
               </p>
               <Input
                 label="Alias"
@@ -368,6 +384,25 @@ export const ModalCrearCuentaFinanciera: React.FC<ModalCrearCuentaFinancieraProp
                 autoComplete="off"
                 disabled={guardando || eliminando}
               />
+              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-paper-2 border border-rule cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={mostrarEnMisCuotas}
+                  onChange={(e) => setMostrarEnMisCuotas(e.target.checked)}
+                  disabled={guardando || eliminando}
+                  className="mt-0.5 w-4 h-4 rounded text-brand focus:ring-brand accent-brand"
+                />
+                <span className="text-[13px] text-ink">
+                  <strong>Mostrar en Mis cuotas</strong>
+                  <span className="block text-xs text-ink-muted mt-0.5">
+                    {mostrarEnMisCuotas
+                      ? alias.trim() || cbu.trim()
+                        ? 'Las familias verán el alias, CBU/CVU y titular de esta cuenta en Mis cuotas.'
+                        : 'Cargá al menos un alias o CBU/CVU para que la cuenta aparezca en Mis cuotas.'
+                      : 'Los datos quedan guardados en la cuenta, pero no se muestran en Mis cuotas.'}
+                  </span>
+                </span>
+              </label>
             </fieldset>
           )}
 

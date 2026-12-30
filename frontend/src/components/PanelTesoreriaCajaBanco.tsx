@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import { useToastStore, mostrarToastConDeshacer } from '../store/toastStore';
@@ -37,6 +38,8 @@ import {
   ArrowUpRight,
   FileSpreadsheet,
   Clock,
+  Eye,
+  EyeOff,
   User,
   CheckCircle2,
   ChevronDown,
@@ -199,6 +202,7 @@ export function debeMostrarErrorOfflineLibro(
 }
 
 export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = ({ onToast }) => {
+  const queryClient = useQueryClient();
   const { tienePermisoUnidadOGlobal } = useAuthStore();
   const puedeGestionarTesoreria = tienePermisoUnidadOGlobal('caja.editar');
 
@@ -415,6 +419,7 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
     setReactivandoCuenta(true);
     try {
       await api.post(`/tesoreria/cuentas/${cuentaActiva.id}/restaurar`);
+      void queryClient.invalidateQueries({ queryKey: ['datos-para-pagar'] });
       await cargarCuentas(cuentaActiva.id);
       onToastRef.current?.(`Cuenta "${cuentaActiva.nombre}" reactivada.`);
     } catch (err: any) {
@@ -757,6 +762,20 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
                       <span>Activa</span>
                     </span>
                   )}
+                  {cuentaActiva.tipo === 'BANCO' &&
+                    !cuentaArchivada &&
+                    (cuentaActiva.alias || cuentaActiva.cbu) &&
+                    (cuentaActiva.mostrarEnMisCuotas !== false ? (
+                      <span className="text-xs px-2.5 py-0.5 rounded-md font-semibold bg-brand/10 text-brand flex items-center gap-1">
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Visible en Mis cuotas</span>
+                      </span>
+                    ) : (
+                      <span className="text-xs px-2.5 py-0.5 rounded-md font-semibold bg-paper-3 text-ink-muted flex items-center gap-1">
+                        <EyeOff className="w-3.5 h-3.5" />
+                        <span>Oculta en Mis cuotas</span>
+                      </span>
+                    ))}
                 </div>
               </div>
             </div>
@@ -1617,10 +1636,12 @@ export const PanelTesoreriaCajaBanco: React.FC<PanelTesoreriaCajaBancoProps> = (
                       alias: cuenta.alias ?? null,
                       cbu: cuenta.cbu ?? null,
                       titular: cuenta.titular ?? null,
+                      mostrarEnMisCuotas: cuenta.mostrarEnMisCuotas ?? true,
                     });
                   } else {
                     await api.post(`/tesoreria/cuentas/${cuenta.id}/restaurar`);
                   }
+                  void queryClient.invalidateQueries({ queryKey: ['datos-para-pagar'] });
                   await cargarCuentas(cuenta.id);
                   useToastStore.getState().mostrarToast(`Cuenta "${cuenta.nombre}" restaurada.`);
                 } catch (err: any) {
